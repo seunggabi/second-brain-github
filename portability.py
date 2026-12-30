@@ -239,7 +239,15 @@ def read_receipt(snapshot, path):
     for file in tree["tree"]:
         if file["path"] == path:
             sha = file["sha"]
-            return json.loads(store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha])["added"]
+            text = store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha]
+            try:
+                added = json.loads(text)["added"]
+                if not isinstance(added, dict):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError, RecursionError):
+                raise ValueError(f"The import record {path} is broken. Repair or delete it in the repository, then "
+                                 "try again. Without it, that import cannot be rolled back.") from None
+            return added
 
 
 def first_batch(rows):
@@ -252,10 +260,11 @@ def first_batch(rows):
     return batch
 
 
-def import_notes(path, apply=False, progress=None):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
+    Without copy_conflicts, an ID that exists is left alone, even if another computer added it during this import.
     """
     notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
@@ -282,6 +291,9 @@ def import_notes(path, apply=False, progress=None):
             elif copies[key] in snapshot.entries:
                 targets[key] = copies[key]
                 found["identical"].append(dict(item, new_id=copies[key]))
+            elif row and not copy_conflicts:
+                targets[key] = key
+                found["identical" if row["text"] == note["text"] else "conflicting"].append(item)
             elif key in refusals:
                 targets[key] = None
                 found["refused"].append(dict(id=key, reason=refusals[key]))

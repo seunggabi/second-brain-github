@@ -57,7 +57,7 @@ def load(data):
     return dict(
         repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
-        mode=used, model="failed" if broken else brain.model_state(), rows=[brain.view(r) for r in rows],
+        mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
         agenda=brain.agenda([r for r in brain.live(snapshot) if brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
@@ -69,7 +69,7 @@ def detail(key):
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                  trashed=bool(h["before"].get("deleted_at"))) for h in reversed(row["history"])]
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
-    return dict(note=brain.view(row), history=past, links=links)
+    return dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links)
 
 
 def edit(data):

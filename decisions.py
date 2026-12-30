@@ -140,6 +140,9 @@ def check_room(rows, project):
 def approve(row, rows, **fields):
     """The only way, besides adding a new note, to switch an instruction on."""
     wanted = {**row, **fields}
+    if any(r["id"] != row["id"] and (r["text"], r["project"]) == (wanted["text"], wanted["project"])
+           and r["status"] != "deprecated" and not brain.digests.is_digest(r) for r in rows):
+        raise ValueError("Another memory in this project has the same text. Use that one, or change one with update.")
     if len(wanted["text"]) > INSTRUCTION_LIMIT:
         raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
     on = brain.today()
@@ -156,7 +159,7 @@ def approve(row, rows, **fields):
 def add_standing_instruction(instruction: str, project: str, triggers: list[str] | None = None) -> dict:
     """Save a reminder for one project, only when the user asks for it.
 
-    A memory of that project with the same text becomes the instruction.
+    A memory of that project with the same text becomes the instruction, and created is then false.
 
     triggers: words or phrases in a request that bring it up. Without triggers it applies to every request.
     """
@@ -165,13 +168,27 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
         raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
     phrases = [f"trigger:{t.strip()}" for t in triggers or [] if t.strip()]
     tags = brain.clean_tags(["standing", *phrases])
+    result = {}
+
+    def create(rows):
+        check_room(rows, project)
+        result.clear()
+        result.update(created=True)
+
     def adopt(row, rows):
         if is_active(row, project):
             raise ValueError("This standing instruction already exists.")
-        kept = [t for t in row["tags"] if not t.startswith("trigger:")]
+        # Adding a snoozed instruction again without triggers must not widen it to every request.
+        snoozed = (row.get("snoozed_until") or "") > brain.today()
+        kept = [t for t in row["tags"] if snoozed and not phrases or not t.startswith("trigger:")]
+        result.clear()
+        result.update(created=False)
+        if row.get("valid_until"):
+            result["message"] = f"This existing memory keeps its end date: it stops applying on {row['valid_until']}."
         return approve(row, rows, tags=brain.clean_tags([*kept, *tags]))
-    return add(text, project, lambda rows: check_room(rows, project), adopt, tags=tags,
-               approved=store.approval(dict(project=project, text=text, tags=tags)))
+    row = add(text, project, create, adopt, tags=tags,
+              approved=store.approval(dict(project=project, text=text, tags=tags)))
+    return {**row, **result}
 
 
 @brain.server.tool()

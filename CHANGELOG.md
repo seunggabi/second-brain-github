@@ -12,10 +12,22 @@ Nothing has been released yet. This is what the first version holds so far.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
-- Command line with every memory tool, plus export and import.
+- Command line with every memory tool, plus export and import. `list_page` goes through all notes.
+- Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
+- Setup from a copy of the repository for Claude Code, Codex and Cursor, with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
+- Opt-in session hooks that recall notes when a session starts and save a short draft when it ends.
+- Opt-in desktop reminders for notes that are due.
+- Obsidian import from a local vault, with a preview and a way back.
+- Digests, stale note review and link suggestions: `digest`, `save_digest`, `review_stale`, `keep` and `suggest_links`.
+- Decisions and standing instructions: `record_decision`, `resolve_decision`, `list_decisions`, `calibration`, `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
+- Read-only memory explorer, `explore_memory`, for clients that support MCP Apps.
+- Local HTTP access with a token, for programs that cannot start the stdio server. It is off until you start it.
 
 ### Changed
 
+- Exact word search ignores Korean particles and spacing.
+- The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
+- While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.
 

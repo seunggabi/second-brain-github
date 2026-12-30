@@ -106,7 +106,7 @@ test("fresh install, repeated install, settings and uninstall", (t) => {
   const text = box.ok(["--yes"]);
   assert.match(text, /Owner: octo\n\s+Name:\s+second-brain-data/);
   assert.equal(box.github().repos[DATA].visibility, "private");
-  assert.match(text, /1 GB/);
+  assert.match(text, /530 MB/);
 
   const entry = servers(box)["second-brain"];
   assert(entry.command.startsWith(runtime(box)));

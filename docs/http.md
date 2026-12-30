@@ -6,6 +6,8 @@
 BRAIN_REPO=owner/repo uv run --no-dev python http_api.py
 ```
 
+Without `BRAIN_GH_USER`, the active GitHub CLI account is used. Set it to the login that owns your notes if you have several accounts.
+
 It listens on `127.0.0.1:8766`. Use `--port` to change the port. There is no option for another address.
 
 ```sh
@@ -78,7 +80,14 @@ Every response has an `X-Request-ID` header. REST errors look like `{"error": ".
 
 ### Safe retries
 
-Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The same key and body return the first result with `Idempotency-Replayed: true` and change nothing. After 400, 409 or 503 the key can be used again. After 500 or 502, read the memory first, then use a new key. The server remembers 200 keys until it stops and drops the oldest finished one first.
+**Send an `Idempotency-Key` header with every `POST /append`.** Without it, a repeated append adds the text twice. The header works for every other `POST` too. Use a new random value for each change and the same value when you repeat it.
+
+- The same key and body return the first result with `Idempotency-Replayed: true` and change nothing.
+- After 400, 503 or 409 with the kind `conflict`, nothing was saved. The key can be used again. The kind `running` means that the first request is not finished: wait, then repeat it with the same key.
+- After a lost connection, the change may have been saved. While the same server still runs, repeat the request with the same key to get its result.
+- After 500 or 502, the change may have been saved too, for example when the server stopped during the request. Read the note before you try again. If the change is missing, send it with a new key.
+- **Keys are forgotten when the server stops.** After a restart, a repeated request runs again, so read the note first.
+- The server remembers 200 keys and drops the oldest finished one first.
 
 ## Not supported
 
@@ -90,4 +99,5 @@ Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The sa
 | `PATCH /config`, `DELETE /config/*` | Settings come from environment variables |
 | `/export`, `/import` | Use `cli.py`, which writes private files |
 | `/` | The dashboard is a separate program |
-| `/count`, `/tags`, `/stats*`, `/graph`, `/loops`, `/due`, `/stale*`, `/patterns*`, `/insights/*`, `/extract/*`, `/decisions*`, `/resurface/*`, `/chat`, `/digest`, `/standing*`, `/undo/group`, changes to `/projects` | Not available through MCP yet |
+| `/count`, `/tags`, `/stats*`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
+| `/decisions*`, `/standing*`, `/digest`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [digests and stale notes](digests.md). |

@@ -54,6 +54,18 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual((report["imported"], report["unchanged"]), (0, ["Note.md", "Sub/Deep.md"]))
         self.assertEqual((self.github.files, self.github.commits), (files, commits))
 
+    def test_two_computers_at_once_make_no_copies(self):
+        def elsewhere():
+            os.utime(self.vault / "Note.md", (0, 0))
+            self.put("Sub/Deep.md", "deep, edited on the other computer")
+            self.run_import()
+            self.put("Sub/Deep.md", "deep")
+        self.github.before_commit = elsewhere
+        report = self.run_import()
+        self.assertEqual((report["imported"], report["unchanged"], report["changed"]),
+                         (0, ["Note.md"], ["Sub/Deep.md"]))
+        self.assertEqual(len(store.load().entries), 2)
+
     def test_same_text_and_long_path(self):
         self.put("Twin.md", "deep")
         long = "/".join(["folder name"] * 20) + "/x.md"
@@ -190,6 +202,52 @@ class ObsidianTest(RepositoryTest):
                 self.run_import()
             export = shlex.split(str(caught.exception))[-1]
             self.assertEqual(portability.rollback_import(export, apply=True)["removed"], 1)
+
+    def test_a_failed_apply_leaves_no_rollback_file(self):
+        real = self.github.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise RuntimeError("Connection lost.")
+            return real(path, payload)
+        with patch.object(store, "api", api), patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(RuntimeError, "^Connection lost.$"):
+                self.run_import()
+        self.assertEqual(list((self.root / "cache" / "obsidian").iterdir()), [])
+
+    def test_the_rollback_file_stays_when_the_outcome_is_unknown(self):
+        real = self.github.api
+        lost = []
+
+        def api(path, payload=None):
+            if lost:
+                raise RuntimeError("Connection lost.")
+            result = real(path, payload)
+            if payload and payload["query"].startswith("mutation"):
+                lost.append(path)
+                raise RuntimeError("Connection lost.")
+            return result
+        with patch.object(store, "api", api), patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(RuntimeError, "cli.py rollback "):
+                self.run_import()
+        self.assertEqual(len(list((self.root / "cache" / "obsidian").iterdir())), 1)
+
+    def test_the_rollback_file_stays_when_the_write_may_arrive_late(self):
+        real = self.github.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise store.Unconfirmed("GitHub did not confirm this change.")
+            return real(path, payload)
+        with patch.object(store, "api", api), patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(store.Unconfirmed, "cli.py rollback "):
+                self.run_import()
+        self.assertEqual(len(list((self.root / "cache" / "obsidian").iterdir())), 1)
+
+    def test_repeated_recursive_parts_count_once(self):
+        with patch.object(obsidian, "fnmatchcase", return_value=False) as tried:
+            obsidian.matches("x/y.md", ["a/" + "**/" * 12 + "c.md"])
+        self.assertEqual(tried.call_count, 2)
 
     def test_vault_swapped_for_a_link(self):
         outside = self.root / "outside"

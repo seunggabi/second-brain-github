@@ -52,6 +52,26 @@ class DecisionTest(RepositoryTest):
             decisions.set_standing_instruction(note["id"], "stop")
 
 
+class StandingAgainTest(RepositoryTest):
+    def test_added_again_keeps_triggers_and_names_the_end_date(self):
+        first = decisions.add_standing_instruction("Check the runbook", "a", ["deploy"])
+        self.assertIs(first["created"], True)
+        brain.update(first["id"], valid_until="2999-01-01")
+        decisions.set_standing_instruction(first["id"], "resume")
+        decisions.set_standing_instruction(first["id"], "snooze", "2998")
+        again = decisions.add_standing_instruction("Check the runbook", "a")
+        self.assertEqual((again["id"], again["created"]), (first["id"], False))
+        self.assertIn("trigger:deploy", again["tags"])
+        self.assertIn("2999-01-01", again["message"])
+
+    def test_resume_makes_no_duplicate(self):
+        old = decisions.add_standing_instruction("Write tests", "a")["id"]
+        decisions.set_standing_instruction(old, "stop")
+        decisions.add_standing_instruction("Write tests", "a")
+        with self.assertRaisesRegex(ValueError, "same text"):
+            decisions.set_standing_instruction(old, "resume")
+
+
 class StandingTest(RepositoryTest):
     def texts(self, prompt="", project="a"):
         return [r["text"] for r in decisions.standing_instructions(project, prompt)["instructions"]]

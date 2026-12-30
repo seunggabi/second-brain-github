@@ -357,16 +357,61 @@ class ProcessTest(unittest.TestCase):
             client.post("/mcp", json=dict(CALL, method=MARK), headers={"accept": "application/json"})
             client.post("/mcp", json=dict(CALL, params=dict(name=MARK)), headers={"accept": "application/json"})
             # A reply in the wrong format makes the server fail inside.
-            self.github.files["memories.json"] = MARK
-            self.github.commits += 1
+            self.github.api = lambda *_: dict(data=MARK)
             self.assertEqual(client.get("/list").status_code, 500)
         process.send_signal(signal.SIGTERM)
         output += process.stdout.read()
         process.wait(20)
-        self.assertIn("JSONDecodeError", output)
+        self.assertIn("TypeError", output)
         self.assertNotIn(MARK, output)
         self.assertNotIn(token, output)
         self.assertFalse(path.exists())
+
+    def test_a_client_that_leaves_changes_a_note_once_or_not_at_all(self):
+        _, address, path, _ = self.start()
+        host, port = address.split(":")
+        token = path.read_text()
+        committing, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def hold():
+            committing.set()
+            release.wait(30)
+
+        with httpx.Client(base_url="http://" + address, headers=dict(authorization="Bearer " + token),
+                          timeout=30) as client:
+            key = client.post("/capture", json=dict(content="a")).json()["id"]
+            body = json.dumps(dict(id=key, addition="only once")).encode()
+            head = (f"POST /append HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n"
+                    f"Content-Type: application/json\r\nIdempotency-Key: k\r\nContent-Length: {len(body)}\r\n\r\n"
+                    ).encode()
+            commits = self.github.commits
+            with socket.create_connection((host, int(port))) as link:
+                link.sendall(head + body[:-1])
+            self.assertEqual(client.get("/health").status_code, 200)
+
+            def retry():
+                return client.post("/append", content=body, headers={
+                    "content-type": "application/json", "idempotency-key": "k"})
+            self.github.before_commit = hold
+            with socket.create_connection((host, int(port))) as link:
+                link.sendall(head + body)
+                self.assertTrue(committing.wait(20))
+                self.assertEqual(self.github.commits, commits, "Half a request must change nothing.")
+            # The client is gone while GitHub is still working on its change.
+            self.assertEqual(client.get("/health").status_code, 200)
+            self.assertEqual(client.get("/entry", params=dict(id=key)).json()["text"], "a")
+            self.assertEqual((retry().status_code, retry().json()["kind"]), (409, "running"))
+            release.set()
+            for _ in range(200):
+                answer = retry()
+                if answer.status_code != 409:
+                    break
+                time.sleep(0.05)
+            self.assertEqual((answer.status_code, answer.headers.get("idempotency-replayed")), (200, "true"))
+            note = client.get("/entry", params=dict(id=key)).json()
+        self.assertEqual((note["text"].count("only once"), note["revision"]), (1, 2))
+        self.assertEqual((answer.json()["text"], self.github.commits), (note["text"], commits + 1))
 
     def test_a_stopping_server_leaves_the_token_of_its_successor(self):
         old, address, path, _ = self.start()

@@ -1,11 +1,14 @@
+import contextlib
 import hashlib
 import os
 import re
 import sys
 import threading
+import time
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 import pydantic
@@ -258,12 +261,25 @@ def model_state():
     return "failed" if _download["error"] else "missing"
 
 
+def remove_stale_downloads():
+    """Delete partial files that an interrupted download of this model left behind more than a day ago."""
+    from huggingface_hub import constants
+
+    blobs = Path(constants.HF_HUB_CACHE, f"models--{MODEL.replace('/', '--')}", "blobs")
+    for part in blobs.glob("*.incomplete"):
+        # A download that is still running keeps its file new.
+        with contextlib.suppress(OSError):
+            if time.time() - part.stat().st_mtime > 86400:
+                part.unlink()
+
+
 def download_model():
     if model_state() in ("ready", "downloading") or gave_up():
         return
 
     def run():
         try:
+            remove_stale_downloads()
             embedding_model()
         except Exception:
             pass  # embedding_model recorded it.
@@ -493,7 +509,9 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         if not past:
             raise ValueError("There is no earlier version to restore.")
         before = row["history"][past[-1]]["before"]
-        status, _, chosen = supersession(dict(before, history=row["history"][:past[-1]]))
+        status, covered, chosen = supersession(dict(before, history=row["history"][:past[-1]]))
+        if covered is None and any(h["action"] == "superseded" for h in row["history"][past[-1]:]):
+            chosen = False
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         changed = {id: store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}

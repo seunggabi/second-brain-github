@@ -159,7 +159,7 @@ def library(page):
 
 def edit(page):
     open_note(page, "Renew the library card")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("Renew the museum card")
     page.get_by_label("Due date").last.fill("")
     page.locator("#sheet").get_by_label("Status").select_option("draft")
@@ -187,7 +187,7 @@ def edit(page):
 
 def conflict(page):
     open_note(page, "Morning walks")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     text = page.locator("#sheet textarea")
     text.fill("Evening walks help me think.")
     note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
@@ -215,7 +215,7 @@ def undo(page):
     expect(page.locator("#detail-title")).to_be_focused()
     expect(page.locator("#status")).to_have_text("42 memories")
     # Saving without a change must not offer to undo the change before it.
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("nothing to change")
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
@@ -231,7 +231,7 @@ def undo(page):
     # The button stays off while its request runs.
     expect(page.locator("#status")).to_have_text("42 memories")
     world.delay = 0.3
-    last = page.get_by_role("button", name="Undo last change")
+    last = page.get_by_role("button", name="Undo last edit")
     last.click()
     expect(last).to_be_disabled()
     world.delay = 0
@@ -245,10 +245,10 @@ def line_breaks(page):
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
     open_note(page, "Second line")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("nothing to change")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.get_by_role("button", name="Cancel").click()
     expect(page.locator("#detail-title")).to_have_text("Memory")
     assert not asked, asked
@@ -318,7 +318,7 @@ def script(page):
     expect(article(page, "window.hacked").locator(".item")).to_have_text(SCRIPT)
     open_note(page, "window.hacked")
     expect(page.locator("#sheet .text")).to_have_text(SCRIPT)
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet").get_by_label("Project").fill(SCRIPT)
     page.get_by_label("Tags, separated").last.fill(SCRIPT)
     page.get_by_role("button", name="Save changes").click()
@@ -368,7 +368,7 @@ def original(page):
     save(page, "Third note")
     expect(page.locator("#list article")).to_have_count(3)
     open_note(page, "First note")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("First note, edited")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .text")).to_have_text("First note, edited")
@@ -472,7 +472,7 @@ def layout(page, shots=None):
             look("library")
             open_note(page, "Renew the library card")
             look("memory")
-            page.get_by_role("button", name="Edit").click()
+            page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
             for view in ("tasks", "trash"):
@@ -561,7 +561,7 @@ def small_screen(page):
 
 def names(page):
     open_note(page, "Use one commit")
-    page.get_by_role("button", name="Undo last change").click()
+    page.get_by_role("button", name="Undo last edit").click()
     page.get_by_text("History (").click()
     expect(page.get_by_role("group", name="Text of version").first).to_be_visible()
 
@@ -632,7 +632,7 @@ def late(page):
     page.fill(UPDATE, "")
     # An update sent while a link change is running is saved once and leaves an empty field.
     world.delay = 0
-    page.get_by_role("button", name="Undo last change").click()
+    page.get_by_role("button", name="Undo last edit").click()
     expect(page.get_by_role("button", name="Remove link")).to_have_count(1)
     answered(page)
     world.delay = 0.5
@@ -677,7 +677,7 @@ def late_redraw(page):
         world.delay = 0.5
         if start:
             page.evaluate(start)
-            page.get_by_role("button", name="Edit").click()
+            page.get_by_role("button", name="Edit", exact=True).click()
             field = "#sheet textarea"
         else:
             page.locator("#sheet section .item").click()
@@ -725,7 +725,7 @@ def refused(page):
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
     page.once("dialog", lambda d: d.accept())
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("never sent either")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
@@ -759,7 +759,7 @@ def lost(page):
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#toast")).to_contain_text("Added.")
     expect(page.locator(UPDATE)).to_have_value("")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("Morning walks, edited")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .text")).to_have_text("Morning walks, edited")
@@ -795,7 +795,7 @@ def lost(page):
 def elsewhere(page):
     """Another tab moved the note to the trash."""
     open_note(page, "Morning walks")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("a long rewrite")
     brain.forget(note_with("Morning walks")["id"])
     page.get_by_role("button", name="Save changes").click()
@@ -842,7 +842,7 @@ def leaving(page):
     assert not warns()
     # Saving after a conflict keeps the other side of fields this reader did not touch.
     open_note(page, "Renew the library card")
-    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("Renew both cards")
     brain.update(note_with("Renew the library card")["id"], tags=["from-b"])
     page.get_by_role("button", name="Save changes").click()
@@ -864,7 +864,51 @@ def leaving(page):
     expect(page.locator("#detail")).to_be_visible()
 
 
-CHECKS = dict(late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+def appended_twice(page):
+    """Neither a confirmed discard nor another device's later update makes a retry add the text again."""
+    def answer_lost(route):
+        action = route.request.post_data_json["action"]
+        if action == "append":
+            route.fetch()
+        route.abort() if action in ("append", "detail") else route.continue_()
+    open_note(page, "Use one commit")
+    page.route("**/api", answer_lost)
+    page.fill("#sheet section textarea", "DISCARDED")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Remove link").click()
+    expect(page.locator("#toast")).to_contain_text("Link removed.")
+    expect(page.locator("#sheet section textarea")).to_have_value("")
+    page.keyboard.press("Escape")
+
+    open_note(page, "Morning walks")
+    page.route("**/api", answer_lost)
+    page.fill("#sheet section textarea", "MINE")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    brain.append(note_with("Morning walks")["id"], "THEIRS")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    assert note_with("Morning walks")["text"].count("MINE") == 1
+    # The latest change is now the other device's, so no Undo is offered for it.
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+
+
+def hidden_digest(page):
+    key = brain.remember("Weekly summary of the garden", "home", source="digest:2026-01-01/2026-01-08:")["id"]
+    brain.set_status(key, "draft")
+    page.reload()
+    badge = "Hidden from recall: unconfirmed digest"
+    expect(article(page, "Weekly summary")).to_contain_text(badge)
+    expect(article(page, "Use one commit")).not_to_contain_text("Hidden from recall")
+    open_note(page, "Weekly summary")
+    expect(page.locator("#sheet .meta")).to_contain_text(badge)
+
+
+CHECKS = dict(appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
