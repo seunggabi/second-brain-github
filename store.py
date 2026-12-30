@@ -30,8 +30,8 @@ NOTE_LIMIT = 100_000
 RETRIES = 8
 # GitHub stops requests after about 10 seconds. One commit with 3000 files did not finish.
 FILES_PER_COMMIT = 500
-# Desktop apps start servers with a short PATH, so setup links the gh it found into tools/.
-os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH") or os.defpath, str(Path(__file__).parent / "tools")])
+# Setup links the gh it found into tools/. Desktop apps have a short PATH, and it may hold another gh.
+os.environ["PATH"] = os.pathsep.join([str(Path(__file__).parent / "tools"), os.environ.get("PATH") or os.defpath])
 
 
 class Conflict(RuntimeError):

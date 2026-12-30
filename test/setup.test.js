@@ -511,3 +511,13 @@ raise SystemExit("broken server")
     }
   }
 });
+
+test("the server uses the gh that setup found, not another one on PATH", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  const other = path.join(box.base, "other");
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  box.env.PATH = `${other}:${box.env.PATH}`;
+  box.ok(["migrate"]);
+});
