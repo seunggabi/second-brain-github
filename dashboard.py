@@ -160,7 +160,7 @@ def failure(error):
     """Describe a failed action as (body, HTTP status) without details that were not written for users."""
     if isinstance(error, store.Conflict):
         return dict(error=str(error), kind="conflict"), 409
-    # Only a change ends like this. A read that got no answer is an ordinary connection problem.
+    # Only a change ends like this, and trying it again could add the same text twice. A read that got no answer is an ordinary connection problem.
     if isinstance(error, store.Unconfirmed) and "may or may not" in str(error):
         return dict(error=str(error), kind="unconfirmed"), 502
     if isinstance(error, store.NotFound):

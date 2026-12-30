@@ -114,7 +114,8 @@ class StandingTest(RepositoryTest):
         key = decisions.add_standing_instruction("Write tests", "a")["id"]
         decisions.set_standing_instruction(key, "stop")
         brain.remember("Write tests", "a", ["standing"])
-        brain.set_status(key, "active")
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            brain.set_status(key, "active")
         self.assertEqual(self.texts(), [])
 
     def test_an_instruction_that_was_off_does_not_come_back(self):

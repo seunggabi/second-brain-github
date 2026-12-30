@@ -773,7 +773,8 @@ class ModelTest(unittest.TestCase):
             found = brain.recall("car")
             brain._download["thread"].join()
         self.assertIn("ConnectionError", found["semantic_help"])
-        self.assertIn("check the network connection", found["semantic_help"])
+        # The retry may already have failed again, so either text can appear.
+        self.assertRegex(found["semantic_help"], "check the network connection|Connect to the network")
         self.assertIn("Connect to the network", brain.model_help())
 
 
