@@ -134,6 +134,9 @@ def cached_model():
 
 
 _download = dict(thread=None, error=None)
+MODEL_NOT_READY = ("The search model is not ready, so only words were matched and nothing was found. Use mode=keyword, "
+                   "or retry after the model download finishes. The download needs a network connection: offline, "
+                   "waiting does not help.")
 
 
 def model_state():
@@ -227,11 +230,19 @@ def _save(text, project, **fields):
 @server.tool()
 def search_memories(query: str = "", project: str = "", limit: int = 10,
                     mode: Literal["keyword", "semantic", "hybrid"] = "keyword") -> list[dict]:
-    """Use keyword for all terms, semantic for vector similarity or hybrid for exact matches first."""
+    """Use keyword for all terms, semantic for vector similarity or hybrid for exact matches first.
+
+    Until the search model is downloaded, semantic and hybrid match words only, without similarity, and report
+    an error when nothing matches.
+    """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
-    rows = [r for r in live(store.load()) if r["status"] != "deprecated"]
-    return [view(r) for r in search(rows, query, project, mode)[0][:limit]]
+    rows = [r for r in live(store.load()) if r["status"] != "deprecated" and in_project(r, project)]
+    found, used = search(rows, query, project, mode)
+    # An empty list would read as "no such memory", although meaning was never compared.
+    if not found and rows and used != mode:
+        raise ValueError(MODEL_NOT_READY)
+    return [view(r) for r in found[:limit]]
 
 
 @server.tool()
