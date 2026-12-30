@@ -73,9 +73,11 @@ def remind(show_text=False):
     rows = due_notes()
     path = store.cache_path(store.repository()).with_suffix(".reminded")
     try:
-        seen = set(json.loads(path.read_text("utf-8")))
-    except (OSError, ValueError, TypeError):
-        seen = set()
+        stored = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        stored = []
+    # Anything but a list of our keys is ignored, so a damaged file cannot stop every run.
+    seen = {k for k in stored if isinstance(k, str) and len(k.split()) > 1} if isinstance(stored, list) else set()
     # A new due date or a finished snooze makes a new key. The file holds no note text.
     keys = {f"{r['id']} {r['due']} {r.get('snoozed_until', '')}" for r in rows}
     # Keys dated after today mean the clock moved to an earlier time zone. Keep them to avoid a repeat.
@@ -103,6 +105,9 @@ def schedule(show_text=False):
     repo = store.repository()
     env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
            if os.environ.get(name)}
+    # Schedulers start in another folder.
+    if "GH_CONFIG_DIR" in env:
+        env["GH_CONFIG_DIR"] = os.path.abspath(env["GH_CONFIG_DIR"])
     env = dict(BRAIN_REPO=repo, **env)
     python, script = sys.executable, str(Path(__file__).resolve())
     flags = ["--show-text"] if show_text else []
@@ -110,7 +115,7 @@ def schedule(show_text=False):
     if sys.platform == "win32":
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
         for value in (*env.values(), python, script):
-            if set(value) & set('&|<>^%"'):
+            if set(value) & set('&|<>^%"\r\n'):
                 raise ValueError(f"Setup cannot print a safe command for {value!r}. "
                                  'Use paths and values without & | < > ^ % or ".')
         quiet = Path(python).with_name("pythonw.exe")
@@ -125,6 +130,14 @@ def schedule(show_text=False):
     env["PATH"] = os.pathsep.join(dict.fromkeys(
         [*([str(Path(gh).parent)] if gh else []), "/usr/local/bin", "/usr/bin", "/bin"]))
     command = [python, script, *flags]
+    if sys.platform != "darwin":
+        for name in ("DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+            if os.environ.get(name):
+                env[name] = os.environ[name]
+    # A line break would add lines to the crontab or to the commands the user copies.
+    for value in (*env.values(), python, script):
+        if "\n" in value or "\r" in value:
+            raise ValueError(f"Setup cannot use a value with a line break: {value!r}")
     if sys.platform == "darwin":
         plist = plistlib.dumps(dict(Label="local.second-brain.reminders", ProgramArguments=command,
                                     EnvironmentVariables=env, StartInterval=3600, RunAtLoad=True,
@@ -133,9 +146,6 @@ def schedule(show_text=False):
         target = "~/Library/LaunchAgents/local.second-brain.reminders.plist"
         return (f"{note}Save this as {target}\n\n{plist}\nStart it with: launchctl bootstrap gui/$(id -u) {target}\n"
                 f"Stop it with: launchctl bootout gui/$(id -u) {target}")
-    for name in ("DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
-        if os.environ.get(name):
-            env[name] = os.environ[name]
     words = [f"{name}={shlex.quote(value)}" for name, value in env.items()] + [shlex.join(command)]
     # cron turns an unescaped % into a line break.
     line = "0 * * * * " + " ".join(words).replace("%", "\\%")

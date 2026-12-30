@@ -139,6 +139,23 @@ class ReminderTest(RepositoryTest):
         self.assertIn("/cfg", text)
         self.assertNotIn("synthetic-value", text)
 
+    def test_damaged_state_file_is_ignored(self):
+        brain.remember("pay", when=day(0))
+        self.state().parent.mkdir(parents=True, exist_ok=True)
+        for content in ('["x"]', '"abc"', '{"a": 1}', "[1]", "5"):
+            self.state().write_text(content)
+            self.assertEqual(reminders.remind(), 1, content)
+
+    def test_setup_refuses_line_breaks(self):
+        for system in ("darwin", "linux", "win32"):
+            with patch.object(reminders.sys, "platform", system), \
+                    patch.dict(os.environ, BRAIN_CACHE_DIR="/a\n* * * * * id"), self.assertRaises(ValueError):
+                reminders.schedule()
+
+    def test_setup_makes_the_gh_folder_absolute(self):
+        with patch.dict(os.environ, GH_CONFIG_DIR="cfg"):
+            self.assertIn(os.path.abspath("cfg"), reminders.schedule())
+
     def test_setup_only_prints(self):
         with patch.dict(os.environ, BRAIN_CACHE_DIR="/a b/100%"):
             text = reminders.schedule()
