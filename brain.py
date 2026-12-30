@@ -1,6 +1,7 @@
 import hashlib
 import os
 import re
+import sys
 import threading
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -529,6 +530,12 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     text = text.strip()
     return dict(text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest())
 
+
+if __name__ == "__main__":
+    # Modules that add tools import "brain" and must get this module, not a second copy with its own server.
+    sys.modules["brain"] = sys.modules[__name__]
+
+import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 
 if __name__ == "__main__":
     server.run(transport="stdio")

@@ -448,6 +448,8 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
                     "save_memory", "search_memories", "delete_memory", "update_memory", "remember", "append",
                     "update", "set_status", "forget", "undo", "recall", "get", "list_recent", "history",
                     "list_projects", "link", "unlink", "connections", "brief", "resolve", "get_prompt_capsule",
+                    "record_decision", "resolve_decision", "list_decisions", "calibration",
+                    "add_standing_instruction", "standing_instructions", "set_standing_instruction",
                 }, set(tools))
                 self.assertEqual(list(tools["update_memory"].inputSchema["properties"]), [
                     "memory_id", "text", "project", "expected_text", "expected_project"])
