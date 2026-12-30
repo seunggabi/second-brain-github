@@ -1,6 +1,6 @@
 # Reminders
 
-Get one desktop notification when notes are due today or overdue. Nothing runs until you run it or schedule it yourself. Set up the project and `BRAIN_REPO` as described in the [README](../README.md).
+Get one desktop notification when notes are due today or overdue. Nothing runs until you run it or schedule it yourself. Get the code and set `BRAIN_REPO` and `BRAIN_GH_USER` as described in [Command line](cli.md).
 
 ```sh
 .venv/bin/python reminders.py

@@ -1,0 +1,43 @@
+{
+  "name": "second-brain-github",
+  "version": "0.1.0",
+  "mcpName": "io.github.seunggabi/second-brain-github",
+  "description": "Shared memory for AI clients, stored in your own private GitHub repository",
+  "license": "MIT",
+  "funding": "https://github.com/sponsors/seunggabi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seunggabi/second-brain-github.git"
+  },
+  "bin": {
+    "second-brain-github": "bin/second-brain-github.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "brain.py",
+    "cli.py",
+    "dashboard.py",
+    "explorer.html",
+    "explorer.py",
+    "guard.py",
+    "hook.py",
+    "portability.py",
+    "reminders.py",
+    "search_text.py",
+    "store.py",
+    "index.html",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "engines": {
+    "node": ">=18.3"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "scripts": {
+    "test": "node --test test/setup.test.js"
+  }
+}

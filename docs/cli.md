@@ -1,6 +1,20 @@
 # Command line
 
-Run every memory tool from a shell, save all notes to one file and load them into another repository. Install the project and set `BRAIN_REPO` as described in the [README](../README.md), then run these commands from the project directory.
+Run every memory tool from a shell, save all notes to one file and load them into another repository.
+
+Get the code and its packages, then name your data repository and account. Replace `YOUR_LOGIN`.
+
+```sh
+git clone https://github.com/seunggabi/second-brain-github.git
+cd second-brain-github
+uv sync --locked --no-dev
+export BRAIN_REPO="YOUR_LOGIN/second-brain-data"
+export BRAIN_GH_USER="YOUR_LOGIN"
+```
+
+Run the two `export` lines again in each new shell. **Without `BRAIN_GH_USER`, the active GitHub CLI account is used**, which may be your employer's. The data repository must exist and be private. [Setup](../README.md#install) can create it.
+
+Run the commands below in the `second-brain-github` folder.
 
 ```sh
 .venv/bin/python cli.py --help
@@ -105,10 +119,10 @@ The first command only shows what would happen. The second one writes.
 - There is no size limit. The whole file is read into memory.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
-- To import into a repository in the original format, convert it first. Run this from the project directory with `BRAIN_REPO` set. It converts at once, without a preview.
+- To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
 
   ```sh
-  uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"
+  node bin/second-brain-github.js migrate --apply
   ```
 
 ## Roll back an import

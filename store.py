@@ -30,9 +30,11 @@ NOTE_LIMIT = 100_000
 RETRIES = 8
 # GitHub stops requests after about 10 seconds. One commit with 3000 files did not finish.
 FILES_PER_COMMIT = 500
-# The only place that names the command. It is not an npx command because nobody owns that npm name yet.
-MIGRATE = 'uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"'
-MIGRATE_HINT = f"To convert it at once, without a preview, set BRAIN_REPO and run this in your second-brain-github folder: {MIGRATE}"
+# Setup links the gh it found into tools/. Desktop apps have a short PATH, and it may hold another gh.
+os.environ["PATH"] = os.pathsep.join([str(Path(__file__).parent / "tools"), os.environ.get("PATH") or os.defpath])
+# The same command as COMMAND in lib/cli.js. Change both once the npm package is published.
+MIGRATE = "node bin/second-brain-github.js migrate"
+MIGRATE_HINT = f"To preview the conversion, run this in your second-brain-github folder: {MIGRATE}"
 
 
 class Conflict(RuntimeError):

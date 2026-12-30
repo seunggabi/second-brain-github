@@ -12,6 +12,9 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
+# Clients start this file with python -I, which leaves its folder out of the import path.
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
 import store
 from search_text import exact_match, prepare
 import explorer
