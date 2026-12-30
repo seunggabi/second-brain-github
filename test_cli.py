@@ -1,0 +1,102 @@
+import asyncio
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import brain
+import store
+import test_portability
+from test_brain import RepositoryTest
+
+
+SECRET = test_portability.SECRET
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class CliTest(RepositoryTest):
+    run_cli = test_portability.CommandLineTest.run_cli
+    ok = test_portability.CommandLineTest.ok
+
+    def error(self, *arguments):
+        code, out, err = self.run_cli(*arguments, "--json")
+        self.assertEqual(out, "")
+        self.assertNotIn("hunter", err)
+        return code, json.loads(err)["error"]["code"]
+
+    def test_pages_stay_stable_while_notes_change(self):
+        with patch.object(store, "now", return_value="2026-01-01T00:00:00+00:00"):
+            keys = {brain.remember(f"note {i}")["id"] for i in range(5)}
+        first = self.ok("list_page", "--limit", "2")
+        seen = [r["id"] for r in first["results"]]
+        brain.forget(seen[-1])
+        brain.remember("added later")
+        cursor = first["next_cursor"]
+        while cursor:
+            page = self.ok("list_page", "--limit", "2", "--cursor", cursor)
+            seen += [r["id"] for r in page["results"]]
+            cursor = page["next_cursor"]
+        self.assertEqual((len(seen), set(seen)), (5, keys))
+        self.assertEqual(len(self.ok("list_page", "--in_trash")["results"]), 1)
+
+    def test_errors_are_json_without_secrets(self):
+        self.assertEqual(self.error("get", "missing"), (1, "failed"))
+        self.assertEqual(self.error("save_memory", SECRET), (1, "failed"))
+        self.assertEqual(self.error("list_page", "--cursor", SECRET), (1, "failed"))
+        self.assertEqual(self.error("list_page", "--limit", "0"), (1, "failed"))
+        self.assertEqual(self.error("list_recent", "--n", SECRET), (2, "usage"))
+        self.assertEqual(self.error(SECRET), (2, "usage"))
+        with patch.object(store, "load", side_effect=KeyError(SECRET)):
+            self.assertEqual(self.error("list_page"), (1, "unexpected"))
+            self.assertEqual(self.error("list_recent"), (1, "unexpected"))
+
+    def test_conflict_has_its_own_exit_code(self):
+        with patch.object(store, "commit", side_effect=store.Conflict("changed")):
+            self.assertEqual(self.error("save_memory", "x"), (4, "conflict"))
+
+    def test_permanent_delete_needs_yes(self):
+        key = self.legacy("one")[0]["id"]
+        self.assertEqual(self.error("delete_memory", key), (2, "confirmation_required"))
+        self.assertIn(key, self.github.files["memories.json"])
+        self.assertTrue(self.ok("delete_memory", key, "--yes"))
+        self.assertNotIn(key, self.github.files["memories.json"])
+
+    def test_progress_stays_off_standard_output(self):
+        brain.remember("one")
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "notes.json")
+            self.ok("export", path)
+            brain.forget(brain.list_recent()[0]["id"])
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            commit = store.commit
+            with patch.object(io, "StringIO", Terminal):
+                code, out, err = self.run_cli("import", path, "--apply", "--json")
+            self.assertEqual((code, json.loads(out)["imported"]), (0, 1))
+            self.assertIn("Saved batch 1.", err)
+            self.assertNotIn("Saved batch 2.", err)
+            self.assertIs(store.commit, commit)
+
+    def test_reads_match_the_mcp_tools(self):
+        a, b = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two"))
+        brain.link(a, b)
+        for name, arguments, flags in (
+                ("get", dict(id=a), [a]), ("list_recent", dict(project="p"), ["--project", "p"]),
+                ("search_memories", dict(query="one"), ["--query", "one"]), ("recall", dict(query="one"), ["one"]),
+                ("connections", dict(id=a), [a]), ("history", dict(id=a), [a]), ("list_projects", {}, []),
+                ("brief", {}, [])):
+            with self.subTest(name):
+                result = asyncio.run(brain.server.call_tool(name, arguments))
+                # Compare with the text an MCP client receives, not with the helper the command line uses.
+                sent = result[1].get("result", result[1]) if isinstance(result, tuple) else json.loads(result[0].text)
+                self.assertEqual(self.ok(name, *flags), sent)
+
+
+if __name__ == "__main__":
+    unittest.main()
