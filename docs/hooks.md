@@ -1,0 +1,69 @@
+# Session hooks
+
+`hook.py` connects a session in Claude Code, Codex or Cursor to your memories. It has two parts. Both are off until you turn them on, and you can use either one alone.
+
+| Part | Event | What it does |
+| --- | --- | --- |
+| Recall | `start` | Gives the model overdue items, items due within a week, open tasks and up to 5 notes for the current project. At most 6,000 characters. |
+| Capture | `end` | Saves a short extract of your last 3 messages as a draft. |
+| Capture | `stop` | Cursor only. Remembers where the transcript is, in case Cursor leaves it out of the `end` event. Saves nothing. |
+
+## What capture saves
+
+- Only text you typed. Assistant replies, tool output, code blocks and text added by the client are left out.
+- A message that contains a tag such as `<button>` is left out as a whole, because clients add their own text in tags. This also keeps recalled notes from being saved again.
+- **Text you paste without a code block counts as typed text.**
+- Each message is cut to 500 characters. A session with less than 100 characters is not saved.
+- Passwords, tokens, card numbers and similar values are replaced with `[redacted]`. If something still looks like a secret, nothing is saved. This check finds known patterns only. It does not find names, addresses or other private facts.
+- Each session is saved once. If you resume a saved session, later messages are not added.
+- Codex also ends a session when you archive or delete a conversation. **A conversation you delete there can still be saved here.**
+
+Saved extracts have the tag `auto-capture` and the status `draft`. Recall shows them after your own notes, marked as unreviewed drafts. Use `set_status` to keep one or `forget` to move it to the trash. **Git history keeps the text after you delete it.**
+
+Capture needs the current storage format. If your repository uses the original format, run `npx second-brain-github migrate` first.
+
+## Leave projects out
+
+Create `~/.second-brain-github/hooks.json`. The list applies to recall and capture.
+
+```json
+{"exclude": ["project-name", "~/work/client", "/absolute/path"]}
+```
+
+A path also covers every folder inside it. Upper and lower case are treated the same. If the file is not valid, the hooks do nothing.
+
+The project name is the name of the Git repository folder, or of the current folder outside a repository. A linked worktree uses the name of its main repository. Your home folder uses the project `default`. Recall finds only notes saved under exactly that name.
+
+## Registration
+
+Setup registers the hooks. To do it by hand, use absolute paths. `BRAIN_REPO` and `BRAIN_GH_USER` must be in the hook's environment, and `gh` must be on its `PATH`. Apps started from the desktop often have a shorter `PATH` than your terminal.
+
+| Client | File | Event | Hook event | Timeout |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/settings.json` | `SessionStart`, matcher `startup\|clear\|compact` | `start` | 10 |
+| Claude Code | | `SessionEnd` | `end` | 5 |
+| Codex | `~/.codex/hooks.json` | `SessionStart`, matcher `startup\|clear\|compact` | `start` | 10 |
+| Codex | | `SessionEnd` | `end` | 3 |
+| Cursor | `~/.cursor/hooks.json` | `sessionStart` | `start` | 10 |
+| Cursor | | `stop` | `stop` | 5 |
+| Cursor | | `sessionEnd` | `end` | 5 |
+
+Timeouts are in seconds.
+
+- **Codex:** open `/hooks` and trust the new hooks. Codex skips them until you do. Set `"additionalContextLimit": 0` on the `SessionStart` hook, or Codex may shorten long notes and write the full text to a temporary file. `hook.py` has its own limit.
+- **Cursor:** Cursor also runs hooks from Claude Code settings. `hook.py` ignores those calls, so register Cursor separately. Cursor does not wait for recall, so the first reply may come before the notes. It does not report resumed sessions either. The terminal version of Cursor is not supported.
+- **Claude Code:** restart open sessions if the hooks do not run.
+
+## Problems
+
+The hooks never stop your session and never print errors. Look in `~/.second-brain-github/hooks.log`. It has the time, client, event and reason of each failure, without note text, prompts or tokens.
+
+| Log entry | Meaning |
+| --- | --- |
+| `Deadline` | GitHub took too long. Recall stops after 5 seconds and saving after 60. |
+| `FileNotFoundError` or `GitHub CLI was not found` | `gh` is not on the `PATH` of the client. |
+| `outside the client's transcript folder` | The transcript was not in the folder this client uses, so it was not read. |
+
+Transcripts are read only from `~/.claude/projects`, `~/.codex/sessions` and `~/.cursor/projects`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. Codex and Cursor do not promise a stable transcript format. If the format changes, capture saves nothing.
+
+The 5 and 60 second limits do not apply on Windows, where the client's own timeout ends a slow recall.
