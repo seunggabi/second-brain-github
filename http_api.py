@@ -33,9 +33,10 @@ from cli import Parser
 
 HOST = "127.0.0.1"
 PORT = 8766
-# An edit carries the old and the new text, and JSON may need six bytes for one character of a 100 KB note.
-BODY_LIMIT = 2_000_000
+# The largest real request is an edit in the original format: a 950 KB note sent twice.
+BODY_LIMIT = 2 * 1024 * 1024
 REMEMBERED_KEYS = 200
+STOP_SECONDS = 10
 
 # Upstream paths where one exists. Fixed arguments come last and cannot be overridden.
 ROUTES = (
@@ -168,6 +169,19 @@ def check_names(given, allowed):
         raise ValueError(f"Unknown parameter. Use: {', '.join(allowed) or 'none'}.")
 
 
+def query(request):
+    # With a repeated filter the last value would win, so an empty one could widen the answer to every project.
+    if len(request.query_params.multi_items()) != len(request.query_params):
+        raise ValueError("Send each parameter once.")
+    return dict(request.query_params)
+
+
+def unique(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError
+    return dict(pairs)
+
+
 async def answer(request, work):
     """Run work() and return its (body, status), describing failures the way the dashboard does."""
     try:
@@ -187,7 +201,7 @@ def tool_route(method, path, name, fixed):
 
     async def read(request):
         async def work():
-            return await run_tool(name, await arguments(dict(request.query_params)))
+            return await run_tool(name, await arguments(query(request)))
         return JSONResponse(*await answer(request, work))
 
     async def write(request):
@@ -197,11 +211,11 @@ def tool_route(method, path, name, fixed):
 
         async def work():
             try:
-                given = json.loads(raw)
+                given = json.loads(raw, object_pairs_hook=unique)
             except (ValueError, RecursionError):
                 given = None
             if not isinstance(given, dict):
-                raise ValueError("Send one JSON object.")
+                raise ValueError("Send one JSON object without repeated names.")
             return await run_tool(name, await arguments(given))
 
         key, keys = request.headers.get("idempotency-key"), request.app.state.keys
@@ -217,6 +231,12 @@ def tool_route(method, path, name, fixed):
             if result is None:
                 return problem(request_id, 409, "This request is still running.", "running")
             return JSONResponse(*result, {"Idempotency-Replayed": "true"})
+        if len(keys) >= REMEMBERED_KEYS:
+            # Forgetting a running request would let its repeat run a second time.
+            finished = next((k for k, (_, result) in keys.items() if result is not None), None)
+            if finished is None:
+                return problem(request_id, 503, "Too many requests are running. Try again later.", "busy")
+            del keys[finished]
         # shortcut: keys are kept in memory for this run. Store them on disk if clients must retry after a restart.
         keys[key] = digest, None
         result = await answer(request, work)
@@ -225,8 +245,6 @@ def tool_route(method, path, name, fixed):
             keys.pop(key, None)
         else:
             keys[key] = digest, result
-            while len(keys) > REMEMBERED_KEYS:
-                keys.pop(next(iter(keys)))
         return JSONResponse(*result)
     return Route(path, read if method == "GET" else write, methods=[method])
 
@@ -234,8 +252,9 @@ def tool_route(method, path, name, fixed):
 def plain_route(path, function, *names):
     async def read(request):
         async def work():
-            check_names(request.query_params, names)
-            return await run_in_threadpool(function, **request.query_params)
+            given = query(request)
+            check_names(given, names)
+            return await run_in_threadpool(function, **given)
         return JSONResponse(*await answer(request, work))
     return Route(path, read, methods=["GET"])
 
@@ -294,6 +313,13 @@ def write_token(token, port):
     return path
 
 
+def remove_token(path, token):
+    # A new server on this port may have replaced the file while this one was still stopping.
+    with contextlib.suppress(OSError):
+        if path.read_text() == token:
+            path.unlink()
+
+
 def main(argv=None):
     parser = Parser(prog="http_api.py", description=__doc__, allow_abbrev=False)
     parser.add_argument("--port", type=int, default=PORT, help=f"local port, {PORT} by default; 0 picks a free one")
@@ -310,10 +336,12 @@ def main(argv=None):
         return 1
     address = f"{HOST}:{port}"
     print(f"MCP: http://{address}/mcp\nREST: http://{address}\nToken file: {path}\nPress Ctrl+C to stop.", flush=True)
-    app = create_app(token, address, on_stop=lambda: path.unlink(missing_ok=True))
+    app = create_app(token, address, on_stop=lambda: remove_token(path, token))
     with contextlib.suppress(KeyboardInterrupt):
         uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False, server_header=False, ws="none",
-                                      proxy_headers=False)).run(sockets=[listener])
+                                      proxy_headers=False, timeout_graceful_shutdown=STOP_SECONDS)).run(sockets=[listener])
+    # A second Ctrl+C skips the normal shutdown.
+    remove_token(path, token)
     return 0
 
 

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -182,6 +183,31 @@ class RestTest(ServerTest):
             self.assertNotIn("theirs", json.dumps(self.get(path, project="a", **extra)))
             self.get(path, 400, proyect="a", **extra)
 
+    def test_repeated_parameters_are_refused(self):
+        self.post("/capture", content="theirs", project="b")
+        for path in ("/list?project=a&project=", "/trash?tag=a&tag=a", "/recall?query=x&project=a&project="):
+            response = self.client.get(path)
+            self.assertEqual((response.status_code, response.json()["kind"]), (400, "invalid"), path)
+        commits = self.github.commits
+        for body in ('{"content":"x","project":"a","project":"b"}', '{"content":"x","tags":[{"a":1,"a":2}]}'):
+            response = self.client.post("/capture", content=body, headers={"content-type": "application/json"})
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.github.commits, commits)
+
+    def test_running_keys_are_never_forgotten(self):
+        key, seen = self.post("/capture", content="a")["id"], []
+
+        def call(name, addition):
+            response = self.client.post("/append", json=dict(id=key, addition=addition),
+                                        headers={"Idempotency-Key": name})
+            seen.append(response.json().get("kind", response.status_code))
+        with patch.object(http_api, "REMEMBERED_KEYS", 1):
+            self.github.before_commit = lambda: (call("other", "c"), call("k", "b"))
+            self.post("/append", key="k", id=key, addition="b")
+            call("other", "c")
+        self.assertEqual(seen, ["busy", "running", 200])
+        self.assertEqual(self.get("/entry", id=key)["revision"], 3)
+
     def test_paging_survives_changes(self):
         keys = [self.post("/capture", content=f"n{i}")["id"] for i in range(5)][::-1]
         first = self.get("/list", limit=2)
@@ -281,8 +307,8 @@ class ProcessTest(unittest.TestCase):
         self.env = dict(PATH=str(self.folder), HOME=str(self.folder), BRAIN_REPO="user/notes", HF_HUB_OFFLINE="1",
                         BRAIN_CACHE_DIR=str(self.folder / "cache"))
 
-    def start(self):
-        process = subprocess.Popen([sys.executable, "http_api.py", "--port", "0"], env=self.env, text=True,
+    def start(self, port=0):
+        process = subprocess.Popen([sys.executable, "http_api.py", "--port", str(port)], env=self.env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)
@@ -322,6 +348,29 @@ class ProcessTest(unittest.TestCase):
         self.assertNotIn(MARK, output)
         self.assertNotIn(token, output)
         self.assertFalse(path.exists())
+
+    def test_a_stopping_server_leaves_the_token_of_its_successor(self):
+        old, address, path, _ = self.start()
+        token, (host, port) = path.read_text(), address.split(":")
+        with socket.create_connection((host, int(port))) as half:
+            half.sendall(f"POST /capture HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n"
+                         "Content-Length: 500\r\n\r\nx".encode())
+            httpx.get(f"http://{address}/health")  # The half request was accepted before this one.
+            old.send_signal(signal.SIGTERM)
+            for _ in range(100):
+                try:
+                    socket.create_connection((host, int(port)), 1).close()
+                    time.sleep(0.05)
+                except OSError:
+                    break
+            self.start(port)
+            self.assertIsNone(old.poll(), "The old server stopped too early to test this.")
+            new = path.read_text()
+            old.wait(http_api.STOP_SECONDS + 10)
+        self.assertNotEqual(new, token)
+        self.assertEqual(path.read_text(), new)
+        answer = httpx.get(f"http://{address}/health", headers=dict(authorization="Bearer " + new))
+        self.assertEqual(answer.status_code, 200)
 
     def test_token_is_new_for_each_run(self):
         self.assertNotEqual(*(self.start()[2].read_text() for _ in range(2)))
@@ -379,6 +428,7 @@ class ProcessTest(unittest.TestCase):
             async with ClientSession(*streams[:2]) as client:
                 await client.initialize()
                 tools = [t.model_dump() for t in (await client.list_tools()).tools]
+                tools.append((await client.list_resources()).model_dump())
                 key = json.loads((await client.call_tool("save_memory", dict(text="one"))).content[0].text)["id"]
                 answers = [(await client.call_tool(name, arguments)).model_dump() for name, arguments in (
                     ("save_memory", dict(text="one")), ("search_memories", dict(query="one")),

@@ -68,16 +68,17 @@ Every response has an `X-Request-ID` header. REST errors look like `{"error": ".
 
 | Status | Meaning |
 | --- | --- |
-| 400, 415, 422 | Invalid request, content type or reused key |
+| 400, 415, 422 | Invalid request, repeated parameter, content type or reused key |
 | 401, 403 | Token missing or wrong; host, origin or address not accepted |
 | 404, 405 | Unknown path or method. An unknown memory ID gives 400. |
 | 409 | The repository kept changing, or the same request is still running |
 | 413 | Request too large |
+| 503 | Too many requests with a key are running |
 | 500, 502 | Unexpected failure; GitHub or its sign-in failed. A change may still have been saved. |
 
 ### Safe retries
 
-Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The same key and body return the first result with `Idempotency-Replayed: true` and change nothing. After 400 or 409 the key can be used again. After 500 or 502, read the memory first, then use a new key. The server remembers the last 200 keys until it stops.
+Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The same key and body return the first result with `Idempotency-Replayed: true` and change nothing. After 400, 409 or 503 the key can be used again. After 500 or 502, read the memory first, then use a new key. The server remembers 200 keys until it stops and drops the oldest finished one first.
 
 ## Not supported
 
