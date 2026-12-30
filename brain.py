@@ -146,7 +146,7 @@ def cached_model():
     return os.path.dirname(paths[0]) if all(isinstance(p, str) for p in paths) else None
 
 
-MODEL_NOT_READY = ("The search model is not ready, so only words were matched and nothing was found. Use mode=keyword, "
+MODEL_NOT_READY = ("The search model is not ready, so only words were matched and nothing was found. Try other words, "
                    "or retry after the model download finishes. The download needs a network connection: offline, "
                    "waiting does not help.")
 MODEL_FAILED = ("The search model could not be downloaded or loaded ({}), so only words are matched. Connect to the "

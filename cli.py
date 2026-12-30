@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import base64
 import json
+import os
 import re
 import sys
 
@@ -182,9 +183,15 @@ def run(name, arguments, confirmed):
 def wait_for_download():
     download = brain._download["thread"]
     if download and download.is_alive():
-        # The download thread ends with this process, so leaving now would restart it on every search.
-        print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
-        download.join()
+        try:
+            # The download thread ends with this process, so leaving now would restart it on every search.
+            print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
+            download.join()
+        except KeyboardInterrupt:
+            # A normal exit still waits for the downloader's worker threads. Every note write has finished by now.
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(130)
     if brain._download["error"]:
         print(brain.MODEL_FAILED.format(brain._download["error"]), file=sys.stderr)
 
@@ -215,10 +222,7 @@ def main(argv=None):
             return 4
         print_error("failed", str(error), as_json)
         # A search that found nothing without the model still has its download running.
-        try:
-            wait_for_download()
-        except KeyboardInterrupt:
-            return 130
+        wait_for_download()
         return 1
     except KeyboardInterrupt:
         return 130
