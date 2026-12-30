@@ -1,6 +1,7 @@
 import hashlib
 import os
 import re
+import sys
 import threading
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -11,6 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
+import explorer
 import store
 from search_text import prepare
 
@@ -528,6 +530,9 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
             text += block
     text = text.strip()
     return dict(text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest())
+
+
+explorer.register(sys.modules[__name__])
 
 
 if __name__ == "__main__":
