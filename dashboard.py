@@ -113,6 +113,18 @@ def access_problem():
     return "github" if found.returncode == 0 else "signin"
 
 
+def failure(error):
+    """Describe a failed action as (body, HTTP status) without details that were not written for users."""
+    if isinstance(error, store.Conflict):
+        return dict(error=str(error), kind="conflict"), 409
+    # Subclasses such as JSONDecodeError carry details that were not written for the page.
+    if type(error) is ValueError:
+        return dict(error=str(error), kind="invalid"), 400
+    if type(error) is RuntimeError:
+        return dict(error=str(error), kind=access_problem()), 502
+    return dict(error="Something went wrong. Try again.", kind="unknown"), 500
+
+
 async def api(request):
     if (request.headers.get("origin") != f"http://{ADDRESS}"
             or request.headers.get("content-type") != "application/json"):
@@ -120,15 +132,8 @@ async def api(request):
     try:
         data = await request.json()
         return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
-    except store.Conflict as error:
-        return JSONResponse(dict(error=str(error), kind="conflict"), 409)
     except Exception as error:
-        # Subclasses such as JSONDecodeError carry details that were not written for the page.
-        if type(error) is ValueError:
-            return JSONResponse(dict(error=str(error), kind="invalid"), 400)
-        if type(error) is RuntimeError:
-            return JSONResponse(dict(error=str(error), kind=await run_in_threadpool(access_problem)), 502)
-        return JSONResponse(dict(error="Something went wrong in the dashboard. Try again.", kind="unknown"), 500)
+        return JSONResponse(*await run_in_threadpool(failure, error))
 
 
 app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"])])
