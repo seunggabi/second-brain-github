@@ -26,7 +26,7 @@ class DashboardTest(unittest.TestCase):
         code = ("import dashboard as d; from starlette.testclient import TestClient as T\n"
                 "own, old = (T(d.app, base_url=f'http://127.0.0.1:{p}') for p in (8811, 8765))\n"
                 "call = lambda p: own.post('/api', json=dict(action='model'), "
-                "headers=dict(origin=f'http://127.0.0.1:{p}')).status_code\n"
+                "headers={'origin': f'http://127.0.0.1:{p}', 'x-brain-token': d.TOKEN}).status_code\n"
                 "print(own.get('/').status_code, old.get('/').status_code, call(8811), call(8765))")
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                                 env={**os.environ, "BRAIN_PORT": "8811"})
@@ -46,7 +46,7 @@ class ActionTest(RepositoryTest):
     def setUp(self):
         super().setUp()
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
-                                 headers=dict(origin="http://" + dashboard.ADDRESS))
+                                 headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
     def call(self, action, expect=200, **data):
         response = self.client.post("/api", json=dict(action=action, **data))
@@ -114,7 +114,9 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("detail", id=two)["links"][0]["direction"], "incoming")
         self.assertEqual(self.call("unlink", id=two, target=one, type="follows"), dict(removed=1))
         gone = self.call("forget", id=one)["revision"]
-        self.call("detail", 400, id=one)
+        self.assertEqual(self.call("detail", 410, id=one)["kind"], "trashed")
+        self.assertEqual(self.call("detail", 410, id="f" * 32)["kind"], "gone")
+        self.assertEqual(self.call("link", 410, id=two, target=one, type="follows")["kind"], "trashed")
         restored = self.call("undo", id=one, expected=gone)
         self.assertEqual(restored["task"], "blocked")
         self.assertIn("changed elsewhere", self.call("undo", 400, id=one, expected=gone)["error"])
@@ -122,6 +124,37 @@ class ActionTest(RepositoryTest):
         first = self.call("detail", id=one)["history"][-1]
         self.assertEqual(self.call("undo", id=one, revision=first["revision"],
                                    expected=restored["revision"])["text"], "one")
+
+    def test_requests_need_the_token_of_this_run(self):
+        for value in ("", "wrong", dashboard.TOKEN[:-1], "\xff"):
+            response = self.client.post("/api", json=dict(action="model"),
+                                        headers={"x-brain-token": value.encode("latin-1")})
+            self.assertEqual((response.status_code, response.json()["kind"]), (401, "token"))
+        self.assertNotIn(dashboard.TOKEN, self.client.get("/").text)
+
+    def test_body_limit(self):
+        response = self.client.post("/api", content=iter([b"x" * 1024 * 1024] * 3),
+                                    headers={"content-type": "application/json"})
+        self.assertEqual((response.status_code, response.json()["kind"]), (413, "too_large"))
+
+    def test_largest_notes_can_still_be_saved_and_edited(self):
+        key = self.save("\x01" * store.NOTE_LIMIT)
+        self.edit(self.call("detail", id=key)["note"], text="\x02" * store.NOTE_LIMIT)
+        self.github.files = {"memories.json": store.dump([dict(
+            id="0" * 32, project="a", text="한" * 316_000, created_at="2026-01-01T00:00:00+00:00")])}
+        self.github.commits += 1
+        note = self.call("detail", id="0" * 32)["note"]
+        body = json.dumps(dict(action="edit", id=note["id"], text=note["text"][1:] + "글", project="a", tags=[],
+                               due="", status="active", task=None,
+                               expected={k: note[k] for k in ("revision", "text", "project")}), ensure_ascii=False)
+        response = self.client.post("/api", content=body.encode(), headers={"content-type": "application/json"})
+        self.assertEqual(response.status_code, 200, response.text[:200])
+
+    def test_another_repository_is_refused(self):
+        self.assertEqual(self.call("model", repo="user/notes"), "missing")
+        commits = self.github.commits
+        refused = self.call("save", 409, repo="user/other", text="x", project="a", tags=[], due="", task=False)
+        self.assertEqual((refused["kind"], self.github.commits), ("repo", commits))
 
     def test_undo_refuses_a_newer_change(self):
         key = brain.save_memory("one")["id"]
@@ -161,6 +194,12 @@ class ActionTest(RepositoryTest):
         self.call("delete", id=note["id"])
         self.assertEqual({r["text"] for r in self.load()["rows"]}, {"two", "three"})
         self.assertIsInstance(json.loads(self.github.files["memories.json"]), list)
+
+    def test_a_change_that_may_be_saved_does_not_ask_for_a_retry(self):
+        text = "GitHub did not confirm the change, so it may or may not have been saved."
+        with patch.object(store, "mutate", side_effect=store.Unconfirmed(text)):
+            found = self.call("append", 502, id="a" * 32, text="x")
+        self.assertEqual((found["kind"], found["error"]), ("unconfirmed", text))
 
     def test_errors_name_the_cause_without_details(self):
         blank = dict(query="", project="", tag="", mode="hybrid")

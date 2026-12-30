@@ -1,0 +1,93 @@
+# Local HTTP access
+
+`http_api.py` serves the memory tools over Streamable HTTP MCP and a small REST API. It is for programs on this computer that cannot start the stdio server. It is off until you start it:
+
+```sh
+BRAIN_REPO=owner/repo uv run --no-dev python http_api.py
+```
+
+It listens on `127.0.0.1:8766`. Use `--port` to change the port. There is no option for another address.
+
+```sh
+TOKEN_FILE=~/.cache/second-brain-github/http-8766.token
+printf 'Authorization: Bearer %s' "$(cat "$TOKEN_FILE")" | curl -H @- http://127.0.0.1:8766/list
+```
+
+Passing the header through standard input keeps the token out of the process list.
+
+## Protection
+
+- **Token.** Each run creates a new random token in a file only you can read (mode 0600) and removes it when the server stops. Clients read it there, so it does not have to appear in terminal output, shell history or client settings. After a crash the file may remain, but its token no longer works. Windows applies the permissions of your user folder instead of the file mode. If your client can only store a fixed token, use the stdio server.
+- **Web pages.** The `Host` header must be exactly `127.0.0.1:<port>`, and any request with an `Origin` header is refused, including one from the dashboard.
+- **Network.** Connections that arrive on any other address are refused, even if the app is served in another way.
+- **Size.** Requests above 2 MB are refused. Requests without the token are refused before their body is read.
+- **Logs.** Requests are not logged. An unexpected failure prints only its request ID and error type.
+
+Any program running under your user account can read the token file, just as it can use your GitHub CLI login.
+
+## MCP
+
+`POST /mcp` offers the same tools as the stdio server. It keeps no sessions and answers with JSON. `GET` and `DELETE` return 405.
+
+## REST
+
+`GET` takes query parameters. `POST` takes one JSON object as `application/json`. Parameters have the names of the MCP tool. Unknown names are refused, so a misspelled filter cannot return more than you asked for.
+
+| Route | MCP tool |
+| --- | --- |
+| `GET /recall` | `recall` |
+| `GET /entry` | `get`; `revision` covers upstream `/entry/version` |
+| `GET /entry/history` | `history`; not an upstream route |
+| `GET /projects` | `list_projects` |
+| `GET /connections` | `connections` |
+| `GET /brief` | `brief` |
+| `GET /prompt-capsules/core` | `get_prompt_capsule` |
+| `GET /prompt-capsules/project?project=` | `get_prompt_capsule`; upstream puts the project in the path |
+| `POST /capture` | `remember` |
+| `POST /append` | `append` |
+| `POST /update` | `update` |
+| `POST /status` | `set_status` |
+| `POST /forget` | `forget` |
+| `POST /undo` | `undo`; also restores from the trash, as upstream `/restore` does |
+| `POST /link`, `POST /unlink` | `link`, `unlink` |
+| `POST /loops/resolve` | `resolve`; covers upstream `/due/snooze` and `/due/clear` |
+| `POST /loops/move` | `move_task` |
+
+Routes without an MCP tool:
+
+| Route | Result |
+| --- | --- |
+| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /health` | `{"status": "ok"}` without contacting GitHub |
+| `GET /config` | Repository, search model state and limits. Read only. |
+| `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
+
+### Errors
+
+Every response has an `X-Request-ID` header. REST errors look like `{"error": "...", "kind": "...", "request_id": "..."}`.
+
+| Status | Meaning |
+| --- | --- |
+| 400, 415, 422 | Invalid request, repeated parameter, content type or reused key |
+| 401, 403 | Token missing or wrong; host, origin or address not accepted |
+| 404, 405 | Unknown path or method. An unknown memory ID gives 400. |
+| 409 | The repository kept changing, or the same request is still running |
+| 413 | Request too large |
+| 503 | Too many requests with a key are running |
+| 500, 502 | Unexpected failure; GitHub or its sign-in failed. A change may still have been saved. |
+
+### Safe retries
+
+Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The same key and body return the first result with `Idempotency-Replayed: true` and change nothing. After 400, 409 or 503 the key can be used again. After 500 or 502, read the memory first, then use a new key. The server remembers 200 keys until it stops and drops the oldest finished one first.
+
+## Not supported
+
+| Upstream | Reason |
+| --- | --- |
+| `/oauth/*`, `/team/*`, `/share` | Need a hosted service with user accounts |
+| `/push/*`, `/integrations*` | Need a hosted service |
+| `/migration/*`, `/vectorize-pending`, `/classify-pending` | Belong to Cloudflare storage and AI |
+| `PATCH /config`, `DELETE /config/*` | Settings come from environment variables |
+| `/export`, `/import` | Use `cli.py`, which writes private files |
+| `/` | The dashboard is a separate program |
+| `/count`, `/tags`, `/stats*`, `/graph`, `/loops`, `/due`, `/stale*`, `/patterns*`, `/insights/*`, `/extract/*`, `/decisions*`, `/resurface/*`, `/chat`, `/digest`, `/standing*`, `/undo/group`, changes to `/projects` | Not available through MCP yet |

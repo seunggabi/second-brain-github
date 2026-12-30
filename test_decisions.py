@@ -1,0 +1,280 @@
+import json
+import os
+import tempfile
+import unittest
+from datetime import date, timedelta
+from random import Random
+from unittest.mock import patch
+
+import brain
+import decisions
+import portability
+import store
+from test_brain import RepositoryTest
+
+
+class DecisionTest(RepositoryTest):
+    def test_record_resolve_and_agenda(self):
+        item = decisions.record_decision("The release ships in March", 70, "2020-03-01", "a")
+        self.assertEqual((item["confidence"], item["outcome"], item["source"]), (70, None, "stated"))
+        self.assertEqual([r["id"] for r in brain.brief("a")["overdue"]], [item["id"]])
+        decisions.resolve_decision(item["id"], "wrong", "slipped")
+        done = decisions.resolve_decision(item["id"], "right")
+        self.assertEqual((done["outcome"], done["due"]), ("right", "2020-03-01"))
+        self.assertEqual(sum(t.startswith("outcome:") for t in done["tags"]), 1)
+        self.assertIn("Outcome wrong: slipped", done["text"])
+        self.assertEqual(brain.brief("a")["overdue"], [])
+        self.assertEqual(decisions.list_decisions("a"), [])
+        self.assertEqual(len(decisions.list_decisions("a", "resolved")), 1)
+
+    def test_calibration(self):
+        for i, outcome in enumerate(("right", "mixed", "unknown")):
+            item = decisions.record_decision(f"p{i}", 80, "2030", "a")
+            decisions.resolve_decision(item["id"], outcome)
+        other = decisions.record_decision("q", 100, "2030", "b", "inferred")
+        decisions.resolve_decision(other["id"], "wrong")
+        result = decisions.calibration("a")
+        top = result["stated"][-1]
+        self.assertEqual((top["count"], top["unknown"], top["accuracy"]), (3, 1, 0.75))
+        self.assertEqual((result["stated"][0]["count"], result["stated"][0]["accuracy"]), (0, None))
+        self.assertEqual(sum(b["count"] for b in result["inferred"]), 0)
+        brain.update(other["id"], tags=["decision", "confidence:1e2", "outcome:wrong"])
+        self.assertEqual(decisions.calibration("b")["left_out"], 1)
+
+    def test_invalid_input(self):
+        for args in (("x", 101, "2030"), ("x", 50, "")):
+            with self.assertRaises(ValueError):
+                decisions.record_decision(*args)
+        note = brain.save_memory("plain", "a")
+        with self.assertRaises(ValueError):
+            decisions.resolve_decision(note["id"], "right")
+        with self.assertRaises(ValueError):
+            decisions.set_standing_instruction(note["id"], "stop")
+
+
+class StandingTest(RepositoryTest):
+    def texts(self, prompt="", project="a"):
+        return [r["text"] for r in decisions.standing_instructions(project, prompt)["instructions"]]
+
+    def test_scope_triggers_and_dismissal(self):
+        always = decisions.add_standing_instruction("Write tests", "a")
+        decisions.add_standing_instruction("Check the runbook", "a", ["deploy", "배포"])
+        decisions.add_standing_instruction("Other project", "b")
+        self.assertEqual(self.texts("redeployment"), ["Write tests"])
+        self.assertEqual(self.texts("Deploy now"), ["Write tests", "Check the runbook"])
+        self.assertEqual(self.texts("배포를 해줘"), ["Write tests", "Check the runbook"])
+        self.assertEqual(self.texts(), self.texts())
+        with self.assertRaises(ValueError):
+            decisions.standing_instructions(" ")
+        for action, until in (("snooze", "2999"), ("stop", "")):
+            decisions.set_standing_instruction(always["id"], action, until)
+            self.assertEqual(self.texts(), [])
+            decisions.set_standing_instruction(always["id"], "resume")
+            self.assertEqual(self.texts(), ["Write tests"])
+        brain.set_status(always["id"], "draft")
+        self.assertEqual(self.texts(), [])
+        self.github.visibility = "PUBLIC"
+        with self.assertRaises(ValueError):
+            self.texts()
+
+    def test_limits(self):
+        ids = [decisions.add_standing_instruction(f"rule {i}", "a")["id"] for i in range(10)]
+        with self.assertRaises(ValueError):
+            decisions.add_standing_instruction("one more", "a")
+        decisions.set_standing_instruction(ids[0], "stop")
+        decisions.add_standing_instruction("one more", "a")
+        with self.assertRaises(ValueError):
+            decisions.set_standing_instruction(ids[0], "resume")
+        for i in range(5):
+            decisions.add_standing_instruction(str(i) * 1000, "c")
+        self.assertEqual((len(self.texts(project="c")), decisions.standing_instructions("c")["omitted"]), (4, 1))
+        with self.assertRaises(ValueError):
+            decisions.add_standing_instruction("x" * 1001, "d")
+
+    def test_a_tag_alone_never_switches_an_instruction_on(self):
+        note = brain.remember("captured", "a", ["standing"])["id"]
+        brain.update(brain.save_memory("tagged later", "a")["id"], tags=["standing"])
+        self.assertEqual(self.texts(), [])
+        decisions.set_standing_instruction(note, "resume")
+        self.assertEqual(self.texts(), ["captured"])
+
+    def test_changed_content_needs_a_new_approval(self):
+        for change in (lambda i: brain.append(i, "and more"), lambda i: brain.update(i, content="other"),
+                       lambda i: brain.update(i, project="b"),
+                       lambda i: brain.update(i, tags=["standing", "trigger:x"])):
+            key = decisions.add_standing_instruction(f"rule {self.github.commits}", "a")["id"]
+            change(key)
+            for project in "ab":
+                self.assertEqual(self.texts("x", project), [])
+            decisions.set_standing_instruction(key, "resume")
+            self.assertEqual(len(self.texts("x", brain.get(key)["project"])), 1)
+            decisions.set_standing_instruction(key, "stop")
+
+    def test_a_stopped_instruction_stays_stopped(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        decisions.set_standing_instruction(key, "stop")
+        brain.remember("Write tests", "a", ["standing"])
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            brain.set_status(key, "active")
+        self.assertEqual(self.texts(), [])
+
+    def test_an_instruction_that_was_off_does_not_come_back(self):
+        clock = [date(2030, 1, 1)]
+        for target in (brain, store):
+            item = patch.object(target, "today", lambda: clock[0].isoformat())
+            item.start()
+            self.addCleanup(item.stop)
+        newer = brain.save_memory("newer rule", "a")["id"]
+
+        def relink(key):
+            brain.link(newer, key, "supersedes")
+            brain.unlink(newer, key)
+
+        def expire(key):
+            brain.update(key, valid_until="2030-01-02")
+            clock[0] = date(2030, 1, 3)
+            brain.update(key, valid_until="2031")
+
+        for name, step in (("status", lambda k: [brain.set_status(k, s) for s in ("deprecated", "active")]),
+                           ("link", relink),
+                           ("text", lambda k: [brain.update(k, content=c) for c in ("other", "text")]),
+                           ("expiry", expire)):
+            key = decisions.add_standing_instruction(name, "a")["id"]
+            if name == "text":
+                brain.update(key, content="text")
+                decisions.set_standing_instruction(key, "resume")
+            step(key)
+            self.assertEqual(self.texts(), [], name)
+            decisions.set_standing_instruction(key, "resume")
+            self.assertEqual(len(self.texts()), 1, name)
+            decisions.set_standing_instruction(key, "stop")
+
+    def test_resume_keeps_canonical(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        brain.set_status(key, "canonical")
+        self.assertEqual(decisions.set_standing_instruction(key, "resume")["status"], "canonical")
+
+    def test_add_takes_over_a_note_with_the_same_text(self):
+        key = brain.remember("Write tests", "a", ["mine"])["id"]
+        item = decisions.add_standing_instruction("Write tests", "a", ["test"])
+        self.assertEqual((item["id"], item["tags"]), (key, ["mine", "standing", "trigger:test"]))
+        self.assertEqual(self.texts("test"), ["Write tests"])
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            decisions.add_standing_instruction("Write tests", "a")
+
+    def test_nothing_but_add_and_resume_switches_an_instruction_on(self):
+        clock = [date(2030, 1, 1)]
+        now = lambda: clock[0].isoformat()
+        for item in (patch.object(brain, "today", now), patch.object(store, "today", now)):
+            item.start()
+            self.addCleanup(item.stop)
+
+        def day(shift):
+            return (clock[0] + timedelta(days=shift)).isoformat()
+
+        def active(key):
+            row = store.load().entries.get(key)
+            return bool(row) and any(decisions.is_active(row, p) for p in "ab") and not row.get("deleted_at")
+
+        for seed in range(150):
+            random = Random(seed)
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            key = decisions.add_standing_instruction("Write tests", "a")["id"]
+            other = brain.save_memory("newer rule", "a")["id"]
+            actions = dict(
+                status=lambda: brain.set_status(key, random.choice(["active", "canonical", "draft", "deprecated"])),
+                text=lambda: brain.update(key, content=random.choice(["Write tests", "Other text"])),
+                tags=lambda: brain.update(key, tags=random.choice([[], ["standing"], ["standing", "trigger:x"]])),
+                project=lambda: brain.update(key, project=random.choice("ab")),
+                until=lambda: brain.update(key, valid_until=day(random.choice([-5, 1, 30]))),
+                since=lambda: brain.update(key, valid_from=day(random.choice([-30, -5, 5]))),
+                link=lambda: brain.link(other, key, "supersedes"),
+                unlink=lambda: brain.unlink(other, key),
+                forget=lambda: brain.forget(key),
+                undo=lambda: brain.undo(key),
+                revision=lambda: brain.undo(key, random.randint(1, 6)),
+                append=lambda: brain.append(key, "more"),
+                remember=lambda: brain.remember("Write tests", "a", ["standing"]),
+                resolve=lambda: brain.resolve(key, random.choice(["reopen", "clear_date", "done", "not_a_task"])),
+                snooze=lambda: decisions.set_standing_instruction(key, "snooze", day(random.randint(1, 9))),
+                stop=lambda: decisions.set_standing_instruction(key, "stop"),
+                wait=lambda: clock.__setitem__(0, clock[0] + timedelta(days=random.randint(1, 10))),
+                resume=lambda: decisions.set_standing_instruction(key, "resume"),
+                add=lambda: decisions.add_standing_instruction("Write tests", "a"))
+            done = []
+            for _ in range(12):
+                name = random.choice(list(actions))
+                was, row = active(key), store.load().entries[key]
+                snoozed = row.get("snoozed_until", "") > now()
+                try:
+                    actions[name]()
+                except ValueError:
+                    pass
+                done.append(name)
+                if name not in ("add", "resume") and not was and active(key):
+                    self.assertTrue(name == "wait" and snoozed, f"seed {seed}: {done}")
+                for item in store.load().entries[key]["history"]:
+                    self.assertNotIn("approved", item["before"])
+
+    def test_task_actions_keep_the_snooze(self):
+        key = decisions.add_standing_instruction("Later", "a")["id"]
+        decisions.set_standing_instruction(key, "snooze", "2999")
+        for action, until in (("reopen", ""), ("clear_date", ""), ("snooze", "2030")):
+            with self.assertRaisesRegex(ValueError, "standing instruction"):
+                brain.resolve(key, action, until)
+        self.assertEqual(self.texts(), [])
+
+    def test_only_delivered_instructions_fill_the_limit(self):
+        hidden = [decisions.add_standing_instruction(f"deploy {i}", "a", ["deploy"])["id"] for i in range(10)]
+        for key in hidden:
+            decisions.set_standing_instruction(key, "snooze", "2999")
+        for i in range(10):
+            brain.remember(f"unapproved {i}", "a", ["standing"])
+        decisions.add_standing_instruction("always", "a")
+        with patch.object(brain, "today", return_value="2999-01-01"):
+            self.assertEqual(self.texts(), ["always"])
+            self.assertEqual(decisions.standing_instructions("a")["omitted"], 0)
+
+    def test_export_keeps_approval_and_import_drops_it(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        brain.append(key, "more")
+        decisions.set_standing_instruction(key, "resume")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "notes.json")
+            self.assertEqual(portability.export_notes(path)["refused"], [])
+            again = portability.import_notes(path)
+            self.assertEqual((len(again["identical"]), again["conflicting"], again["new"]), (1, [], []))
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            self.assertEqual(portability.import_notes(path, apply=True)["imported"], 1)
+        self.assertEqual(self.texts(), [])
+        self.assertNotIn("approved", json.dumps(store.load().entries))
+
+    def test_rollback_and_migrate_switch_instructions_off(self):
+        decisions.add_standing_instruction("Write tests", "a")
+        store.rollback(apply=True)
+        store.migrate(apply=True)
+        self.assertEqual((len(brain.list_recent()), self.texts()), (1, []))
+
+    def test_undo_never_switches_an_instruction_on(self):
+        for step in (lambda i: decisions.set_standing_instruction(i, "stop"),
+                     lambda i: decisions.set_standing_instruction(i, "snooze", "2999"),
+                     brain.forget, lambda i: brain.append(i, "more")):
+            key = decisions.add_standing_instruction(f"rule {self.github.commits}", "a")["id"]
+            step(key)
+            brain.undo(key)
+            self.assertEqual(self.texts(), [])
+            self.assertNotIn("approved", brain.get(key))
+            decisions.set_standing_instruction(key, "resume")
+            self.assertEqual(len(self.texts()), 1)
+            decisions.set_standing_instruction(key, "stop")
+
+    def test_resume_refuses_a_long_note(self):
+        key = brain.remember("x" * 1001, "a", ["standing"])["id"]
+        with self.assertRaisesRegex(ValueError, "characters"):
+            decisions.set_standing_instruction(key, "resume")
+
+
+if __name__ == "__main__":
+    unittest.main()

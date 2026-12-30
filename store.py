@@ -39,6 +39,14 @@ class Conflict(RuntimeError):
     pass
 
 
+class Unconfirmed(RuntimeError):
+    """GitHub gave no clear answer, so a write may have been saved."""
+
+
+class NotFound(ValueError):
+    """GitHub says that this account cannot see the repository."""
+
+
 @dataclass
 class Snapshot:
     repo: str
@@ -47,6 +55,7 @@ class Snapshot:
     format: int
     files: dict
     entries: dict
+    skipped: tuple = ()
 
 
 def now():
@@ -100,13 +109,27 @@ def api(path, payload=None):
     except FileNotFoundError:
         raise RuntimeError("GitHub CLI was not found. Install it from https://cli.github.com") from None
     except subprocess.TimeoutExpired:
-        raise RuntimeError("GitHub did not respond in time. Check your connection and retry.") from None
+        raise Unconfirmed("GitHub did not respond in time. Check your connection and retry.") from None
     if result.returncode:
         # Commits that arrive together fail as FORBIDDEN with "is at X but expected Y" instead of STALE_DATA.
         if b"STALE_DATA" in result.stdout or re.search(rb"is at \w+ but expected \w+", result.stdout):
             raise Conflict("The repository changed during this request. Refresh and retry.")
-        raise RuntimeError("GitHub request failed. Check gh authentication, permissions and your connection.")
+        errors = graphql_errors(result.stdout)
+        if any(e.get("type") == "NOT_FOUND" and e.get("path") == ["repository"] for e in errors):
+            raise NotFound("Repository not found, or this account cannot read it.")
+        # A typed error or an HTTP 4xx is a refusal. Anything else, such as a lost connection, may hide a success.
+        refused = any(e.get("type") for e in errors) or re.search(rb"HTTP 4\d\d", result.stderr or b"")
+        raise (RuntimeError if refused else Unconfirmed)(
+            "GitHub request failed. Check gh authentication, permissions and your connection.")
     return json.loads(result.stdout)
+
+
+def graphql_errors(output):
+    """gh api prints the response body on failure."""
+    try:
+        return [e for e in json.loads(output).get("errors") or [] if isinstance(e, dict)]
+    except (ValueError, AttributeError, TypeError):
+        return []
 
 
 def graphql(query, **variables):
@@ -128,9 +151,18 @@ def cache_path(repo):
 def read_cache(repo):
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
-        return cached if cached["version"] == 1 and cached["repo"] == repo else None
-    except (OSError, ValueError, KeyError, TypeError):
+        usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
+                  and all(isinstance(sha, str) and isinstance(text, str) for sha, text in cached["blobs"].values()))
+        return cached if usable else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def forget_cache(repo):
+    try:
+        cache_path(repo).unlink(missing_ok=True)
+    except OSError as error:
+        print(f"The local cache could not be deleted: {error.strerror}", file=sys.stderr)
 
 
 def write_cache(repo, head, blobs):
@@ -168,22 +200,37 @@ def fetch_blobs(repo, sizes):
             blob = data[f"b{i}"]
             if not blob or blob["isTruncated"] or blob["text"] is None:
                 raw = api(f"repos/{repo}/git/blobs/{sha}")
-                blob = dict(text=base64.b64decode(raw["content"]).decode())
+                try:
+                    blob = dict(text=base64.b64decode(raw["content"]).decode())
+                except UnicodeDecodeError:
+                    # Not text, so parse reports the file as broken.
+                    blob = dict(text="")
             found[sha] = blob["text"]
     return found
+
+
+def repository_info(repo):
+    """Check access and visibility with GitHub."""
+    owner, name = repo.split("/")
+    try:
+        info = graphql(STATE, owner=owner, name=name)["repository"]
+        if not info:
+            raise NotFound("Repository not found, or this account cannot read it.")
+    except NotFound:
+        # The cache holds note text, which must not outlive the access to it.
+        forget_cache(repo)
+        raise
+    if info["visibility"] != "PRIVATE":
+        raise ValueError("Only private repositories are supported.")
+    if not info["defaultBranchRef"]:
+        raise ValueError("The repository is empty. Add a README first.")
+    return info
 
 
 def load():
     """Read the current notes. Access and visibility are checked with GitHub on every call."""
     repo = repository()
-    owner, name = repo.split("/")
-    info = graphql(STATE, owner=owner, name=name)["repository"]
-    if not info:
-        raise ValueError("Repository not found, or this account cannot read it.")
-    if info["visibility"] != "PRIVATE":
-        raise ValueError("Only private repositories are supported.")
-    if not info["defaultBranchRef"]:
-        raise ValueError("The repository is empty. Add a README first.")
+    info = repository_info(repo)
     branch, head = info["defaultBranchRef"]["name"], info["defaultBranchRef"]["target"]["oid"]
     cached = read_cache(repo) or dict(head=None, blobs={})
     blobs = cached["blobs"]
@@ -198,22 +245,72 @@ def load():
         known.update(fetch_blobs(repo, {sha: sizes[sha] for sha in wanted.values() if sha not in known}))
         blobs = {path: [sha, known[sha]] for path, sha in wanted.items()}
         write_cache(repo, head, blobs)
-    return parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
+    snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
+    for path in snapshot.skipped:
+        print(f"Skipped a broken note file: {path}", file=sys.stderr)
+    return snapshot
+
+
+def note_in(path, text):
+    """Return the note a file holds, or None if reading it would break other reads."""
+    try:
+        row = json.loads(text)
+        valid = (path == entry_path(row["id"]) and type(row["revision"]) is int
+                 and all(isinstance(row[k], str) for k in ("project", "text", "status", "created_at"))
+                 and all(isinstance(row[k], list) for k in ("tags", "links", "history"))
+                 and all(isinstance(t, str) for t in row["tags"])
+                 and all(isinstance(e["target"], str) and isinstance(e["type"], str) for e in row["links"])
+                 and all(isinstance(row.get(k) or "", str) for k in (
+                     "updated_at", "deleted_at", "source", "task", "due", "valid_from", "valid_until",
+                     "snoozed_until")))
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    return row if valid else None
+
+
+def require_complete(snapshot):
+    """Refuse an operation that would silently leave out broken files."""
+    if snapshot.skipped:
+        raise ValueError(f"Broken note files: {', '.join(snapshot.skipped)}. "
+                         "Fix or remove them in the repository first.")
 
 
 def parse(repo, branch, head, files):
     index = json.loads(files[INDEX]) if INDEX in files else dict(format=2)
+    notes = {path: note_in(path, text) for path, text in files.items() if path != INDEX}
+    skipped = tuple(sorted(path for path, row in notes.items() if row is None))
     if isinstance(index, list):
-        entries = {r["id"]: dict(revision=1, tags=[], status="active", links=[], history=[], **r) for r in index}
-        return Snapshot(repo, branch, head, 1, files, entries)
+        # Old rows may already carry some of these fields.
+        entries = {r["id"]: {**dict(revision=1, tags=[], status="active", links=[], history=[]), **r}
+                   for r in index}
+        return Snapshot(repo, branch, head, 1, files, entries, skipped)
     if not isinstance(index, dict) or index.get("format") != 2:
         raise ValueError("These notes were written by a newer version. Upgrade second-brain-github.")
-    rows = [json.loads(text) for path, text in files.items() if path != INDEX]
+    rows = [row for row in notes.values() if row]
     rows.sort(key=lambda r: r["created_at"], reverse=True)
-    return Snapshot(repo, branch, head, 2, files, {r["id"]: r for r in rows})
+    return Snapshot(repo, branch, head, 2, files, {r["id"]: r for r in rows}, skipped)
 
 
 COMMIT = """mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"""
+
+
+def landed(snapshot, changes):
+    """Return the head if it holds exactly these changes on top of the snapshot, else None."""
+    try:
+        head = repository_info(snapshot.repo)["defaultBranchRef"]["target"]["oid"]
+        if head == snapshot.head:
+            return None
+        tree = api(f"repos/{snapshot.repo}/git/trees/{head}?recursive=1")
+    except (RuntimeError, ValueError):
+        return None
+    if tree.get("truncated"):
+        return None
+    wanted = {p: blob_sha(t) for p, t in {**snapshot.files, **changes}.items()
+              if t is not None and (tracked(p) or p in changes)}
+    found = {f["path"]: f["sha"] for f in tree["tree"]
+             if f["type"] == "blob" and (tracked(f["path"]) or f["path"] in changes)}
+    # Any other note change means someone else wrote too, and the next commit must not build on that unseen.
+    return head if found == wanted else None
 
 
 def commit(snapshot, changes, message):
@@ -221,12 +318,18 @@ def commit(snapshot, changes, message):
     additions = [dict(path=p, contents=base64.b64encode(t.encode()).decode())
                  for p, t in changes.items() if t is not None]
     deletions = [dict(path=p) for p, t in changes.items() if t is None]
-    data = graphql(COMMIT, input=dict(
-        branch=dict(repositoryNameWithOwner=snapshot.repo, branchName=snapshot.branch),
-        message=dict(headline=message), expectedHeadOid=snapshot.head,
-        fileChanges=dict(additions=additions, deletions=deletions)))
+    try:
+        data = graphql(COMMIT, input=dict(
+            branch=dict(repositoryNameWithOwner=snapshot.repo, branchName=snapshot.branch),
+            message=dict(headline=message), expectedHeadOid=snapshot.head,
+            fileChanges=dict(additions=additions, deletions=deletions)))
+        head = data["createCommitOnBranch"]["commit"]["oid"]
+    except Unconfirmed:
+        head = landed(snapshot, changes)
+        if not head:
+            raise Unconfirmed("GitHub did not confirm the change, so it may or may not have been saved. "
+                              "Read the note before you try again.") from None
     files = {p: t for p, t in {**snapshot.files, **changes}.items() if t is not None}
-    head = data["createCommitOnBranch"]["commit"]["oid"]
     # The new tree is already known, so the next read does not have to download it again.
     write_cache(snapshot.repo, head, {p: [blob_sha(t), t] for p, t in files.items() if tracked(p)})
     return replace(snapshot, head=head, files=files)
@@ -249,13 +352,18 @@ def serialize(snapshot, changed):
             if row and (row["tags"] or row["links"] or set(row) - set(V1_FIELDS) - {
                     "revision", "tags", "status", "links", "history"} or row["status"] != "active"):
                 raise ValueError(f"This repository uses the original format. {MIGRATE_HINT}")
-        rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in entries.values() if r]
-        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        # Notes that this write does not touch keep fields that this version does not know.
+        stored = {r["id"]: r for r in json.loads(snapshot.files[INDEX])}
+        rows = [{k: r[k] for k in V1_FIELDS if k in r} if key in changed else stored[key]
+                for key, r in entries.items() if r]
+        rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
         raw = dump(rows)
         if len(raw.encode()) > V1_LIMIT:
             raise ValueError(f"The original format is full (950 KB). {MIGRATE_HINT}")
         return {INDEX: raw}
     files = {entry_path(key): dump(trim(row)) if row else None for key, row in changed.items()}
+    if broken := sorted(set(files) & set(snapshot.skipped)):
+        raise ValueError(f"Broken note file: {broken[0]}. It will not be overwritten. Fix it first.")
     if INDEX not in snapshot.files:
         files[INDEX] = dump(dict(format=2))
     return files
@@ -264,7 +372,8 @@ def serialize(snapshot, changed):
 def written_text(row, previous):
     """Yield the text this write adds. Unchanged text stays editable even if an old note holds a secret."""
     for name, value in row.items():
-        if name not in ("id", "history", "links") and value != previous.get(name):
+        # approved is a hash the server computes, and its digit runs must not be read as a card number.
+        if name not in ("id", "history", "links", "approved") and value != previous.get(name):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 
 
@@ -297,20 +406,91 @@ def mutate(change, message="Update memories"):
             time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
 
 
+def today():
+    return datetime.now().astimezone().date().isoformat()
+
+
+def approval(row):
+    """The hash of what the user approved. Another project, text or trigger no longer matches it."""
+    triggers = sorted(t for t in row["tags"] if t.startswith("trigger:"))
+    return hashlib.sha256(json.dumps([row["project"], row["text"], triggers]).encode()).hexdigest()
+
+
+def in_force(row):
+    """A standing instruction that applies, unless it is snoozed."""
+    return ("standing" in row["tags"] and row.get("approved") == approval(row) and not row.get("deleted_at")
+            and row["status"] in ("active", "canonical")
+            and (row.get("valid_from") or "") <= today() < (row.get("valid_until") or "9999"))
+
+
 def revise(entry, action, **fields):
     """Return a new revision of the entry that keeps the previous state in its history."""
-    before = {k: v for k, v in entry.items() if k not in ("history", "id")}
+    # The approval stays out of history, so no undo in any version can bring it back.
+    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
+    # Once off, or about to be, it stays off until add or resume approves it again.
+    if action != "resume" and not (in_force(entry) and in_force(row)):
+        row.pop("approved", None)
     row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-50:]
     return row
+
+
+def commit_if_private(snapshot, changes, message):
+    """Long conversions check again, because the repository can be made public while they run."""
+    repository_info(snapshot.repo)
+    return commit(snapshot, changes, message)
 
 
 def in_batches(snapshot, changes, message):
     paths = list(changes)
     for start in range(0, len(paths), FILES_PER_COMMIT):
-        snapshot = commit(snapshot, {p: changes[p] for p in paths[start:start + FILES_PER_COMMIT]}, message)
+        batch = {p: changes[p] for p in paths[start:start + FILES_PER_COMMIT]}
+        snapshot = commit_if_private(snapshot, batch, message)
     return snapshot
+
+
+def tree_files(snapshot):
+    """List every file, including backups that load does not read."""
+    tree = api(f"repos/{snapshot.repo}/git/trees/{snapshot.head}?recursive=1")
+    if tree.get("truncated"):
+        raise ValueError("The repository has too many files. Nothing was changed.")
+    return {f["path"]: f for f in tree["tree"] if f["type"] == "blob"}
+
+
+def backup_path(snapshot, files, path):
+    """An earlier backup is never overwritten."""
+    return path.replace(".json", f".{snapshot.head}.json") if path in files else path
+
+
+def past_revisions(snapshot, files):
+    """Return the highest revision of each note that an earlier rollback saved."""
+    stem = ROLLBACK_BACKUP.removesuffix("json")
+    saved = {f["sha"]: f.get("size", 0) for path, f in files.items() if path.startswith(stem)}
+    found = {}
+    for text in fetch_blobs(snapshot.repo, saved).values():
+        try:
+            for row in json.loads(text):
+                if type(row["revision"]) is int:
+                    found[row["id"]] = max(found.get(row["id"], 0), row["revision"])
+        except (ValueError, KeyError, TypeError):
+            print("A rollback backup could not be read. Revision numbers may start again.", file=sys.stderr)
+    return found
+
+
+def migration_problem(key, row):
+    """Say why an old note cannot be copied, without quoting its content."""
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+        return "its id is not 32 lower-case hexadecimal characters"
+    for name in ("project", "text", "created_at"):
+        if not isinstance(row.get(name), str):
+            return f"{name} is missing or not text"
+    try:
+        dump(row).encode()
+    except UnicodeEncodeError:
+        return "it holds half of a character pair (a lone surrogate), which cannot be saved"
+    if not note_in(entry_path(key), dump(row)):
+        return "a field has the wrong type"
 
 
 def migrate(apply=False):
@@ -322,16 +502,27 @@ def migrate(apply=False):
     snapshot = load()
     if snapshot.format == 2:
         return dict(status="already current", memories=len(snapshot.entries))
+    require_complete(snapshot)
     if len(json.loads(snapshot.files[INDEX])) != len(snapshot.entries):
         raise ValueError("Duplicate memory IDs found. Nothing was changed.")
-    files = {entry_path(key): dump(row) for key, row in snapshot.entries.items()}
-    switch = {INDEX: dump(dict(format=2)), BACKUP: snapshot.files[INDEX]}
-    if parse(snapshot.repo, snapshot.branch, "", {**files, INDEX: switch[INDEX]}).entries != snapshot.entries:
+    for key, row in snapshot.entries.items():
+        if problem := migration_problem(key, row):
+            raise ValueError(f"Note {str(key)[:40]!r} cannot be migrated: {problem}. Fix it in {INDEX} first. "
+                             "Nothing was changed.")
+    existing = tree_files(snapshot)
+    past = past_revisions(snapshot, existing)
+    # An edit that expects a revision from before the rollback must not match the new copy.
+    entries = {key: {**row, "revision": past[key] + 1} if key in past else row
+               for key, row in snapshot.entries.items()}
+    files = {entry_path(key): dump(row) for key, row in entries.items()}
+    switch = {INDEX: dump(dict(format=2)), backup_path(snapshot, existing, BACKUP): snapshot.files[INDEX]}
+    if parse(snapshot.repo, snapshot.branch, "", {**files, INDEX: switch[INDEX]}).entries != entries:
         raise ValueError("Verification failed. Nothing was changed.")
     if apply:
         changes = {p: t for p, t in files.items() if snapshot.files.get(p) != t}
         changes.update({p: None for p in snapshot.files if p != INDEX and p not in files})
-        commit(in_batches(snapshot, changes, "Copy memories to format 2"), switch, "Switch memories to format 2")
+        copied = in_batches(snapshot, changes, "Copy memories to format 2")
+        commit_if_private(copied, switch, "Switch memories to format 2")
     return dict(status="migrated" if apply else "dry run", memories=len(files))
 
 
@@ -339,15 +530,24 @@ def rollback(apply=False):
     """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold."""
     snapshot = load()
     if snapshot.format == 1:
-        return dict(status="already original", memories=len(snapshot.entries))
+        # An interrupted rollback switches the format first and leaves note files behind.
+        leftovers = {p: None for p in snapshot.files if p != INDEX}
+        if not leftovers:
+            return dict(status="already original", memories=len(snapshot.entries))
+        require_complete(snapshot)
+        if apply:
+            in_batches(snapshot, leftovers, "Remove format 2 files")
+        return dict(status="rolled back" if apply else "dry run", memories=len(snapshot.entries))
+    require_complete(snapshot)
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
     rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in live.values()]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:
         raise ValueError("These memories no longer fit in the original format (950 KB).")
     if apply:
-        switched = commit(snapshot, {INDEX: raw, ROLLBACK_BACKUP: dump(list(snapshot.entries.values()))},
-                          "Roll back to format 1")
+        backup = backup_path(snapshot, tree_files(snapshot), ROLLBACK_BACKUP)
+        switched = commit_if_private(snapshot, {INDEX: raw, backup: dump(list(snapshot.entries.values()))},
+                                     "Roll back to format 1")
         in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
     return dict(status="rolled back" if apply else "dry run", memories=len(rows),
                 trashed_left_out=len(snapshot.entries) - len(live),

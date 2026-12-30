@@ -1,0 +1,454 @@
+import asyncio
+import http.client
+import json
+import os
+import secrets
+import signal
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import uvicorn
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamablehttp_client
+from starlette.testclient import TestClient
+
+import brain
+import dashboard
+import http_api
+import store
+from test_brain import FakeGitHub, RepositoryTest
+
+ADDRESS = "127.0.0.1:8899"
+TOKEN = "test-token"
+MARK = "zebra-note-text"
+CALL = dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name="save_memory", arguments=dict(text="x")))
+
+
+class ServerTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        self.client = TestClient(http_api.create_app(TOKEN, ADDRESS), base_url="http://" + ADDRESS,
+                                 headers=dict(authorization="Bearer " + TOKEN))
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+
+    def get(self, path, expect=200, **params):
+        response = self.client.get(path, params=params)
+        self.assertEqual(response.status_code, expect, response.text)
+        return response.json()
+
+    def post(self, path, expect=200, key=None, **data):
+        response = self.client.post(path, json=data, headers={"Idempotency-Key": key} if key else {})
+        self.assertEqual(response.status_code, expect, response.text)
+        return response.json()
+
+
+class AttackTest(ServerTest):
+    PATHS = ("GET", "/health"), ("GET", "/list"), ("POST", "/capture"), ("POST", "/mcp"), ("GET", "/nowhere")
+
+    def refused(self, status, client=None, **headers):
+        for method, path in self.PATHS:
+            response = (client or self.client).request(method, path, headers=headers,
+                                                       json=CALL if method == "POST" else None)
+            self.assertEqual(response.status_code, status, (path, headers))
+            self.assertNotIn("access-control-allow-origin", response.headers)
+        self.assertEqual(self.github.commits, 0)
+
+    def test_dns_rebinding_hosts(self):
+        for host in ("evil.example", "evil.example:8899", "127.0.0.1", "127.0.0.1:8765", "localhost:8899",
+                     "127.0.0.1:8899.evil.example", "0.0.0.0:8899", ""):
+            self.refused(403, host=host)
+        response = self.client.get("/health", headers=[("host", ADDRESS), ("host", "evil.example")])
+        self.assertEqual(response.status_code, 403)
+
+    def test_every_web_origin_is_refused_even_with_the_token(self):
+        for origin in ("https://evil.example", "null", "http://" + dashboard.ADDRESS, "http://localhost:8899"):
+            self.refused(403, origin=origin)
+        preflight = self.client.options("/capture", headers={
+            "origin": "https://evil.example", "access-control-request-method": "POST"})
+        self.assertEqual(preflight.status_code, 403)
+
+    def test_token_is_required_everywhere(self):
+        for value in ("", "Bearer", "Bearer ", "Bearer wrong", f"Bearer {TOKEN}x", f"Bearer  {TOKEN}", TOKEN,
+                      f"Basic {TOKEN}", "Bearer \u00e9".encode("latin-1")):
+            self.refused(401, authorization=value)
+        del self.client.headers["authorization"]
+        self.refused(401)
+        response = self.client.get("/health", params=dict(token=TOKEN, access_token=TOKEN))
+        self.assertEqual((response.status_code, response.headers["www-authenticate"]), (401, "Bearer"))
+        twice = self.client.get("/health", headers=[("authorization", "Bearer x"), ("authorization", "Bearer " + TOKEN)])
+        self.assertEqual(twice.status_code, 401)
+
+    def test_other_interfaces_are_refused_by_the_app_itself(self):
+        for address in ("192.168.0.5", "0.0.0.0", "::1"):
+            async def call(address=address):
+                sent = []
+
+                async def send(message):
+                    sent.append(message)
+                await self.client.app(dict(type="http", method="GET", path="/health", query_string=b"",
+                                           server=(address, 8899), headers=[
+                                               (b"host", ADDRESS.encode()),
+                                               (b"authorization", b"Bearer " + TOKEN.encode())]), None, send)
+                return sent[0]["status"]
+            self.assertEqual(asyncio.run(call()), 403)
+
+    def test_body_limit_covers_declared_and_chunked_bodies(self):
+        big = b" " * (http_api.BODY_LIMIT + 1)
+        for path in ("/capture", "/mcp"):
+            for body in (big, iter([big[:-1], b"  "])):
+                response = self.client.post(path, content=body, headers={"content-type": "application/json"})
+                self.assertEqual((response.status_code, response.json()["kind"]), (413, "too_large"))
+        self.post("/capture", content="\uac00" * 33_000)
+
+    def test_unauthorized_bodies_are_not_read(self):
+        def body():
+            self.fail("The body was read before the token was checked.")
+            yield b""
+
+        async def call():
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+
+            async def receive():
+                body().__next__()
+            await self.client.app(dict(type="http", method="POST", path="/capture", query_string=b"",
+                                       server=("127.0.0.1", 8899), headers=[(b"host", ADDRESS.encode())]), receive, send)
+            return sent[0]["status"]
+        self.assertEqual(asyncio.run(call()), 401)
+
+    def test_changes_need_post_and_json(self):
+        self.get("/capture", 405, content="x")
+        self.assertEqual(self.client.delete("/mcp").status_code, 405)
+        self.assertEqual(self.client.get("/mcp").status_code, 405)
+        for kind in ("text/plain", "application/x-www-form-urlencoded", ""):
+            response = self.client.post("/capture", content=b'{"content":"x"}', headers={"content-type": kind})
+            self.assertEqual(response.status_code, 415)
+        for body in (b"", b"{", b"[]", b'"x"', b"\xff", b"[" * 100_000):
+            response = self.client.post("/capture", content=body, headers={"content-type": "application/json"})
+            self.assertEqual((response.status_code, response.json()["kind"]), (400, "invalid"))
+        self.assertEqual(self.github.commits, 0)
+
+    def test_errors_do_not_repeat_values(self):
+        secret = "ghp_" + "a1" * 12
+        for data in (dict(content="x", tags=secret), {"content": "x", secret: 1}, dict(content="key " + secret)):
+            self.assertNotIn("a1a1", json.dumps(self.post("/capture", 400, **data)))
+        self.assertNotIn("a1a1", json.dumps(self.get("/list", 400, **{secret: "x"})))
+        self.assertNotIn("a1a1", json.dumps(self.get("/" + secret, 404)))
+
+
+class RestTest(ServerTest):
+    def test_note_lifecycle(self):
+        key = self.post("/capture", content="Plan", project="a", tags=["t"], task=True)["id"]
+        other = self.post("/capture", content="Other", project="b")["id"]
+        self.assertEqual(self.get("/entry", id=key)["text"], "Plan")
+        self.assertIn("more", self.post("/append", id=key, addition="more")["text"])
+        self.assertEqual(self.get("/entry", id=key, revision="1")["text"], "Plan")
+        self.post("/update", id=key, content="New", expected_revision=2)
+        self.assertEqual(self.post("/update", 400, id=key, content="Stale", expected_revision=2)["kind"], "invalid")
+        self.assertEqual(self.post("/status", id=key, status="canonical")["status"], "canonical")
+        self.post("/loops/move", id=key, state="blocked")
+        self.post("/loops/resolve", id=key, action="done")
+        self.assertTrue(self.post("/link", source_id=key, target_id=other)["created"])
+        self.assertEqual(self.get("/connections", id=key)[0]["id"], other)
+        self.assertEqual(self.post("/unlink", source_id=key, target_id=other)["removed"], 1)
+        self.assertEqual(len(self.get("/entry/history", id=key)), 7)
+        self.post("/forget", id=key)
+        self.assertEqual([r["id"] for r in self.get("/trash")["entries"]], [key])
+        self.post("/undo", id=key)
+        self.assertEqual(self.get("/trash")["entries"], [])
+        self.assertEqual(self.get("/projects"), [dict(project="a", memories=1), dict(project="b", memories=1)])
+        self.assertEqual(set(self.get("/brief")), {"overdue", "upcoming", "open_tasks"})
+        self.assertEqual(self.get("/recall", query="new", topK="1")["results"][0]["id"], key)
+        self.assertFalse(self.get("/prompt-capsules/core")["complete"])
+        self.get("/prompt-capsules/project", 400)
+        self.get("/prompt-capsules/core", 400, kind="project")
+
+    def test_project_filter_is_never_dropped(self):
+        self.post("/capture", content="mine", project="a")
+        self.post("/capture", content="theirs", project="b")
+        for path, extra in (("/list", {}), ("/trash", {}), ("/recall", dict(query="theirs"))):
+            self.assertNotIn("theirs", json.dumps(self.get(path, project="a", **extra)))
+            self.get(path, 400, proyect="a", **extra)
+
+    def test_repeated_parameters_are_refused(self):
+        self.post("/capture", content="theirs", project="b")
+        for path in ("/list?project=a&project=", "/trash?tag=a&tag=a", "/recall?query=x&project=a&project="):
+            response = self.client.get(path)
+            self.assertEqual((response.status_code, response.json()["kind"]), (400, "invalid"), path)
+        commits = self.github.commits
+        for body in ('{"content":"x","project":"a","project":"b"}', '{"content":"x","tags":[{"a":1,"a":2}]}'):
+            response = self.client.post("/capture", content=body, headers={"content-type": "application/json"})
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.github.commits, commits)
+
+    def test_running_keys_are_never_forgotten(self):
+        key, seen = self.post("/capture", content="a")["id"], []
+
+        def call(name, addition):
+            response = self.client.post("/append", json=dict(id=key, addition=addition),
+                                        headers={"Idempotency-Key": name})
+            seen.append(response.json().get("kind", response.status_code))
+        with patch.object(http_api, "REMEMBERED_KEYS", 1):
+            self.github.before_commit = lambda: (call("other", "c"), call("k", "b"))
+            self.post("/append", key="k", id=key, addition="b")
+            call("other", "c")
+        self.assertEqual(seen, ["busy", "running", 200])
+        self.assertEqual(self.get("/entry", id=key)["revision"], 3)
+
+    def test_paging_survives_changes(self):
+        keys = [self.post("/capture", content=f"n{i}")["id"] for i in range(5)][::-1]
+        first = self.get("/list", limit=2)
+        self.post("/forget", id=keys[1])
+        self.post("/capture", content="newer")
+        second = self.get("/list", limit=2, cursor=first["next_cursor"])
+        third = self.get("/list", limit=2, cursor=second["next_cursor"])
+        self.assertEqual([r["id"] for p in (first, second, third) for r in p["entries"]], keys)
+        self.assertIsNone(third["next_cursor"])
+        for bad in ("x", "MQ==", "W10=", "WzEsMl0=", "e30=", "\u00e9"):
+            self.get("/list", 400, cursor=bad)
+        for bad in ("0", "101", "-1", "x", "\u00b2", "9" * 5000):
+            self.get("/list", 400, limit=bad)
+
+    def test_idempotent_changes(self):
+        key = self.post("/capture", content="a")["id"]
+        first = self.post("/append", key="k1", id=key, addition="b")
+        self.assertEqual(self.post("/append", key="k1", id=key, addition="b"), first)
+        self.assertEqual(self.get("/entry", id=key)["revision"], 2)
+        self.post("/append", 422, key="k1", id=key, addition="c")
+        self.post("/forget", 422, key="k1", id=key)
+        self.post("/append", 400, key="k" * 201, id=key, addition="b")
+        self.post("/append", 400, key="k2", id="0" * 32, addition="b")
+        self.post("/append", 400, key="k2", id="0" * 32, addition="b")
+
+        def lost(*_):
+            raise RuntimeError("GitHub did not respond in time.")
+        with patch.object(store, "commit", lost), patch.object(dashboard, "access_problem", return_value="github"):
+            self.post("/append", 502, key="k3", id=key, addition="d")
+        # The commit may have arrived, so a repeated key must not add the text twice.
+        self.post("/append", 502, key="k3", id=key, addition="d")
+        self.assertEqual(self.get("/entry", id=key)["revision"], 2)
+
+    def test_a_repeated_key_waits_for_the_running_request(self):
+        key, statuses = self.post("/capture", content="a")["id"], []
+
+        def meanwhile():
+            statuses.append(self.client.post("/append", json=dict(id=key, addition="b"),
+                                             headers={"Idempotency-Key": "k"}).status_code)
+        self.github.before_commit = meanwhile
+        self.post("/append", key="k", id=key, addition="b")
+        # This also shows that one running tool does not block other requests.
+        self.assertEqual(statuses, [409])
+
+    def test_service_information(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.json(), dict(status="ok"))
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertNotEqual(response.headers["x-request-id"], self.client.get("/health").headers["x-request-id"])
+        self.assertEqual(self.get("/config")["repo"], "user/notes")
+        limits = dict(limit=5000, remaining=4999, reset=1)
+        with patch.object(store, "api", return_value=dict(resources=dict(core=limits, graphql=limits, search={}))):
+            self.assertEqual(self.get("/quota"), dict(core=limits, graphql=limits))
+
+    def test_failures_share_one_shape(self):
+        with patch.object(store, "load", side_effect=KeyError(MARK)), patch("sys.stderr") as stderr:
+            broken = self.get("/list", 500)
+        self.assertNotIn(MARK, json.dumps(broken) + str(stderr.mock_calls))
+        self.assertIn(broken["request_id"], str(stderr.mock_calls))
+        with patch.object(store, "mutate", side_effect=store.Conflict("changed")):
+            conflict = self.post("/capture", 409, content="x")
+        for body in (broken, conflict, self.get("/nowhere", 404), self.get("/entry", 400, id="x")):
+            self.assertEqual(set(body), {"error", "kind", "request_id"})
+
+
+STUB = """#!{python} -IS
+import json, socket, sys
+data = sys.stdin.read() if "--input" in sys.argv else "null"
+with socket.create_connection(("127.0.0.1", {port})) as link, link.makefile("rw") as file:
+    file.write(json.dumps([sys.argv[1:], json.loads(data)]) + "\\n")
+    file.flush()
+    print(file.readline())
+"""
+
+
+@unittest.skipIf(os.name == "nt", "The stand-in for gh is a script with a shebang.")
+class ProcessTest(unittest.TestCase):
+    """Runs the real server processes against a stand-in for gh that never leaves this computer."""
+
+    def setUp(self):
+        github = self.github = FakeGitHub()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+        class Relay(socketserver.StreamRequestHandler):
+            def handle(self):
+                args, payload = json.loads(self.rfile.readline())
+                self.wfile.write(json.dumps(github.api(args[3], payload)).encode() + b"\n")
+        relay = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Relay)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        self.addCleanup(relay.server_close)
+        self.addCleanup(relay.shutdown)
+        gh = self.folder / "gh"
+        gh.write_text(STUB.format(python=sys.executable, port=relay.server_address[1]))
+        gh.chmod(0o700)
+        self.env = dict(PATH=str(self.folder), HOME=str(self.folder), BRAIN_REPO="user/notes", HF_HUB_OFFLINE="1",
+                        BRAIN_CACHE_DIR=str(self.folder / "cache"))
+
+    def start(self, port=0):
+        process = subprocess.Popen([sys.executable, "http_api.py", "--port", str(port)], env=self.env, text=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        lines = [process.stdout.readline() for _ in range(4)]
+        self.assertIn("Token file: ", lines[2], lines)
+        path = Path(lines[2].split(": ", 1)[1].strip())
+        return process, lines[1].split("http://")[1].strip(), path, "".join(lines)
+
+    def test_token_file_and_output(self):
+        process, address, path, output = self.start()
+        token = path.read_text()
+        self.assertEqual((path.stat().st_mode & 0o777, path.parent.stat().st_mode & 0o777), (0o600, 0o700))
+        self.assertGreaterEqual(len(token), 43)
+        host, port = address.split(":")
+        # A client that leaves in the middle of a request must not stop the server.
+        with socket.create_connection((host, int(port))) as half:
+            half.sendall(f"POST /capture HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n"
+                         f"Content-Length: 500\r\n\r\n{MARK}".encode())
+        with httpx.Client(base_url="http://" + address, headers=dict(authorization="Bearer " + token)) as client:
+            self.assertEqual(client.post("/capture", json=dict(content=MARK)).status_code, 200)
+            self.assertEqual(client.get("/list", params=dict(tag=MARK)).status_code, 200)
+            client.get("/" + MARK)
+            client.get("/health", headers=dict(host=MARK))
+            client.get("/health", headers=dict(authorization="Bearer " + MARK))
+            client.post("/mcp", content=MARK, headers={"content-type": "application/json", "accept": "*/*"})
+            client.post("/mcp", json=dict(CALL, method=MARK), headers={"accept": "application/json"})
+            client.post("/mcp", json=dict(CALL, params=dict(name=MARK)), headers={"accept": "application/json"})
+            # A reply in the wrong format makes the server fail inside.
+            self.github.files["memories.json"] = MARK
+            self.github.commits += 1
+            self.assertEqual(client.get("/list").status_code, 500)
+        process.send_signal(signal.SIGTERM)
+        output += process.stdout.read()
+        process.wait(20)
+        self.assertIn("JSONDecodeError", output)
+        self.assertNotIn(MARK, output)
+        self.assertNotIn(token, output)
+        self.assertFalse(path.exists())
+
+    def test_a_stopping_server_leaves_the_token_of_its_successor(self):
+        old, address, path, _ = self.start()
+        token, (host, port) = path.read_text(), address.split(":")
+        with socket.create_connection((host, int(port))) as half:
+            half.sendall(f"POST /capture HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {token}\r\n"
+                         "Content-Length: 500\r\n\r\nx".encode())
+            httpx.get(f"http://{address}/health")  # The half request was accepted before this one.
+            old.send_signal(signal.SIGTERM)
+            for _ in range(100):
+                try:
+                    socket.create_connection((host, int(port)), 1).close()
+                    time.sleep(0.05)
+                except OSError:
+                    break
+            self.start(port)
+            self.assertIsNone(old.poll(), "The old server stopped too early to test this.")
+            new = path.read_text()
+            old.wait(http_api.STOP_SECONDS + 10)
+        self.assertNotEqual(new, token)
+        self.assertEqual(path.read_text(), new)
+        answer = httpx.get(f"http://{address}/health", headers=dict(authorization="Bearer " + new))
+        self.assertEqual(answer.status_code, 200)
+
+    def test_token_is_new_for_each_run(self):
+        self.assertNotEqual(*(self.start()[2].read_text() for _ in range(2)))
+
+    def test_existing_token_path_is_replaced_not_followed(self):
+        target = self.folder / "victim"
+        target.write_text("keep")
+        target.chmod(0o644)
+        link = self.folder / "cache" / "http-1234.token"
+        link.parent.mkdir()
+        link.symlink_to(target)
+        with patch.dict(os.environ, self.env):
+            path = http_api.write_token("new", 1234)
+        self.assertEqual((target.read_text(), path.read_text(), path.is_symlink()), ("keep", "new", False))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_refuses_other_addresses_and_used_ports(self):
+        with socket.create_server(("127.0.0.1", 0)) as used:
+            for args in (["--host", "0.0.0.0"], ["--host=::"], ["0.0.0.0"], ["--port", "0.0.0.0:80"],
+                         ["--port", str(used.getsockname()[1])], ["--port", "99999"]):
+                result = subprocess.run([sys.executable, "http_api.py", *args], env=self.env, capture_output=True,
+                                        text=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0, args)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse((self.folder / "cache").exists())
+
+    def test_wider_bind_still_answers_only_locally(self):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("192.0.2.1", 9))  # Sends nothing. It only selects the outgoing interface.
+                outside = probe.getsockname()[0]
+        except OSError:
+            self.skipTest("This computer has no other network address.")
+        listener = socket.create_server(("0.0.0.0", 0))
+        port = listener.getsockname()[1]
+        token = secrets.token_urlsafe(32)
+        server = uvicorn.Server(uvicorn.Config(http_api.create_app(token, f"127.0.0.1:{port}"), log_config=None))
+        thread = threading.Thread(target=server.run, kwargs=dict(sockets=[listener]))
+        thread.start()
+        try:
+            for address, status in ((outside, 403), ("127.0.0.1", 200)):
+                link = http.client.HTTPConnection(address, port, timeout=20)
+                link.request("GET", "/health", headers=dict(host=f"127.0.0.1:{port}", authorization="Bearer " + token))
+                self.assertEqual(link.getresponse().status, status)
+                link.close()
+        finally:
+            server.should_exit = True
+            thread.join()
+
+    def test_http_and_stdio_give_the_same_answers(self):
+        _, address, path, _ = self.start()
+
+        async def session(streams):
+            async with ClientSession(*streams[:2]) as client:
+                await client.initialize()
+                tools = [t.model_dump() for t in (await client.list_tools()).tools]
+                tools.append((await client.list_resources()).model_dump())
+                key = json.loads((await client.call_tool("save_memory", dict(text="one"))).content[0].text)["id"]
+                answers = [(await client.call_tool(name, arguments)).model_dump() for name, arguments in (
+                    ("save_memory", dict(text="one")), ("search_memories", dict(query="one")),
+                    ("get", dict(id=key)), ("get", dict(id="0" * 32)), ("list_projects", {}),
+                    ("remember", dict(content="x", tags="ghp_" + "a1" * 12)), ("remember", {}), ("missing", {}),
+                    ("remember", dict(content="ghp_" + "a1" * 12)), ("search_memories", dict(limit=0)))]
+                return tools, answers
+
+        async def both():
+            async with stdio_client(StdioServerParameters(command=sys.executable, args=["brain.py"],
+                                                          env=self.env)) as streams:
+                over_stdio = await session(streams)
+            headers = dict(Authorization="Bearer " + path.read_text())
+            async with streamablehttp_client(f"http://{address}/mcp", headers) as streams:
+                return over_stdio, await session(streams)
+        over_stdio, over_http = asyncio.run(both())
+        self.assertEqual(over_stdio, over_http)
+        self.assertEqual([a["isError"] for a in over_http[1]], [False] * 3 + [True, False] + [True] * 5)
+        self.assertNotIn("a1a1", str(over_http))
+
+
+if __name__ == "__main__":
+    unittest.main()

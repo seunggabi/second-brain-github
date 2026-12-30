@@ -7,6 +7,6 @@ Only the latest version on `main` receives fixes.
 ## Good to know
 
 - Notes live in your own private GitHub repository. By default, a local cache in `~/.cache/second-brain-github` holds a copy.
-- GitHub CLI keeps your credentials. This project does not write tokens to disk.
+- GitHub CLI keeps your credentials. This project does not write GitHub tokens to disk. The optional [local HTTP server](docs/http.md) keeps its own temporary token in a private file while it runs.
 - Saving rejects common secret formats, but no detector finds everything. Do not save secrets.
 - Deleting a note does not erase its text. Copies remain in the repository's Git history and may remain in its trash and the local cache. If a secret was saved, revoke it.

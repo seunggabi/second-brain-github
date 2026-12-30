@@ -130,10 +130,10 @@ dialog[open]{animation:enter .22s ease-out}
 ol,ul{list-style:none;margin:0;padding:0}
 li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 
-#toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005}
+#toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
-#toast button{background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
+#toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
 @media(max-width:900px){
@@ -148,6 +148,8 @@ h1{margin-top:32px}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:auto}
 }
+/* Scrolling to a focused control stops above the message instead of under it. */
+@media(max-width:680px),(max-height:500px){html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation:none!important;transition:none!important}}
 </style>
 <header>
@@ -220,7 +222,18 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
-let data = null, open = null, turn = 0, writes = Promise.resolve(), waiting = 0
+let data = null, open = null, opener = null, turn = 0, views = 0, writes = Promise.resolve(), waiting = 0
+
+let token = ''
+try { token = sessionStorage.token || '' } catch {}
+/* Take the access token out of the address bar. The tab keeps it, so that a reload works. */
+function takeToken() {
+  if (!location.hash.startsWith('#token=')) return false
+  token = location.hash.slice(7)
+  history.replaceState(null, '', location.pathname)
+  try { sessionStorage.token = token } catch {}
+  return true
+}
 
 // ---- building blocks: every string reaches the page as a text node ----
 
@@ -260,8 +273,9 @@ function grow(box, items, render, size, first = size) {
 }
 
 function item(note) {
-  return el('button', {type:'button', className:'item', data:{id:note.id}, onclick:() => view(note.id)},
-    el('span', {}, shorten(note.text)))
+  // Inside the dialog this opens a linked note, which replaces the one on screen.
+  const follow = event => { if (!$('detail').open || settled()) view(note.id, event.currentTarget) }
+  return el('button', {type:'button', className:'item', data:{id:note.id}, onclick:follow}, el('span', {}, shorten(note.text)))
 }
 
 const isAuto = note => note.tags?.includes('auto-capture')
@@ -283,12 +297,14 @@ function labels(note, project = true) {
 async function request(action, fields) {
   let response, result
   try {
-    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action, ...fields})})
+    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
+      body:JSON.stringify({action, repo:data?.repo, ...fields})})
     result = await response.json()
   } catch {
     throw {kind:'stopped'}
   }
+  // Another tab removed it, so the lists here are old.
+  if (['trashed', 'gone'].includes(result.kind)) load()
   if (!response.ok) throw result
   return result
 }
@@ -298,7 +314,9 @@ function explain(error) {
   if (!navigator.onLine && ['stopped', 'github', 'signin'].includes(error.kind))
     return ['You are offline.', 'Reconnect to the internet, then try again.']
   return {
-    stopped:['The dashboard is not running.', 'Start it again in a terminal, then try again. Keep this page open so your text stays here.'],
+    stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
+    token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
+    repo:['The dashboard now uses another repository.', 'Nothing was changed. Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
     signin:['You are not signed in to GitHub.', 'Run gh auth login in a terminal, then try again.'],
     github:['GitHub could not be reached, or it refused the request.', 'Check your connection first. If it works, run gh auth status and check that your account can use this repository.'],
@@ -306,6 +324,10 @@ function explain(error) {
   }[error.kind] || [error.error || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
+/* The change may be in GitHub although no answer says so. */
+const lost = error => !error.unsaved && ['stopped', 'github', 'unknown', 'unconfirmed'].includes(error.kind)
+// The text of an unconfirmed save says by itself that it may be stored.
+const failed = (prefix, error) => (error.kind === 'unconfirmed' ? '' : lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
 
 /* Writes run one after another, because each one is a commit on the same branch. */
 function write(action, fields) {
@@ -321,12 +343,14 @@ async function submit(form, job) {
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
   error.textContent = ''
   send.textContent = 'Saving…'
+  form.setAttribute('aria-busy', 'true')
   controls.forEach(c => c.disabled = true)
   let failure
   try { await job() } catch (problem) { failure = problem }
   controls.forEach(c => c.disabled = false)
   send.textContent = label
-  if (failure) error.textContent = 'Not saved. ' + sentence(failure)
+  form.removeAttribute('aria-busy')
+  if (failure) error.textContent = failed('Not saved.', failure)
   if (form.isConnected && document.activeElement === document.body || form.contains(focused)) focused.focus()
   return !failure
 }
@@ -339,24 +363,37 @@ function say(text, undo) {
   toast.firstElementChild.textContent = text
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
-  toast.append(button('Dismiss', () => say('')))
+  toast.append(button('Dismiss', dismiss))
+}
+
+function dismiss() {
+  say('')
+  refocus()
+}
+
+/* True when the message hides part of the focused control. */
+function covered() {
+  if (!$('toast').firstElementChild.textContent || $('toast').contains(document.activeElement)) return false
+  const a = document.activeElement.getBoundingClientRect(), b = $('toast').getBoundingClientRect()
+  return a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right
 }
 
 /* Undo from the revision the reader saw, so that a newer change is never reversed by accident. */
 async function undo({id, revision:expected}, pressed, revision = 0) {
-  if ($('detail').open && !settled()) return
+  if ($('detail').open && open?.note.id === id && !settled()) return
+  const unchanged = $('detail').open && open?.note.id === id && watchSheet()
   say('Undoing…')
   if (pressed) pressed.disabled = true
   try {
     const note = await write('undo', {id, revision, expected})
-    if ($('detail').open) note.deleted_at ? close() : await view(id)
+    if (unchanged && unchanged()) note.deleted_at ? close() : await view(id)
     say(note.deleted_at ? 'Moved back to the trash.' : 'Done. The earlier version is back.')
   } catch (error) {
     if (pressed) pressed.disabled = false
     // A refused undo stays refused, so show the newer version instead of offering a retry.
-    const refused = error.kind === 'invalid'
-    if (refused && $('detail').open) await view(id)
-    say('Not undone. ' + sentence(error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
+    const refused = ['invalid', 'trashed', 'gone'].includes(error.kind)
+    if ((refused || lost(error)) && unchanged && unchanged()) await view(id)
+    say(failed('Not undone.', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
   }
   await load()
   refocus()
@@ -366,7 +403,21 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
 function refocus() {
   const focused = document.activeElement
   if (focused !== document.body && focused !== $('detail') && !focused.disabled) return
-  ;($('detail').open ? $('detail-title') : [...document.querySelectorAll('h1')].find(n => n.offsetParent)).focus()
+  ;($('detail').open ? $('detail-title') : heading()).focus()
+}
+
+const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetParent)
+
+/* Redraw without losing the focus: find the same control again, or go to the heading. */
+function keep(redraw) {
+  const old = document.activeElement
+  const box = old.closest('#problem,#search-state,#home,#list,#board,#bin')
+  if (!box) return redraw()
+  const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
+  const same = old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
+    : id ? `[data-id="${id}"]` : 'button'
+  redraw()
+  if (!old.isConnected) (box.querySelector(same) || heading()).focus()
 }
 
 // ---- library, home strip, board and trash ----
@@ -382,13 +433,15 @@ async function load(message = '') {
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
     data = fresh
-    $('problem').replaceChildren()
-    render(query, mode, message)
+    keep(() => {
+      $('problem').replaceChildren()
+      render(query, mode, message)
+    })
   } catch (error) {
     if (mine !== turn) return
     const [title, help] = explain(error)
-    $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
-      data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load)))
+    keep(() => $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
+      data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load))))
     $('status').textContent = data ? 'Not updated.' : 'Your notes are not loaded yet.'
   } finally {
     if (mine === turn) $('list').ariaBusy = 'false'
@@ -438,7 +491,7 @@ function searchState(query, mode) {
   if (!limited) return box.replaceChildren()
   const failed = data.model === 'failed'
   box.replaceChildren(el('div', {className:'notice'}, failed
-    ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. '
+    ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '
     : 'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.',
     failed && el('div', {}, button('Try again', load))))
   if (!failed) watch(turn)
@@ -453,7 +506,7 @@ async function watch(mine) {
     if (state === 'ready') return load('Search by meaning is ready.')
     if (state === 'failed') {
       data.model = state
-      return searchState($('query').value.trim(), $('mode').value)
+      return keep(() => searchState($('query').value.trim(), $('mode').value))
     }
     await new Promise(done => setTimeout(done, 2000))
     if (mine !== turn) return
@@ -520,7 +573,8 @@ async function move(note, state, focus) {
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
     place(before)
-    say('Not moved. ' + sentence(error))
+    say(failed('Not moved.', error))
+    if (lost(error)) load()
   }
 }
 
@@ -529,48 +583,80 @@ function bin() {
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
-    button('Restore', event => undo(note, event.target))), 30)
+    el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore')), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
 }
 
 // ---- one memory ----
 
-async function view(id) {
-  const again = open?.note.id === id && $('detail').open
+async function view(id, from = document.activeElement) {
+  const again = open?.note.id === id && $('detail').open, mine = ++views
   if (!$('detail').open) {
+    // Following links inside the dialog keeps the first opener.
+    // Safari does not focus a clicked button, so the pressed one is passed in.
+    opener = {node:from, box:from.closest('#home,#list,#board')?.id, id:from.dataset.id}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
     $('detail').showModal()
   }
+  // A refresh keeps the added text, so only a replaced window stops it. Another note also must not cover new typing.
+  const here = $('sheet').firstElementChild, unchanged = watchSheet()
+  const stale = () => mine !== views || !$('detail').open || (again ? !here.isConnected : !unchanged())
   try {
     const fresh = await request('detail', {id})
-    if (!$('detail').open) return
+    // Only the latest request may draw, and only while the dialog is open.
+    if (stale()) return
+    // A running save draws the note itself. A new form with the same text would invite a second save.
+    if (again && saving()) return
+    const draft = again && $('sheet').querySelector('textarea[data-draft]')?.value
     open = fresh
     sheet()
+    if (draft) $('sheet').querySelector('textarea[data-draft]').value = draft
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
-    if (!$('detail').open) return
+    if (stale()) return
+    if (again && dirty()) return say(sentence(error))
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
-      el('div', {className:'row'}, button('Try again', () => view(id), 'primary'), button('Close', close)))
+      el('div', {className:'row'}, !['trashed', 'gone'].includes(error.kind) && button('Try again', () => view(id), 'primary'),
+        button('Close', close)))
+    $('detail-title').focus()
   }
 }
 
 // Browsers normalize line breaks in a field, so stored ones would look like typing.
 const same = f => f.value === f.defaultValue.replace(/\r\n?|\n/g, f.type === 'textarea' ? '\n' : '')
 const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => !same(f))
-const settled = () => !dirty() || confirm('Discard what you typed?')
+const saving = () => $('sheet').querySelector('form[aria-busy]')
+/* True when the note on screen may be left. A running save holds it, because it could still fail. */
+const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : !dirty() || confirm('Discard what you typed?')
+
+/* Call now, ask later: is the same note still on screen, with nothing typed since? */
+function watchSheet() {
+  const here = $('sheet').firstElementChild
+  const typed = () => JSON.stringify([...$('sheet').querySelectorAll('input:not([type=search]),textarea')].map(f => f.value))
+  const before = typed()
+  return () => $('detail').open && here.isConnected && typed() === before
+}
 
 function close(event) {
   // Only a person can have typed text to lose. Calls from code pass no event.
   if (event && !settled()) return
   $('detail').close()
-  const id = open?.note.id
   open = null
   say('')
-  const shown = [...document.querySelectorAll(`.item[data-id="${id}"]`)].find(n => n.offsetParent)
-  ;(shown || [...document.querySelectorAll('h1')].find(n => n.offsetParent)).focus()
+  const {node, box, id} = opener
+  const back = [node !== document.body && node, box && document.querySelector(`#${box} [data-id="${id}"]`)]
+    .find(n => n && n.isConnected && n.offsetParent)
+  ;(back || heading()).focus()
+}
+
+/* Earlier text scrolls, so the keyboard can reach it and a screen reader can name it. */
+function oldText(text, label) {
+  const box = el('p', {className:'old', tabIndex:0, aria:{label}}, text)
+  box.setAttribute('role', 'group')
+  return box
 }
 
 function sheet() {
@@ -597,30 +683,51 @@ function editor() {
   const status = el('select', {}, options(STATUSES, note.status))
   const task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
   const latest = el('div')
-  let expected = {revision:note.revision, text:note.text, project:note.project}
+  let expected = {revision:note.revision, text:note.text, project:note.project}, base = note
+  const values = n => [[text, n.text], [project, n.project], [tags, (n.tags || []).join(', ')], [due, n.due || ''],
+    [status, n.status], [task, n.task || '']]
+  const current = async () => (await request('detail', {id:note.id})).note
+  // True when the saved note already holds what was sent, so the save worked and only its answer was lost.
+  const holds = (saved, sent) => saved.text === sent.text.trim() && saved.project === sent.project.trim()
+    && (saved.tags || []).join() === [...new Set(sent.tags.map(t => t.replace(/^#+/, '')).filter(Boolean))].join()
+    && (saved.due || '') === sent.due && saved.status === sent.status && (saved.task || null) === sent.task
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     let conflict, result
     const saved = await submit(form, async () => {
+      const sent = {id:note.id, text:same(text) ? base.text : text.value,
+        project:same(project) ? base.project : project.value, tags:split(tags.value), due:due.value,
+        status:status.value, task:task.value || null, expected}
       try {
-        result = await write('edit', {id:note.id, text:same(text) ? note.text : text.value,
-          project:same(project) ? note.project : project.value, tags:split(tags.value), due:due.value,
-          status:status.value, task:task.value || null, expected})
-      } catch (error) { conflict = error.kind === 'conflict'; throw error }
+        result = await write('edit', sent)
+      } catch (error) {
+        conflict = error.kind === 'conflict'
+        const now = (conflict || lost(error)) && await current().catch(() => null)
+        if (now && !holds(now, sent)) error.unsaved = true
+        if (!now || error.unsaved) throw error
+        result = now
+      }
     })
     if (saved) {
-      await view(note.id)
+      if (form.isConnected && $('detail').open) await view(note.id)
       const changed = result.revision !== expected.revision
       say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && (() => undo(result)))
       return load()
     }
     if (!conflict) return
     try {
-      const now = (await request('detail', {id:note.id})).note
+      const now = await current()
       expected = {revision:now.revision, text:now.text, project:now.project}
+      // Fields the reader did not touch follow the newer version, so saving does not undo it.
+      values(base).forEach(([field, old], i) => {
+        if (field === text || field === project ? !same(field) : field.value !== old) return
+        if ('defaultValue' in field) field.defaultValue = values(now)[i][1]
+        field.value = values(now)[i][1]
+      })
+      base = now
       form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
-      latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to replace it with your version, or cancel to keep it.'),
-        el('p', {className:'old', tabIndex:0}, now.text), labels(now))
+      latest.replaceChildren(el('p', {}, 'The version saved now is below. Fields you did not change now show it. Save again to keep your changes, or cancel.'),
+        oldText(now.text, 'Version saved now'), labels(now))
     } catch (error) { form.querySelector('.error').textContent = 'Not saved. ' + sentence(error) }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text),
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
@@ -634,12 +741,32 @@ function editor() {
 }
 
 function addition(note) {
-  const text = el('textarea', {rows:2, required:true})
+  const text = el('textarea', {rows:2, required:true, data:{draft:''}})
+  let unsure = false
+  // The saved note, if an earlier attempt added this text although its answer was lost.
+  const landed = async () => {
+    const now = (await request('detail', {id:note.id})).note
+    return now.text !== note.text && now.text.endsWith('] ' + text.value.trim()) && now
+  }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     let result
-    if (!await submit(form, async () => { result = await write('append', {id:note.id, text:text.value}) })) return
-    await view(note.id)
+    const saved = await submit(form, async () => {
+      if (unsure && (result = await landed())) return
+      try {
+        result = await write('append', {id:note.id, text:text.value})
+      } catch (error) {
+        if (!lost(error)) throw error
+        // The next try looks again, in case the first one is still on its way.
+        unsure = true
+        result = await landed().catch(() => null)
+        if (result === false) error.unsaved = true
+        if (!result) throw error
+      }
+    })
+    if (!saved) return
+    text.value = ''
+    if (form.isConnected && $('detail').open) await view(note.id)
     say('Added.', upgraded() && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
@@ -648,14 +775,22 @@ function addition(note) {
 }
 
 function connections(note, links) {
-  const change = (action, fields, message) => async () => {
+  const change = (action, fields, message) => async pressed => {
     if (!settled()) return
+    pressed.disabled = true
+    const here = () => pressed.isConnected && $('detail').open
     try {
       await write(action, {id:note.id, ...fields})
-      await view(note.id)
+      if (here()) await view(note.id)
       say(message)
       load()
-    } catch (error) { say('Not changed. ' + sentence(error)) }
+    } catch (error) {
+      pressed.disabled = false
+      say(failed('Not changed.', error))
+      if (!lost(error)) return
+      if (here()) await view(note.id)
+      load()
+    }
   }
   const type = el('select', {}, Object.entries(LINKS).map(([k, [name]]) =>
     new Option(k === 'supersedes' ? 'Replaces (marks the other one outdated)' : name, k)))
@@ -669,7 +804,7 @@ function connections(note, links) {
       const others = rows.filter(r => r.id !== note.id)
       state.textContent = others.length ? '' : 'No other memory has these words.'
       grow(found, others, r => el('li', {}, el('p', {}, shorten(r.text, 160)),
-        button('Link to this', () => change('link', {target:r.id, type:type.value}, 'Linked.')())), 5)
+        button('Link to this', event => change('link', {target:r.id, type:type.value}, 'Linked.')(event.target))), 5)
     } catch (error) { state.textContent = sentence(error) }
   }}, el('div', {className:'fields'}, el('label', {}, 'This memory', type), el('label', {}, 'Find the other memory by its words', words)),
     el('button', {}, 'Find'), state, found)
@@ -677,7 +812,7 @@ function connections(note, links) {
     links.length ? el('ul', {}, links.map(l => {
       const name = LINKS[l.type]?.[l.direction === 'outgoing' ? 0 : 1] || l.type
       return el('li', {}, el('small', {}, name), item(l),
-        button('Remove link', change('unlink', {target:l.id, type:l.type}, 'Link removed.'), 'link'))
+        button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
     el('details', {}, el('summary', {}, 'Link to another memory'), form))
 }
@@ -687,7 +822,7 @@ function past(note, history) {
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, new Date(h.at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
-    el('p', {className:'old', tabIndex:0}, h.text),
+    oldText(h.text, `Text of version ${h.revision}`),
     // Without a button the batch focus in grow would have no target.
     h.trashed ? button('Copy text', async () => {
         try { await navigator.clipboard.writeText(h.text); say('Copied.') }
@@ -697,18 +832,28 @@ function past(note, history) {
   return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? list : el('small', {}, 'No changes yet.'))
 }
 
-async function remove() {
-  const {note} = open, v2 = upgraded()
+async function remove(event) {
+  const {note} = open, v2 = upgraded(), pressed = event.target
   if (!settled()) return
   if (!v2 && !confirm('Delete this memory? This repository has no trash yet, so it cannot be restored here. Git history keeps the old version.')) return
+  // A second click would report that the note is gone and take the Undo away.
+  pressed.disabled = true
+  const unchanged = watchSheet()
   say('Deleting…')
   try {
     const gone = await write(v2 ? 'forget' : 'delete', {id:note.id})
-    close()
+    const here = unchanged()
+    if (here) close()
     say(v2 ? 'Moved to trash. Git history also keeps it.' : 'Deleted. Git history keeps the old version.', v2 && (() => undo(gone)))
-    $('toast').querySelector('button').focus()
+    if (here) $('toast').querySelector('button').focus()
     load()
-  } catch (error) { say('Not deleted. ' + sentence(error)) }
+  } catch (error) {
+    pressed.disabled = false
+    say(failed('Not deleted.', error))
+    if (!lost(error)) return
+    if (unchanged()) await view(note.id)
+    load()
+  }
 }
 
 // ---- wiring ----
@@ -728,31 +873,52 @@ $('capture').onsubmit = async event => {
     result = await write('save', {text:$('text').value, project:$('project').value.trim() || 'default',
       tags:split($('tags').value), due:$('due').value, task:$('task').checked})
   })
-  if (!saved) return
+  // The answer may be lost after the note was stored, so the list shows what is there.
+  if (!saved) return load()
+  // The project stays in its field for the next note, so it no longer counts as unsaved typing.
+  $('project').defaultValue = $('project').value
   for (const id of ['text', 'tags', 'due']) $(id).value = ''
   $('task').checked = false
   clear()
   say(result.created ? 'Saved.' : 'You already saved this text in this project.')
   load()
 }
+/* Keys that finish or cancel an input method, as in Korean typing, are not commands. */
+const composing = event => event.isComposing || event.keyCode === 229
 $('text').onkeydown = event => {
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
+  if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
 $('filters').onsubmit = event => { event.preventDefault(); load() }
 $('in-project').onchange = $('in-tag').onchange = $('mode').onchange = load
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.
-  if (event.key === 'Escape') { event.preventDefault(); close(event) }
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  if (!composing(event)) covered() ? dismiss() : close(event)
 }
+addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !composing(event) && !$('detail').open && $('toast').firstElementChild.textContent) dismiss()
+})
 $('detail').oncancel = event => { event.preventDefault(); close(event) }
 $('theme').value = document.documentElement.dataset.theme || 'system'
 $('theme').onchange = () => {
   document.documentElement.dataset.theme = $('theme').value
   try { localStorage.theme = $('theme').value } catch {}
 }
-addEventListener('hashchange', () => { route(); scrollTo(0, 0) })
+addEventListener('hashchange', event => {
+  // The new link opened in this tab changes only the fragment, so typed text stays.
+  const linked = takeToken(), leaving = !linked && $('detail').open
+  // Back must not leave the dialog over another view.
+  if (leaving && !settled()) return history.pushState(null, '', new URL(event.oldURL).hash || location.pathname)
+  route()
+  scrollTo(0, 0)
+  if (leaving) close()
+  if (linked) load()
+})
 addEventListener('online', load)
-addEventListener('beforeunload', event => { if ($('text').value || dirty()) event.preventDefault() })
+addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
+  if (typed || $('task').checked || dirty()) event.preventDefault() })
+takeToken()
 route()
 load()
 </script>
