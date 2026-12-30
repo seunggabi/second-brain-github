@@ -8,6 +8,7 @@ import re
 import sys
 
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import CallToolResult
 
 import brain
 import obsidian
@@ -115,13 +116,12 @@ def list_page(limit, cursor, project, tag, in_trash):
     def position(row):
         return [row["created_at"], row["id"]]
 
-    rows = sorted((r for r in store.load().entries.values() if bool(r.get("deleted_at")) == in_trash
-                   and brain.in_project(r, project) and (not tag or tag in r["tags"])
-                   and (not after or position(r) < after)), key=position, reverse=True)
+    rows = sorted((r for r in brain.listed(store.load(), project, tag, in_trash)
+                   if not after or position(r) < after), key=position, reverse=True)
     following = None
     if len(rows) > limit:
         following = base64.urlsafe_b64encode(json.dumps(position(rows[limit - 1])).encode()).decode()
-    return dict(results=[brain.view(r) for r in rows[:limit]], next_cursor=following)
+    return dict(results=rows[:limit], next_cursor=following)
 
 
 def report_progress(done, total):
@@ -137,6 +137,8 @@ def call(name, arguments):
         if isinstance(cause, store.Conflict) or cause and not isinstance(cause, (ValueError, RuntimeError, OSError)):
             raise cause from None
         raise ValueError(str(cause or error)) from None
+    if isinstance(result, CallToolResult):
+        return result.structuredContent
     # FastMCP returns a pair for tools with an output schema, and otherwise only the JSON text.
     if isinstance(result, tuple):
         return result[1].get("result", result[1])
