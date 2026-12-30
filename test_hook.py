@@ -573,7 +573,7 @@ class ProcessTest(HookTest):
             process = self.spawn("cursor", "start", self.payload("cursor"), BRAIN_GH_USER=user)
             self.assertEqual((process.communicate(timeout=15), process.returncode), ((b"", b""), 0))
         self.assertIn("GitHub CLI was not found", self.log())
-        self.assertIn("FileNotFoundError", self.log())
+        self.assertNotIn("FileNotFoundError", self.log())
 
 
 if __name__ == "__main__":
