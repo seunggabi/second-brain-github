@@ -1,7 +1,9 @@
 """The MCP contract over real stdio: tool names, schemas and results.
 
-test_contract_c82e33c.json is the last release before the rewrite and never changes.
-test_contract_current.json pins today's tools. Additions pass. To pin them as well, run:
+test_contract_c82e33c.json is the last release before the rewrite and never changes. It is the
+list_tools output of that brain.py, which test_fixture_matches_c82e33c checks against Git.
+test_contract_current.json pins today's tools. Additions pass. To pin them as well, run the command below. It refuses a
+breaking change: if one is intended, edit test_contract_current.json by hand.
 
     UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract
 """
@@ -149,6 +151,7 @@ def breaks(pinned, current):
             return len(old) == len(new) and all(map(same, old, new))
         return old == new
 
+    # shortcut: $ref targets in $defs are not compared, compare them once a schema uses $ref.
     problems = []
     for tool, old in pinned.items():
         if tool not in current:
@@ -211,7 +214,8 @@ class SchemaTest(Contract):
             current = await server.contract()
         pinned = json.loads(CURRENT.read_text()) if CURRENT.exists() else {}
         problems = breaks(pinned, current)
-        self.assertEqual(problems, [], "\nBreaking change to the MCP contract:\n" + "\n".join(problems))
+        self.assertEqual(problems, [], "\nBreaking change to the MCP contract (if intended, edit " + CURRENT.name + "):\n"
+                         + "\n".join(problems))
         if os.environ.get("UPDATE_CONTRACT"):
             CURRENT.write_text(json.dumps(current, indent=1, sort_keys=True) + "\n")
         elif additions(pinned, current):
