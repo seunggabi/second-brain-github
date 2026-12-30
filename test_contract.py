@@ -1,0 +1,405 @@
+"""The MCP contract over real stdio: tool names, schemas and results.
+
+test_contract_c82e33c.json is the last release before the rewrite and never changes. It is the
+list_tools output of that brain.py, which test_fixture_matches_c82e33c checks against Git.
+test_contract_current.json pins today's tools. Additions pass. To pin them as well, run the command below. It refuses a
+breaking change: if one is intended, edit test_contract_current.json by hand.
+
+    UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+ROOT = Path(__file__).resolve().parent
+LEGACY = ROOT / "test_contract_c82e33c.json"
+CURRENT = ROOT / "test_contract_current.json"
+ORIGINAL = ("save_memory", "search_memories", "update_memory", "delete_memory")
+
+# Stands in for `gh api`, so that the unmodified server runs in its own process. It serves the GraphQL calls of
+# today's store and the contents API that c82e33c used. Any other call fails.
+FAKE_GH = r'''
+import base64, hashlib, json, os, sys
+
+def sha(text):
+    return hashlib.sha1(b"blob %d\0" % len(text.encode()) + text.encode()).hexdigest()
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+with open(os.environ["FAKE_GH_STATE"]) as handle:
+    state = json.load(handle)
+files, head, path = state["files"], "head%d" % state["commits"], sys.argv[4]
+payload = json.load(sys.stdin) if "--input" in sys.argv else None
+note = "repos/user/notes/contents/memories.json"
+if path == "graphql" and payload["query"].startswith("mutation"):
+    data = payload["variables"]["input"]
+    if data["expectedHeadOid"] != head:
+        sys.exit("stale head")
+    for item in data["fileChanges"]["deletions"]:
+        del files[item["path"]]
+    for item in data["fileChanges"]["additions"]:
+        files[item["path"]] = base64.b64decode(item["contents"]).decode()
+    state["commits"] += 1
+    out = {"data": {"createCommitOnBranch": {"commit": {"oid": "head%d" % state["commits"]}}}}
+elif path == "graphql" and "visibility" in payload["query"]:
+    out = {"data": {"repository": {"visibility": "PRIVATE", "defaultBranchRef": {
+        "name": "main", "target": {"oid": head}}}}}
+elif path == "graphql":
+    blobs = {sha(t): t for t in files.values()}
+    wanted = [p.split('"')[0] for p in payload["query"].split('oid:"')[1:]]
+    out = {"data": {"repository": {"b%d" % i: {"text": blobs[s], "isTruncated": False} for i, s in enumerate(wanted)}}}
+elif path.startswith("repos/user/notes/git/trees/"):
+    out = {"truncated": False, "tree": [{"path": p, "sha": sha(t), "type": "blob"} for p, t in files.items()]}
+elif path == "repos/user/notes":
+    out = {"visibility": "private", "default_branch": "main"}
+elif path == "repos/user/notes/contents?ref=main":
+    out = [{"name": p} for p in files]
+elif path == note + "?ref=main":
+    out = {"encoding": "base64", "content": b64(files["memories.json"]), "sha": sha(files["memories.json"])}
+elif path == note and payload:
+    if "memories.json" in files and payload.get("sha") != sha(files["memories.json"]):
+        sys.exit("stale file")
+    files["memories.json"] = base64.b64decode(payload["content"]).decode()
+    state["commits"] += 1
+    out = {}
+else:
+    sys.exit("unexpected call")
+with open(os.environ["FAKE_GH_STATE"], "w") as handle:
+    json.dump(state, handle)
+print(json.dumps(out))
+'''
+
+
+@asynccontextmanager
+async def serve(script=ROOT / "brain.py", files=None):
+    """Start a server on a fake repository, with an empty home folder and no embedding model."""
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        state, gh = folder / "state.json", folder / "gh"
+        state.write_text(json.dumps(dict(commits=0, files={"README.md": "x", **(files or {})})))
+        (folder / "fake_gh.py").write_text(FAKE_GH)
+        gh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{folder / "fake_gh.py"}" "$@"\n')
+        gh.chmod(0o755)
+        env = dict(PATH=f"{folder}{os.pathsep}{os.environ['PATH']}", HOME=str(folder), HF_HUB_OFFLINE="1",
+                   BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=str(folder / "cache"), FAKE_GH_STATE=str(state))
+        params = StdioServerParameters(command=sys.executable, args=[str(script)], env=env, cwd=folder)
+        failure = None
+        with open(folder / "stderr", "w") as log:
+            async with stdio_client(params, errlog=log) as streams:
+                async with ClientSession(*streams) as client:
+                    await client.initialize()
+                    try:
+                        yield Server(client, state)
+                    except Exception as error:
+                        failure = error
+        # Raised out here, a failed assertion is not buried in the exception groups of the client.
+        if failure:
+            raise failure
+
+
+class Server:
+    def __init__(self, client, state):
+        self.client, self.state, self.names = client, state, {}
+
+    def files(self):
+        return json.loads(self.state.read_text())["files"]
+
+    async def contract(self):
+        def strip(node):
+            if isinstance(node, dict):
+                return {k: strip(v) for k, v in node.items() if not (k in ("title", "description")
+                                                                     and isinstance(v, str))}
+            return [strip(v) for v in node] if isinstance(node, list) else node
+
+        return {t.name: dict(input=strip(t.inputSchema), output=strip(t.outputSchema))
+                for t in (await self.client.list_tools()).tools}
+
+    async def call(self, name, /, **arguments):
+        """Return the result as a client sees it, or the error message as a string starting with Error."""
+        reply = await self.client.call_tool(name, arguments)
+        if reply.isError:
+            return reply.content[0].text
+        texts = [json.loads(c.text) for c in reply.content]
+        value = reply.structuredContent
+        if value is None:
+            value, = texts
+        else:
+            value = value["result"] if set(value) == {"result"} else value
+            assert texts == (value if isinstance(value, list) else [value]), f"{name}: text and structure differ"
+        return value
+
+
+def breaks(pinned, current):
+    """List what a client written against pinned can no longer do. Additions are not listed."""
+    def same(old, new):
+        if isinstance(old, dict) and isinstance(new, dict):
+            return old.keys() == new.keys() and all(
+                set(old[k]) <= set(new[k]) if k == "enum" else same(old[k], new[k]) for k in old)
+        if isinstance(old, list) and isinstance(new, list):
+            return len(old) == len(new) and all(map(same, old, new))
+        return old == new
+
+    # shortcut: $ref targets in $defs are not compared, compare them once a schema uses $ref.
+    problems = []
+    for tool, old in pinned.items():
+        if tool not in current:
+            problems.append(f"{tool}: the tool was removed or renamed")
+            continue
+        new = current[tool]
+        before, after = old["input"]["properties"], new["input"]["properties"]
+        for name, schema in before.items():
+            if name not in after:
+                problems.append(f"{tool}.{name}: the argument was removed or renamed")
+            elif not same(schema, after[name]):
+                problems.append(f"{tool}.{name}: the argument changed from {schema} to {after[name]}")
+        for name in set(new["input"].get("required", [])) - set(old["input"].get("required", [])):
+            problems.append(f"{tool}.{name}: the argument is now required")
+        if old["output"] and not same(old["output"], new["output"]):
+            problems.append(f"{tool}: the result schema changed from {old['output']} to {new['output']}")
+    return problems
+
+
+def additions(pinned, current):
+    found = [name for name in current if name not in pinned]
+    found += [f"{tool}.{name}" for tool in pinned if tool in current
+              for name in current[tool]["input"]["properties"] if name not in pinned[tool]["input"]["properties"]]
+    return sorted(found)
+
+
+class Contract(unittest.IsolatedAsyncioTestCase):
+    def fits(self, expected, actual, at="result"):
+        """Every pinned key and value must be there. Extra keys in an object are allowed."""
+        if isinstance(expected, dict):
+            self.assertIsInstance(actual, dict, at)
+            for key, value in expected.items():
+                self.assertIn(key, actual, f"{at}.{key} is missing from the result")
+                self.fits(value, actual[key], f"{at}.{key}")
+        elif isinstance(expected, list):
+            self.assertIsInstance(actual, list, at)
+            self.assertEqual(len(actual), len(expected), f"{at} has a different number of items: {actual}")
+            for index, pair in enumerate(zip(expected, actual)):
+                self.fits(*pair, f"{at}[{index}]")
+        else:
+            self.assertEqual((type(actual), actual), (type(expected), expected), at)
+
+    async def expect(self, server, expected, name, /, **arguments):
+        """Call a tool and compare, with ids, times and dates replaced by stable placeholders."""
+        result = await server.call(name, **arguments)
+        text = json.dumps(result, ensure_ascii=False)
+        text = re.sub(r"\b[0-9a-f]{32}\b", lambda m: server.names.setdefault(m[0], f"id{len(server.names) + 1}"), text)
+        text = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00", "<time>", text)
+        text = re.sub(r"\[\d{4}-\d\d-\d\d\]", "[<day>]", text)
+        if isinstance(expected, str):
+            self.assertIn(expected, text, name)
+        else:
+            self.fits(expected, json.loads(text), name)
+        return result
+
+
+class SchemaTest(Contract):
+    async def test_current_tools(self):
+        async with serve() as server:
+            current = await server.contract()
+        pinned = json.loads(CURRENT.read_text()) if CURRENT.exists() else {}
+        problems = breaks(pinned, current)
+        self.assertEqual(problems, [], "\nBreaking change to the MCP contract (if intended, edit " + CURRENT.name + "):\n"
+                         + "\n".join(problems))
+        if os.environ.get("UPDATE_CONTRACT"):
+            CURRENT.write_text(json.dumps(current, indent=1, sort_keys=True) + "\n")
+        elif additions(pinned, current):
+            print(f"\nNot pinned yet: {', '.join(additions(pinned, current))}. "
+                  "Run with UPDATE_CONTRACT=1 and commit test_contract_current.json.", file=sys.stderr)
+        self.assertTrue(pinned or os.environ.get("UPDATE_CONTRACT"), "test_contract_current.json is missing")
+
+    async def test_original_tools_keep_their_schemas(self):
+        async with serve() as server:
+            current = await server.contract()
+        problems = breaks(json.loads(LEGACY.read_text()), current)
+        self.assertEqual(problems, [], "\nIncompatible with c82e33c:\n" + "\n".join(problems))
+
+    def test_what_counts_as_breaking(self):
+        pinned = json.loads(CURRENT.read_text())
+
+        def changed(edit):
+            copy = json.loads(json.dumps(pinned))
+            edit(copy)
+            return breaks(pinned, copy)
+
+        args = lambda c, tool: c[tool]["input"]["properties"]
+        for message, edit in (
+                ("get: the tool was removed", lambda c: c.pop("get")),
+                ("get.revision: the argument was removed", lambda c: args(c, "get").pop("revision")),
+                ("get.revision: the argument changed", lambda c: args(c, "get")["revision"].update(type="string")),
+                ("recall.topK: the argument changed", lambda c: args(c, "recall")["topK"].update(default=3)),
+                ("set_status.status: the argument changed",
+                 lambda c: args(c, "set_status")["status"]["enum"].remove("draft")),
+                ("get.revision: the argument is now required",
+                 lambda c: c["get"]["input"]["required"].append("revision")),
+                ("delete_memory: the result schema changed", lambda c: c["delete_memory"].update(output=None))):
+            self.assertIn(message, "\n".join(changed(edit)))
+        for edit in (lambda c: c.update(new_tool=c["get"]),
+                     lambda c: args(c, "get").update(verbose=dict(type="boolean", default=False)),
+                     lambda c: args(c, "set_status")["status"]["enum"].append("archived")):
+            self.assertEqual(changed(edit), [])
+
+
+def row(key, text, project, **extra):
+    return dict(id=key, text=text, project=project, created_at="<time>", **extra)
+
+
+class OriginalToolsTest(Contract):
+    """Calls that worked against c82e33c, with the results it returned."""
+
+    async def old_calls(self, server):
+        ok = self.expect
+        a = (await ok(server, dict(id="id1", created=True), "save_memory",
+                      text="  Buy oat milk  ", project="home"))["id"]
+        await ok(server, dict(id="id1", created=False), "save_memory", text="Buy oat milk", project="home")
+        b = (await ok(server, dict(id="id2", created=True), "save_memory", text="Car service notes"))["id"]
+        milk, car = row("id1", "Buy oat milk", "home"), row("id2", "Car service notes", "default")
+        await ok(server, [car, milk], "search_memories")
+        await ok(server, [milk], "search_memories", query="OAT", project="home", limit=1, mode="keyword")
+        await ok(server, [], "search_memories", query="milk car")
+        edit = dict(memory_id=a, text="Buy soy milk", project="home", expected_text="Buy oat milk",
+                    expected_project="home")
+        await ok(server, True, "update_memory", **edit)
+        await ok(server, "This memory changed elsewhere.", "update_memory", **dict(edit, text="Buy rice milk"))
+        await ok(server, "This memory already exists.", "update_memory",
+                 **dict(edit, text="Car service notes", project="default"))
+        await ok(server, "Memory not found.", "update_memory", **dict(edit, memory_id="0" * 32, text="Other"))
+        await ok(server, True, "delete_memory", memory_id=b)
+        await ok(server, False, "delete_memory", memory_id=b)
+        await ok(server, "Enter both text and project.", "save_memory", text="  ")
+        await ok(server, "Limit must be between 1 and 100.", "search_memories", limit=0)
+        await ok(server, [row("id1", "Buy soy milk", "home", updated_at="<time>")], "search_memories")
+
+    async def test_new_repository(self):
+        async with serve() as server:
+            await self.old_calls(server)
+
+    async def test_repository_in_the_original_format(self):
+        async with serve(files={"memories.json": "[]\n"}) as server:
+            await self.old_calls(server)
+            stored = json.loads(server.files()["memories.json"])
+            self.assertEqual([set(r) for r in stored], [{"id", "project", "text", "created_at", "updated_at"}])
+
+    async def test_note_written_by_the_old_server(self):
+        note = dict(id="f" * 32, project="home", text="Old note", created_at="2026-12-30T00:00:00+00:00")
+        async with serve(files={"memories.json": json.dumps([note])}) as server:
+            await self.expect(server, [row("id1", "Old note", "home")], "search_memories", query="old")
+            await self.expect(server, True, "update_memory", memory_id=note["id"], text="Kept note",
+                              project="home", expected_text="Old note", expected_project="home")
+
+    async def test_fixture_matches_c82e33c(self):
+        source = subprocess.run(["git", "show", "c82e33c:brain.py"], cwd=ROOT, capture_output=True)
+        if source.returncode:
+            self.skipTest("commit c82e33c is not in this clone")
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "brain.py"
+            script.write_bytes(source.stdout)
+            async with serve(script) as server:
+                self.assertEqual(await server.contract(), json.loads(LEGACY.read_text()))
+                await self.old_calls(server)
+
+
+class CurrentResultsTest(Contract):
+    async def test_memory_lifecycle(self):
+        async with serve() as server:
+            ok = self.expect
+            a = (await ok(server, dict(id="id1", created=True), "remember", content="Renew passport",
+                          project="home", tags=["#travel"], source="chat", when="2000-01-01", task=True,
+                          valid_from="2000", valid_until="2999-06"))["id"]
+            full = dict(id="id1", revision=1, project="home", text="Renew passport", tags=["travel"],
+                        status="active", source="chat", due="2000-01-01", task="todo", valid_from="2000-01-01",
+                        valid_until="2999-06-01", created_at="<time>")
+            await ok(server, full, "get", id=a)
+            await ok(server, dict(full, revision=2, text="Renew passport\n\n[<day>] photo taken"), "append",
+                     id=a, addition="photo taken")
+            await ok(server, dict(revision=3, text="Renew the passport", project="home"), "update", id=a,
+                     content="Renew the passport", expected_revision=2)
+            await ok(server, "This memory changed elsewhere.", "update", id=a, content="x", expected_revision=2)
+            await ok(server, "Nothing to change.", "update", id=a)
+            await ok(server, dict(text="Renew passport", revision=1, id="id1"), "get", id=a, revision=1)
+            await ok(server, [dict(action="update", at="<time>", revision=2),
+                              dict(action="append", at="<time>", revision=1, text="Renew passport")],
+                     "history", id=a)
+            await ok(server, dict(status="draft", revision=4), "set_status", id=a, status="draft")
+            await ok(server, dict(status="active", revision=5), "undo", id=a, expected_revision=4)
+
+            b = (await ok(server, dict(id="id2", created=True), "remember", content="Passport office hours",
+                          project="home"))["id"]
+            await ok(server, dict(created=True), "link", source_id=a, target_id=b, type="follows")
+            await ok(server, dict(created=False), "link", source_id=a, target_id=b, type="follows")
+            await ok(server, [dict(id="id2", type="follows", direction="outgoing", status="active",
+                                   text="Passport office hours")], "connections", id=a)
+            found = await ok(server, dict(mode="keyword", results=[dict(id="id1"), dict(id="id2", linked=True)]),
+                             "recall", query="renew", hops=1)
+            self.assertIn(found["semantic_model"], ("missing", "downloading", "failed"))
+            await ok(server, dict(results=[]), "recall", query="renew", tag="other", as_of="2001", topK=1)
+            await ok(server, dict(removed=1), "unlink", source_id=a, target_id=b)
+            # Without the model, semantic search silently matches words only and returns no similarity.
+            await ok(server, [], "search_memories", query="travel document", mode="semantic")
+
+            await ok(server, [dict(project="home", memories=2)], "list_projects")
+            await ok(server, dict(status="active", id="id2"), "forget", id=b)
+            await ok(server, "Memory not found.", "get", id=b)
+            await ok(server, [dict(id="id2", deleted_at="<time>")], "list_recent", in_trash=True)
+            await ok(server, dict(id="id2"), "undo", id=b)
+            await ok(server, [dict(id="id2"), dict(id="id1")], "list_recent", n=2, project="home")
+
+    async def test_tasks(self):
+        async with serve() as server:
+            ok = self.expect
+            a = (await server.call("remember", content="Pay the fee", when="2000-01-01"))["id"]
+            await server.call("remember", content="Plan the trip", task=True)
+            await ok(server, dict(overdue=[dict(text="Pay the fee")], upcoming=[],
+                                  open_tasks=[dict(text="Plan the trip", task="todo")]), "brief")
+            await ok(server, dict(overdue=[], upcoming=[], open_tasks=[]), "brief", project="other")
+            await ok(server, dict(task="blocked"), "move_task", id=a, state="blocked")
+            await ok(server, "Snooze needs a future date.", "resolve", id=a, action="snooze", until="2000-01-01")
+            await ok(server, dict(snoozed_until="2999-01-01"), "resolve", id=a, action="snooze", until="2999")
+            await ok(server, dict(task="done"), "resolve", id=a, action="done")
+            await ok(server, dict(task="todo"), "resolve", id=a, action="reopen")
+            for action, gone in (("clear_date", "due"), ("not_a_task", "task")):
+                self.assertNotIn(gone, await ok(server, dict(id="id1"), "resolve", id=a, action=action))
+
+    async def test_prompt_capsule(self):
+        async with serve() as server:
+            async def note(text, *tags, status="canonical", target="capsule:core"):
+                key = (await server.call("remember", content=text, tags=[target, *tags]))["id"]
+                await server.call("set_status", id=key, status=status)
+
+            # Saved out of order: the capsule has a fixed slot order.
+            await note("Likes short answers", "capsule-slot:preferences")
+            await note("Is a developer", "capsule-slot:identity")
+            await note("No meetings", "capsule-slot:constraints")
+            await note("No calls", "capsule-slot:constraints")
+            await note("Two slots", "capsule-slot:principles", "capsule-slot:identity")
+            await note("Draft principle", "capsule-slot:principles", status="draft")
+            await note("No slot", "capsule-slot", "slot:principles")
+            text = "## identity\nIs a developer\n\n## preferences\nLikes short answers"
+            await self.expect(server, dict(text=text, omitted=["constraints", "principles"], complete=False,
+                                           sha256=hashlib.sha256(text.encode()).hexdigest()),
+                              "get_prompt_capsule", kind="core")
+
+            await note("Shipping", "capsule-slot:current-state", target="capsule:project:site")
+            await self.expect(server, dict(text="## current-state\nShipping",
+                                           omitted=["decisions", "open-questions"], complete=False),
+                              "get_prompt_capsule", kind="project", project="site")
+            await self.expect(server, "Enter a project.", "get_prompt_capsule", kind="project")
+
+
+if __name__ == "__main__":
+    unittest.main()

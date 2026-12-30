@@ -1,0 +1,127 @@
+{
+ "delete_memory": {
+  "input": {
+   "properties": {
+    "memory_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "memory_id"
+   ],
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
+ "save_memory": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "default",
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "search_memories": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 10,
+     "type": "integer"
+    },
+    "mode": {
+     "default": "keyword",
+     "enum": [
+      "keyword",
+      "semantic",
+      "hybrid"
+     ],
+     "type": "string"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "query": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
+ "update_memory": {
+  "input": {
+   "properties": {
+    "expected_project": {
+     "type": "string"
+    },
+    "expected_text": {
+     "type": "string"
+    },
+    "memory_id": {
+     "type": "string"
+    },
+    "project": {
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "memory_id",
+    "text",
+    "project",
+    "expected_text",
+    "expected_project"
+   ],
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ }
+}
