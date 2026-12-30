@@ -135,9 +135,13 @@ def write_cache(repo, head, blobs):
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, temporary = tempfile.mkstemp(dir=path.parent)
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
-        os.replace(temporary, path)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as file:
+                json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
+            os.replace(temporary, path)
+        finally:
+            # It holds note text, and a session hook can be stopped at any point here.
+            Path(temporary).unlink(missing_ok=True)
     except OSError as error:
         print(f"The local cache could not be written: {error.strerror}", file=sys.stderr)
 

@@ -43,7 +43,7 @@ print(json.dumps(out))
 
 
 def claude(text, **extra):
-    return {**dict(type="user", message=dict(role="user", content=text), cwd="/"), **extra}
+    return {**dict(type="user", message=dict(role="user", content=text), cwd="PROJECT"), **extra}
 
 
 def turn(folder, kind="turn_context"):
@@ -86,6 +86,7 @@ class HookTest(RepositoryTest):
         path = folder / name
         if client == "codex" and not any("turn_context" in str(r) or "session_meta" in str(r) for r in rows):
             rows = (turn(self.project, "session_meta"), *rows)
+        rows = [{**r, "cwd": str(self.project)} if isinstance(r, dict) and r.get("cwd") == "PROJECT" else r for r in rows]
         path.write_text("\n".join(r if isinstance(r, str) else json.dumps(r) for r in rows), "utf-8")
         return str(path)
 
@@ -204,10 +205,23 @@ class RecallTest(HookTest):
         self.config('{"exclude": ["other", "~/work/ac"]}')
         self.assertIn("A note", self.context())
         for broken in ("{", "[]", '{"exclude": "acme"}', '{"exclude": [1]}', '{"projects": []}',
-                       '{"projects": {"acme": "x"}}', '{"projects": {"/acme": ""}}'):
+                       '{"projects": {"acme": "x"}}', '{"projects": {"/acme": ""}}',
+                       '{"exclude": ["acme/"]}', '{"exclude": ["./acme"]}', '{"exclude": ["work/acme"]}',
+                       '{"exclude": ["acme\\\\"]}', '{"exclude": ["."]}', '{"exclude": ["ac*"]}',
+                       '{"exclude": ["~nobody-has-this-name/x"]}', '{"excludes": ["acme"]}', '{"Exclude": ["acme"]}',
+                       '{"exclude": ["acme"], "exclude": []}', '{"exclude": [], "comment": "x"}'):
             self.config(broken)
+            before = len(self.log().splitlines())
             self.assertEqual(self.context(), "", broken)
-        self.assertIn("hooks.json must look like", self.log())
+            path = self.transcript("claude", claude(ONE), claude(TWO))
+            self.assertEqual(self.finish("claude", transcript_path=path), [], broken)
+            lines = self.log().splitlines()[before:]
+            self.assertEqual(len(lines), 2, broken)
+            self.assertTrue(all("hooks.json is not valid" in line and "Traceback" not in line for line in lines), lines)
+        self.assertNotIn("A note", self.log())
+        self.assertNotIn(ONE, self.log())
+        self.config(json.dumps(dict(exclude=[f" {self.project}/ "])))
+        self.assertEqual(self.context(), "")
 
     def test_excluded_name_covers_nested_repositories(self):
         inner = self.repository("work/acme/vendor/inner")
@@ -256,7 +270,7 @@ class RecallTest(HookTest):
         brain.remember("A note", "acme")
         self.assertIn("A note", self.context())
         other = self.repository("clients/acme")
-        path = self.transcript("claude", claude(ONE), claude(TWO))
+        path = self.transcript("claude", claude(ONE, cwd=other), claude(TWO, cwd=other))
         self.assertEqual(self.context(cwd=other), "")
         self.assertEqual(self.finish("claude", cwd=other, transcript_path=path), [])
         self.assertIn('The project name "acme" belongs to another folder', self.log())
@@ -422,6 +436,57 @@ class CaptureTest(HookTest):
         self.assertEqual(self.finish("claude", transcript_path=path, cwd=str(other)), [])
         self.assertEqual(self.log(), "")
 
+    def test_only_the_last_project_is_saved(self):
+        alpha, beta = self.repository("work/alpha"), self.repository("work/beta")
+        long = "This was typed in alpha and has to stay out of every other project. " * 2
+        rows = dict(
+            claude=[claude(ONE, cwd=beta), claude(long, cwd=alpha), claude("UNKNOWN " + long, cwd=None),
+                    claude("RELATIVE " + long, cwd="beta"), claude(TWO, cwd=beta + "/src")],
+            codex=[turn(beta, "session_meta"), codex(ONE), turn(beta), turn(alpha), codex(long), turn(beta), codex(TWO)])
+        for client in rows:
+            row = self.finish(client, cwd=beta, transcript_path=self.transcript(client, *rows[client]))[0]
+            self.assertEqual(row["project"], "beta")
+            self.assertTrue(row["text"].endswith(f":\n- {ONE}\n- {TWO}"), (client, row["text"]))
+            path = self.transcript(client, *rows[client][1 if client == "claude" else 3:-1], name="moved.jsonl")
+            before = len(store.load().entries)
+            self.finish(client, session_id="moved", cwd=beta, transcript_path=path)
+            self.assertEqual(len(store.load().entries), before, client)
+        self.assertEqual(self.log(), "")
+
+    def test_cursor_workspace_of_several_projects(self):
+        path = self.transcript("cursor", cursor(ONE), cursor(TWO))
+        acme, beta = str(self.project), self.repository("work/beta")
+        self.assertEqual(self.finish("cursor", workspace_roots=[acme, beta], transcript_path=path), [])
+        # The conversation continued after the workspace changed.
+        for roots in ([beta], [acme], [acme]):
+            self.call("cursor", "stop", self.payload("cursor", workspace_roots=roots, transcript_path=path))
+        self.assertEqual(self.finish("cursor", transcript_path=path), [])
+        source = self.project / "src"
+        source.mkdir()
+        roots = [str(source), acme]
+        rows = self.finish("cursor", conversation_id="s2", workspace_roots=roots, transcript_path=path)
+        self.assertEqual([r["project"] for r in rows], ["acme"])
+        self.assertEqual(self.log(), "")
+
+    def test_killed_worker(self):
+        path = self.transcript("claude", claude(ONE), claude(TWO))
+        with patch.object(hook.subprocess, "Popen"):
+            self.call("claude", "end", self.payload("claude", transcript_path=path))
+        claim = next((self.home / ".second-brain-github" / "hooks").glob("*.saved"))
+        self.assertEqual(self.finish("claude", transcript_path=path), [])
+        os.utime(claim, (1, 1))
+        self.assertEqual(len(self.finish("claude", transcript_path=path)), 1)
+        # Killed after the write reached GitHub: the note is found again and not repeated.
+        claim.write_text("")
+        os.utime(claim, (1, 1))
+        self.transcript("claude", claude(ONE), claude(TWO), claude(THREE))
+        self.assertEqual(len(self.finish("claude", transcript_path=path)), 1)
+        self.assertEqual(claim.read_text(), "saved")
+        os.utime(claim, (1, 1))
+        with patch.object(hook, "extract", side_effect=AssertionError):
+            self.finish("claude", transcript_path=path)
+        self.assertEqual(self.log(), "")
+
     def test_codex_folder_changes(self):
         other = self.repository("work/open")
         self.config('{"exclude": ["acme"]}')
@@ -460,6 +525,22 @@ class FailureTest(HookTest):
             for arguments in ([], ["--client"], ["--client", "vim", "--event", "start"], ["--help"]):
                 hook.main(arguments, io.BytesIO(b"{}"))
         self.assertEqual(out.getvalue(), "")
+
+    def test_deadline_during_the_cache_write(self):
+        brain.remember("A private note", "acme")
+        folder = store.cache_path("user/notes").parent
+        store.cache_path("user/notes").unlink()
+
+        def interrupted(data, file, **_):
+            file.write(str(data))
+            raise hook.Deadline
+
+        with patch.object(store.json, "dump", interrupted):
+            self.assertEqual(self.context(), "")
+        self.assertIn("claude start Deadline", self.log())
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertIn("A private note", self.context())
+        self.assertEqual([p.name for p in folder.iterdir()], ["user__notes.json"])
 
     def test_log_never_quotes_input(self):
         self.call("claude", "start", b'{"PRIVATE": PRIVATE}')

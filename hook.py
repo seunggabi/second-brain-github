@@ -21,6 +21,7 @@ import re
 import signal
 import subprocess
 import tempfile
+import time
 import traceback
 import unicodedata
 from datetime import date, datetime
@@ -35,6 +36,8 @@ OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000
 TAIL = 4_000_000
 MESSAGES, MESSAGE_LIMIT, SESSION_MINIMUM, PASTE = 3, 500, 100, 20_000
+# Longer than a worker can run.
+ABANDONED = 120
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 INJECTED = ("# AGENTS.md", "[Request interrupted", "Caveat:", "This session is being continued from",
@@ -107,41 +110,51 @@ def same_case(path):
     return Path(folded(path))
 
 
+def unique(pairs):
+    # json keeps the last of two equal keys, which would drop the first list.
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError
+    return dict(pairs)
+
+
+def full_path(text):
+    path = Path(text.strip()).expanduser()
+    if not path.is_absolute():
+        raise ValueError
+    return same_case(path.resolve())
+
+
 def settings():
-    """Return (excluded names and paths, {folder: project name})."""
+    """Return (excluded names, excluded folders, {folder: project name})."""
     try:
-        data = json.loads((home() / "hooks.json").read_text("utf-8"))
-        names, projects = data.get("exclude", []), data.get("projects", {})
-        if not isinstance(names, list) or not all(isinstance(v, str) and v.strip() for v in (
-                *names, *projects.keys(), *projects.values())):
+        data = json.loads((home() / "hooks.json").read_text("utf-8"), object_pairs_hook=unique)
+        entries, projects = data.get("exclude", []), data.get("projects", {})
+        if set(data) - {"exclude", "projects"} or not isinstance(entries, list) or not all(
+                isinstance(v, str) and v.strip() for v in (*entries, *projects.keys(), *projects.values())):
             raise ValueError
-        folders = {Path(k).expanduser(): composed(v.strip()) for k, v in projects.items()}
-        if not all(k.is_absolute() for k in folders):
+        paths = [e for e in entries if re.search(r"[/\\]|^\s*~", e)]
+        names = {folded(e.strip()) for e in entries if e not in paths}
+        # These would match nothing, although they read like "this folder" or a pattern.
+        if any(n in (".", "..") or re.search(r"[*?]", n) for n in names):
             raise ValueError
+        return names, [full_path(p) for p in paths], {full_path(k): composed(v.strip()) for k, v in projects.items()}
     except FileNotFoundError:
-        return [], {}
-    except (ValueError, AttributeError):
-        # An unreadable list must not turn into "nothing is excluded".
-        raise RuntimeError('hooks.json must look like {"exclude": ["project-name", "/path/to/folder"], '
-                           '"projects": {"/path/to/folder": "project-name"}}.') from None
-    return names, {same_case(k.resolve()): v for k, v in folders.items()}
+        return set(), [], {}
+    except (ValueError, AttributeError, RuntimeError):
+        # A setting that cannot be used must not turn into "nothing is excluded".
+        raise RuntimeError(
+            'hooks.json is not valid, so nothing was recalled or saved. It must look like {"exclude": ["project-name", '
+            '"/path/to/folder"], "projects": {"/path/to/folder": "project-name"}}. Other keys, relative paths and '
+            'patterns are not allowed. Start a path with / or ~.') from None
 
 
 def excluded(folder):
-    names, projects = settings()
+    names, targets, projects = settings()
     folder, (root, project) = Path(folder).resolve(), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
     places = [same_case(p) for p in (folder, *roots)]
     known = {project, *(r.name for r in roots), *(projects[p] for p in places if p in projects)}
-    known = {folded(name) for name in known}
-    for name in names:
-        if re.search(r"[/\\]|^~", name):
-            target = same_case(Path(name).expanduser().resolve())
-            if any(p.is_relative_to(target) for p in places):
-                return True
-        elif folded(name.strip()) in known:
-            return True
-    return False
+    return bool(names & {folded(name) for name in known}) or any(p.is_relative_to(t) for p in places for t in targets)
 
 
 def identity(root):
@@ -162,12 +175,22 @@ def identity(root):
     return composed(root)
 
 
+def describe(folder):
+    """Return (repository root or folder, project name, whether hooks.json sets the name, owner of the name)."""
+    root, project = locate(folder)
+    mapped = settings()[2].get(same_case(root))
+    return root, mapped or project, bool(mapped), identity(root)
+
+
+def common_project(folders):
+    """Return a value that is equal only for folders of one project, or None when the folders differ."""
+    found = {f"{project}\n{'' if mapped else owner}" for _, project, mapped, owner in map(describe, folders)}
+    return found.pop() if len(found) == 1 else None
+
+
 def project_for(folder):
     """Return the project name, or fail when another folder with the same name used it first."""
-    root, project = locate(folder)
-    mapped = settings()[1].get(same_case(root))
-    project = mapped or project
-    owner = identity(root)
+    root, project, mapped, owner = describe(folder)
     folder = home() / "hooks"
     folder.mkdir(parents=True, exist_ok=True)
     claim = folder / f"{hashlib.sha256(project.encode()).hexdigest()[:24]}.project"
@@ -210,13 +233,13 @@ def protect_path(folders):
 
 # ---- start ----
 
-def start(client, payload, folder):
+def start(client, payload, folders):
     # Resumed sessions already hold the earlier block. Compaction drops it, so "compact" recalls again.
     if payload.get("source") in ("resume", "fork"):
         return None
     import brain
 
-    project, on = project_for(folder), brain.today()
+    project, on = project_for(folders[0]), brain.today()
     rows = [r for r in brain.live(store.load()) if brain.in_project(r, project) and brain.is_current(r, on)]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {r['due']}", r, 300) for r in plan["overdue"][:10]]
@@ -283,55 +306,65 @@ def typed(client, row):
     return texts
 
 
-def extract(client, path):
-    """Return the last typed messages, redacted and shortened, oldest first.
+def extract(client, path, project):
+    """Return the last messages typed in the project, redacted and shortened, oldest first.
 
-    A session can move between folders and the hook input names only the last one. Nothing is returned when the folder
-    of a message is excluded or unknown. Cursor transcripts have no folders, so its workspace folders decide.
+    A session can move between folders and the hook input names only the last one. Messages from another project or an
+    unknown folder are left out. Nothing is returned when the search meets an excluded folder. Cursor transcripts have
+    no folders, so the caller checks the workspace.
     """
     with open(path, "rb") as file:
         size = file.seek(0, os.SEEK_END)
         file.seek(max(0, size - TAIL))
         lines = file.read(TAIL).split(b"\n")
-    allowed, found, settled = set(), {}, True
+    checked, found, waiting, inside = {}, {}, [], True
 
-    def usable(folder):
-        if isinstance(folder, str) and os.path.isabs(folder) and folder not in allowed and not excluded(folder):
-            allowed.add(folder)
-        return folder in allowed
+    def belongs(folder):
+        """Return whether the folder is in the project, or None when it is excluded."""
+        if not isinstance(folder, str) or not os.path.isabs(folder):
+            return False
+        if folder not in checked:
+            checked[folder] = None if excluded(folder) else common_project([folder]) == project
+        return checked[folder]
+
+    def keep(texts):
+        for text in texts:
+            if len(found) < MESSAGES:
+                # Redact before shortening, or a secret cut in half would no longer be recognized.
+                found.setdefault(" ".join(FENCE.sub(" [code] ", guard.redact(text)).split())[:MESSAGE_LIMIT])
 
     for line in reversed(lines[1:] if size > TAIL else lines):
+        if len(found) == MESSAGES:
+            break
         try:
             row = json.loads(line)
-            if client == "codex" and row["type"] in ("session_meta", "turn_context"):
-                # Codex names the folder in records around the messages, so both neighbors of a message are checked.
-                if not usable(row["payload"].get("cwd")):
-                    return []
-                settled = True
-                if len(found) == MESSAGES:
-                    break
-                continue
-            texts = typed(client, row)
-            folder = row.get("cwd")
+            moved = client == "codex" and row["type"] in ("session_meta", "turn_context")
+            folder = row["payload"].get("cwd") if moved else row.get("cwd")
+            texts = [] if moved else typed(client, row)
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-            if client == "codex" and (b"turn_context" in line or b"session_meta" in line):
+            moved, folder, texts = client == "codex" and (b"turn_context" in line or b"session_meta" in line), None, []
+        if moved:
+            # Codex names the folder in records around the messages, so both neighbors of a message must match.
+            here = belongs(folder)
+            if here is None:
                 return []
-            continue
-        for text in reversed(texts):
-            text = text.strip()
-            # Very long messages are nearly always pasted files.
-            if len(found) == MESSAGES or not text or len(text) > PASTE or MARKUP.search(text) \
-                    or text.startswith(INJECTED):
-                continue
-            if client == "claude" and not usable(folder):
+            if here and inside:
+                keep(waiting)
+            waiting, inside = [], here
+        # Very long messages are nearly always pasted files.
+        texts = [t for t in map(str.strip, reversed(texts))
+                 if t and len(t) <= PASTE and not MARKUP.search(t) and not t.startswith(INJECTED)]
+        if client == "codex":
+            waiting += texts
+        elif client == "claude" and texts:
+            here = belongs(folder)
+            if here is None:
                 return []
-            # Redact before shortening, or a secret cut in half would no longer be recognized.
-            text = " ".join(FENCE.sub(" [code] ", guard.redact(text)).split())[:MESSAGE_LIMIT]
-            found.setdefault(text)
-            settled = client != "codex"
-        if len(found) == MESSAGES and settled:
-            break
-    return list(found)[::-1] if settled else []
+            if here:
+                keep(texts)
+        else:
+            keep(texts)
+    return list(found)[::-1]
 
 
 def session_files(client, payload):
@@ -342,26 +375,37 @@ def session_files(client, payload):
     return key, folder / f"{key}.path", folder / f"{key}.saved"
 
 
-def stop(client, payload, _):
+def stop(client, payload, folders):
     path = payload.get("transcript_path")
     if client != "cursor" or not path:
         return
     _, remembered, claim = session_files(client, payload)
-    if not remembered.exists() and not claim.exists():
-        remembered.write_text(str(transcript(client, path)), "utf-8")
-
-
-def end(client, payload, folder):
-    key, remembered, claim = session_files(client, payload)
     if claim.exists():
         return
-    path = payload.get("transcript_path") or (remembered.read_text("utf-8") if remembered.exists() else None)
-    if not path:
+    project = common_project(folders)
+    if remembered.exists():
+        if json.loads(remembered.read_text("utf-8"))["project"] == project:
+            return
+        project = None
+    remembered.write_text(json.dumps(dict(path=str(transcript(client, path)), project=project)), "utf-8")
+
+
+def end(client, payload, folders):
+    key, remembered, claim = session_files(client, payload)
+    if claim.exists():
+        if claim.read_text("utf-8") or time.time() - claim.stat().st_mtime < ABANDONED:
+            return
+        # The worker was killed. A second save is harmless even if the first one reached GitHub: see save().
+        claim.unlink(missing_ok=True)
+    project = common_project(folders)
+    earlier = json.loads(remembered.read_text("utf-8")) if remembered.exists() else dict(path=None, project=project)
+    path = payload.get("transcript_path") or earlier["path"]
+    if not path or not project or earlier["project"] != project:
         return
-    messages = extract(client, transcript(client, path))
+    messages = extract(client, transcript(client, path), project)
     if sum(map(len, messages)) < SESSION_MINIMUM:
         return
-    project = project_for(folder)
+    project = project_for(folders[0])
     text = f"Last messages from a {CLIENTS[client]} session on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
     if guard.find(text) or guard.find(project):
         return
@@ -375,18 +419,19 @@ def end(client, payload, folder):
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   cwd=HERE, start_new_session=True)
         with worker.stdin as pipe:
-            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folder)).encode())
+            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0])).encode())
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
-    remembered.unlink(missing_ok=True)
 
 
 def save(client, job):
     source = f"{client}-session:{job['key']}"
+    claim = home() / "hooks" / f"{job['key']}.saved"
 
     def change(snapshot):
-        # Covers a retry after a write that succeeded but was reported as failed. Trashed notes count too.
+        # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
+        # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
         row = {**store.new_entry(job["text"], job["project"], source=source), "tags": ["auto-capture"],
@@ -396,8 +441,10 @@ def save(client, job):
     try:
         guard.check(job["text"], job["project"])
         store.mutate(change, "Capture session")
+        claim.write_text("saved", "utf-8")
+        claim.with_suffix(".path").unlink(missing_ok=True)
     except BaseException:
-        (home() / "hooks" / f"{job['key']}.saved").unlink(missing_ok=True)
+        claim.unlink(missing_ok=True)
         raise
 
 
@@ -442,7 +489,7 @@ def run(client, event, stream):
         if not folders or any(excluded(f) for f in folders):
             return None
         protect_path(folders)
-        return dict(start=start, stop=stop, end=end)[event](client, payload, folders[0])
+        return dict(start=start, stop=stop, end=end)[event](client, payload, folders)
     finally:
         if hasattr(signal, "setitimer"):
             signal.setitimer(signal.ITIMER_REAL, 0)
