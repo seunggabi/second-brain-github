@@ -12,7 +12,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 ## Check
 
 - [ ] Run the **release check** workflow on `main` from the Actions tab, or with `gh workflow run release-check.yml`.
-- [ ] Both jobs pass and show the same checksums.
+- [ ] Both jobs pass. Compare their checksums, and if they differ, find out why.
 
 ## Publish
 
