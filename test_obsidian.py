@@ -56,7 +56,7 @@ class ObsidianTest(RepositoryTest):
         long = "/".join(["folder name"] * 20) + "/x.md"
         self.put(long, "far away")
         report = self.run_import()
-        self.assertEqual(report["skipped"], [dict(path="Twin.md", reason="same text as another file")])
+        self.assertEqual(report["skipped"], [dict(path="Sub/Deep.md", reason="same text as another file")])
         self.assertEqual(report["refused"], [dict(path=long, reason="path too long")])
         self.assertEqual(report["imported"], 2)
 
