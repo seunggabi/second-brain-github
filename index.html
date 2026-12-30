@@ -611,7 +611,7 @@ function editor() {
     if (saved) {
       await view(note.id)
       const changed = result.revision !== expected.revision
-      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && (() => undo(result)))
+      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && (() => undo(result)))
       return load()
     }
     if (!conflict) return
