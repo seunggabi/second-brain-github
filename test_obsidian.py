@@ -191,6 +191,40 @@ class ObsidianTest(RepositoryTest):
             export = shlex.split(str(caught.exception))[-1]
             self.assertEqual(portability.rollback_import(export, apply=True)["removed"], 1)
 
+    def test_a_failed_apply_leaves_no_rollback_file(self):
+        real = self.github.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise RuntimeError("Connection lost.")
+            return real(path, payload)
+        with patch.object(store, "api", api), patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(RuntimeError, "^Connection lost.$"):
+                self.run_import()
+        self.assertEqual(list((self.root / "cache" / "obsidian").iterdir()), [])
+
+    def test_the_rollback_file_stays_when_the_outcome_is_unknown(self):
+        real = self.github.api
+        lost = []
+
+        def api(path, payload=None):
+            if lost:
+                raise RuntimeError("Connection lost.")
+            result = real(path, payload)
+            if payload and payload["query"].startswith("mutation"):
+                lost.append(path)
+                raise RuntimeError("Connection lost.")
+            return result
+        with patch.object(store, "api", api), patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(RuntimeError, "cli.py rollback "):
+                self.run_import()
+        self.assertEqual(len(list((self.root / "cache" / "obsidian").iterdir())), 1)
+
+    def test_repeated_recursive_parts_count_once(self):
+        with patch.object(obsidian, "fnmatchcase", return_value=False) as tried:
+            obsidian.matches("x/y.md", ["a/" + "**/" * 12 + "c.md"])
+        self.assertEqual(tried.call_count, 2)
+
     def test_vault_swapped_for_a_link(self):
         outside = self.root / "outside"
         self.put("Note.md", "outside text", outside)

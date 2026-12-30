@@ -76,6 +76,16 @@ cli.wait_for_download()
             out, _ = process.communicate(timeout=30)
         self.assertEqual((process.returncode, out), (130, "saved\n"))
 
+    def test_interrupt_with_a_closed_pipe_still_exits_130(self):
+        closed = Mock()
+        closed.flush.side_effect = BrokenPipeError
+        thread = Mock()
+        thread.join.side_effect = KeyboardInterrupt
+        with patch.dict(brain._download, thread=thread, error=None), patch.object(cli.sys, "stdout", closed), \
+                patch.object(cli.sys, "stderr", io.StringIO()), patch.object(cli.os, "_exit") as leave:
+            cli.wait_for_download()
+        leave.assert_called_once_with(130)
+
     def test_pages_stay_stable_while_notes_change(self):
         with patch.object(store, "now", return_value="2026-01-01T00:00:00+00:00"):
             keys = {brain.remember(f"note {i}")["id"] for i in range(5)}

@@ -15,6 +15,12 @@ class ReleaseCheckTest(unittest.TestCase):
     def test_complete_package_passes(self):
         self.assertEqual(check_package.check_files(FILES, set(FILES) | {"test_brain.py"}), [])
 
+    def test_the_explorer_page_is_allowed_and_required(self):
+        self.assertIn("missing file: explorer.html",
+                      check_package.check_files({k: v for k, v in FILES.items() if k != "explorer.html"}, set(FILES)))
+        files = {**FILES, "explorer.html": b""}
+        self.assertEqual(check_package.check_files(files, set(files)), [])
+
     def test_private_extra_and_missing_files_fail(self):
         files = {**FILES, "memories.json": b"[]", "brain.py": b"/Users/someone/brain"}
         del files["lib/cli.js"]
