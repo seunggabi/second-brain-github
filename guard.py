@@ -37,9 +37,14 @@ def _visible(text, blank):
     return "".join(blank if ord(c) in INVISIBLE or unicodedata.category(c) == "Cf" else c for c in text)
 
 
+def _tidy(text):
+    """Shorten blank runs, so the bounded gaps in the patterns stay fast without being a way around them."""
+    return re.sub(r"\s{2,}", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
+
+
 def _views(text):
     """Read the text as shown, and with invisible characters as either nothing or a gap."""
-    return {unicodedata.normalize("NFKC", t) for t in (text, _visible(text, ""), _visible(text, " "))}
+    return {_tidy(t) for t in (text, _visible(text, ""), _visible(text, " "))}
 
 
 def find(text):
@@ -52,7 +57,7 @@ def find(text):
 
 
 def redact(text):
-    text = unicodedata.normalize("NFKC", _visible(text, ""))
+    text = _tidy(_visible(text, ""))
     for pattern in COMPILED.values():
         text = pattern.sub("[redacted]", text)
     return CARD.sub(lambda m: "[redacted]" if _is_card(m) else m.group(), text)

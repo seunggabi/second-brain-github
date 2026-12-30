@@ -286,7 +286,8 @@ class GuardTest(RepositoryTest):
                "db_password=hunter", '{"password": "correct horse"}', "AWS_SECRET_ACCESS_KEY=abc",
                "redis://:hunter@h/0", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
                unicodedata.normalize("NFD", "비밀번호는 abcd1234"), "pass\u200bword: abcd1234", "ｐａｓｓｗｏｒｄ： abcd1234", "DB_PASSWORD: abcd1234", "client_secret: abc12345", "AWS_KEY=abcdef",
-               "pass\u3164word: abcd1234", "note\u200bsk-" + "a1" * 12]
+               "pass\u3164word: abcd1234", "note\u200bsk-" + "a1" * 12,
+               "DB_PASSWORD" + " " * 30 + "= hunter", "password:" + "\t" * 20 + "abcd1234", "token" + "\n" * 20 + "= abcd1234"]
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
             "order 1234567890123", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
@@ -309,7 +310,7 @@ class GuardTest(RepositoryTest):
 
 
     def test_hostile_input_is_fast(self):
-        for text in ("a-" * 50_000, "token" * 20_000, "password" + " " * 90_000, "secret-" * 14_000, "aA1" * 33_000,
+        for text in ("a-" * 50_000, "token" * 20_000, "password" + " " * 90_000, " \n" * 45_000, "a " * 45_000, "secret-" * 14_000, "aA1" * 33_000,
                      "4" * 99_000, "eyJ" + "a" * 99_000, "://" + "a" * 99_000, "bearer " * 14_000, "sk-" * 33_000,
                      "-----BEGIN PRIVATE KEY-----" * 3_000, "4 " * 49_000):
             start = time.perf_counter()
