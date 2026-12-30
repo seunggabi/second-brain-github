@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Recall | `start` | Gives the model overdue items, items due within a week, open tasks and up to 5 notes for the current project. At most 6,000 characters. |
 | Capture | `end` | Saves a short extract of your last 3 messages as a draft. |
-| Capture | `stop` | Cursor only. Remembers where the transcript is, in case Cursor leaves it out of the `end` event. Saves nothing. |
+| Capture | `stop` | Cursor only, and needed there. Remembers after each turn which project the conversation is in. Saves nothing. |
 
 ## What capture saves
 
@@ -36,9 +36,11 @@ Create `~/.second-brain-github/hooks.json`. The list applies to recall and captu
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 
-The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
 
-If any folder of a Cursor workspace is excluded, the hooks do nothing there. If capture meets an excluded folder while it looks for your last messages in Claude Code or Codex, it saves nothing.
+Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path without these characters is not checked, so a spelling mistake in it excludes nothing.**
+
+If any folder of a Cursor workspace is excluded, the hooks do nothing there, and that conversation is never saved, even if it continues elsewhere. If capture meets an excluded folder while it looks for your last messages in Claude Code or Codex, it saves nothing.
 
 ## Sessions that move between projects
 
@@ -48,9 +50,17 @@ Capture saves only messages from the project the session ended in.
 | --- | --- | --- |
 | Claude Code | Each message names its folder. | The message is left out. |
 | Codex | Records before and after the message name the folder. Both must be in the project. | The message is left out. |
-| Cursor | Messages name no folder, so the workspace decides. | Nothing is saved if the workspace has folders from more than one project, or if `stop` saw the conversation in another project. |
+| Cursor | Messages name no folder, so the workspace after each turn decides. | Nothing is saved. |
 
-If the Cursor `stop` hook is not registered, a conversation that moved to another workspace cannot be noticed.
+A folder that was deleted counts as unknown. If the last folder of the session was deleted, such as a removed worktree, nothing is saved.
+
+A Cursor conversation is saved only if `stop` ran after its first message and every later event was in the same single project. It is **never** saved after one of these:
+
+- An event in an excluded folder, in a workspace with more than one project, in another project or without a usable folder.
+- An event while `hooks.json` was not valid.
+- A conversation that had more than one message when `stop` first ran, for example because you turned capture on in the middle.
+
+If Cursor stops the hook by force or does not run it for a turn, that turn cannot be noticed.
 
 ## Which project a folder belongs to
 

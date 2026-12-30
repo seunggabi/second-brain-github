@@ -102,6 +102,14 @@ class HookTest(RepositoryTest):
             hook.main(["--client", client, "--event", event], io.BytesIO(raw))
         return out.getvalue()
 
+    def cursor_session(self, *texts, stop=True, **fields):
+        """Write a Cursor transcript, with the stop event after its first message as in a real conversation."""
+        texts = texts or (ONE, TWO)
+        path = self.transcript("cursor", cursor(texts[0]))
+        if stop:
+            self.assertEqual(self.call("cursor", "stop", self.payload("cursor", transcript_path=path, **fields)), "")
+        return self.transcript("cursor", *map(cursor, texts))
+
     def finish(self, client, **fields):
         """Run the end event with the detached worker replaced by a call in this process."""
         with patch.object(hook.subprocess, "Popen") as worker:
@@ -209,7 +217,13 @@ class RecallTest(HookTest):
                        '{"exclude": ["acme/"]}', '{"exclude": ["./acme"]}', '{"exclude": ["work/acme"]}',
                        '{"exclude": ["acme\\\\"]}', '{"exclude": ["."]}', '{"exclude": ["ac*"]}',
                        '{"exclude": ["~nobody-has-this-name/x"]}', '{"excludes": ["acme"]}', '{"Exclude": ["acme"]}',
-                       '{"exclude": ["acme"], "exclude": []}', '{"exclude": [], "comment": "x"}'):
+                       '{"exclude": ["acme"], "exclude": []}', '{"exclude": ["~/work/*"]}',
+                       json.dumps(dict(exclude=[f"{self.project.parent}/acm*"])),
+                       json.dumps(dict(exclude=[f"{self.project.parent}/acm?"])),
+                       json.dumps(dict(exclude=[f"{self.project.parent}/acme[12]"])),
+                       json.dumps(dict(exclude=[f"{self.project.parent}/{{acme,x}}"])), '{"exclude": ["/$HOME/x"]}',
+                       '{"projects": {"~/work/*": "x"}}', '{"exclude": ["acme[12]"]}',
+                       '{"exclude": [], "comment": "x"}'):
             self.config(broken)
             before = len(self.log().splitlines())
             self.assertEqual(self.context(), "", broken)
@@ -222,6 +236,13 @@ class RecallTest(HookTest):
         self.assertNotIn(ONE, self.log())
         self.config(json.dumps(dict(exclude=[f" {self.project}/ "])))
         self.assertEqual(self.context(), "")
+        before, real = self.log(), self.repository("work/[id]")
+        brain.remember("A note", "[id]")
+        self.config("{}")
+        self.assertIn("A note", self.context(cwd=real))
+        self.config(json.dumps(dict(exclude=[real])))
+        self.assertEqual(self.context(cwd=real), "")
+        self.assertEqual(self.log(), before)
 
     def test_excluded_name_covers_nested_repositories(self):
         inner = self.repository("work/acme/vendor/inner")
@@ -263,7 +284,7 @@ class RecallTest(HookTest):
         self.assertEqual(self.context("cursor", workspace_roots=str(self.project)), "")
         self.config('{"exclude": ["other"]}')
         self.assertEqual(self.context("cursor", workspace_roots=roots), "")
-        path = self.transcript("cursor", cursor(ONE), cursor(TWO))
+        path = self.cursor_session(workspace_roots=roots)
         self.assertEqual(self.finish("cursor", workspace_roots=roots, transcript_path=path), [])
 
     def test_same_name_in_another_folder(self):
@@ -305,6 +326,8 @@ class CaptureTest(HookTest):
                 path = self.transcript(client, make("first message that is dropped"), "{ broken", "[1]", "3",
                                        make(ONE), make(TWO), make(THREE))
                 before = len(store.load().entries)
+                if client == "cursor":
+                    path = self.cursor_session("first message that is dropped", ONE, TWO, THREE, conversation_id="cursor")
                 rows = self.finish(client, session_id=make.__name__, conversation_id=make.__name__,
                                    transcript_path=path)
                 self.assertEqual(len(rows), before + 1)
@@ -406,11 +429,72 @@ class CaptureTest(HookTest):
         self.assertIn("migrate", self.log())
 
     def test_cursor_stop_remembers_the_path(self):
-        path = self.transcript("cursor", cursor(ONE), cursor(TWO))
-        for _ in range(2):
-            self.assertEqual(self.call("cursor", "stop", self.payload("cursor", transcript_path=path)), "")
+        path = self.cursor_session()
+        self.assertEqual(self.call("cursor", "stop", self.payload("cursor", transcript_path=path)), "")
         self.assertEqual(store.load().entries, {})
         self.assertEqual(len(self.finish("cursor")), 1)
+        self.assertEqual(self.log(), "")
+
+    def test_cursor_history_with_an_excluded_folder(self):
+        beta = self.repository("work/beta")
+        gone = str(self.home / "work" / "gone")
+        valid, broken = '{"exclude": ["acme"]}', '{"excludes": ["acme"]}'
+        # (settings, folders, event) before two events in a folder that is allowed.
+        for number, (config, roots, event) in enumerate((
+                (valid, [str(self.project)], "stop"), (valid, [str(self.project)], "start"),
+                (valid, [str(self.project)], "end"), (valid, [beta, str(self.project)], "stop"), (valid, [gone], "stop"),
+                (valid, [], "stop"), (valid, None, "stop"), (broken, [str(self.project)], "stop"))):
+            for known in (False, True):
+                name = dict(conversation_id=f"{number}{known}")
+                self.config(valid)
+                path = self.cursor_session(workspace_roots=[beta], stop=known, **name)
+                self.config(config)
+                self.call("cursor", event, self.payload("cursor", workspace_roots=roots, transcript_path=path, **name))
+                self.config(valid)
+                # A single message, so that only the earlier event can stop this conversation.
+                path = self.transcript("cursor", cursor(ONE + TWO))
+                later = dict(name, workspace_roots=[beta], transcript_path=path)
+                for _ in range(2):
+                    self.call("cursor", "stop", self.payload("cursor", **later))
+                self.assertEqual(self.finish("cursor", **later), [], (config, roots, event, known))
+        self.assertEqual(len(self.log().splitlines()), 2)
+
+    def test_cursor_without_history(self):
+        path = self.transcript("cursor", cursor(ONE), cursor(TWO))
+        self.assertEqual(self.finish("cursor", transcript_path=path), [])
+        # The hook was turned on after the first turn.
+        self.call("cursor", "stop", self.payload("cursor", transcript_path=path))
+        self.assertEqual(self.finish("cursor", transcript_path=path), [])
+        # The check of the first turn fails.
+        path = self.transcript("cursor", cursor(ONE + TWO))
+        name = dict(conversation_id="s2", transcript_path=path)
+        with patch.object(hook, "transcript", side_effect=hook.Deadline):
+            self.call("cursor", "stop", self.payload("cursor", **name))
+        self.call("cursor", "stop", self.payload("cursor", **name))
+        self.assertEqual(self.finish("cursor", **name), [])
+
+    def test_cursor_moves_while_a_save_is_stuck(self):
+        path = self.cursor_session()
+        with patch.object(hook.subprocess, "Popen"):
+            self.call("cursor", "end", self.payload("cursor", transcript_path=path))
+        beta = self.repository("work/beta")
+        self.call("cursor", "stop", self.payload("cursor", workspace_roots=[beta], transcript_path=path))
+        os.utime(next((self.home / ".second-brain-github" / "hooks").glob("*.saved")), (1, 1))
+        self.assertEqual(self.finish("cursor", transcript_path=path), [])
+
+    def test_deleted_folders(self):
+        linked = self.home / "elsewhere" / "branch"
+        self.worktree(linked)
+        self.config('{"exclude": ["acme"]}')
+        path = self.transcript("claude", *[claude(t, cwd=str(linked)) for t in (ONE, TWO)])
+        # The main repository was moved, so its back link is gone.
+        self.project.rename(self.home / "work" / "moved")
+        self.assertEqual(self.finish("claude", cwd=str(linked), transcript_path=path), [])
+        (linked / ".git").unlink()
+        linked.rmdir()
+        self.assertEqual(self.finish("claude", cwd=str(linked), transcript_path=path), [])
+        beta = self.repository("work/beta")
+        self.assertEqual(self.finish("claude", cwd=beta, transcript_path=path), [])
 
     def test_transcript_outside_the_client_folder(self):
         inside = Path(self.transcript("claude", claude(ONE)))
@@ -438,6 +522,7 @@ class CaptureTest(HookTest):
 
     def test_only_the_last_project_is_saved(self):
         alpha, beta = self.repository("work/alpha"), self.repository("work/beta")
+        (Path(beta) / "src").mkdir()
         long = "This was typed in alpha and has to stay out of every other project. " * 2
         rows = dict(
             claude=[claude(ONE, cwd=beta), claude(long, cwd=alpha), claude("UNKNOWN " + long, cwd=None),
@@ -454,16 +539,18 @@ class CaptureTest(HookTest):
         self.assertEqual(self.log(), "")
 
     def test_cursor_workspace_of_several_projects(self):
-        path = self.transcript("cursor", cursor(ONE), cursor(TWO))
         acme, beta = str(self.project), self.repository("work/beta")
-        self.assertEqual(self.finish("cursor", workspace_roots=[acme, beta], transcript_path=path), [])
+        path = self.cursor_session(conversation_id="s0", workspace_roots=[acme, beta])
+        self.assertEqual(self.finish("cursor", conversation_id="s0", workspace_roots=[acme, beta], transcript_path=path), [])
         # The conversation continued after the workspace changed.
-        for roots in ([beta], [acme], [acme]):
+        path = self.cursor_session(workspace_roots=[beta])
+        for roots in ([acme], [acme]):
             self.call("cursor", "stop", self.payload("cursor", workspace_roots=roots, transcript_path=path))
         self.assertEqual(self.finish("cursor", transcript_path=path), [])
         source = self.project / "src"
         source.mkdir()
         roots = [str(source), acme]
+        path = self.cursor_session(conversation_id="s2", workspace_roots=roots)
         rows = self.finish("cursor", conversation_id="s2", workspace_roots=roots, transcript_path=path)
         self.assertEqual([r["project"] for r in rows], ["acme"])
         self.assertEqual(self.log(), "")

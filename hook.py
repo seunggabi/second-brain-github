@@ -40,6 +40,7 @@ MESSAGES, MESSAGE_LIMIT, SESSION_MINIMUM, PASTE = 3, 500, 100, 20_000
 ABANDONED = 120
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
+SPECIAL = re.compile(r"[*?\[\]{}$%]")
 INJECTED = ("# AGENTS.md", "[Request interrupted", "Caveat:", "This session is being continued from",
             "Base directory for this skill:")
 
@@ -54,28 +55,31 @@ def home():
 
 # ---- which project a session belongs to ----
 
-def main_repository(folder):
+def main_repository(folder, proven=True):
     """Return the main repository of a linked worktree, or the folder itself."""
     git = folder / ".git"
     if git.is_file() and not git.is_symlink():
         link = re.match(r"gitdir: (.+)", git.read_text("utf-8"))
         entry = (folder / link[1].strip()).resolve() if link else folder
-        back = entry / "gitdir"
-        # Any folder can name a repository in its .git file. Only a real worktree is named by that repository too.
-        if (entry.parent.name, entry.parent.parent.name) == ("worktrees", ".git") and back.is_file() \
-                and (entry / back.read_text("utf-8").strip()).resolve() == git:
-            return entry.parents[2]
+        if (entry.parent.name, entry.parent.parent.name) == ("worktrees", ".git"):
+            back = entry / "gitdir"
+            # Any folder can name a repository in its .git file. Only a real worktree is named by that repository too.
+            if not proven or back.is_file() and (entry / back.read_text("utf-8").strip()).resolve() == git:
+                return entry.parents[2]
     return folder
 
 
 def repositories(folder):
-    """Return every repository that encloses the folder, nearest first, with the main repository of each worktree."""
+    """Return every repository that encloses the folder, nearest first, with the main repository of each worktree.
+
+    Used only to refuse things, so a worktree whose main repository was moved or deleted still counts as part of it.
+    """
     found, waiting = [], [folder]
     while waiting:
         place = waiting.pop(0)
         for parent in (place, *place.parents):
             if (parent / ".git").exists():
-                for root in (parent, main_repository(parent)):
+                for root in (parent, main_repository(parent, proven=False)):
                     if root not in found:
                         found.append(root)
                         waiting.append(root)
@@ -119,7 +123,8 @@ def unique(pairs):
 
 def full_path(text):
     path = Path(text.strip()).expanduser()
-    if not path.is_absolute():
+    # Real folders can have brackets in their names. Without such a folder, the text was meant as a pattern.
+    if not path.is_absolute() or re.search(r"[*?]", text) or SPECIAL.search(text) and not path.exists():
         raise ValueError
     return same_case(path.resolve())
 
@@ -135,7 +140,7 @@ def settings():
         paths = [e for e in entries if re.search(r"[/\\]|^\s*~", e)]
         names = {folded(e.strip()) for e in entries if e not in paths}
         # These would match nothing, although they read like "this folder" or a pattern.
-        if any(n in (".", "..") or re.search(r"[*?]", n) for n in names):
+        if any(n in (".", "..") or SPECIAL.search(n) for n in names):
             raise ValueError
         return names, [full_path(p) for p in paths], {full_path(k): composed(v.strip()) for k, v in projects.items()}
     except FileNotFoundError:
@@ -216,7 +221,9 @@ def project_for(folder):
 def workspaces(client, payload):
     """Return the session folders, main one first, or nothing when any of them is unusable."""
     folders = payload.get("workspace_roots") if client == "cursor" else [payload.get("cwd")]
-    usable = isinstance(folders, list) and all(isinstance(f, str) and os.path.isabs(f) for f in folders)
+    # A deleted folder no longer shows which repository it was part of, so exclusions could miss it.
+    usable = isinstance(folders, list) and all(
+        isinstance(f, str) and os.path.isabs(f) and os.path.isdir(f) for f in folders)
     return folders if usable else []
 
 
@@ -324,7 +331,7 @@ def extract(client, path, project):
         if not isinstance(folder, str) or not os.path.isabs(folder):
             return False
         if folder not in checked:
-            checked[folder] = None if excluded(folder) else common_project([folder]) == project
+            checked[folder] = None if excluded(folder) else os.path.isdir(folder) and common_project([folder]) == project
         return checked[folder]
 
     def keep(texts):
@@ -375,19 +382,45 @@ def session_files(client, payload):
     return key, folder / f"{key}.path", folder / f"{key}.saved"
 
 
+def block(client, payload):
+    """Never save this Cursor conversation: its transcript does not show which text came from which folder."""
+    if client == "cursor":
+        session_files(client, payload)[1].write_text(json.dumps(dict(path=None, project=None)), "utf-8")
+
+
+def typed_before(path):
+    """Return whether a Cursor conversation already has more than the one message that this turn answers."""
+    if path.stat().st_size > TAIL:
+        return True
+    count = 0
+    for line in path.read_bytes().split(b"\n"):
+        try:
+            count += bool(typed("cursor", json.loads(line)))
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return count > 1
+
+
 def stop(client, payload, folders):
     path = payload.get("transcript_path")
-    if client != "cursor" or not path:
+    if client != "cursor":
         return
     _, remembered, claim = session_files(client, payload)
-    if claim.exists():
+    if claim.exists() and claim.read_text("utf-8"):
         return
     project = common_project(folders)
     if remembered.exists():
-        if json.loads(remembered.read_text("utf-8"))["project"] == project:
-            return
-        project = None
-    remembered.write_text(json.dumps(dict(path=str(transcript(client, path)), project=project)), "utf-8")
+        earlier = json.loads(remembered.read_text("utf-8"))["project"]
+        if earlier and earlier != project:
+            block(client, payload)
+    elif path:
+        real = transcript(client, path)
+        # Earlier turns ran without this hook, so nothing shows where they were typed.
+        if not project or typed_before(real):
+            return block(client, payload)
+        # Fails instead of replacing a block that another event wrote in the meantime.
+        with open(remembered, "x", encoding="utf-8") as file:
+            json.dump(dict(path=str(real), project=project), file)
 
 
 def end(client, payload, folders):
@@ -398,9 +431,16 @@ def end(client, payload, folders):
         # The worker was killed. A second save is harmless even if the first one reached GitHub: see save().
         claim.unlink(missing_ok=True)
     project = common_project(folders)
-    earlier = json.loads(remembered.read_text("utf-8")) if remembered.exists() else dict(path=None, project=project)
-    path = payload.get("transcript_path") or earlier["path"]
-    if not path or not project or earlier["project"] != project:
+    path = payload.get("transcript_path")
+    if client == "cursor":
+        # Without a record from stop, nothing shows where the messages were typed.
+        if not remembered.exists():
+            return
+        earlier = json.loads(remembered.read_text("utf-8"))
+        if not project or earlier["project"] != project:
+            return block(client, payload)
+        path = earlier["path"]
+    if not path:
         return
     messages = extract(client, transcript(client, path), project)
     if sum(map(len, messages)) < SESSION_MINIMUM:
@@ -485,11 +525,18 @@ def run(client, event, stream):
             return None
         if not (payload.get("session_id") or payload.get("conversation_id")):
             return None
-        folders = workspaces(client, payload)
-        if not folders or any(excluded(f) for f in folders):
-            return None
+        try:
+            folders = workspaces(client, payload)
+            if not folders or any(excluded(f) for f in folders):
+                return block(client, payload)
+            if event == "stop":
+                return stop(client, payload, folders)
+        except BaseException:
+            # The conversation can continue in another folder, where a later event would save all of it.
+            block(client, payload)
+            raise
         protect_path(folders)
-        return dict(start=start, stop=stop, end=end)[event](client, payload, folders)
+        return dict(start=start, end=end)[event](client, payload, folders)
     finally:
         if hasattr(signal, "setitimer"):
             signal.setitimer(signal.ITIMER_REAL, 0)
