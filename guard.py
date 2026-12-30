@@ -12,7 +12,7 @@ PATTERNS = {
     "webhook URL": r"hooks\.slack\.com/services/\w+/\w+/\w+",
     "URL password": r"(?<=://)[^\s/:@]*:[^\s/@]+(?=@)",
     "secret assignment": r"(?i:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|aws_key"
-                         r"|credentials)(?i:[_-]key)?\d{0,3}[\"']?\s{0,9}(?:=\s{0,9}(?:\"[^\"]+\"|'[^']+'|[^\s\"']\S*)"
+                         r"|credentials)(?i:[_-](?!count|polic|limit|budget|type|name|usage|size|length|expir|ttl|index|url)[a-z0-9]{1,20}){0,4}\d{0,3}[\"']?\s{0,9}(?:=\s{0,9}(?:\"[^\"]+\"|'[^']+'|[^\s\"']\S*)"
                          r"|:\s{0,9}(?:\"[^\"]+\"|'[^']+'))",
     "password": r"(?i:password|passwd|passcode|\bpwd|api[ _-]?key|access[ _-]?key|secret|token|비밀번호|암호|패스워드)"
                 r"[\"']?\s{0,9}(?:[:=]|(?i:\bis\b)|은|는)\s{0,9}(?=\S{0,200}\d)\S{4,}",
@@ -21,7 +21,7 @@ PATTERNS = {
     "resident number": r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-[1-8]\d{6}(?!\d)",
 }
 COMPILED = {name: re.compile(p, re.DOTALL if name == "private key" else 0) for name, p in PATTERNS.items()}
-CARD_SHAPE = re.compile(r"(?<!\d)(?:\d{13,19}|\d{4}([ -])\d{4}\1\d{4}\1\d{1,7}|\d{4}([ -])\d{6}\2\d{4,5})(?!\d)")
+DIGIT_GROUPS = re.compile(r"\d+(?:[ -]\d+)*")
 RESIDENT = re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[1-8]\d{6}(?!\d)")
 
 
@@ -36,13 +36,30 @@ def _is_resident(text):
     return (11 - sum(d * w for d, w in zip(digits, (2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5))) % 11) % 10 == digits[12]
 
 
+def _cards(text):
+    """Yield the span of each card number, trying every run of whole digit groups."""
+    for run in DIGIT_GROUPS.finditer(text):
+        groups = [(m.start() + run.start(), m.end() + run.start()) for m in re.finditer(r"\d+", run.group())]
+        done = 0
+        for i, (start, _) in enumerate(groups):
+            size, found = 0, None
+            for first, end in groups[i:i + 5]:
+                size += end - first
+                if size > 19:
+                    break
+                if size >= 13 and _is_card(text[start:end]):
+                    found = end
+                if end - first < 4:  # Only the last group of a card is shorter. This also skips dates.
+                    break
+            if found and start >= done:
+                done = found
+                yield start, found
+
+
 def _hide_numbers(text):
     """Replace card numbers, and resident numbers without a hyphen, which need a checksum to tell apart."""
-    at = 0
-    while match := CARD_SHAPE.search(text, at):
-        at = match.start() + 1  # Digits before a card can look like its first group, so try the next group too.
-        if _is_card(match.group()):
-            text = text[:match.start()] + "[redacted]" + text[match.end():]
+    for start, end in reversed(list(_cards(text))):
+        text = text[:start] + "[redacted]" + text[end:]
     return RESIDENT.sub(lambda m: "[redacted]" if _is_resident(m.group()) else m.group(), text)
 
 
