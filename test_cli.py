@@ -1,12 +1,17 @@
 import asyncio
 import io
 import json
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import brain
+import cli
 import store
 import test_portability
 from test_brain import RepositoryTest
@@ -39,8 +44,37 @@ class CliTest(RepositoryTest):
             self.assertEqual((code, out), (1, ""))
             self.assertIn("The search model is not ready", err)
             thread.join.assert_called_once_with()
+            self.assertIn("Try other words", err)
             thread.join.side_effect = KeyboardInterrupt
-            self.assertEqual(self.run_cli("search_memories", "--query", "x", "--mode", "hybrid")[0], 130)
+            with patch.object(cli.os, "_exit") as leave:
+                self.run_cli("search_memories", "--query", "x", "--mode", "hybrid")
+            leave.assert_called_once_with(130)
+
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX signals")
+    def test_one_interrupt_ends_the_wait_for_the_download(self):
+        # Like huggingface_hub, the download runs in pool threads that a normal exit waits for.
+        script = """
+import threading, time
+from concurrent.futures import ThreadPoolExecutor
+import brain, cli
+
+def download():
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(time.sleep, 60).result()
+
+brain._download["thread"] = threading.Thread(target=download, daemon=True)
+brain._download["thread"].start()
+print("saved")
+cli.wait_for_download()
+"""
+        with subprocess.Popen([sys.executable, "-c", script], cwd=Path(__file__).parent, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            self.addCleanup(process.kill)
+            self.assertIn("Press Ctrl+C", process.stderr.readline())
+            time.sleep(0.5)
+            process.send_signal(signal.SIGINT)
+            out, _ = process.communicate(timeout=30)
+        self.assertEqual((process.returncode, out), (130, "saved\n"))
 
     def test_pages_stay_stable_while_notes_change(self):
         with patch.object(store, "now", return_value="2026-01-01T00:00:00+00:00"):

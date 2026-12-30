@@ -438,7 +438,7 @@ function searchState(query, mode) {
   if (!limited) return box.replaceChildren()
   const failed = data.model === 'failed'
   box.replaceChildren(el('div', {className:'notice'}, failed
-    ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. '
+    ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '
     : 'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.',
     failed && el('div', {}, button('Try again', load))))
   if (!failed) watch(turn)

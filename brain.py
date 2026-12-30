@@ -135,54 +135,116 @@ def edit(key, action, message, check=None, **fields):
 
 # ---- search ----
 
+# SHA-256 of the files at MODEL_REVISION. Change them together with the revision.
+MODEL_SHA256 = {
+    "model.safetensors": "14b5eb39cb4ce5666da8ad1f3dc6be4346e9b2d601c073302fa0a31bf7943397",
+    "tokenizer.json": "19f1909063da3cfe3bd83a782381f040dccea475f4816de11116444a73e1b6a1",
+    "config.json": "595e4cab2093732efd5dbe084fd5c1826b5eea693b73b4c1fd971672867d2e54",
+}
+MODEL_FILES = list(MODEL_SHA256)
+# broken: loading failed. damaged: a file differs from the pinned one. refetched: a fresh copy did not load either.
+_download = dict(thread=None, error=None, broken=False, damaged=False, refetched=False)
+
+
+def files_differ(folder):
+    """Return True only when a cached file can be read and is not the pinned one."""
+    try:
+        for name, expected in MODEL_SHA256.items():
+            with open(os.path.join(folder, name), "rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() != expected:
+                    return True
+    except OSError:
+        pass
+    return False
+
+
 @lru_cache(maxsize=1)
 def embedding_model():
-    from model2vec import StaticModel
+    damaged, folder = _download["damaged"], None
+    try:
+        from model2vec import StaticModel
 
-    # A folder path keeps model2vec off the network. Given the model name, it asks Hugging Face on every load.
-    folder = cached_model()
-    if not folder:
-        from huggingface_hub import snapshot_download
+        # A folder path keeps model2vec off the network. Given the model name, it asks Hugging Face on every load.
+        folder = cached_model()
+        if not folder or damaged and not _download["refetched"]:
+            from huggingface_hub import snapshot_download
 
-        folder = snapshot_download(MODEL, revision=MODEL_REVISION, allow_patterns=["*.json", "model.safetensors"])
-    return StaticModel.from_pretrained(folder)
+            # Without force_download a damaged file would be kept.
+            folder = None
+            folder = snapshot_download(MODEL, revision=MODEL_REVISION, allow_patterns=MODEL_FILES,
+                                       force_download=damaged)
+        model = StaticModel.from_pretrained(folder)
+    except Exception as error:
+        _download["error"] = type(error).__name__
+        # A failed import or load is remembered. A failed download is simply tried again.
+        if folder or isinstance(error, ImportError):
+            _download.update(broken=True, damaged=bool(folder) and files_differ(folder), refetched=damaged)
+        raise
+    _download.update(error=None, broken=False, damaged=False, refetched=False)
+    return model
 
 
 def cached_model():
     """Return the folder of the pinned revision when every file needed to load it is there."""
     from huggingface_hub import try_to_load_from_cache
 
-    paths = [try_to_load_from_cache(MODEL, name, revision=MODEL_REVISION)
-             for name in ("model.safetensors", "tokenizer.json", "config.json")]
+    paths = [try_to_load_from_cache(MODEL, name, revision=MODEL_REVISION) for name in MODEL_FILES]
     return os.path.dirname(paths[0]) if all(isinstance(p, str) for p in paths) else None
 
 
-_download = dict(thread=None, error=None)
-MODEL_NOT_READY = ("The search model is not ready, so only words were matched and nothing was found. Use mode=keyword, "
-                   "or retry after the model download finishes. The download needs a network connection: offline, "
-                   "waiting does not help.")
+NOTHING_FOUND = "The search model is not ready, so only words were matched and nothing was found. Try other words. "
+MODEL_WAIT = ("Or retry after the model download finishes. The download needs a network connection: offline, "
+              "waiting does not help.")
+MODEL_FAILED = ("The search model could not be downloaded ({}), so only words are matched. Connect to the network "
+                "and search again.")
+MODEL_RETRYING = ("The last attempt to download the search model failed ({}). It is being tried again. If this repeats, "
+                  "check the network connection.")
+MODEL_DAMAGED = ("The cached search model is damaged ({}). About 530 MB is being downloaded again, so only words are "
+                 "matched until then. If this repeats, check the network connection.")
+MODEL_UNUSABLE = ("The search model could not be loaded ({}), so only words are matched. Downloading it again would "
+                  "not help. Check free memory and the installation, then restart this program.")
+
+
+def gave_up():
+    """Return True when only a restart can change the outcome."""
+    return _download["broken"] and (not _download["damaged"] or _download["refetched"] and bool(cached_model()))
+
+
+def model_help():
+    """Say why search by meaning is off and what to do, or None before any failure."""
+    error = _download["error"]
+    if not error:
+        return None
+    if gave_up():
+        return MODEL_UNUSABLE.format(error)
+    if _download["damaged"]:
+        # Offline, the fresh copy cannot arrive.
+        return (MODEL_DAMAGED if model_state() == "downloading" else MODEL_FAILED).format(error)
+    return (MODEL_RETRYING if model_state() == "downloading" else MODEL_FAILED).format(error)
 
 
 def model_state():
     """Return ready, downloading, failed or missing without blocking on the network."""
-    if cached_model():
+    alive = _download["thread"] and _download["thread"].is_alive()
+    if cached_model() and not _download["broken"]:
         return "ready"
-    if _download["thread"] and _download["thread"].is_alive():
+    if alive:
         return "downloading"
     return "failed" if _download["error"] else "missing"
 
 
 def download_model():
-    if model_state() in ("ready", "downloading"):
+    if model_state() in ("ready", "downloading") or gave_up():
         return
 
     def run():
         try:
             embedding_model()
-        except Exception as error:
-            _download["error"] = type(error).__name__
+        except Exception:
+            pass  # embedding_model recorded it.
 
-    _download.update(error=None, thread=threading.Thread(target=run, daemon=True))
+    # The last error stays until a load succeeds, so a retry does not hide why search by meaning is off.
+    _download.update(thread=threading.Thread(target=run, daemon=True))
     _download["thread"].start()
 
 
@@ -221,6 +283,11 @@ def rank(records, query, project, mode):
 
 def search(records, query, project, mode):
     """Rank notes, using keywords while the embedding model is still being downloaded."""
+    if query.strip() and mode != "keyword" and records and model_state() == "ready":
+        try:
+            embedding_model()
+        except Exception:
+            pass  # model_state now says failed, and the fallback below applies.
     if query.strip() and mode != "keyword" and model_state() != "ready":
         download_model()
         return rank(records, query, project, "keyword"), "keyword"
@@ -268,7 +335,7 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
     found, used = search(rows, query, project, mode)
     # An empty list would read as "no such memory", although meaning was never compared.
     if not found and rows and used != mode:
-        raise ValueError(MODEL_NOT_READY)
+        raise ValueError(NOTHING_FOUND + (model_help() or MODEL_WAIT))
     return [view(r) for r in found[:limit]]
 
 
@@ -440,7 +507,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         edge = [k for k in dict.fromkeys(edge) if k not in seen]
         seen.update(edge)
         results += [dict(view(allowed[k]), linked=True) for k in edge]
-    return dict(mode=used, semantic_model=model_state(), results=results)
+    found = dict(mode=used, semantic_model=model_state(), results=results)
+    if used != "hybrid" and _download["error"]:
+        found["semantic_help"] = model_help()
+    return found
 
 
 @server.tool()

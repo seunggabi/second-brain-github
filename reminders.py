@@ -106,8 +106,9 @@ def schedule(show_text=False):
     env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
            if os.environ.get(name)}
     # Schedulers start in another folder.
-    if "GH_CONFIG_DIR" in env:
-        env["GH_CONFIG_DIR"] = os.path.abspath(env["GH_CONFIG_DIR"])
+    for name in ("BRAIN_CACHE_DIR", "GH_CONFIG_DIR"):
+        if name in env:
+            env[name] = os.path.abspath(env[name])
     env = dict(BRAIN_REPO=repo, **env)
     python, script = sys.executable, str(Path(__file__).resolve())
     flags = ["--show-text"] if show_text else []
