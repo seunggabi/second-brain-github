@@ -15,6 +15,7 @@ from pydantic import ValidationError
 # Clients start this file with python -I, which leaves its folder out of the import path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import memo
 import store
 from search_text import exact_match, prepare
 import explorer
@@ -275,9 +276,13 @@ def rank(records, query, project, mode):
     import numpy as np
 
     model = embedding_model()
-    vectors = model.encode([prepare(fold(t), model.tokenizer) for t in [query] + [r["text"] for r in rows]])
-    vectors = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
-    scores = vectors[1:] @ vectors[0]
+
+    def unit_vectors(texts):
+        vectors = model.encode([prepare(fold(t), model.tokenizer) for t in texts])
+        return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+
+    wanted, vectors = memo.embed(model, query, [r["text"] for r in rows], unit_vectors)
+    scores = vectors @ wanted
     scored = [dict(r, similarity=round(float(score), 4)) for r, score in zip(rows, scores)]
     return sorted(scored, key=lambda r: (
         matches(r) if mode == "hybrid" else 0, r["similarity"]

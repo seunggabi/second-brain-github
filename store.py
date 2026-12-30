@@ -20,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import guard
+import memo
 
 INDEX = "memories.json"
 BACKUP = "backup/memories.v1.json"
@@ -250,6 +251,7 @@ def load():
     snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
     for path in snapshot.skipped:
         print(f"Skipped a broken note file: {path}", file=sys.stderr)
+    memo.keep(snapshot.entries.values())
     return snapshot
 
 
@@ -401,6 +403,7 @@ def mutate(change, message="Update memories"):
             guard.check(*written_text(row, previous))
         try:
             commit(snapshot, {**serialize(snapshot, changed), **(extra[0] if extra else {})}, message)
+            memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
             return result
         except Conflict:
             if attempt == RETRIES - 1:
