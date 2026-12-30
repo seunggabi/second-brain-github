@@ -1,4 +1,4 @@
-"""Command line access to every memory tool, plus export, import and rollback."""
+"""Command line access to every memory tool, plus export, import, rollback and Obsidian import."""
 import argparse
 import asyncio
 import base64
@@ -10,6 +10,7 @@ import sys
 from mcp.server.fastmcp.exceptions import ToolError
 
 import brain
+import obsidian
 import portability
 import store
 
@@ -89,6 +90,12 @@ def build_parser(tools):
     sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
     sub.add_argument("path", help="the imported file")
     sub.add_argument("--apply", action="store_true", help="move the listed notes")
+    sub = command("obsidian", "Import Markdown files from an Obsidian vault. Writes only with --apply.")
+    sub.add_argument("vault")
+    sub.add_argument("paths", nargs="*", help="files or folders inside the vault, all of it by default")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
     return parser
 
 
@@ -159,7 +166,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "import", "rollback"):
+    if name not in ("export", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -168,7 +175,8 @@ def run(name, arguments, confirmed):
         return portability.export_notes(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
-    return portability.import_notes(**arguments, progress=report_progress if watching else None)
+    run_import = obsidian.import_vault if name == "obsidian" else portability.import_notes
+    return run_import(**arguments, progress=report_progress if watching else None)
 
 
 def wait_for_download():
@@ -223,7 +231,7 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
-    return 3 if name in ("export", "import") and result["refused"] else 0
+    return 3 if name in ("export", "import", "obsidian") and result["refused"] else 0
 
 
 if __name__ == "__main__":
