@@ -420,7 +420,7 @@ class RepeatedSaveTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, key):
             brain.undo(copy)
         # Copies that already exist do not block an unrelated undo.
-        brain.update(copy, "same")
+        store.mutate(lambda s: (None, {copy: store.revise(s.entries[copy], "update", text="same")}))
         brain.update(copy, tags=["y"])
         self.assertNotIn("tags", brain.undo(copy))
 
@@ -433,7 +433,9 @@ class RepeatedSaveTest(RepositoryTest):
         for remove in (lambda new, old: brain.undo(new), brain.unlink):
             new, old = self.pair()
             copy = brain.remember("old")["id"]
-            self.assertEqual(remove(new, old)["still_deprecated"], [old])
+            kept = remove(new, old)["still_deprecated"]
+            self.assertEqual([(k["id"], k["same_text_as"]) for k in kept], [(old, copy)])
+            self.assertIn(f"move it to the trash and set {old} to active", kept[0]["next_step"])
             self.assertEqual(brain.get(old)["status"], "deprecated")
             self.assertEqual([r["id"] for r in brain.recall("old")["results"]], [copy])
             for key in (new, old, copy):
@@ -475,6 +477,34 @@ class RepeatedSaveTest(RepositoryTest):
         brain.unlink(new, old)
         self.assertEqual(brain.get(old)["status"], "canonical")
 
+    def test_a_chosen_status_survives_a_trimmed_history(self):
+        for remove in (lambda one, old: brain.undo(old), brain.unlink):
+            one, two, old = (brain.remember(f"{t} {remove}")["id"] for t in ("one", "two", "old"))
+            for source in (one, two):
+                brain.link(source, old, "supersedes")
+            brain.set_status(old, "canonical")
+            for i in range(51):
+                brain.update(old, f"{old} v{i}")
+            self.assertNotIn("superseded", {h["action"] for h in store.load().entries[old]["history"]})
+            remove(one, old)
+            self.assertEqual(brain.get(old)["status"], "canonical")
+
+    def test_no_edit_creates_a_second_active_copy(self):
+        one, two = (brain.remember(t)["id"] for t in ("one", "two"))
+        brain.set_status(one, "deprecated")
+        copy = brain.remember("one")["id"]
+        for call in (lambda: brain.set_status(one, "active"), lambda: brain.update(two, "one"),
+                     lambda: brain.update_memory(two, "one", "default", "two", "default")):
+            self.assertRaisesRegex(ValueError, "already exists", call)
+        self.assertEqual(brain.set_status(copy, "canonical")["status"], "canonical")
+        self.assertEqual(brain.update(one, tags=["old"])["tags"], ["old"])
+        brain.forget(copy)
+        self.assertEqual(brain.set_status(one, "active")["status"], "active")
+        line = brain.append(two, "more")["text"]
+        brain.update(two, "two")
+        brain.remember(line)
+        self.assertRaisesRegex(ValueError, "already exists", brain.append, two, "more")
+
     def test_a_trashed_note_still_supersedes(self):
         new, old = self.pair()
         brain.forget(new)
@@ -507,7 +537,7 @@ class RepeatedSaveTest(RepositoryTest):
                         self.assertNotIn("Unknown", str(error))
                         result = {}
                     if isinstance(result, dict):
-                        kept.update(result.get("still_deprecated", []))
+                        kept.update(k["id"] for k in result.get("still_deprecated", []))
                     rows = store.load().entries
                     old = {e["target"] for r in rows.values() for e in r["links"] if e["type"] == "supersedes"}
                     alive = {k for k, r in rows.items() if not r.get("deleted_at")}
@@ -555,7 +585,7 @@ class GuardTest(RepositoryTest):
             "order 1234567890123", "timestamp 1798638075000", "max_tokens=4096", "tokenizer=cl100k_base",
             "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "2023 2024 2025 2026", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
             "token_counts=5", "password_policies = strict", "token_expiry=60", "token_expires=60", "token_expiration=60",
-            "secret_names=a", "token_url=/login", "token_counter=60", "token_limiter=60", "token_ttls=60", "token_urls=/login", "password_length: \"8\"", "token_indexes=3",
+            "secret_names=a", "token_url=/login", "token_counter=60", "token_expiring=60", "token_countdown=9", "token_limiter=60", "token_ttls=60", "token_urls=/login", "password_length: \"8\"", "token_indexes=3",
             "2026-12-30 14 05 17 2026-12-31", "call 010-1234-5678 or 02-123-4567", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
             "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]

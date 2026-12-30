@@ -103,6 +103,11 @@ def duplicate(snapshot, changed, before, after):
                      if k != after["id"] and in_use(r) == content), None)
 
 
+def refuse_duplicate(snapshot, changed, before, after):
+    if other := duplicate(snapshot, changed, before, after):
+        raise ValueError(f"This memory already exists as {other}. Move that one to the trash first.")
+
+
 def is_current(row, on):
     return (row["status"] != "deprecated" and (row.get("valid_from") or "") <= on
             and on < (row.get("valid_until") or "9999"))
@@ -119,7 +124,9 @@ def view(row):
 
 def edit(key, action, message, **fields):
     def change(snapshot):
-        row = store.revise(pick(snapshot, key), action, **fields)
+        before = pick(snapshot, key)
+        row = store.revise(before, action, **fields)
+        refuse_duplicate(snapshot, {}, before, row)
         return view(row), {key: row}
     return store.mutate(change, message)
 
@@ -303,8 +310,9 @@ def append(id: str, addition: str) -> dict:
         raise ValueError("Enter the text to add.")
 
     def change(snapshot):
-        row = pick(snapshot, id)
-        row = store.revise(row, "append", text=f"{row['text']}\n\n[{today()}] {addition.strip()}")
+        before = pick(snapshot, id)
+        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}")
+        refuse_duplicate(snapshot, {}, before, row)
         return view(row), {id: row}
     return store.mutate(change, "Append to memory")
 
@@ -330,7 +338,8 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         seen.append(version)
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        row = store.revise(row, "update", **fields)
+        before, row = row, store.revise(row, "update", **fields)
+        refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
             check_period(row)
         return view(row), {id: row}
@@ -383,9 +392,8 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         settle(snapshot, changed, id, force=not chosen)
         for target in new - old:
             settle(snapshot, changed, target, force=True)
-        if other := duplicate(snapshot, changed, row, changed[id]):
-            raise ValueError(f"This memory already exists as {other}. Move that one to the trash first.")
-        kept = [k for k in sorted(old - new) if settle(snapshot, changed, k)]
+        refuse_duplicate(snapshot, changed, row, changed[id])
+        kept = [k for target in sorted(old - new) if (k := settle(snapshot, changed, target))]
         return dict(view(changed[id]), **dict(still_deprecated=kept) if kept else {}), changed
     return store.mutate(change, "Undo memory change")
 
@@ -475,20 +483,23 @@ def supersedes(row):
 
 def supersession(row):
     """Read from the history which status the user chose, whether a link has replaced it since, and
-    whether the user then chose again while the note was still superseded.
+    whether the user then chose again while the note was still superseded. The second is None when the entry
+    may have been trimmed from the history. The current status then counts as the user's choice.
     """
     marks = [h["action"] for h in row["history"] if h["action"] in DERIVED]
-    covered, chosen, status = marks[-1:] == ["superseded"], True, row["status"]
+    oldest = row["history"][0]["before"] if row["history"] else row
+    covered = marks[-1] == "superseded" if marks else None if oldest["revision"] > 1 else False
+    chosen, status = True, row["status"]
     for item in reversed(row["history"]):
         if item["action"] == "superseded":
             chosen, status = False, item["before"]["status"]
         elif item["action"] in ("status", "undo") or item["before"]["status"] != status:
-            return status, covered, covered and chosen
-    return status, covered, False
+            return status, covered, covered is not False and chosen
+    return status, covered, covered is None
 
 
 def settle(snapshot, changed, key, force=False):
-    """Set the status that the links call for. Return the key if the note stays deprecated to avoid a duplicate.
+    """Set the status that the links call for. Explain it if the note stays deprecated to avoid a duplicate.
 
     Links from notes in the trash count, so deleting a new version does not bring back the outdated one.
     force replaces a status that the user chose while the note was superseded.
@@ -499,12 +510,13 @@ def settle(snapshot, changed, key, force=False):
         return
     status, covered, _ = supersession(row)
     if any(key in supersedes(r) for r in {**snapshot.entries, **changed}.values()):
-        if not covered or force and row["status"] != "deprecated":
+        if covered is False or force and row["status"] != "deprecated":
             changed[key] = store.revise(row, "superseded", status="deprecated")
     elif covered:
         released = store.revise(row, "restored", status=status)
-        if duplicate(snapshot, changed, row, released):
-            return key
+        if other := duplicate(snapshot, changed, row, released):
+            return dict(id=key, same_text_as=other, next_step=(
+                f"Keep {other}, or move it to the trash and set {key} to {status}."))
         changed[key] = released
 
 
@@ -546,7 +558,7 @@ def unlink(source_id: str, target_id: str, type: LINKS | None = None) -> dict:
             if len(kept) != len(row["links"]):
                 removed += len(row["links"]) - len(kept)
                 changed[key] = store.revise(changed.get(key, row), "unlink", links=kept)
-        kept = [k for k in (source_id, target_id) if settle(snapshot, changed, k)] if changed else []
+        kept = [k for key in (source_id, target_id) if changed and (k := settle(snapshot, changed, key))]
         return dict(removed=removed, **dict(still_deprecated=kept) if kept else {}), changed
     return store.mutate(change, "Unlink memories")
 
