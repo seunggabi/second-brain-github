@@ -7,13 +7,14 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Annotated, Literal
 
+import pydantic
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
-import digest as digests
 import store
 from search_text import prepare
+import digest as digests
 
 
 class Server(FastMCP):
@@ -538,7 +539,7 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
 
 # ---- digests and review ----
 
-class Source(BaseModel):
+class Source(pydantic.BaseModel):
     id: str
     revision: int
 
@@ -563,7 +564,7 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
 
 @server.tool()
 def save_digest(project: str, text: str, start: str, end: str,
-                sources: Annotated[list[Source], Field(max_length=digests.MAX_SOURCES)], tag: str = "") -> dict:
+                sources: Annotated[list[Source], pydantic.Field(max_length=digests.MAX_SOURCES)], tag: str = "") -> dict:
     """Save a summary as a proposal that stays out of recall. Pass project, tag, start and end as digest returned them.
 
     sources: the id and revision of every note the summary uses. After the user approves the text, call set_status
