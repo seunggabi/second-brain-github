@@ -273,7 +273,7 @@ function grow(box, items, render, size, first = size) {
 }
 
 function item(note) {
-  return el('button', {type:'button', className:'item', data:{id:note.id}, onclick:() => view(note.id)},
+  return el('button', {type:'button', className:'item', data:{id:note.id}, onclick:event => view(note.id, event.currentTarget)},
     el('span', {}, shorten(note.text)))
 }
 
@@ -579,12 +579,12 @@ function bin() {
 
 // ---- one memory ----
 
-async function view(id) {
+async function view(id, from = document.activeElement) {
   const again = open?.note.id === id && $('detail').open
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
-    const node = document.activeElement
-    opener = {node, box:node.closest('#home,#list,#board')?.id, id:node.dataset.id}
+    // Safari does not focus a clicked button, so the pressed one is passed in.
+    opener = {node:from, box:from.closest('#home,#list,#board')?.id, id:from.dataset.id}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
     $('detail').showModal()

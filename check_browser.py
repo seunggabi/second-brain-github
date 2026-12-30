@@ -494,6 +494,11 @@ def focus(page):
         expect(page.locator("#detail-title")).to_be_focused()
         page.keyboard.press("Escape")
         expect(item).to_be_focused()
+    # Safari does not focus a button on click.
+    in_list.evaluate("n => { document.activeElement.blur(); n.click() }")
+    expect(page.locator("#detail-title")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(in_list).to_be_focused()
     # A linked note does not replace the first opener.
     opener = article(page, "Use one commit").locator(".item")
     opener.click()
