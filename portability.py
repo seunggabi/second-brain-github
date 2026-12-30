@@ -231,7 +231,15 @@ def read_receipt(snapshot, path):
     for file in tree["tree"]:
         if file["path"] == path:
             sha = file["sha"]
-            return json.loads(store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha])["added"]
+            text = store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha]
+            try:
+                added = json.loads(text)["added"]
+                if not isinstance(added, dict):
+                    raise ValueError
+            except (ValueError, KeyError, TypeError, RecursionError):
+                raise ValueError(f"The import record {path} is broken. Repair or delete it in the repository, then "
+                                 "try again. Without it, that import cannot be rolled back.") from None
+            return added
 
 
 def first_batch(rows):

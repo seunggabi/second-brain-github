@@ -296,7 +296,9 @@ def parse(repo, branch, head, files):
     skipped = tuple(sorted(path for path, row in notes.items() if row is None))
     if isinstance(index, list):
         try:
-            entries = {r["id"]: dict(revision=1, tags=[], status="active", links=[], history=[], **r) for r in index}
+            # Old rows may already carry some of these fields.
+            entries = {r["id"]: {**dict(revision=1, tags=[], status="active", links=[], history=[]), **r}
+                       for r in index}
         except (KeyError, TypeError):
             raise ValueError(broken) from None
         return Snapshot(repo, branch, head, 1, files, entries, skipped)
@@ -368,8 +370,11 @@ def serialize(snapshot, changed):
             if row and (row["tags"] or row["links"] or set(row) - set(V1_FIELDS) - {
                     "revision", "tags", "status", "links", "history"} or row["status"] != "active"):
                 raise ValueError(f"This repository uses the original format. {MIGRATE_HINT}")
-        rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in entries.values() if r]
-        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        # Notes that this write does not touch keep fields that this version does not know.
+        stored = {r["id"]: r for r in json.loads(snapshot.files[INDEX])}
+        rows = [{k: r[k] for k in V1_FIELDS if k in r} if key in changed else stored[key]
+                for key, r in entries.items() if r]
+        rows.sort(key=lambda r: r.get("created_at") or "", reverse=True)
         raw = dump(rows)
         if len(raw.encode()) > V1_LIMIT:
             raise ValueError(f"The original format is full (950 KB). {MIGRATE_HINT}")
@@ -441,6 +446,49 @@ def in_batches(snapshot, changes, message):
     return snapshot
 
 
+def tree_files(snapshot):
+    """List every file, including backups that load does not read."""
+    tree = api(f"repos/{snapshot.repo}/git/trees/{snapshot.head}?recursive=1")
+    if tree.get("truncated"):
+        raise ValueError("The repository has too many files. Nothing was changed.")
+    return {f["path"]: f for f in tree["tree"] if f["type"] == "blob"}
+
+
+def backup_path(snapshot, files, path):
+    """An earlier backup is never overwritten."""
+    return path.replace(".json", f".{snapshot.head}.json") if path in files else path
+
+
+def past_revisions(snapshot, files):
+    """Return the highest revision of each note that an earlier rollback saved."""
+    stem = ROLLBACK_BACKUP.removesuffix("json")
+    saved = {f["sha"]: f.get("size", 0) for path, f in files.items() if path.startswith(stem)}
+    found = {}
+    for text in fetch_blobs(snapshot.repo, saved).values():
+        try:
+            for row in json.loads(text):
+                if type(row["revision"]) is int:
+                    found[row["id"]] = max(found.get(row["id"], 0), row["revision"])
+        except (ValueError, KeyError, TypeError):
+            print("A rollback backup could not be read. Revision numbers may start again.", file=sys.stderr)
+    return found
+
+
+def migration_problem(key, row):
+    """Say why an old note cannot be copied, without quoting its content."""
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+        return "its id is not 32 lower-case hexadecimal characters"
+    for name in ("project", "text", "created_at"):
+        if not isinstance(row.get(name), str):
+            return f"{name} is missing or not text"
+    try:
+        dump(row).encode()
+    except UnicodeEncodeError:
+        return "it holds half of a character pair (a lone surrogate), which cannot be saved"
+    if not note_in(entry_path(key), dump(row)):
+        return "a field has the wrong type"
+
+
 def migrate(apply=False):
     """Convert format 1 to format 2, keeping IDs, timestamps and a backup file.
 
@@ -453,9 +501,18 @@ def migrate(apply=False):
     require_complete(snapshot)
     if len(json.loads(snapshot.files[INDEX])) != len(snapshot.entries):
         raise ValueError("Duplicate memory IDs found. Nothing was changed.")
-    files = {entry_path(key): dump(row) for key, row in snapshot.entries.items()}
-    switch = {INDEX: dump(dict(format=2)), BACKUP: snapshot.files[INDEX]}
-    if parse(snapshot.repo, snapshot.branch, "", {**files, INDEX: switch[INDEX]}).entries != snapshot.entries:
+    for key, row in snapshot.entries.items():
+        if problem := migration_problem(key, row):
+            raise ValueError(f"Note {str(key)[:40]!r} cannot be migrated: {problem}. Fix it in {INDEX} first. "
+                             "Nothing was changed.")
+    existing = tree_files(snapshot)
+    past = past_revisions(snapshot, existing)
+    # An edit that expects a revision from before the rollback must not match the new copy.
+    entries = {key: {**row, "revision": past[key] + 1} if key in past else row
+               for key, row in snapshot.entries.items()}
+    files = {entry_path(key): dump(row) for key, row in entries.items()}
+    switch = {INDEX: dump(dict(format=2)), backup_path(snapshot, existing, BACKUP): snapshot.files[INDEX]}
+    if parse(snapshot.repo, snapshot.branch, "", {**files, INDEX: switch[INDEX]}).entries != entries:
         raise ValueError("Verification failed. Nothing was changed.")
     if apply:
         changes = {p: t for p, t in files.items() if snapshot.files.get(p) != t}
@@ -484,7 +541,8 @@ def rollback(apply=False):
     if len(raw.encode()) > V1_LIMIT:
         raise ValueError("These memories no longer fit in the original format (950 KB).")
     if apply:
-        switched = commit_if_private(snapshot, {INDEX: raw, ROLLBACK_BACKUP: dump(list(snapshot.entries.values()))},
+        backup = backup_path(snapshot, tree_files(snapshot), ROLLBACK_BACKUP)
+        switched = commit_if_private(snapshot, {INDEX: raw, backup: dump(list(snapshot.entries.values()))},
                                      "Roll back to format 1")
         in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
     return dict(status="rolled back" if apply else "dry run", memories=len(rows),

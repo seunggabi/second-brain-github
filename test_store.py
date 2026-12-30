@@ -2,7 +2,9 @@ import contextlib
 import io
 import json
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import brain
@@ -200,6 +202,82 @@ class ConversionTest(StoreTest):
         self.assertTrue([p for p in self.github.files if p.startswith("entries/")])
         self.assertEqual(store.rollback(True)["status"], "rolled back")
         self.assertFalse([p for p in self.github.files if p.startswith("entries/")])
+
+
+class OldRowTest(StoreTest):
+    def put(self, *rows):
+        self.github.files[store.INDEX] = store.dump(list(rows))
+        self.github.commits += 1
+
+    def row(self, **fields):
+        return {**dict(id="1" * 32, project="p", text="SECRET-BODY", created_at="2026-01-01T00:00:00+00:00"),
+                **fields}
+
+    def test_backups_are_never_overwritten_and_revisions_continue(self):
+        key = brain.remember("one", tags=["first"])["id"]
+        brain.append(key, "two")
+        store.rollback(True)
+        first = self.github.files[store.ROLLBACK_BACKUP]
+        store.migrate(True)
+        self.assertEqual(brain.get(key)["revision"], 3)
+        with self.assertRaises(ValueError):
+            brain.update(key, "stale", expected_revision=1)
+        kept = self.github.files[store.BACKUP]
+        brain.append(key, "three")
+        store.rollback(True)
+        store.migrate(True)
+        self.assertEqual(self.github.files[store.ROLLBACK_BACKUP], first)
+        self.assertEqual(self.github.files[store.BACKUP], kept)
+        self.assertEqual(len([p for p in self.github.files if p.startswith("backup/")]), 4)
+        self.assertEqual(brain.get(key)["revision"], 5)
+
+    def test_odd_rows_are_named_and_nothing_changes(self):
+        dashed = "12345678-1234-1234-1234-123456789012"
+        missing = self.row()
+        del missing["created_at"]
+        for row, problem in ((self.row(id="A" * 32), "id is not"), (self.row(id=dashed), "id is not"),
+                             (missing, "created_at"), (self.row(created_at=None), "created_at"),
+                             (self.row(tags="x"), "wrong type"), (self.row(text="SECRET-BODY \ud800"), "surrogate")):
+            self.github.files[store.INDEX] = json.dumps([row])
+            self.github.commits += 1
+            commits = self.github.commits
+            for apply in (False, True):
+                with self.subTest(problem, apply=apply), self.assertRaisesRegex(ValueError, problem) as caught:
+                    store.migrate(apply)
+                self.assertIn(row["id"][:8], str(caught.exception))
+                self.assertNotIn("SECRET-BODY", str(caught.exception))
+            self.assertEqual(self.github.commits, commits)
+
+    def test_old_row_with_tags_can_be_read_and_migrated(self):
+        self.put(self.row(tags=["x"]))
+        self.assertEqual(brain.list_recent()[0]["tags"], ["x"])
+        self.assertEqual(store.migrate(True)["status"], "migrated")
+        self.assertEqual(brain.list_recent()[0]["tags"], ["x"])
+
+    def test_saving_keeps_unknown_fields_of_other_notes(self):
+        self.put(self.row(pinned=True))
+        brain.save_memory("another")
+        rows = json.loads(self.github.files[store.INDEX])
+        self.assertEqual([r.get("pinned") for r in rows if r["id"] == "1" * 32], [True])
+
+
+class RecordTest(StoreTest):
+    def test_broken_import_record_is_named(self):
+        brain.remember("one")
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "notes.json")
+            portability.export_notes(path)
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            portability.import_notes(path, True)
+            record = next(p for p in self.github.files if p.startswith("imports/"))
+            self.github.files = {"README.md": "x"}
+            for text in ("{", "{}", "[]", '{"added": []}'):
+                self.github.files[record] = text
+                self.github.commits += 1
+                for call in (portability.rollback_import, portability.import_notes):
+                    with self.subTest(text, call=call.__name__), self.assertRaisesRegex(ValueError, record):
+                        call(path, True)
 
 
 if __name__ == "__main__":

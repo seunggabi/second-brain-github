@@ -123,7 +123,8 @@ The first command lists the notes that importing this file added. The second one
 - Each import records what it added in `imports/` in your repository. Without a record, nothing is touched. The record holds IDs and checksums, no note text.
 - A note is kept if it changed since the import, or if another note links to it. `kept` lists these.
 - If a rollback stops halfway, run it again.
-- To get a note back, run `undo` with its ID. Importing the same file again adds copies of the rolled back notes instead.
+- To get a note back, run `undo` with its ID. `list_page --in_trash` shows the IDs.
+- Importing the same file again does not restore them. It adds copies. After the copies are rolled back too, another import reports them as identical and adds nothing, so use `undo`.
 
 ## A broken note file
 
