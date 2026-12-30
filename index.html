@@ -287,6 +287,7 @@ function labels(note, project = true) {
     note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : 'Due ') + show(note.due)),
     note.task && el('span', {className:'state'}, STATES[note.task]),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
+    note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     (note.tags || []).map(t => el('span', {className:'tag'}, '#' + t)),
     note.similarity != null && el('span', {}, 'similarity ' + note.similarity.toFixed(2)))
@@ -630,7 +631,13 @@ const same = f => f.value === f.defaultValue.replace(/\r\n?|\n/g, f.type === 'te
 const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => !same(f))
 const saving = () => $('sheet').querySelector('form[aria-busy]')
 /* True when the note on screen may be left. A running save holds it, because it could still fail. */
-const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : !dirty() || confirm('Discard what you typed?')
+const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : !dirty() || discard()
+// The fields are emptied, so that no redraw brings back text that the reader gave up.
+function discard() {
+  if (!confirm('Discard what you typed?')) return false
+  $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => f.value = f.defaultValue)
+  return true
+}
 
 /* Call now, ask later: is the same note still on screen, with nothing typed since? */
 function watchSheet() {
@@ -668,7 +675,7 @@ function sheet() {
     el('div', {className:'row top'}, el('h2', {id:'detail-title', tabIndex:-1}, 'Memory'), button('Close', close)),
     el('p', {className:'text'}, note.text), labels(note), el('small', {}, facts),
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
-      history.length > 0 && button('Undo last change', event => undo(note, event.target)),
+      history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       button(v2 ? 'Move to trash' : 'Delete', remove, 'danger')),
     addition(note), v2 && connections(note, links), v2 && past(note, history))
 }
@@ -746,7 +753,9 @@ function addition(note) {
   // The saved note, if an earlier attempt added this text although its answer was lost.
   const landed = async () => {
     const now = (await request('detail', {id:note.id})).note
-    return now.text !== note.text && now.text.endsWith('] ' + text.value.trim()) && now
+    // Another device may have added its own update after this one.
+    const count = body => (body + '\n\n[').split('] ' + text.value.trim() + '\n\n[').length
+    return count(now.text) > count(note.text) && now
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
@@ -765,9 +774,11 @@ function addition(note) {
       }
     })
     if (!saved) return
+    // Undo reverses the latest change, which is another one if something followed this update.
+    const latest = result.text.endsWith('] ' + text.value.trim())
     text.value = ''
     if (form.isConnected && $('detail').open) await view(note.id)
-    say('Added.', upgraded() && (() => undo(result)))
+    say('Added.', upgraded() && latest && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add update'))
