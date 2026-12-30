@@ -30,7 +30,7 @@ Setup goes through four steps. It asks before it creates a repository, connects 
 3. **Clients.** It finds Claude Code, Codex and Cursor, shows the settings it will add and connects the ones you accept.
 4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes. Read [what they save and send](docs/hooks.md) first.
 
-Restart your AI client, then try: "Remember that I prefer short answers." Keyword search works at once. Search by meaning starts after a model of about 1 GB downloads on first use.
+Restart your AI client, then try: "Remember that I prefer short answers." Keyword search works at once. Search by meaning starts after a model of about 530 MB downloads on first use.
 
 ## Commands
 
