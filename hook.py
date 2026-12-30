@@ -1,17 +1,28 @@
-"""Session hooks: `python hook.py --client claude|codex|cursor --event start|stop|end`, JSON on stdin.
+"""Session hooks: `python -I hook.py --client claude|codex|cursor --event start|stop|end`, JSON on stdin.
 
 start prints notes for the project. end saves a short redacted extract. stop only remembers where Cursor keeps the
 transcript. Always exits 0. Failures go to ~/.second-brain-github/hooks.log.
 """
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+if __name__ == "__main__":
+    # Clients start hooks inside the workspace, where a planted json.py or gh could run in place of the real one.
+    # This comes before every other import. Only -I also covers what Python itself loads before this line.
+    os.chdir(HERE)
+    installed = [os.path.join(os.path.realpath(p), "") for p in (sys.prefix, sys.base_prefix)]
+    sys.path[:] = [HERE, *(p for p in sys.path if os.path.isabs(p)
+                           and os.path.realpath(p).startswith(tuple(installed)))]
+
 import hashlib
 import json
-import os
 import re
 import signal
 import subprocess
-import sys
 import tempfile
 import traceback
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -79,12 +90,21 @@ def locate(folder):
         if (parent / ".git").exists():
             root = main_repository(parent)
             break
-    return root, "default" if root in (user_home, Path(root.anchor)) else root.name
+    return root, "default" if root in (user_home, Path(root.anchor)) else composed(root.name)
+
+
+def composed(text):
+    """Return NFC text. macOS often reports Korean file names in decomposed form."""
+    return unicodedata.normalize("NFC", str(text))
+
+
+def folded(text):
+    # Case is ignored because the usual macOS and Windows file systems ignore it.
+    return composed(composed(text).casefold())
 
 
 def same_case(path):
-    # Case is ignored because the usual macOS and Windows file systems ignore it.
-    return Path(str(path).casefold())
+    return Path(folded(path))
 
 
 def settings():
@@ -95,7 +115,7 @@ def settings():
         if not isinstance(names, list) or not all(isinstance(v, str) and v.strip() for v in (
                 *names, *projects.keys(), *projects.values())):
             raise ValueError
-        folders = {Path(k).expanduser(): v.strip() for k, v in projects.items()}
+        folders = {Path(k).expanduser(): composed(v.strip()) for k, v in projects.items()}
         if not all(k.is_absolute() for k in folders):
             raise ValueError
     except FileNotFoundError:
@@ -113,13 +133,13 @@ def excluded(folder):
     roots = [root, *repositories(folder), *repositories(root)]
     places = [same_case(p) for p in (folder, *roots)]
     known = {project, *(r.name for r in roots), *(projects[p] for p in places if p in projects)}
-    known = {name.casefold() for name in known}
+    known = {folded(name) for name in known}
     for name in names:
         if re.search(r"[/\\]|^~", name):
             target = same_case(Path(name).expanduser().resolve())
             if any(p.is_relative_to(target) for p in places):
                 return True
-        elif name.strip().casefold() in known:
+        elif folded(name.strip()) in known:
             return True
     return False
 
@@ -139,7 +159,7 @@ def identity(root):
         if url:
             path = re.sub(r"(?:\.git)?$", "", url[3].split("?")[0].strip("/"))
             return f"{(url[1] or url[2]).casefold()}/{path}"
-    return str(root)
+    return composed(root)
 
 
 def project_for(folder):
@@ -175,6 +195,17 @@ def workspaces(client, payload):
     folders = payload.get("workspace_roots") if client == "cursor" else [payload.get("cwd")]
     usable = isinstance(folders, list) and all(isinstance(f, str) and os.path.isabs(f) for f in folders)
     return folders if usable else []
+
+
+def protect_path(folders):
+    """Drop PATH entries that are relative or lead into a workspace, so that `gh` always resolves outside of it."""
+    roots = {p for f in folders for p in (Path(f).resolve(), *repositories(Path(f).resolve()))}
+    # Whoever can write to the home folder or to the folder of this program needs no planted gh.
+    roots = [same_case(r) for r in roots if r != Path.home().resolve() and not Path(HERE).is_relative_to(r)]
+    kept = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(entry)
+            and not any(same_case(p.resolve()).is_relative_to(root)
+                        for p in (Path(entry), Path(entry) / "gh") for root in roots)]
+    os.environ["PATH"] = os.pathsep.join(kept)
 
 
 # ---- start ----
@@ -340,11 +371,11 @@ def end(client, payload, folder):
         return
     try:
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
-        worker = subprocess.Popen([sys.executable, __file__, "--client", client, "--event", "save"],
+        worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  cwd=Path(__file__).resolve().parent, start_new_session=True)
+                                  cwd=HERE, start_new_session=True)
         with worker.stdin as pipe:
-            pipe.write(json.dumps(dict(text=text, project=project, key=key)).encode())
+            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folder)).encode())
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
@@ -400,6 +431,7 @@ def run(client, event, stream):
             raise RuntimeError("The hook input is too large.")
         payload = json.loads(raw)
         if event == "save":
+            protect_path([payload["folder"]])
             return save(client, payload)
         # Cursor also runs the hooks registered for Claude Code, which would recall and save everything twice.
         if client != "cursor" and "cursor_version" in payload:
@@ -409,6 +441,7 @@ def run(client, event, stream):
         folders = workspaces(client, payload)
         if not folders or any(excluded(f) for f in folders):
             return None
+        protect_path(folders)
         return dict(start=start, stop=stop, end=end)[event](client, payload, folders[0])
     finally:
         if hasattr(signal, "setitimer"):

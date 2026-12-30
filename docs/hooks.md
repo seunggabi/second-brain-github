@@ -51,7 +51,13 @@ To use such a folder, add it to `projects` in `~/.second-brain-github/hooks.json
 
 ## Registration
 
-Setup registers the hooks. To do it by hand, use absolute paths. `BRAIN_REPO` and `BRAIN_GH_USER` must be in the hook's environment, and `gh` must be on its `PATH`. Apps started from the desktop often have a shorter `PATH` than your terminal.
+Setup registers the hooks. To do it by hand, use this command with absolute paths. Keep `-I`: it stops Python from loading files that a project folder planted.
+
+```sh
+/path/to/second-brain-github/.venv/bin/python -I /path/to/second-brain-github/hook.py --client codex --event start
+```
+
+`BRAIN_REPO` and `BRAIN_GH_USER` must be in the hook's environment, and `gh` must be on its `PATH`. Apps started from the desktop often have a shorter `PATH` than your terminal.
 
 | Client | File | Event | Hook event | Timeout |
 | --- | --- | --- | --- | --- |
@@ -69,6 +75,8 @@ Timeouts are in seconds.
 - **Cursor:** Cursor also runs hooks from Claude Code settings. `hook.py` ignores those calls, so register Cursor separately. Cursor does not wait for recall, so the first reply may come before the notes. It does not report resumed sessions either. The terminal version of Cursor is not supported.
 - **Claude Code:** restart open sessions if the hooks do not run.
 
+Clients start hooks inside your project. `hook.py` leaves that folder first, and does not use a `gh` found inside the project or through a relative `PATH` entry.
+
 ## Problems
 
 The hooks never stop your session and never print errors. Look in `~/.second-brain-github/hooks.log`. It has the time, client, event and reason of each failure, without note text, prompts or tokens.
@@ -76,7 +84,7 @@ The hooks never stop your session and never print errors. Look in `~/.second-bra
 | Log entry | Meaning |
 | --- | --- |
 | `Deadline` | GitHub took too long. Recall stops after 5 seconds and saving after 60. |
-| `FileNotFoundError` or `GitHub CLI was not found` | `gh` is not on the `PATH` of the client. |
+| `FileNotFoundError` or `GitHub CLI was not found` | `gh` is not on the `PATH` of the client, or the only copy is inside the project. |
 | `belongs to another folder` | Another folder used this project name first. See the section about projects. |
 | `outside the client's transcript folder` | The transcript was not in the folder this client uses, so it was not read. |
 

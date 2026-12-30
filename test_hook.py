@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest
 from contextlib import redirect_stdout
 from datetime import date, timedelta
@@ -23,7 +24,7 @@ TWO = "이제 요약 작업은 한 번에 20건까지만 처리하고, 일찍 �
 THREE = "Write the test for the early stop before we ship the change to everyone."
 
 # Stands in for GitHub CLI in tests that start real processes. Keeps the repository in one JSON file.
-GH = f"""#!{sys.executable}
+GH = f"""#!{sys.executable} -I
 import fcntl, json, os, sys, time
 sys.path.insert(0, {str(HERE)!r})
 time.sleep(float(os.environ.get("GH_DELAY", 0)))
@@ -224,6 +225,20 @@ class RecallTest(HookTest):
         self.config('{"exclude": ["branch"]}')
         self.assertEqual(self.context(cwd=str(linked)), "")
 
+    def test_decomposed_korean_names(self):
+        for index, form in enumerate(("NFC", "NFD")):
+            other = "NFD" if form == "NFC" else "NFC"
+            name = unicodedata.normalize(form, f"비밀{index}")
+            folder = self.repository(f"고객/{name}")
+            brain.remember("A note", unicodedata.normalize("NFC", name))
+            self.assertIn("A note", self.context(cwd=folder), form)
+            for entry in (name, folder, str(self.home / "고객")):
+                self.config(json.dumps(dict(exclude=[unicodedata.normalize(other, entry)])))
+                self.assertEqual(self.context(cwd=folder), "", (form, entry))
+            self.config(json.dumps(dict(projects={unicodedata.normalize(other, folder): "acme"})))
+            self.assertEqual(hook.project_for(folder), "acme")
+            self.config("{}")
+
     def test_cursor_checks_every_root(self):
         brain.remember("A note", "acme")
         other = self.repository("work/other")
@@ -334,7 +349,9 @@ class CaptureTest(HookTest):
         words = ("```" + "x" * 4900 + "```").ljust(4970) + 'DB_PASSWORD="correct horse battery staple"'
         path = self.transcript("claude", claude(ONE), claude(TWO), claude(words))
         text = self.finish("claude", session_id="words", transcript_path=path)[0]["text"]
-        self.assertTrue(text.endswith("[code] [redacted]"), text)
+        self.assertTrue(text.endswith("[redacted]"), text)
+        for word in ("correct", "horse", "battery", "staple"):
+            self.assertNotIn(word, text)
 
     def test_nothing_is_saved_when_a_secret_remains(self):
         path = self.transcript("claude", claude(f"{ONE} {KEY}"), claude(TWO))
@@ -463,9 +480,9 @@ class ProcessTest(HookTest):
         self.state.write_text(json.dumps([{"README.md": "x"}, 0]))
         self.env = dict(os.environ, PATH=str(self.bin), GH_STATE=str(self.state), BRAIN_GH_USER="someone")
 
-    def spawn(self, client, event, payload, **env):
+    def spawn(self, client, event, payload, flags=("-B",), folder=None, **env):
         process = subprocess.Popen(
-            [sys.executable, "-B", str(HERE / "hook.py"), "--client", client, "--event", event], cwd=self.home,
+            [sys.executable, *flags, str(HERE / "hook.py"), "--client", client, "--event", event], cwd=folder or self.home,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**self.env, **env})
         process.stdin.write(json.dumps(payload).encode())
         process.stdin.close()
@@ -494,6 +511,54 @@ class ProcessTest(HookTest):
         self.assertIn("[unreviewed draft] Last messages from a Codex session",
                       json.loads(out)["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.log(), "")
+
+    def test_nothing_runs_from_the_workspace(self):
+        mark = self.home / "planted-code-ran"
+        tools = self.project / "bin"
+        tools.mkdir()
+        for path in (self.project / "gh", tools / "gh"):
+            path.write_text(f"#!/bin/sh\necho gh >> '{mark}'\n")
+            path.chmod(0o700)
+        for name in ("json", "guard", "store", "brain", "mcp", "subprocess", "sitecustomize"):
+            (self.project / f"{name}.py").write_text(f"open({str(mark)!r}, 'a').write({name!r})\n")
+        linked = self.home / "linked"
+        linked.mkdir()
+        (linked / "gh").symlink_to(tools / "gh")
+        row = store.new_entry("A note", "acme")
+        self.state.write_text(json.dumps([{"memories.json": '{"format": 2}',
+                                           store.entry_path(row["id"]): store.dump(row)}, 1]))
+        nested = self.project / "src"
+        nested.mkdir()
+        planted = os.pathsep.join(["", ".", "bin", str(self.project), str(tools), str(linked)])
+        for cwd in (self.project, nested):
+            process = self.spawn("claude", "start", self.payload("claude", cwd=str(cwd)), flags=("-I", "-B"), folder=cwd,
+                                 PATH=f"{planted}{os.pathsep}{self.bin}", PYTHONPATH=f".{os.pathsep}{self.project}")
+            out, errors = process.communicate(timeout=15)
+            self.assertIn(b"A note", out, self.log())
+            self.assertEqual(errors, b"")
+        # Without -I, Python loads sitecustomize on its own before the script starts.
+        (self.project / "sitecustomize.py").unlink()
+        payload = self.payload("claude", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        for event in ("start", "end"):
+            process = self.spawn("claude", event, payload, folder=self.project, PATH=f"{planted}{os.pathsep}{self.bin}",
+                                 PYTHONPATH=f".{os.pathsep}{self.project}")
+            self.assertEqual(process.communicate(timeout=15)[1], b"")
+        limit = time.monotonic() + 20
+        while len(self.saved()) < 2 and time.monotonic() < limit:
+            time.sleep(0.2)
+        self.assertEqual(len(self.saved()), 2, self.log())
+        self.assertFalse(mark.exists(), mark.exists() and mark.read_text())
+        # Only planted copies are left.
+        process = self.spawn("claude", "start", self.payload("claude"), folder=self.project, PATH=planted)
+        self.assertEqual(process.communicate(timeout=15), (b"", b""))
+        self.assertFalse(mark.exists())
+
+    def test_tools_folder_stays_on_the_path(self):
+        tools = str(HERE / "tools")
+        for folder in (str(self.project), str(HERE), str(HERE.parent), "/"):
+            with patch.dict(os.environ, PATH=os.pathsep.join(["", "/usr/bin", tools])):
+                hook.protect_path([folder])
+                self.assertEqual(os.environ["PATH"], os.pathsep.join(["/usr/bin", tools]))
 
     def test_slow_github(self):
         began = time.monotonic()
