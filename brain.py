@@ -91,6 +91,14 @@ def in_use(row):
     return None if row.get("deleted_at") or row["status"] == "deprecated" else (row["text"], row["project"])
 
 
+def duplicate(snapshot, changed, before, after):
+    """Return the ID of a note in use with the same text, if this change is what makes the note its duplicate."""
+    content = in_use(after)
+    if content and content != in_use(before):
+        return next((k for k, r in {**snapshot.entries, **changed}.items()
+                     if k != after["id"] and in_use(r) == content), None)
+
+
 def is_current(row, on):
     return (row["status"] != "deprecated" and (row.get("valid_from") or "") <= on
             and on < (row.get("valid_until") or "9999"))
@@ -329,7 +337,8 @@ def forget(id: str) -> dict:
 def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
     """Reverse the latest change to a memory, restore it from the trash or return to an earlier revision.
 
-    Pass expected_revision to refuse when the memory changed since it was read.
+    Pass expected_revision to refuse when the memory changed since it was read. still_deprecated lists memories
+    that nothing supersedes any more but that stay deprecated because the same text was saved again.
     """
     seen = [expected_revision] if expected_revision else []
 
@@ -341,23 +350,27 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         seen.append(row["revision"])
         if seen[-1] != seen[0]:
             raise ValueError("This memory changed elsewhere. Read it again before undoing.")
-        past = [h["before"] for h in row["history"]]
-        if to_revision:
-            past = [b for b in past if b["revision"] == to_revision]
+        # A status that a link set is not an edit of this memory. It follows the links again below.
+        past = [i for i, h in enumerate(row["history"]) if (
+            h["before"]["revision"] == to_revision if to_revision else h["action"] not in DERIVED)]
         if not past:
             raise ValueError("There is no earlier version to restore.")
-        before = past[-1]
+        before = row["history"][past[-1]]["before"]
+        status, _, chosen = supersession(dict(before, history=row["history"][:past[-1]]))
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
-        restored = store.revise(row, "undo", **{**removed, **{
-            k: v for k, v in before.items() if k not in ("revision", "updated_at")}})
-        content = in_use(restored)
-        if content and content != in_use(row):
-            for other in snapshot.entries.values():
-                if other["id"] != id and in_use(other) == content:
-                    raise ValueError(f"This memory already exists as {other['id']}. Move that one to the trash first.")
-        changed = {id: restored}
-        follow_supersedes(snapshot, changed, id)
-        return view(restored), changed
+        changed = {id: store.revise(row, "undo", **{**removed, **{
+            k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
+        old, new = supersedes(row), supersedes(before)
+        # An undo can be followed at once by a status from the links. The version in between was never chosen.
+        last = [h["action"] for h in row["history"][:past[-1] + 1]][-2:]
+        chosen = chosen and not (last[0] == "undo" and last[-1] in DERIVED)
+        settle(snapshot, changed, id, force=not chosen)
+        for target in new - old:
+            settle(snapshot, changed, target, force=True)
+        if other := duplicate(snapshot, changed, row, changed[id]):
+            raise ValueError(f"This memory already exists as {other}. Move that one to the trash first.")
+        kept = [k for k in sorted(old - new) if settle(snapshot, changed, k)]
+        return dict(view(changed[id]), **dict(still_deprecated=kept) if kept else {}), changed
     return store.mutate(change, "Undo memory change")
 
 
@@ -437,34 +450,55 @@ def neighbors(snapshot, key):
     return [n for n in out if n["id"] in snapshot.entries and not snapshot.entries[n["id"]].get("deleted_at")]
 
 
+DERIVED = ("superseded", "restored")
+
+
 def supersedes(row):
     return {e["target"] for e in row["links"] if e["type"] == "supersedes"}
 
 
-def follow_supersedes(snapshot, changed, key):
-    """Deprecate notes that a changed note starts to supersede. Release those that no note supersedes any more."""
-    after = supersedes(changed[key])
-    for target in supersedes(snapshot.entries[key]) ^ after:
-        row = changed.get(target) or snapshot.entries.get(target)
-        # A new revision of a trashed note would make undo return it to the trash.
-        if not row or row.get("deleted_at"):
-            continue
-        if target in after:
-            changed[target] = store.revise(row, "superseded", status="deprecated")
-        elif row["status"] == "deprecated" and not any(
-                target in supersedes(r) for r in {**snapshot.entries, **changed}.values()):
-            for item in reversed(row["history"]):
-                if item["action"] == "status":  # The user chose deprecated.
-                    break
-                if item["before"]["status"] != "deprecated":
-                    if item["action"] == "superseded":
-                        changed[target] = store.revise(row, "restored", status=item["before"]["status"])
-                    break
+def supersession(row):
+    """Read from the history which status the user chose, whether a link has replaced it since, and
+    whether the user then chose again while the note was still superseded.
+    """
+    marks = [h["action"] for h in row["history"] if h["action"] in DERIVED]
+    covered, chosen, status = marks[-1:] == ["superseded"], True, row["status"]
+    for item in reversed(row["history"]):
+        if item["action"] == "superseded":
+            chosen, status = False, item["before"]["status"]
+        elif item["action"] in ("status", "undo") or item["before"]["status"] != status:
+            return status, covered, covered and chosen
+    return status, covered, False
+
+
+def settle(snapshot, changed, key, force=False):
+    """Set the status that the links call for. Return the key if the note stays deprecated to avoid a duplicate.
+
+    Links from notes in the trash count, so deleting a new version does not bring back the outdated one.
+    force replaces a status that the user chose while the note was superseded.
+    """
+    row = changed.get(key) or snapshot.entries.get(key)
+    # A trashed note is settled when it is restored. A new revision now would make undo return it to the trash.
+    if not row or row.get("deleted_at"):
+        return
+    status, covered, _ = supersession(row)
+    if any(key in supersedes(r) for r in {**snapshot.entries, **changed}.values()):
+        if not covered or force and row["status"] != "deprecated":
+            changed[key] = store.revise(row, "superseded", status="deprecated")
+    elif covered:
+        released = store.revise(row, "restored", status=status)
+        if duplicate(snapshot, changed, row, released):
+            return key
+        changed[key] = released
 
 
 @server.tool()
 def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
-    """Connect two memories, read as source TYPE target. supersedes also deprecates the target."""
+    """Connect two memories, read as source TYPE target. supersedes also deprecates the target.
+
+    The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
+    its last 50 changes no longer show the earlier status. Use set_status then.
+    """
     if source_id == target_id:
         raise ValueError("A memory cannot link to itself.")
 
@@ -475,14 +509,19 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
         if item in source["links"]:
             return dict(created=False), {}
         changed = {source_id: store.revise(source, "link", links=[*source["links"], item])}
-        follow_supersedes(snapshot, changed, source_id)
+        if type == "supersedes":
+            settle(snapshot, changed, target_id, force=True)
         return dict(created=True), changed
     return store.mutate(change, "Link memories")
 
 
 @server.tool()
 def unlink(source_id: str, target_id: str, type: LINKS | None = None) -> dict:
-    """Remove links between two memories in either direction, optionally of one type."""
+    """Remove links between two memories in either direction, optionally of one type.
+
+    A memory that nothing supersedes any more becomes current again. still_deprecated lists those that stay
+    deprecated because the same text was saved again.
+    """
     def change(snapshot):
         changed, removed = {}, 0
         for key, other in ((source_id, target_id), (target_id, source_id)):
@@ -491,8 +530,8 @@ def unlink(source_id: str, target_id: str, type: LINKS | None = None) -> dict:
             if len(kept) != len(row["links"]):
                 removed += len(row["links"]) - len(kept)
                 changed[key] = store.revise(changed.get(key, row), "unlink", links=kept)
-                follow_supersedes(snapshot, changed, key)
-        return dict(removed=removed), changed
+        kept = [k for k in (source_id, target_id) if settle(snapshot, changed, k)] if changed else []
+        return dict(removed=removed, **dict(still_deprecated=kept) if kept else {}), changed
     return store.mutate(change, "Unlink memories")
 
 

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import random
 import sys
 import tempfile
 import time
@@ -420,6 +421,99 @@ class RepeatedSaveTest(RepositoryTest):
         brain.update(copy, tags=["y"])
         self.assertNotIn("tags", brain.undo(copy))
 
+    def pair(self):
+        new, old = (brain.remember(t)["id"] for t in ("new", "old"))
+        brain.link(new, old, "supersedes")
+        return new, old
+
+    def test_release_does_not_create_duplicates(self):
+        for remove in (lambda new, old: brain.undo(new), brain.unlink):
+            new, old = self.pair()
+            copy = brain.remember("old")["id"]
+            self.assertEqual(remove(new, old)["still_deprecated"], [old])
+            self.assertEqual(brain.get(old)["status"], "deprecated")
+            self.assertEqual([r["id"] for r in brain.recall("old")["results"]], [copy])
+            for key in (new, old, copy):
+                brain.forget(key)
+
+    def test_links_changed_while_the_target_was_in_the_trash(self):
+        new, old = self.pair()
+        brain.undo(new)
+        brain.forget(old)
+        brain.undo(new)
+        self.assertEqual(brain.undo(old)["status"], "deprecated")
+        self.assertEqual(brain.recall("old")["results"], [])
+        brain.forget(old)
+        brain.undo(new)
+        self.assertEqual(brain.undo(old)["status"], "active")
+        self.assertEqual(len(brain.recall("old")["results"]), 1)
+
+    def test_undo_skips_the_status_a_link_set(self):
+        new, old = self.pair()
+        self.assertRaisesRegex(ValueError, "no earlier", brain.undo, old)
+        brain.update(old, "old v2")
+        self.assertEqual((brain.undo(old)["text"], brain.get(old)["status"]), ("old", "deprecated"))
+        brain.unlink(new, old)
+        self.assertEqual(brain.get(old)["status"], "active")
+
+    def test_a_status_chosen_while_superseded_wins(self):
+        new, old = self.pair()
+        brain.set_status(old, "canonical")
+        brain.forget(old)
+        self.assertEqual(brain.undo(old)["status"], "canonical")
+        brain.append(old, "more")
+        self.assertEqual(brain.undo(old)["status"], "canonical")
+        brain.unlink(new, old)
+        self.assertEqual(brain.get(old)["status"], "canonical")
+        brain.link(new, old, "supersedes")
+        self.assertEqual(brain.get(old)["status"], "deprecated")
+        brain.set_status(old, "draft")
+        self.assertEqual(brain.undo(old)["status"], "deprecated")
+        brain.unlink(new, old)
+        self.assertEqual(brain.get(old)["status"], "canonical")
+
+    def test_a_trashed_note_still_supersedes(self):
+        new, old = self.pair()
+        brain.forget(new)
+        self.assertEqual(brain.get(old)["status"], "deprecated")
+        brain.undo(new)
+        self.assertEqual(brain.get(old)["status"], "deprecated")
+
+    def test_random_sequences_keep_status_and_links_in_step(self):
+        for seed in range(80):
+            rng, self.github = random.Random(seed), FakeGitHub()
+            steps, kept = [], set()
+            with patch.object(store, "api", self.github.api), \
+                    patch.dict(os.environ, BRAIN_REPO=f"user/r{seed}"):
+                for text in "abc":
+                    brain.remember(text)
+                for _ in range(25):
+                    rows = store.load().entries
+                    one, two = rng.choice(list(rows)), rng.choice(list(rows))
+                    text = rng.choice("abcd")
+                    name, call = rng.choice((
+                        ("supersede", lambda: brain.link(one, two, "supersedes")), ("unlink", lambda: brain.unlink(one, two)),
+                        ("undo", lambda: brain.undo(one)), ("undo", lambda: brain.undo(one)),
+                        ("return", lambda: brain.undo(one, to_revision=rng.randint(1, rows[one]["revision"]))),
+                        ("forget", lambda: brain.forget(one)), ("save", lambda: brain.remember(text)),
+                        ("edit", lambda: brain.update_memory(one, text, "default", rows[one]["text"], "default"))))
+                    steps.append((name, one[:4], two[:4], text))
+                    try:
+                        result = call()
+                    except ValueError as error:
+                        self.assertNotIn("Unknown", str(error))
+                        result = {}
+                    if isinstance(result, dict):
+                        kept.update(result.get("still_deprecated", []))
+                    rows = store.load().entries
+                    old = {e["target"] for r in rows.values() for e in r["links"] if e["type"] == "supersedes"}
+                    alive = {k for k, r in rows.items() if not r.get("deleted_at")}
+                    found = {r["id"] for text in "abcd" for r in brain.recall(text, topK=50)["results"]}
+                    kept &= alive - old - found
+                    self.assertEqual(alive - found, alive & old | kept, (seed, steps))
+                    texts = [rows[k]["text"] for k in found]
+                    self.assertEqual(len(texts), len(set(texts)), (seed, steps))
+
     def test_old_odd_values_do_not_block_editing(self):
         tags = ["#odd", *(f"t{i}" for i in range(80))]
         row = dict(store.new_entry("odd", "default"), tags=tags, valid_from="2026-02-01", valid_until="2026-01-01")
@@ -458,7 +552,7 @@ class GuardTest(RepositoryTest):
             "order 1234567890123", "timestamp 1798638075000", "max_tokens=4096", "tokenizer=cl100k_base",
             "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "2023 2024 2025 2026", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
             "token_counts=5", "password_policies = strict", "token_expiry=60", "token_expires=60", "token_expiration=60",
-            "secret_names=a", "token_url=/login", "token_urls=/login", "password_length: \"8\"", "token_indexes=3",
+            "secret_names=a", "token_url=/login", "token_counter=60", "token_limiter=60", "token_ttls=60", "token_urls=/login", "password_length: \"8\"", "token_indexes=3",
             "2026-12-30 14 05 17 2026-12-31", "call 010-1234-5678 or 02-123-4567", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
             "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]
