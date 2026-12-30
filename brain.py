@@ -347,6 +347,8 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         restored = store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}})
+        # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
+        restored.pop("approved", None)
         return view(restored), {id: restored}
     return store.mutate(change, "Undo memory change")
 

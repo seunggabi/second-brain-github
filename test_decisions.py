@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import brain
 import decisions
@@ -129,10 +130,9 @@ class StandingTest(RepositoryTest):
         for i in range(10):
             brain.remember(f"unapproved {i}", "a", ["standing"])
         decisions.add_standing_instruction("always", "a")
-        for key in hidden:
-            brain.undo(key)
-        self.assertEqual(self.texts(), ["always"])
-        self.assertEqual(decisions.standing_instructions("a")["omitted"], 0)
+        with patch.object(brain, "today", return_value="2999-01-01"):
+            self.assertEqual(self.texts(), ["always"])
+            self.assertEqual(decisions.standing_instructions("a")["omitted"], 0)
 
     def test_export_keeps_approval_and_import_drops_it(self):
         key = decisions.add_standing_instruction("Write tests", "a")["id"]
@@ -155,11 +155,18 @@ class StandingTest(RepositoryTest):
         store.migrate(apply=True)
         self.assertEqual((len(brain.list_recent()), self.texts()), (1, []))
 
-    def test_undo_takes_a_stop_back(self):
-        key = decisions.add_standing_instruction("Write tests", "a")["id"]
-        decisions.set_standing_instruction(key, "stop")
-        brain.undo(key)
-        self.assertEqual(self.texts(), ["Write tests"])
+    def test_undo_never_switches_an_instruction_on(self):
+        for step in (lambda i: decisions.set_standing_instruction(i, "stop"),
+                     lambda i: decisions.set_standing_instruction(i, "snooze", "2999"),
+                     brain.forget, lambda i: brain.append(i, "more")):
+            key = decisions.add_standing_instruction(f"rule {self.github.commits}", "a")["id"]
+            step(key)
+            brain.undo(key)
+            self.assertEqual(self.texts(), [])
+            self.assertNotIn("approved", brain.get(key))
+            decisions.set_standing_instruction(key, "resume")
+            self.assertEqual(len(self.texts()), 1)
+            decisions.set_standing_instruction(key, "stop")
 
     def test_resume_refuses_a_long_note(self):
         key = brain.remember("x" * 1001, "a", ["standing"])["id"]
