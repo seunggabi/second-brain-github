@@ -102,7 +102,8 @@ def build(path, key, source, project):
 def import_vault(vault, paths=None, project="default", exclude=None, apply=False):
     """Preview the notes a vault would add. Write them only when apply is set.
 
-    Files that already have a note are never rewritten, so an import cannot undo edits or create copies.
+    Files that already have a note are never rewritten, so an import cannot undo edits.
+    A file that was both renamed and edited looks new.
     """
     vault, project = Path(vault).resolve(), project.strip()
     if not vault.is_dir():
@@ -113,12 +114,13 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     entries = store.load().entries
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, unchanged, changed, refused = [], {}, [], [], []
+    notes, names, unchanged, changed, refused, queued = [], {}, [], [], [], set()
     for name, path in files.items():
         key = hashlib.sha256("\0".join(("obsidian", nfc(vault.name), project, name)).encode()).hexdigest()[:32]
         try:
             note = build(path, key, PREFIX + name, project)
-            reason = portability.refusal(note)
+            # refusal() limits the source to 200 characters but only says "too large".
+            reason = "path too long" if len(note["source"]) > 200 else portability.refusal(note)
         except UnicodeError:
             reason = "not UTF-8 text"
         except OSError:
@@ -131,8 +133,10 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             (unchanged if entries[key]["text"] == note["text"] else changed).append(name)
         elif (project, note["text"]) in texts:
             unchanged.append(name)
+        elif note["text"] in queued:
+            skipped.append(dict(path=shown(name), reason="same text as another file"))
         else:
-            texts.add((project, note["text"]))
+            queued.add(note["text"])
             names[key] = name
             notes.append(note)
     # Refused notes never reach the disk. The rest go through the same checks and batches as any import.

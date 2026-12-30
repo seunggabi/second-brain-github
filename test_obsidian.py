@@ -51,6 +51,15 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual((report["imported"], report["unchanged"]), (0, ["Note.md", "Sub/Deep.md"]))
         self.assertEqual((self.github.files, self.github.commits), (files, commits))
 
+    def test_same_text_and_long_path(self):
+        self.put("Twin.md", "deep")
+        long = "/".join(["folder name"] * 20) + "/x.md"
+        self.put(long, "far away")
+        report = self.run_import()
+        self.assertEqual(report["skipped"], [dict(path="Twin.md", reason="same text as another file")])
+        self.assertEqual(report["refused"], [dict(path=long, reason="path too long")])
+        self.assertEqual(report["imported"], 2)
+
     def test_edits_renames_and_deletions_make_no_copies(self):
         self.run_import()
         note, deep = self.rows()["obsidian/Note.md"], self.rows()["obsidian/Sub/Deep.md"]
