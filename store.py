@@ -22,6 +22,8 @@ from pathlib import Path
 import guard
 
 INDEX = "memories.json"
+# GraphQL error types that mean nothing was written.
+REFUSALS = {"FORBIDDEN", "NOT_FOUND", "UNPROCESSABLE", "STALE_DATA", "RATE_LIMITED", "INSUFFICIENT_SCOPES"}
 BACKUP = "backup/memories.v1.json"
 ROLLBACK_BACKUP = "backup/memories.v2.json"
 V1_FIELDS = ("id", "project", "text", "created_at", "updated_at")
@@ -40,7 +42,7 @@ class Conflict(RuntimeError):
 
 
 class Unconfirmed(RuntimeError):
-    """GitHub gave no clear answer, so a write may have been saved."""
+    """GitHub gave no clear answer to a write, so it may have been saved."""
 
 
 class NotFound(ValueError):
@@ -101,6 +103,8 @@ def api(path, payload=None):
     if payload is not None:
         args += ["--method", "POST", "--input", "-"]
     env = dict(os.environ)
+    writes = bool(payload) and payload.get("query", "").startswith("mutation")
+    unclear = Unconfirmed if writes else RuntimeError
     try:
         if env.get("BRAIN_GH_USER"):
             env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
@@ -109,7 +113,7 @@ def api(path, payload=None):
     except FileNotFoundError:
         raise RuntimeError("GitHub CLI was not found. Install it from https://cli.github.com") from None
     except subprocess.TimeoutExpired:
-        raise Unconfirmed("GitHub did not respond in time. Check your connection and retry.") from None
+        raise unclear("GitHub did not respond in time. Check your connection and retry.") from None
     if result.returncode:
         # Commits that arrive together fail as FORBIDDEN with "is at X but expected Y" instead of STALE_DATA.
         if b"STALE_DATA" in result.stdout or re.search(rb"is at \w+ but expected \w+", result.stdout):
@@ -117,9 +121,10 @@ def api(path, payload=None):
         errors = graphql_errors(result.stdout)
         if any(e.get("type") == "NOT_FOUND" and e.get("path") == ["repository"] for e in errors):
             raise NotFound("Repository not found, or this account cannot read it.")
-        # A typed error or an HTTP 4xx is a refusal. Anything else, such as a lost connection, may hide a success.
-        refused = any(e.get("type") for e in errors) or re.search(rb"HTTP 4\d\d", result.stderr or b"")
-        raise (RuntimeError if refused else Unconfirmed)(
+        # 408 is a timeout. A lost connection or an internal error may also hide a successful write.
+        refused = (any(e.get("type") in REFUSALS for e in errors)
+                   or re.search(rb"HTTP 4(?!08)\d\d", result.stderr or b""))
+        raise (RuntimeError if refused else unclear)(
             "GitHub request failed. Check gh authentication, permissions and your connection.")
     return json.loads(result.stdout)
 
@@ -156,13 +161,6 @@ def read_cache(repo):
         return cached if usable else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-
-
-def forget_cache(repo):
-    try:
-        cache_path(repo).unlink(missing_ok=True)
-    except OSError as error:
-        print(f"The local cache could not be deleted: {error.strerror}", file=sys.stderr)
 
 
 def write_cache(repo, head, blobs):
@@ -216,10 +214,13 @@ def repository_info(repo):
         info = graphql(STATE, owner=owner, name=name)["repository"]
         if not info:
             raise NotFound("Repository not found, or this account cannot read it.")
-    except NotFound:
-        # The cache holds note text, which must not outlive the access to it.
-        forget_cache(repo)
-        raise
+    except NotFound as error:
+        copy = cache_path(repo)
+        if not copy.exists():
+            raise
+        # It may be the last copy of a deleted repository, so it stays, but nothing is read from it.
+        raise NotFound(f"{error} A local copy of your notes is still at {copy}. "
+                       "Delete that file if you no longer need it.") from None
     if info["visibility"] != "PRIVATE":
         raise ValueError("Only private repositories are supported.")
     if not info["defaultBranchRef"]:
@@ -251,19 +252,27 @@ def load():
     return snapshot
 
 
+def shaped(row):
+    """Say whether a note, or an earlier state of it, has the types that reading relies on."""
+    return (type(row["revision"]) is int
+            and all(isinstance(row[k], str) for k in ("project", "text", "status", "created_at"))
+            and all(isinstance(row[k], list) for k in ("tags", "links"))
+            and all(isinstance(t, str) for t in row["tags"])
+            and all(isinstance(e["target"], str) and isinstance(e["type"], str) for e in row["links"])
+            and all(isinstance(row.get(k) or "", str) for k in (
+                "updated_at", "deleted_at", "source", "task", "due", "valid_from", "valid_until", "snoozed_until")))
+
+
 def note_in(path, text):
     """Return the note a file holds, or None if reading it would break other reads."""
     try:
         row = json.loads(text)
-        valid = (path == entry_path(row["id"]) and type(row["revision"]) is int
-                 and all(isinstance(row[k], str) for k in ("project", "text", "status", "created_at"))
-                 and all(isinstance(row[k], list) for k in ("tags", "links", "history"))
-                 and all(isinstance(t, str) for t in row["tags"])
-                 and all(isinstance(e["target"], str) and isinstance(e["type"], str) for e in row["links"])
-                 and all(isinstance(row.get(k) or "", str) for k in (
-                     "updated_at", "deleted_at", "source", "task", "due", "valid_from", "valid_until",
-                     "snoozed_until")))
-    except (ValueError, KeyError, TypeError, RecursionError):
+        # A lone surrogate is valid JSON but cannot be written or sent anywhere.
+        dump(row).encode()
+        valid = (path == entry_path(row["id"]) and shaped(row) and isinstance(row["history"], list)
+                 and all(isinstance(h["action"], str) and isinstance(h["at"], str) and shaped(h["before"])
+                         for h in row["history"]))
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
     return row if valid else None
 
@@ -276,11 +285,20 @@ def require_complete(snapshot):
 
 
 def parse(repo, branch, head, files):
-    index = json.loads(files[INDEX]) if INDEX in files else dict(format=2)
+    broken = f"{INDEX} in {repo} is broken. Repair it on GitHub. Its history there holds earlier versions."
+    try:
+        index = json.loads(files[INDEX]) if INDEX in files else dict(format=2)
+        if not isinstance(index, (list, dict)):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise ValueError(broken) from None
     notes = {path: note_in(path, text) for path, text in files.items() if path != INDEX}
     skipped = tuple(sorted(path for path, row in notes.items() if row is None))
     if isinstance(index, list):
-        entries = {r["id"]: dict(revision=1, tags=[], status="active", links=[], history=[], **r) for r in index}
+        try:
+            entries = {r["id"]: dict(revision=1, tags=[], status="active", links=[], history=[], **r) for r in index}
+        except (KeyError, TypeError):
+            raise ValueError(broken) from None
         return Snapshot(repo, branch, head, 1, files, entries, skipped)
     if not isinstance(index, dict) or index.get("format") != 2:
         raise ValueError("These notes were written by a newer version. Upgrade second-brain-github.")
@@ -322,7 +340,7 @@ def commit(snapshot, changes, message):
             message=dict(headline=message), expectedHeadOid=snapshot.head,
             fileChanges=dict(additions=additions, deletions=deletions)))
         head = data["createCommitOnBranch"]["commit"]["oid"]
-    except Unconfirmed:
+    except (Unconfirmed, json.JSONDecodeError, KeyError, TypeError):
         head = landed(snapshot, changes)
         if not head:
             raise Unconfirmed("GitHub did not confirm the change, so it may or may not have been saved. "

@@ -124,3 +124,9 @@ The first command lists the notes that importing this file added. The second one
 - A note is kept if it changed since the import, or if another note links to it. `kept` lists these.
 - If a rollback stops halfway, run it again.
 - To get a note back, run `undo` with its ID. Importing the same file again adds copies of the rolled back notes instead.
+
+## A broken note file
+
+One damaged note file does not stop the others. Commands that read notes skip it and print its path to standard error. Writes to that note, `export` and the format conversion are refused and name the path.
+
+To get out, open the file on GitHub and repair it, or delete it there. Its earlier versions are in the file's history on GitHub. If `memories.json` itself is damaged, repair it the same way.

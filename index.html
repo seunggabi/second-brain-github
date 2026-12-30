@@ -306,6 +306,8 @@ function explain(error) {
   }[error.kind] || [error.error || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
+/* An unconfirmed write may be saved, so the message must not claim that it is not. */
+const failed = (claim, error) => (error.kind === 'unconfirmed' ? '' : claim + ' ') + sentence(error)
 
 /* Writes run one after another, because each one is a commit on the same branch. */
 function write(action, fields) {
@@ -326,7 +328,7 @@ async function submit(form, job) {
   try { await job() } catch (problem) { failure = problem }
   controls.forEach(c => c.disabled = false)
   send.textContent = label
-  if (failure) error.textContent = 'Not saved. ' + sentence(failure)
+  if (failure) error.textContent = failed('Not saved.', failure)
   if (form.isConnected && document.activeElement === document.body || form.contains(focused)) focused.focus()
   return !failure
 }
@@ -356,7 +358,7 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
     // A refused undo stays refused, so show the newer version instead of offering a retry.
     const refused = error.kind === 'invalid'
     if (refused && $('detail').open) await view(id)
-    say('Not undone. ' + sentence(error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
+    say(failed('Not undone.', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
   }
   await load()
   refocus()
@@ -520,7 +522,7 @@ async function move(note, state, focus) {
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
     place(before)
-    say('Not moved. ' + sentence(error))
+    say(failed('Not moved.', error))
   }
 }
 
@@ -655,7 +657,7 @@ function connections(note, links) {
       await view(note.id)
       say(message)
       load()
-    } catch (error) { say('Not changed. ' + sentence(error)) }
+    } catch (error) { say(failed('Not changed.', error)) }
   }
   const type = el('select', {}, Object.entries(LINKS).map(([k, [name]]) =>
     new Option(k === 'supersedes' ? 'Replaces (marks the other one outdated)' : name, k)))
@@ -708,7 +710,7 @@ async function remove() {
     say(v2 ? 'Moved to trash. Git history also keeps it.' : 'Deleted. Git history keeps the old version.', v2 && (() => undo(gone)))
     $('toast').querySelector('button').focus()
     load()
-  } catch (error) { say('Not deleted. ' + sentence(error)) }
+  } catch (error) { say(failed('Not deleted.', error)) }
 }
 
 // ---- wiring ----

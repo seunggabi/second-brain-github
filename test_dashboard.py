@@ -162,6 +162,23 @@ class ActionTest(RepositoryTest):
         self.assertEqual({r["text"] for r in self.load()["rows"]}, {"two", "three"})
         self.assertIsInstance(json.loads(self.github.files["memories.json"]), list)
 
+    def test_unclear_write_and_missing_repository_keep_their_text(self):
+        key = brain.remember("one")["id"]
+        real = self.github.api
+
+        def lost(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise store.Unconfirmed("GitHub did not respond in time.")
+            return real(path, payload)
+        with patch.object(store, "api", lost):
+            body = self.call("append", 502, id=key, text="two")
+        self.assertEqual(body["kind"], "unconfirmed")
+        self.assertIn("may or may not", body["error"])
+        with patch.object(store, "api", side_effect=store.NotFound("Repository not found.")):
+            body = self.call("load", 404, query="", project="", tag="", mode="hybrid")
+        self.assertEqual(body["kind"], "missing")
+        self.assertIn(str(store.cache_path("user/notes")), body["error"])
+
     def test_errors_name_the_cause_without_details(self):
         blank = dict(query="", project="", tag="", mode="hybrid")
         with patch.object(store, "api", side_effect=RuntimeError("GitHub request failed.")):

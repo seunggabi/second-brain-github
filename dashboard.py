@@ -124,6 +124,10 @@ async def api(request):
         return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
     except store.Conflict as error:
         return JSONResponse(dict(error=str(error), kind="conflict"), 409)
+    except store.Unconfirmed as error:
+        return JSONResponse(dict(error=str(error), kind="unconfirmed"), 502)
+    except store.NotFound as error:
+        return JSONResponse(dict(error=str(error), kind="missing"), 404)
     except Exception as error:
         # Subclasses such as JSONDecodeError carry details that were not written for the page.
         if type(error) is ValueError:
