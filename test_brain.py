@@ -372,6 +372,65 @@ class RepeatedSaveTest(RepositoryTest):
         self.assertEqual(brain.search_memories("rent"), [])
         self.assertTrue(brain.remember("pay rent")["created"])
 
+    def test_undoing_a_supersedes_link_restores_the_target(self):
+        new, old = (brain.remember(t)["id"] for t in ("new", "old"))
+        brain.set_status(old, "canonical")
+        brain.link(new, old, "supersedes")
+        brain.append(old, "edited meanwhile")
+        brain.undo(new)
+        self.assertEqual(brain.get(old)["status"], "canonical")
+        brain.undo(new)
+        self.assertEqual(brain.get(old)["status"], "deprecated")
+        self.assertEqual(len(brain.connections(new)), 1)
+
+    def test_target_returns_after_its_last_supersedes_link(self):
+        for order in ((0, 1), (1, 0)):
+            for remove in (lambda source, target: brain.unlink(source, target), lambda source, target: brain.undo(source)):
+                old, *new = (brain.remember(f"{t} {order} {remove}")["id"] for t in ("old", "one", "two"))
+                for source in new:
+                    brain.link(source, old, "supersedes")
+                remove(new[order[0]], old)
+                self.assertEqual(brain.get(old)["status"], "deprecated")
+                remove(new[order[1]], old)
+                self.assertEqual(brain.get(old)["status"], "active")
+
+    def test_a_chosen_status_survives_unlinking(self):
+        for before, after in (("deprecated", None), ("active", "deprecated"), ("active", "draft")):
+            new, old = (brain.remember(f"{t} {before} {after}")["id"] for t in ("new", "old"))
+            brain.set_status(old, before)
+            brain.link(new, old, "supersedes")
+            if after:
+                brain.set_status(old, after)
+            brain.unlink(new, old)
+            self.assertEqual(brain.get(old)["status"], after or before)
+
+    def test_undo_does_not_create_duplicates(self):
+        key = brain.remember("same", tags=["x"])["id"]
+        brain.forget(key)
+        copy = brain.remember("same")["id"]
+        with self.assertRaisesRegex(ValueError, copy):
+            brain.undo(key)
+        self.assertEqual([r["id"] for r in brain.list_recent()], [copy])
+        brain.update(copy, "changed")
+        self.assertEqual(brain.undo(key)["tags"], ["x"])
+        with self.assertRaisesRegex(ValueError, key):
+            brain.undo(copy)
+        # Copies that already exist do not block an unrelated undo.
+        brain.update(copy, "same")
+        brain.update(copy, tags=["y"])
+        self.assertNotIn("tags", brain.undo(copy))
+
+    def test_old_odd_values_do_not_block_editing(self):
+        tags = ["#odd", *(f"t{i}" for i in range(80))]
+        row = dict(store.new_entry("odd", "default"), tags=tags, valid_from="2026-02-01", valid_until="2026-01-01")
+        store.mutate(lambda _: (None, {row["id"]: row}))
+        brain.remember("odd", source="book", tags=["t1"])
+        self.assertEqual((brain.get(row["id"])["source"], brain.get(row["id"])["tags"]), ("book", tags))
+        for bad in (dict(tags=["new"]), dict(valid_from="2026-03")):
+            self.assertRaises(ValueError, brain.remember, "odd", **bad)
+        self.assertRaises(ValueError, brain.update, row["id"], valid_from="2026-03")
+        self.assertEqual(brain.update(row["id"], "still editable")["text"], "still editable")
+
     def test_unlink_restores_a_superseded_memory(self):
         new, old = brain.save_memory("new")["id"], brain.save_memory("old")["id"]
         brain.link(new, old, "supersedes")
@@ -387,7 +446,8 @@ class GuardTest(RepositoryTest):
                "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc",
                "db_password=hunter", "glpat-" + "a1" * 10, "sk_test_" + "a1" * 10,
                "Authorization: Basic dXNlcjpwYXNz", "https://hooks.slack.com/services/T0/B0/abc", "SECRET_KEY=abc", "DB_PASSWORD_PROD=abc", "SECRET_KEY_BASE=abc", "PASSWORD_RESET_KEY=abc", "password_reset_code=483920",
-               "TOKEN_NAME_KEY=abc", "password_enabled=hunter", "api_key_prod=abc",
+               "TOKEN_NAME_KEY=abc", "password_enabled=hunter", "PASSWORD_URLSAFE=hunter", "SECRET_TYPED=hunter",
+               "token_namespace=hunter", "api_key_indexer=hunter", "api_key_prod=abc",
                "6212 3456 7890 0000 003", "4111-1111 1111-1111", "41111111 11111111", "9001011234568", "4111 1111 1111 1111 12/28", "3782-822463-10005",
                "4111 1111 1111 1111  123", "12  4111 1111 1111 1111", "1234 4111 1111 1111 1111", '{"password": "correct horse"}', "AWS_SECRET_ACCESS_KEY=abc",
                "redis://:hunter@h/0", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
@@ -397,6 +457,8 @@ class GuardTest(RepositoryTest):
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
             "order 1234567890123", "timestamp 1798638075000", "max_tokens=4096", "tokenizer=cl100k_base",
             "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "2023 2024 2025 2026", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
+            "token_counts=5", "password_policies = strict", "token_expiry=60", "token_expires=60", "token_expiration=60",
+            "secret_names=a", "token_url=/login", "token_urls=/login", "password_length: \"8\"", "token_indexes=3",
             "2026-12-30 14 05 17 2026-12-31", "call 010-1234-5678 or 02-123-4567", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
             "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]

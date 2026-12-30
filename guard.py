@@ -12,7 +12,7 @@ PATTERNS = {
     "webhook URL": r"hooks\.slack\.com/services/\w+/\w+/\w+",
     "URL password": r"(?<=://)[^\s/:@]*:[^\s/@]+(?=@)",
     "secret assignment": r"(?i:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|aws_key"
-                         r"|credentials)(?i:[_-](?!(?:count|polic|limit|budget|type|name|usage|size|length|expir|ttl|index|url)[a-z]{0,9}[\"']?\s{0,9}[=:]"
+                         r"|credentials)(?i:[_-](?!(?:(?:count|limit|budget|type|name|usage|size|length|url)s?|polic(?:y|ies)|expir(?:e|es|ed|y|ation)|ttl|index(?:es)?)[\"']?\s{0,9}[=:]"
                          r"|enabled[\"']?\s{0,9}[=:]\s{0,9}(?:true|false|yes|no|on|off|[01])\b)[a-z0-9]{1,20}){0,4}\d{0,3}[\"']?\s{0,9}(?:=\s{0,9}(?:\"[^\"]+\"|'[^']+'|[^\s\"']\S*)"
                          r"|:\s{0,9}(?:\"[^\"]+\"|'[^']+'))",
     "password": r"(?i:password|passwd|passcode|\bpwd|api[ _-]?key|access[ _-]?key|secret|token|비밀번호|암호|패스워드)"

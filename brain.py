@@ -86,6 +86,11 @@ def pick(snapshot, key, trashed=False):
     return row
 
 
+def in_use(row):
+    """Return what makes a saved note unique, or None when it does not block saving the same text again."""
+    return None if row.get("deleted_at") or row["status"] == "deprecated" else (row["text"], row["project"])
+
+
 def is_current(row, on):
     return (row["status"] != "deprecated" and (row.get("valid_from") or "") <= on
             and on < (row.get("valid_until") or "9999"))
@@ -199,10 +204,11 @@ def _save(text, project, **fields):
         for row in live(snapshot):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated":
                 added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v}
-                check_period({**row, **added})
-                tags = clean_tags([*row["tags"], *fields.get("tags", [])])
-                if tags != row["tags"]:
-                    added["tags"] = tags
+                if "valid_from" in added or "valid_until" in added:
+                    check_period({**row, **added})
+                tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
+                if tags:
+                    added["tags"] = clean_tags([*row["tags"], *tags])
                 return {"id": row["id"], "created": False}, {
                     row["id"]: store.revise(row, "update", **added)} if added else {}
         row = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
@@ -301,7 +307,8 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         row = store.revise(row, "update", **fields)
-        check_period(row)
+        if "valid_from" in fields or "valid_until" in fields:
+            check_period(row)
         return view(row), {id: row}
     return store.mutate(change, "Update memory")
 
@@ -343,7 +350,14 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         restored = store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}})
-        return view(restored), {id: restored}
+        content = in_use(restored)
+        if content and content != in_use(row):
+            for other in snapshot.entries.values():
+                if other["id"] != id and in_use(other) == content:
+                    raise ValueError(f"This memory already exists as {other['id']}. Move that one to the trash first.")
+        changed = {id: restored}
+        follow_supersedes(snapshot, changed, id)
+        return view(restored), changed
     return store.mutate(change, "Undo memory change")
 
 
@@ -423,6 +437,31 @@ def neighbors(snapshot, key):
     return [n for n in out if n["id"] in snapshot.entries and not snapshot.entries[n["id"]].get("deleted_at")]
 
 
+def supersedes(row):
+    return {e["target"] for e in row["links"] if e["type"] == "supersedes"}
+
+
+def follow_supersedes(snapshot, changed, key):
+    """Deprecate notes that a changed note starts to supersede. Release those that no note supersedes any more."""
+    after = supersedes(changed[key])
+    for target in supersedes(snapshot.entries[key]) ^ after:
+        row = changed.get(target) or snapshot.entries.get(target)
+        # A new revision of a trashed note would make undo return it to the trash.
+        if not row or row.get("deleted_at"):
+            continue
+        if target in after:
+            changed[target] = store.revise(row, "superseded", status="deprecated")
+        elif row["status"] == "deprecated" and not any(
+                target in supersedes(r) for r in {**snapshot.entries, **changed}.values()):
+            for item in reversed(row["history"]):
+                if item["action"] == "status":  # The user chose deprecated.
+                    break
+                if item["before"]["status"] != "deprecated":
+                    if item["action"] == "superseded":
+                        changed[target] = store.revise(row, "restored", status=item["before"]["status"])
+                    break
+
+
 @server.tool()
 def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
     """Connect two memories, read as source TYPE target. supersedes also deprecates the target."""
@@ -430,13 +469,13 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
         raise ValueError("A memory cannot link to itself.")
 
     def change(snapshot):
-        source, target = pick(snapshot, source_id), pick(snapshot, target_id)
+        source = pick(snapshot, source_id)
+        pick(snapshot, target_id)
         item = dict(target=target_id, type=type)
         if item in source["links"]:
             return dict(created=False), {}
         changed = {source_id: store.revise(source, "link", links=[*source["links"], item])}
-        if type == "supersedes":
-            changed[target_id] = store.revise(target, "superseded", status="deprecated")
+        follow_supersedes(snapshot, changed, source_id)
         return dict(created=True), changed
     return store.mutate(change, "Link memories")
 
@@ -452,11 +491,7 @@ def unlink(source_id: str, target_id: str, type: LINKS | None = None) -> dict:
             if len(kept) != len(row["links"]):
                 removed += len(row["links"]) - len(kept)
                 changed[key] = store.revise(changed.get(key, row), "unlink", links=kept)
-                target = changed.get(other) or pick(snapshot, other)
-                supersedes = dict(target=other, type="supersedes")
-                if (supersedes in row["links"] and supersedes not in kept and target["history"]
-                        and target["history"][-1]["action"] == "superseded"):
-                    changed[other] = store.revise(target, "restored", status=target["history"][-1]["before"]["status"])
+                follow_supersedes(snapshot, changed, key)
         return dict(removed=removed), changed
     return store.mutate(change, "Unlink memories")
 
