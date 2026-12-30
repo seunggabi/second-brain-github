@@ -597,7 +597,181 @@ def access(page):
     other.close()
 
 
-CHECKS = dict(focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+UPDATE = "#sheet section textarea"
+
+
+def note_with(text):
+    return next(r for r in store.load().entries.values() if text in r["text"])
+
+
+def answered(page):
+    page.wait_for_function("waiting === 0")
+    page.wait_for_timeout(300)
+
+
+def late(page):
+    """An answer that arrives late touches only the window that asked for it."""
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    open_note(page, "Use one commit")
+    page.fill(UPDATE, "unsaved update")
+    page.locator("#sheet section .item").click()
+    expect(page.locator("#sheet .text")).to_contain_text("Use one commit")
+    expect(page.locator(UPDATE)).to_have_value("unsaved update")
+    assert asked == ["Discard what you typed?"], asked
+    # Typing while a link is removed survives the redraw.
+    page.fill(UPDATE, "")
+    world.delay = 0.3
+    page.get_by_role("button", name="Remove link").dblclick()
+    page.fill(UPDATE, "typed meanwhile")
+    expect(page.locator("#toast")).to_contain_text("Link removed.")
+    expect(page.locator(UPDATE)).to_have_value("typed meanwhile")
+    world.delay = 0
+    page.fill(UPDATE, "")
+    page.keyboard.press("Escape")
+    # A running save holds the window.
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "from A")
+    world.delay = 0.3
+    page.get_by_role("button", name="Add update").click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_visible()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    answered(page)
+    world.delay = 0
+    page.keyboard.press("Escape")
+    # A trash answer does not close the note opened since.
+    open_note(page, "Morning walks")
+    world.delay = 0.3
+    page.get_by_role("button", name="Move to trash").click()
+    page.keyboard.press("Escape")
+    article(page, "Renew the library card").locator(".item").click()
+    page.fill(UPDATE, "typing on B")
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    answered(page)
+    expect(page.locator(UPDATE)).to_have_value("typing on B")
+    world.delay = 0
+
+
+def double_click(page):
+    open_note(page, "Morning walks")
+    world.delay = 0.2
+    page.get_by_role("button", name="Move to trash").dblclick()
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    answered(page)
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(1)
+
+
+def lost(page):
+    """GitHub stored the change, but the page got no answer."""
+    def drop(route):
+        if route.request.post_data_json["action"] in ("append", "edit", "save"):
+            route.fetch()
+            route.abort()
+        else:
+            route.continue_()
+    page.route("**/api", drop)
+    save(page, "A new fact")
+    expect(page.locator("#capture-error")).to_contain_text("may have been saved")
+    expect(page.locator("#text")).to_have_value("A new fact")
+    expect(article(page, "A new fact")).to_have_count(1)
+    page.fill("#text", "")
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "ONCE")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator(UPDATE)).to_have_value("")
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("Morning walks, edited")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, edited")
+    # When the note cannot be read back either, the next try looks before it writes.
+    page.unroute("**/api")
+    page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append"
+               else r.abort())
+    page.fill(UPDATE, "TWICE")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    expect(page.locator(UPDATE)).to_have_value("TWICE")
+    page.unroute("**/api")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    assert note_with("Morning walks")["text"].count("TWICE") == 1
+
+
+def elsewhere(page):
+    """Another tab moved the note to the trash."""
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("a long rewrite")
+    brain.forget(note_with("Morning walks")["id"])
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error")).to_contain_text("in the trash")
+    expect(page.locator("#sheet textarea")).to_have_value("a long rewrite")
+    expect(article(page, "Morning walks")).to_have_count(0)
+    page.once("dialog", lambda d: d.accept())
+    page.keyboard.press("Escape")
+    brain.forget(note_with("Renew the library card")["id"])
+    article(page, "Renew the library card").locator(".item").click()
+    expect(page.locator("#sheet")).to_contain_text("in the trash")
+    expect(page.locator("#sheet").get_by_role("button", name="Try again")).to_have_count(0)
+    expect(article(page, "Renew the library card")).to_have_count(0)
+
+
+def leaving(page):
+    """Back, unsaved capture fields, a conflict and input methods."""
+    page.click("nav a[href='#tasks']")
+    page.click("nav a[href='#library']")
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    open_note(page, "Morning walks")
+    page.fill(UPDATE, "draft")
+    page.go_back()
+    page.wait_for_function("location.hash !== '#tasks'")
+    expect(page.locator(UPDATE)).to_have_value("draft")
+    expect(page.locator("#library")).to_be_visible()
+    assert asked, "Back did not ask"
+    page.fill(UPDATE, "")
+    page.go_back()
+    expect(page.locator("#detail")).to_be_hidden()
+    expect(page.locator("#tasks h1")).to_be_focused()
+    page.click("nav a[href='#library']")
+    warns = lambda: page.evaluate("!dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    assert not warns()
+    page.click("#capture summary")
+    for field in ("#tags", "#project"):
+        page.fill(field, "x")
+        assert warns(), field
+        page.fill(field, "")
+    page.fill("#project", "garden")
+    save(page, "Plant bulbs")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    assert not warns()
+    # Saving after a conflict keeps the other side of fields this reader did not touch.
+    open_note(page, "Renew the library card")
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("Renew both cards")
+    brain.update(note_with("Renew the library card")["id"], tags=["from-b"])
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error")).to_contain_text("changed somewhere else")
+    expect(page.locator("#sheet").get_by_label("Tags, separated by commas")).to_have_value("from-b")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Renew both cards")
+    assert note_with("Renew both cards")["tags"] == ["from-b"]
+    page.keyboard.press("Escape")
+    composing = """([id, key, ctrlKey]) => document.getElementById(id).dispatchEvent(
+      new KeyboardEvent('keydown', {key, ctrlKey, isComposing: true, bubbles: true, cancelable: true}))"""
+    page.fill("#text", "half a word")
+    page.evaluate(composing, ["text", "Enter", True])
+    page.wait_for_timeout(300)
+    expect(page.locator("#text")).to_have_value("half a word")
+    page.fill("#text", "")
+    open_note(page, "Plant bulbs")
+    page.evaluate(composing, ["detail", "Escape", False])
+    expect(page.locator("#detail")).to_be_visible()
+
+
+CHECKS = dict(late=late, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

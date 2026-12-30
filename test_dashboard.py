@@ -114,7 +114,9 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("detail", id=two)["links"][0]["direction"], "incoming")
         self.assertEqual(self.call("unlink", id=two, target=one, type="follows"), dict(removed=1))
         gone = self.call("forget", id=one)["revision"]
-        self.call("detail", 400, id=one)
+        self.assertEqual(self.call("detail", 410, id=one)["kind"], "trashed")
+        self.assertEqual(self.call("detail", 410, id="f" * 32)["kind"], "gone")
+        self.assertEqual(self.call("link", 410, id=two, target=one, type="follows")["kind"], "trashed")
         restored = self.call("undo", id=one, expected=gone)
         self.assertEqual(restored["task"], "blocked")
         self.assertIn("changed elsewhere", self.call("undo", 400, id=one, expected=gone)["error"])
