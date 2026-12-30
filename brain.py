@@ -12,7 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
 import store
-from search_text import PARTICLE, join_korean, prepare
+from search_text import exact_match, prepare
 
 
 class Server(FastMCP):
@@ -151,16 +151,18 @@ def fold(text):
 
 def rank(records, query, project, mode):
     rows = [r for r in records if in_project(r, project)]
-    terms = [PARTICLE.sub("", word) for word in fold(query).split()]
-    if not terms or not rows:
+    if not query.split() or not rows:
         return rows
 
+    score = exact_match(fold(query))
+
     def matches(row):
-        haystack = " ".join(join_korean(fold(t)) for t in [row["text"], *row.get("tags", [])])
-        return all(term in haystack for term in terms)
+        return score([fold(t) for t in [row["text"], *row.get("tags", [])]])
 
     if mode == "keyword":
-        return [r for r in rows if matches(r)]
+        # Sorting is stable, so notes stay newest first among those that match the same way.
+        found = [(matches(r), r) for r in rows]
+        return [r for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
 
@@ -172,7 +174,7 @@ def rank(records, query, project, mode):
     scores = vectors[1:] @ vectors[0]
     scored = [dict(r, similarity=round(float(score), 4)) for r, score in zip(rows, scores)]
     return sorted(scored, key=lambda r: (
-        mode == "hybrid" and matches(r), r["similarity"]
+        matches(r) if mode == "hybrid" else 0, r["similarity"]
     ), reverse=True)
 
 

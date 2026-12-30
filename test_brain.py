@@ -101,6 +101,12 @@ class CompatibilityTest(RepositoryTest):
         self.assertIs(brain.delete_memory(item["id"]), False)
         self.assertEqual(len(brain.search_memories()), 1)
 
+    def test_search_limit_keeps_matches_as_typed(self):
+        brain.save_memory("고양이 사료 주문")
+        for i in range(12):
+            brain.save_memory(f"고양 시청 방문 {i}")
+        self.assertEqual(brain.search_memories("고양이")[0]["text"], "고양이 사료 주문")
+
     def test_new_repository(self):
         self.cycle()
         self.assertEqual(json.loads(self.github.files["memories.json"]), {"format": 2})
@@ -514,6 +520,28 @@ class RankingTest(unittest.TestCase):
         rows = [dict(text="x", project="a", tags=["전기", "요금"])]
         self.assertEqual(brain.rank(rows, "전기요금", "", "keyword"), [])
         self.assertEqual(brain.rank(rows, "요금을", "", "keyword"), rows)
+
+    def test_spacing_does_not_cross_into_the_middle_of_a_word(self):
+        rows = [dict(text="회사 과장", project="a")]
+        self.assertEqual(brain.rank(rows, "사과", "", "keyword"), [])
+        for text in ("김치 찌개", "(김치 찌개)"):
+            rows = [dict(text=text, project="a")]
+            self.assertEqual(brain.rank(rows, "김치찌개", "", "keyword"), rows)
+        rows = [dict(text="비밀 번호", project="a")]
+        self.assertEqual(brain.rank(rows, "비밀번호", "", "keyword"), rows)
+
+    def test_matches_as_typed_come_first(self):
+        import numpy as np
+
+        newer = [dict(text=f"고양 시청 방문 {i}", project="a") for i in range(12)]
+        older = [dict(text=f"고양이 사료 주문 {i}", project="a") for i in range(2)]
+        rows = newer + older
+        self.assertEqual(brain.rank(rows, "고양이", "", "keyword"), older + newer)
+        with patch.object(brain, "embedding_model") as model:
+            # The newer notes are closer in meaning, which must not outrank the words as typed.
+            model.return_value.encode.return_value = np.array([[1, 0], *[[1, 0]] * 12, *[[1, 1]] * 2])
+            self.assertEqual(brain.rank(rows, "고양이", "", "hybrid"), [
+                dict(r, similarity=s) for group, s in ((older, 0.7071), (newer, 1.0)) for r in group])
 
     def test_long_blank_runs_are_fast(self):
         rows = [dict(text="a" + " " * 99_000 + "b", project="a")]

@@ -51,7 +51,7 @@ For other stdio clients, replace the absolute paths and login below. The client 
 
 ## Search modes
 
-- **Keyword** (MCP default) matches every whitespace-separated term as a case-insensitive substring. Korean particles in the query and spaces next to Korean words in the notes are ignored.
+- **Keyword** (MCP default) matches every whitespace-separated term as a case-insensitive substring. Notes matching the words as typed come first. After them come notes that match without the Korean particles in the query, or with spaces inside a Korean word, counted from the start of a word.
 - **Semantic** ranks notes by cosine similarity. Try saving “A car with four wheels” and searching for “automobile”.
 - **Hybrid** (dashboard default) puts keyword matches first, then ranks by similarity within each group.
 
