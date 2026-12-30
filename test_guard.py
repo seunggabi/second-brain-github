@@ -52,6 +52,7 @@ SECRETS = [
     # Invisible characters must not let a finding survive redaction
     (CARD + "\u200b5", "1111 1111"), ("note\u200bsk-" + "a1" * 12, "a1a1a1"), ("pass\u200bword: abcd1234", "abcd1234"),
     ("password: ab\u200bcd1234", "cd1234"), ("x\u200b" + RRN, "1234567"),
+    ("password=None.hunter22", "hunter22"), ("PASSWORD=${A},hunter22", "hunter22"),
     ("[[sk-" + "a1" * 12 + "]]", "a1a1a1"), ("[[" + "aZ3kQ9xW" * 5 + "]]", "aZ3kQ9xW"),
 ]
 

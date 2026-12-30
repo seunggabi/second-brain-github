@@ -50,7 +50,7 @@ _PLACEHOLDER = (r"(?:\$\{\w+\}|\$[A-Z_][A-Z0-9_]*|\$\([^)\n]*\)|<[A-Za-z가-힣_
 NOT_SECRET = re.compile(
     # A comparison with a variable. A comparison with a quoted text stays refused.
     r"={1,2}\s{1,9}(?![\"'=\s])"
-    rf"|\s{{0,9}}(?:\"{_PLACEHOLDER}\"|'{_PLACEHOLDER}'|[\"']?{_PLACEHOLDER}[\"']?(?=$|[\s.,;:@)\]}}]))"
+    rf"|\s{{0,9}}(?:\"{_PLACEHOLDER}\"|'{_PLACEHOLDER}'|[\"']?{_PLACEHOLDER}[\"']?(?=[.,;:)\]}}\"']*(?:$|\s)|@))"
     # Code that reads or makes the value.
     r"|\s{0,9}(?:[A-Za-z_]\w*(?:\.\w+)+[\(\[]|[A-Za-z_]\w*\((?=\s?[)\"'])|[a-z]+(?:_[a-z]+)+\()")
 COMPARED = re.compile(r"={1,2}\s{0,9}(?:\"[^\"\n]*\"|'[^'\n]*')")
