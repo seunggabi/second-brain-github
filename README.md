@@ -92,10 +92,19 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates and tasks. |
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
+| `record_decision`, `resolve_decision`, `list_decisions`, `calibration` | Record [decisions](docs/decisions.md) and compare your confidence with the outcome. |
+| `add_standing_instruction`, `standing_instructions`, `set_standing_instruction` | Keep [standing instructions](docs/decisions.md#standing-instructions) for a project. |
+| `digest`, `save_digest`, `review_stale`, `keep`, `suggest_links` | Write [digests](docs/digests.md), review old notes and find related ones. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
 | `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |
 
-You can also run every tool [from a shell, and export or import your notes](docs/cli.md), or get [desktop reminders](docs/reminders.md) for due notes.
+More ways to use your notes:
+
+- **[Command line](docs/cli.md).** Run every tool from a shell, and export or import your notes. `cli.py rollback FILE` previews moving the notes an import added to the trash. Add `--apply` to do it.
+- **[Obsidian import](docs/cli.md#obsidian).** Turn the Markdown files of a vault into notes. macOS and Linux only.
+- **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
+- **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
+- **[Desktop reminders](docs/reminders.md)** for due notes.
 
 Search has three modes. **Keyword** finds notes that contain every word. Exact matches come first, then notes that match a Korean word without its particle. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first. Semantic results are the nearest notes, even when the match is weak.
 
