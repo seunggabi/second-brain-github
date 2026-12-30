@@ -147,7 +147,8 @@ def approve(row, rows, **fields):
         raise ValueError("Today is outside valid_from and valid_until. Change the dates with update first.")
     if not is_active(row, row["project"]):
         check_room(rows, row["project"])
-    return store.revise(row, "resume", **fields, status="active", snoozed_until=None,
+    return store.revise(row, "resume", **fields, snoozed_until=None,
+                        status="canonical" if row["status"] == "canonical" else "active",
                         approved=store.approval(wanted))
 
 

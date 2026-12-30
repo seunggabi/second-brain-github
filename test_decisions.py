@@ -117,6 +117,42 @@ class StandingTest(RepositoryTest):
         brain.set_status(key, "active")
         self.assertEqual(self.texts(), [])
 
+    def test_an_instruction_that_was_off_does_not_come_back(self):
+        clock = [date(2030, 1, 1)]
+        for target in (brain, store):
+            item = patch.object(target, "today", lambda: clock[0].isoformat())
+            item.start()
+            self.addCleanup(item.stop)
+        newer = brain.save_memory("newer rule", "a")["id"]
+
+        def relink(key):
+            brain.link(newer, key, "supersedes")
+            brain.unlink(newer, key)
+
+        def expire(key):
+            brain.update(key, valid_until="2030-01-02")
+            clock[0] = date(2030, 1, 3)
+            brain.update(key, valid_until="2031")
+
+        for name, step in (("status", lambda k: [brain.set_status(k, s) for s in ("deprecated", "active")]),
+                           ("link", relink),
+                           ("text", lambda k: [brain.update(k, content=c) for c in ("other", "text")]),
+                           ("expiry", expire)):
+            key = decisions.add_standing_instruction(name, "a")["id"]
+            if name == "text":
+                brain.update(key, content="text")
+                decisions.set_standing_instruction(key, "resume")
+            step(key)
+            self.assertEqual(self.texts(), [], name)
+            decisions.set_standing_instruction(key, "resume")
+            self.assertEqual(len(self.texts()), 1, name)
+            decisions.set_standing_instruction(key, "stop")
+
+    def test_resume_keeps_canonical(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        brain.set_status(key, "canonical")
+        self.assertEqual(decisions.set_standing_instruction(key, "resume")["status"], "canonical")
+
     def test_add_takes_over_a_note_with_the_same_text(self):
         key = brain.remember("Write tests", "a", ["mine"])["id"]
         item = decisions.add_standing_instruction("Write tests", "a", ["test"])
