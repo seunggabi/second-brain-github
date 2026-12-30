@@ -97,7 +97,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 
 You can also run every tool [from a shell, and export or import your notes](docs/cli.md), or get [desktop reminders](docs/reminders.md) for due notes.
 
-Search has three modes. **Keyword** finds notes that contain every word. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first. Semantic results are the nearest notes, even when the match is weak.
+Search has three modes. **Keyword** finds notes that contain every word. Exact matches come first, then notes that match a Korean word without its particle. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first. Semantic results are the nearest notes, even when the match is weak.
 
 A repository in the original format accepts plain notes only and has no trash, so a deleted note leaves the file at once. Run `migrate --apply` to use tags, links and tasks. Clients with an older version of this server cannot write after that.
 
