@@ -6,7 +6,7 @@ Only the latest version on `main` receives fixes.
 
 ## Good to know
 
-- Notes live in your own private GitHub repository. A local cache in `~/.cache/second-brain-github` holds a copy.
+- Notes live in your own private GitHub repository. By default, a local cache in `~/.cache/second-brain-github` holds a copy.
 - GitHub CLI keeps your credentials. This project does not write tokens to disk.
 - Saving rejects common secret formats, but no detector finds everything. Do not save secrets.
-- Deleting a note leaves earlier versions in Git history. If a secret was saved, revoke it.
+- Deleting a note does not erase its text. Copies remain in the repository's Git history and may remain in its trash and the local cache. If a secret was saved, revoke it.
