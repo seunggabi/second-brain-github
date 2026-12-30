@@ -11,7 +11,7 @@ import unicodedata
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -489,7 +489,7 @@ class ModelTest(unittest.TestCase):
         self.hub = Path(folder.name)
         brain.embedding_model.cache_clear()
         self.addCleanup(brain.embedding_model.cache_clear)
-        state = patch.dict(brain._download, thread=None, error=None, broken=False, refetched=False)
+        state = patch.dict(brain._download, thread=None, error=None, broken=False, damaged=False, refetched=False)
         state.start()
         self.addCleanup(state.stop)
         for item in (patch("huggingface_hub.constants.HF_HUB_CACHE", folder.name),
@@ -551,6 +551,32 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(self.search()[1], "keyword")
         self.assertEqual((fetch.call_count, brain.model_state()), (2, "ready"))
 
+    def test_intact_files_that_do_not_load_are_not_downloaded_again(self):
+        self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
+        intact = dict.fromkeys(brain.MODEL_FILES, hashlib.sha256(b"x").hexdigest())
+        with patch.dict(brain.MODEL_SHA256, intact), patch("huggingface_hub.snapshot_download") as fetch, \
+                patch("model2vec.StaticModel.from_pretrained", side_effect=MemoryError()) as loader:
+            for _ in range(3):
+                self.assertEqual((self.search()[1], brain.model_state()), ("keyword", "failed"))
+        fetch.assert_not_called()
+        loader.assert_called_once()
+        self.assertIn("Check free memory", brain.model_help())
+        self.assertNotIn("Connect", brain.model_help())
+
+    def test_failed_import_falls_back_without_a_download(self):
+        self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
+        with patch.dict(sys.modules, {"model2vec": None}), patch("huggingface_hub.snapshot_download") as fetch:
+            for _ in range(2):
+                self.assertEqual((self.search()[1], brain.model_state()), ("keyword", "failed"))
+        fetch.assert_not_called()
+        self.assertIn("ModuleNotFoundError", brain.model_help())
+
+    def test_help_while_downloading_again(self):
+        self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
+        brain._download.update(error="ValueError", broken=True, damaged=True, thread=Mock(is_alive=lambda: True))
+        self.assertIn("being downloaded again", brain.model_help())
+        self.assertNotIn("could not be downloaded", brain.model_help())
+
     def test_failed_download_says_what_to_do(self):
         with patch("huggingface_hub.snapshot_download", side_effect=ConnectionError()), \
                 patch.object(brain.store, "load") as load:
@@ -559,7 +585,8 @@ class ModelTest(unittest.TestCase):
             found = brain.recall("car")
             brain._download["thread"].join()
         self.assertIn("ConnectionError", found["semantic_help"])
-        self.assertIn("Connect to the network", found["semantic_help"])
+        self.assertIn("check the network connection", found["semantic_help"])
+        self.assertIn("Connect to the network", brain.model_help())
 
 
 class RankingTest(unittest.TestCase):

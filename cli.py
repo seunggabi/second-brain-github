@@ -176,15 +176,17 @@ def wait_for_download():
     if download and download.is_alive():
         try:
             # The download thread ends with this process, so leaving now would restart it on every search.
-            print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
+            again = "Downloading the damaged search model again." if brain._download["damaged"] else (
+                "Downloading the search model. This happens once.")
+            print(f"{again} Press Ctrl+C to skip.", file=sys.stderr)
             download.join()
         except KeyboardInterrupt:
             # A normal exit still waits for the downloader's worker threads. Every note write has finished by now.
             sys.stdout.flush()
             sys.stderr.flush()
             os._exit(130)
-    if brain._download["error"]:
-        print(brain.MODEL_FAILED.format(brain._download["error"]), file=sys.stderr)
+    if help_text := brain.model_help():
+        print(help_text, file=sys.stderr)
 
 
 def main(argv=None):
