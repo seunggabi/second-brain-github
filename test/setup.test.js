@@ -522,24 +522,31 @@ test("the server uses the gh that setup found, not another one on PATH", (t) => 
   box.ok(["migrate"]);
 });
 
-test("the package holds exactly the files that the programs need", () => {
-  const present = (name) => fs.existsSync(path.join(REPO, name));
-  const needed = new Set(["brain.py", "cli.py", "dashboard.py", "hook.py", "http_api.py", "reminders.py"].filter(present));
-  for (const name of needed) {
-    if (!name.endsWith(".py")) continue;
-    const text = read(path.join(REPO, name));
-    for (const [, list, from] of text.matchAll(/^[ \t]*(?:import[ \t]+([\w., \t]+)|from[ \t]+(\w+)[ \t]+import)/gm)) {
-      for (const item of (from || list).split(",")) {
-        const file = `${item.trim().split(/[ .]/)[0]}.py`;
-        if (present(file)) needed.add(file);
-      }
-    }
-    for (const [, file] of text.matchAll(/["']([\w-]+\.(?:html|js|css))["']/g)) if (present(file)) needed.add(file);
-  }
+test("the package holds every product file and nothing else", () => {
+  const tracked = spawnSync("git", ["ls-files", "*.py", "*.html"], { cwd: REPO, encoding: "utf8" }).stdout.trim().split("\n");
+  const product = tracked.filter((name) => !/^(test_|check_)|\//.test(name));
+  assert(product.includes("brain.py"));
   const result = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: REPO, encoding: "utf8" });
   const output = JSON.parse(result.stdout), [{ files }] = Array.isArray(output) ? output : Object.values(output);
   const packed = files.map((file) => file.path).filter((file) => !/^(bin|lib)\//.test(file)).sort();
-  assert.deepEqual(packed, [...needed, "LICENSE", "README.md", "package.json", "pyproject.toml", "uv.lock"].sort());
+  assert.deepEqual(packed, [...product, "LICENSE", "README.md", "package.json", "pyproject.toml", "uv.lock"].sort());
+});
+
+test("setup from the unpacked package starts the server", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const packed = spawnSync("npm", ["pack", "--pack-destination", box.base], { cwd: REPO, encoding: "utf8" });
+  assert.equal(packed.status, 0, packed.stderr);
+  const archive = fs.readdirSync(box.base).find((name) => name.endsWith(".tgz"));
+  fs.rmSync(box.app, { recursive: true });
+  fs.mkdirSync(box.app);
+  assert.equal(spawnSync("tar", ["xzf", path.join(box.base, archive), "--strip-components=1", "-C", box.app]).status, 0);
+  assert.match(box.ok(["--yes"]), /Cursor: connected, and the server answered/);
+});
+
+test("folders that the server writes are not other content", (t) => {
+  const box = sandbox(t, { clients: ["cursor"], repos: {
+    [DATA]: { visibility: "private", files: ["README.md", "memories.json", "entries", "backup", "imports"] } } });
+  assert.doesNotMatch(box.ok(["--yes"]), /other content/);
 });
 
 test("Python shows the same command as the launcher", () => {
