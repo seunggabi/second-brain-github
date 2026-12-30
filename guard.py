@@ -27,12 +27,18 @@ PATTERNS = {
                          r"|:\s{0,9}(?:\"[^\"]+\"|'[^']+'))",
     "password": r"(?i:password|passwd|passcode|\bpwd|api[ _-]?key|access[ _-]?key|secret|token|비밀번호|비번|암호|패스워드)"
                 r"[\"']?\s{0,9}(?:[:=]|(?i:\bis\b)|은|는|이|가)\s{0,9}"
-                # A number followed by a Korean unit is a rule, such as "every 90 days".
-                r"(?P<v>(?!\d[\d,.]{0,12}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%))(?=\S{0,200}\d)\S{4,})",
+                # A number with a unit is a rule, such as "every 90 days", unless the value goes on with letters or digits.
+                r"(?P<v>(?!\d[\d,.]{0,12}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%)[^A-Za-z0-9\s]*(?!\S))(?=\S{0,200}\d)\S{4,})",
     "Korean password": r"(?:비밀번호|비번|패스워드|암호)\s{0,9}[:=]\s{0,9}(?P<v>(?!\d+[가-힣])[!-~]{4,})",
+    "computed password": r"(?i:password|passwd|secret|token|api[_-]?key)[\"']?\s{0,9}:\s{0,9}"
+                         r"(?P<v>(?:\$\(|\{\{|[A-Za-z_][\w.]*\()[^\n]*)",
+    "compared password": r"(?i:password|passwd|secret|token|api[_-]?key)[\"']?\s{0,9}!==?\s{0,9}(?:\"[^\"\n]+\"|'[^'\n]+')",
+    # A value such as "90일" must not hide a password written after it.
+    "password after a number": r"(?:비밀번호|비번|패스워드|암호)\s{0,9}[:=]\s{0,9}\d+(?:일|년|월|개|자|회|번|시간|분|초|주|%)\S{0,9}"
+                               r"[ \t]{1,9}(?=[!-~]{0,99}\d)(?=[!-~]{0,99}[A-Za-z])[!-~]{8,}",
     "short password assignment": r"(?i:[a-z0-9]_(?:pass|pw))[\"']?\s{0,9}(?:=|:(?=\s{0,9}[\"']))\s{0,9}"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"']\S*)",
-    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?[\"']?[^\s:\"']+:(?P<v>[^\s\"']+)",
+    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
     "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
@@ -45,14 +51,33 @@ COMPILED = {name: re.compile(p, re.DOTALL if name == "private key" else 0) for n
 # Kinds whose value may be a reference to a secret instead of the secret.
 WITH_VALUE = {"URL password", "secret assignment", "password", "Korean password", "short password assignment",
               "curl password", "database command password"}
-_PLACEHOLDER = (r"(?:\$\{\w+\}|\$[A-Z_][A-Z0-9_]*|\$\([^)\n]*\)|<[A-Za-z가-힣_ -]+>|\{\{[^}\n]*\}\}|\*{3,}|x{3,}"
-                r"|\[redacted\]|None|null|nil|undefined|[Tt]rue|[Ff]alse)")
-NOT_SECRET = re.compile(
-    # A comparison with a variable. A comparison with a quoted text stays refused.
-    r"={1,2}\s{1,9}(?![\"'=\s])"
-    rf"|\s{{0,9}}(?:\"{_PLACEHOLDER}\"|'{_PLACEHOLDER}'|[\"']?{_PLACEHOLDER}[\"']?(?=[.,;:)\]}}\"']*(?:$|\s)|@))"
-    # Code that reads or makes the value.
-    r"|\s{0,9}(?:[A-Za-z_]\w*(?:\.\w+)+[\(\[]|[A-Za-z_]\w*\((?=\s?[)\"'])|[a-z]+(?:_[a-z]+)+\()")
+WITH_VALUE |= {"computed password"}
+
+# A value is exempt only when all of it is a reference or a placeholder. Anything unsure stays refused.
+_NAME = r"(?:[A-Z]+(?:_[A-Z0-9]+)*|[a-z]+(?:_[a-z]+)*)"
+_DOTTED = r"[A-Za-z_]+(?:\.[A-Za-z_]+)*"
+_VARIABLE = r"[a-z_]+(?:\.[a-z_]+)*"
+_PLACEHOLDER = (
+    rf"(?:\$\{{{_NAME}\}}|\$[A-Z]+(?:_[A-Z0-9]+)*"
+    # Shell substitution only for commands that read a secret from somewhere else.
+    r"|\$\((?:cat (?:~|\.{1,2})?/[\w./-]+|pass show [\w./-]+|gh auth token)\)"
+    rf"|\{{\{{ ?{_DOTTED} ?\}}\}}"
+    r"|<(?=[^<>\n]{0,40}(?i:password|passwd|token|key|secret|your|비밀번호|토큰))[A-Za-z가-힣_ -]{2,40}>"
+    # Calls that read the value: no default and no literal other than the name of a setting.
+    rf"|(?:os\.)?(?:getenv|environ\.get)\((?:\"{_NAME}\"|'{_NAME}')\)"
+    rf"|(?:os\.)?environ\[(?:\"{_NAME}\"|'{_NAME}')\]"
+    rf"|{_DOTTED}\(\)"
+    r"|\*{3,}|x{3,}|\[redacted\]|None|null|nil|undefined|[Tt]rue|[Ff]alse)")
+_QUOTABLE = rf"\s{{0,9}}(?P<quote>[\"']?){_PLACEHOLDER}(?P=quote)"
+# After an assigned value only closing punctuation or a Korean particle may follow on the line.
+ASSIGNED = re.compile(
+    rf"(?:{_QUOTABLE}|={{1,2}}\s{{1,9}}{_VARIABLE})"
+    r"[\"'.,;:)\]}]*(?: ?(?:로|를|을|은|는|이|가|에|의|입니다)\.?)?[ \t]*(?=\n|$)")
+# A shell word or URL part ends at a space, a closing quote or the @ before the host.
+WORD = re.compile(rf"{_QUOTABLE}(?=[\"']?(?:\s|$)|@)")
+WORD_KINDS = {"URL password", "curl password", "database command password"}
+# A refused value that starts like code is hidden to the end of its line, so no argument is left behind.
+CODE = re.compile(r"\s{0,9}[\"']?(?:[$<*=\[]|\{\{|[A-Za-z_][\w.]*[\(\[]|(?:None|null|nil|undefined|[Tt]rue|[Ff]alse|xxx)\b)")
 COMPARED = re.compile(r"={1,2}\s{0,9}(?:\"[^\"\n]*\"|'[^'\n]*')")
 YEARS = re.compile(rf"(?:19|20)\d\d(?:[ .\n{_DASH}]{{1,3}}(?:19|20)\d\d)*")
 DIGIT_GROUPS = re.compile(rf"\d+(?:[ {_DASH}]\d+)*")
@@ -118,11 +143,24 @@ def _spans(name, text):
                 value = match.start("v")
             else:
                 value = match.start() + re.search("[=:]", match.group()).end()
-            if NOT_SECRET.match(text, value):
+            harmless = (WORD if name in WORD_KINDS else ASSIGNED).match(text, value)
+            # A quoted curl user must close the quote right after the password, or the password goes on.
+            if harmless and (not match.groupdict().get("q") or text.startswith(match["q"], harmless.end())):
                 continue
             # The pattern stops at the second = of a comparison, so take in the quoted value behind it.
             compared = COMPARED.match(text, value)
             end = max(end, compared.end() if compared else 0)
+            quote = match.groupdict().get("q")
+            if quote:
+                closing = text.find(quote, value)
+                end = max(end, closing + 1)
+            if name not in WORD_KINDS and CODE.match(text, value):
+                line = text.find("\n", value)
+                line = len(text) if line < 0 else line
+                # Brackets inside quoted text do not close a call.
+                code = re.sub(r"\"[^\"]*\"|'[^']*'", "", text[value:line])
+                opened = sum(map(code.count, "([{")) - sum(map(code.count, ")]}"))
+                end = max(end, len(text) if opened > 0 else line)
         if name == "random token" and _wordy(match.group()):
             continue
         yield match.start(), end
