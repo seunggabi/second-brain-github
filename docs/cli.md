@@ -50,7 +50,7 @@ The file holds every note with its trash state, history and links. It also holds
 
 Only your user account can read the file, but the notes in it are **not encrypted**. Keep it out of shared folders and Git repositories.
 
-The file is checked before it is saved. Notes that `import` would refuse are still in the file, and `refused` lists each ID with the reason.
+The file is checked before it is saved. Notes that `import` would refuse are still in the file, and `refused` lists each ID with the reason. A note whose ID is not valid is listed by its position in the file, such as `note 2`.
 
 Repositories in the original format can be exported too.
 
@@ -68,10 +68,10 @@ The first command only shows what would happen. The second one writes.
 | `new` | Adds the note with its original ID. |
 | `identical` | Nothing. The note is already there. |
 | `conflicting` | Keeps your note. Adds the note from the file under `new_id` and points links from other added notes to it. |
-| `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. Only the ID and the reason are shown. |
+| `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. Only the ID, or the position in the file if the ID is not valid, and the reason are shown. |
 
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
-- Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing.
+- Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, run `npx second-brain-github migrate` first.
