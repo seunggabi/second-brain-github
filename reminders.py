@@ -20,6 +20,8 @@ import guard
 import store
 
 TITLE = "Second brain"
+SIGN_IN = ("Scheduled runs do not get GH_TOKEN. Sign in with: gh auth login. With several accounts, set "
+           "BRAIN_GH_USER to the one that reads your notes and run setup again.")
 # The text arrives in environment variables, so no note is ever part of the PowerShell source.
 POWERSHELL = """Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $icon = New-Object System.Windows.Forms.NotifyIcon
@@ -61,8 +63,9 @@ def notify(body):
                        env=dict(os.environ, REMINDER_TITLE=TITLE, REMINDER_BODY=body),
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **options)
     else:
-        # Some notification servers read the body as markup.
-        subprocess.run(["notify-send", "--", TITLE, html.escape(body, quote=False)], **options)
+        # Some notification servers read the body as markup. notify-send also expands escapes such as \074 to <.
+        body = html.escape(body, quote=False).replace("\\", "\\\\")
+        subprocess.run(["notify-send", "--", TITLE, body], **options)
 
 
 def remind(show_text=False):
@@ -75,6 +78,8 @@ def remind(show_text=False):
         seen = set()
     # A new due date or a finished snooze makes a new key. The file holds no note text.
     keys = {f"{r['id']} {r['due']} {r.get('snoozed_until', '')}" for r in rows}
+    # Keys dated after today mean the clock moved to an earlier time zone. Keep them to avoid a repeat.
+    keys |= {k for k in seen if k.split()[1] > brain.today()}
     if keys == seen:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -96,17 +101,24 @@ def remind(show_text=False):
 def schedule(show_text=False):
     """Return instructions for running this every hour. Nothing is installed."""
     repo = store.repository()
-    env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR") if os.environ.get(name)}
+    env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
+           if os.environ.get(name)}
     env = dict(BRAIN_REPO=repo, **env)
     python, script = sys.executable, str(Path(__file__).resolve())
     flags = ["--show-text"] if show_text else []
+    note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
+        # cmd reads these as operators or variables, even inside the nested quotes of /TR.
+        for value in (*env.values(), python, script):
+            if set(value) & set('&|<>^%"'):
+                raise ValueError(f"Setup cannot print a safe command for {value!r}. "
+                                 'Use paths and values without & | < > ^ % or ".')
         quiet = Path(python).with_name("pythonw.exe")
         action = subprocess.list2cmdline([str(quiet) if quiet.exists() else python, script, *flags])
         lines = [f"setx {name} {subprocess.list2cmdline([value])}" for name, value in env.items()]
         task = subprocess.list2cmdline(["schtasks", "/Create", "/SC", "HOURLY", "/TN", "SecondBrainReminders",
                                         "/TR", action])
-        return "\n".join(["Run these in Command Prompt, then sign out and in so the task sees the variables:",
+        return note + "\n".join(["Run these in Command Prompt, then sign out and in so the task sees the variables:",
                           "", *lines, task, "", "Remove it with: schtasks /Delete /TN SecondBrainReminders"])
     # Schedulers start with a short PATH that usually misses gh.
     gh = shutil.which("gh")
@@ -116,9 +128,10 @@ def schedule(show_text=False):
     if sys.platform == "darwin":
         plist = plistlib.dumps(dict(Label="local.second-brain.reminders", ProgramArguments=command,
                                     EnvironmentVariables=env, StartInterval=3600, RunAtLoad=True,
-                                    StandardErrorPath=str(Path.home() / "Library/Logs/second-brain-reminders.log"))).decode()
+                                    StandardErrorPath=str(Path.home() / "Library/Logs/second-brain-reminders.log")
+                                    )).decode()
         target = "~/Library/LaunchAgents/local.second-brain.reminders.plist"
-        return (f"Save this as {target}\n\n{plist}\nStart it with: launchctl bootstrap gui/$(id -u) {target}\n"
+        return (f"{note}Save this as {target}\n\n{plist}\nStart it with: launchctl bootstrap gui/$(id -u) {target}\n"
                 f"Stop it with: launchctl bootout gui/$(id -u) {target}")
     for name in ("DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
         if os.environ.get(name):
@@ -126,7 +139,7 @@ def schedule(show_text=False):
     words = [f"{name}={shlex.quote(value)}" for name, value in env.items()] + [shlex.join(command)]
     # cron turns an unescaped % into a line break.
     line = "0 * * * * " + " ".join(words).replace("%", "\\%")
-    return (f"Run crontab -e and add this line. notify-send needs your desktop session to be running.\n\n{line}")
+    return (f"{note}Run crontab -e and add this line. notify-send needs your desktop session to be running.\n\n{line}")
 
 
 def main(argv=None):

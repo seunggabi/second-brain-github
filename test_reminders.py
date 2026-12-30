@@ -53,6 +53,14 @@ class ReminderTest(RepositoryTest):
         brain.today.side_effect = [day(0), day(1)]
         self.assertEqual(reminders.remind(), 0)
 
+    def test_earlier_time_zone_does_not_repeat(self):
+        brain.remember("pay", when=day(0))
+        self.assertEqual(reminders.remind(), 1)
+        brain.today.return_value = day(-1)
+        self.assertEqual(reminders.remind(), 0)
+        brain.today.return_value = day(0)
+        self.assertEqual(reminders.remind(), 0)
+
     def test_nothing_due(self):
         brain.remember("later", when=day(3))
         self.assertEqual(reminders.remind(), 0)
@@ -110,6 +118,27 @@ class ReminderTest(RepositoryTest):
         self.assertEqual(self.run_mock.call_args.args[0][-1], reminders.POWERSHELL)
         self.assertEqual(self.run_mock.call_args.kwargs["env"]["REMINDER_BODY"], HOSTILE)
 
+    def test_linux_escapes_cannot_become_markup(self):
+        with patch.object(reminders.sys, "platform", "linux"):
+            reminders.notify(r"\074a href=\042x\042\076 <b>")
+        self.assertEqual(self.run_mock.call_args.args[0][3], r"\\074a href=\\042x\\042\\076 &lt;b&gt;")
+
+    def test_windows_setup_refuses_cmd_operators(self):
+        with patch.object(reminders.sys, "platform", "win32"):
+            for value in ("C:\\a&calc", "C:\\%TEMP%", "x|y"):
+                with patch.dict(os.environ, BRAIN_CACHE_DIR=value), self.assertRaisesRegex(ValueError, "safe command"):
+                    reminders.schedule()
+            with patch.object(reminders.sys, "executable", "C:\\R&D\\python.exe"), self.assertRaises(ValueError):
+                reminders.schedule()
+
+    def test_setup_explains_sign_in_without_printing_tokens(self):
+        with patch.dict(os.environ, GH_TOKEN="synthetic-value", GH_CONFIG_DIR="/cfg"):
+            os.environ.pop("BRAIN_GH_USER", None)
+            text = reminders.schedule()
+        self.assertIn("BRAIN_GH_USER", text)
+        self.assertIn("/cfg", text)
+        self.assertNotIn("synthetic-value", text)
+
     def test_setup_only_prints(self):
         with patch.dict(os.environ, BRAIN_CACHE_DIR="/a b/100%"):
             text = reminders.schedule()
@@ -120,8 +149,8 @@ class ReminderTest(RepositoryTest):
                 line = reminders.schedule(True).splitlines()[-1]
                 self.assertIn("BRAIN_CACHE_DIR='/a b/100\\%'", line)
                 self.assertEqual(shlex.split(line)[-1], "--show-text")
-            with patch.object(reminders.sys, "platform", "win32"):
-                self.assertIn("schtasks /Create /SC HOURLY", reminders.schedule())
+        with patch.object(reminders.sys, "platform", "win32"):
+            self.assertIn("schtasks /Create /SC HOURLY", reminders.schedule())
         self.run_mock.assert_not_called()
 
 

@@ -18,6 +18,10 @@ The same notes are not announced twice. A new one that becomes due, a changed du
 
 This prints the launchd, cron or Task Scheduler setup for your system. It installs nothing. Add `--show-text` to schedule that variant.
 
+A scheduler does not see the variables of your terminal, such as `GH_TOKEN`. Sign in with `gh auth login` so that scheduled runs can read your notes. If `gh` has several accounts, set `BRAIN_GH_USER` to the one that reads your notes before you run `setup`. If a scheduled run shows nothing, run `reminders.py` by hand to see the error.
+
+On Windows, `setup` refuses paths and values that contain `&`, `|`, `<`, `>`, `^`, `%` or a quote.
+
 A computer that is asleep or switched off shows nothing. The next run announces what became due in the meantime.
 
 | System | Needs |
