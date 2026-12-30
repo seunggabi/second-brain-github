@@ -2,12 +2,15 @@ import base64
 import hashlib
 import json
 import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import time
 import unicodedata
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -503,6 +506,42 @@ class RankingTest(unittest.TestCase):
             with self.subTest(query):
                 hits = brain.rank(rows, query, "", "semantic")
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
+
+
+
+class MigrateCommandTest(unittest.TestCase):
+    ROOT = Path(__file__).parent
+
+    def test_shown_command_converts_a_repository(self):
+        note = dict(id="a" * 32, project="p", text="old note", created_at="2026-01-01T00:00:00+00:00")
+        with tempfile.TemporaryDirectory() as folder:
+            state, gh = Path(folder, "state.json"), Path(folder, "gh")
+            state.write_text(json.dumps([{"memories.json": store.dump([note])}, 0]))
+            gh.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", f"""
+import json, sys
+sys.path.insert(0, {str(self.ROOT)!r})
+from test_brain import FakeGitHub
+github = FakeGitHub()
+github.files, github.commits = json.load(open({str(state)!r}))
+body = json.load(sys.stdin) if "--input" in sys.argv else None
+print(json.dumps(github.api(sys.argv[4], body)))
+json.dump([github.files, github.commits], open({str(state)!r}, "w"))
+"""]) + ' "$@"\n')
+            gh.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in ("BRAIN_GH_USER", "GH_TOKEN", "GITHUB_TOKEN")}
+            env.update(PATH=os.pathsep.join([folder, env["PATH"]]), BRAIN_REPO="me/notes", BRAIN_CACHE_DIR=folder)
+            result = subprocess.run(store.MIGRATE, shell=True, cwd=self.ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("'memories': 1", result.stdout)
+            files, _ = json.loads(state.read_text())
+        self.assertEqual(json.loads(files["memories.json"])["format"], 2)
+        self.assertEqual(json.loads(files[store.entry_path(note["id"])])["text"], "old note")
+
+    def test_no_text_names_the_unregistered_package(self):
+        paths = [*self.ROOT.glob("*.py"), *self.ROOT.glob("*.html"), self.ROOT / "docs" / "cli.md"]
+        unsafe = "npx second-brain" + "-github"
+        self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])
+        self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))
 
 
 if __name__ == "__main__":
