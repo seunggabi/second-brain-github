@@ -670,6 +670,67 @@ def late(page):
     world.delay = 0
 
 
+def late_redraw(page):
+    """A slow refresh or link does not cover an editor or new typing."""
+    open_note(page, "Use one commit")
+    for start, field in (("void view(open.note.id)", None), (None, "#sheet section textarea")):
+        world.delay = 0.5
+        if start:
+            page.evaluate(start)
+            page.get_by_role("button", name="Edit").click()
+            field = "#sheet textarea"
+        else:
+            page.locator("#sheet section .item").click()
+        page.fill(field, "typed while loading")
+        page.wait_for_timeout(1500)
+        expect(page.locator(field)).to_have_value("typed while loading")
+        world.delay = 0
+        page.once("dialog", lambda d: d.accept())
+        page.keyboard.press("Escape")
+        open_note(page, "Use one commit")
+
+
+def undo_elsewhere(page):
+    """A toast Undo does not ask about another note, and offers no retry for a removed one."""
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    open_note(page, "Morning walks")
+    page.fill("#sheet section textarea", "from A")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    page.keyboard.press("Escape")
+    # A new dialog clears the message, so the other note is put on screen in the same one.
+    other = note_with("Renew the library card")["id"]
+    open_note(page, "Morning walks")
+    page.fill("#sheet section textarea", "again")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    page.evaluate("id => view(id)", other)
+    expect(page.locator("#sheet .text")).to_contain_text("Renew the library card")
+    page.fill("#sheet section textarea", "typing on B")
+    brain.forget(note_with("Morning walks")["id"])
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("Not undone.")
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+    expect(page.locator("#sheet section textarea")).to_have_value("typing on B")
+    assert not asked, asked
+
+
+def refused(page):
+    """When the note shows that nothing was stored, the page says so."""
+    open_note(page, "Morning walks")
+    page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] in ("append", "edit")
+               else r.continue_())
+    page.fill("#sheet section textarea", "never sent")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("never sent either")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
+
+
 def double_click(page):
     open_note(page, "Morning walks")
     world.delay = 0.2
@@ -803,7 +864,7 @@ def leaving(page):
     expect(page.locator("#detail")).to_be_visible()
 
 
-CHECKS = dict(late=late, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+CHECKS = dict(late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
