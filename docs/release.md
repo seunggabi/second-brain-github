@@ -8,6 +8,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 - [ ] The version is the same in `package.json`, `server.json` (twice), `pyproject.toml` and `uv.lock`. Run `uv lock` after you change `pyproject.toml`.
 - [ ] `README.md` no longer says that the package is not on npm, and its version numbers are current. npm shows this file.
 - [ ] The changes are merged to `main`.
+- [ ] Two-factor authentication is on for your npm account. npm requires it to publish.
 
 ## Check
 
@@ -33,8 +34,16 @@ Compare `integrity` with the workflow summary. A different Node.js or npm versio
 npm login
 npm publish second-brain-github-VERSION.tgz
 npm view second-brain-github@VERSION dist.integrity
-npx second-brain-github@VERSION --version
+cd "$(mktemp -d)"
+npx --yes second-brain-github@VERSION --version
+cd -
 ```
+
+`npx` runs from a new temporary folder because it fails inside the clone, which has the same package name.
+
+After the first release, open the package settings on npmjs.com and choose **Require two-factor authentication and disallow tokens**.
+
+A publish from your computer has no provenance. npm creates provenance only for packages published from GitHub Actions or GitLab.
 
 Then list the server in the [MCP Registry](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/quickstart.mdx) and tag the release.
 
@@ -55,6 +64,6 @@ A published version number cannot be used again. Fix the problem, raise the vers
 | Problem | Action |
 | --- | --- |
 | A broken version | `npm deprecate second-brain-github@VERSION "Broken. Use NEW_VERSION."` |
-| A secret or private data in the package | Revoke the secret first. Then `npm unpublish second-brain-github@VERSION`. See the [time limit and conditions](https://docs.npmjs.com/policies/unpublish). |
+| A secret or private data in the package | Revoke the secret first. Then `npm unpublish second-brain-github@VERSION`. If the [unpublish conditions](https://docs.npmjs.com/policies/unpublish) are not met, run `npm deprecate` on that version instead. |
 | A wrong registry entry | `mcp-publisher status --status deleted --message "REASON" io.github.seunggabi/second-brain-github VERSION` |
 | A user needs the earlier version | `npx second-brain-github@OLD_VERSION` sets the clients back to it. Check the changelog for storage format changes first. |

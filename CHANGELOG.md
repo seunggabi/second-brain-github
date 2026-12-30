@@ -17,6 +17,14 @@ Nothing has been released yet. This is what the first version holds so far.
 ### Changed
 
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
+- On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.
+
+Intended differences from the first four tools:
+
+- `update_memory` with an unknown ID says "Memory not found", even if another note already holds the text.
+- `save_memory` refuses text that looks like a secret, and project names over 200 characters.
+- The versioned format refuses notes over 100 KB.
+- Validation messages are different.
 
 ### Security
 
