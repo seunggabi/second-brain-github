@@ -12,9 +12,9 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
-import explorer
 import store
 from search_text import prepare
+import explorer
 
 
 class Server(FastMCP):
