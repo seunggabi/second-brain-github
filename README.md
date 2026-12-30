@@ -29,7 +29,7 @@ Setup asks before each step:
 1. **Account.** If GitHub CLI knows several accounts, you choose one. Setup never picks for you and never switches your active account.
 2. **Data repository.** It uses `YOUR_LOGIN/second-brain-data`, or creates it as a private repository. It stops if the repository is public.
 3. **Clients.** It finds Claude Code, Codex and Cursor, shows the settings it will add and connects the ones you accept.
-4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes.
+4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes. Read [what they save and send](docs/hooks.md) first.
 
 Restart your AI client, then try: "Remember that I prefer short answers." Keyword search works at once. Search by meaning starts after a model of about 1 GB downloads on first use.
 
@@ -39,7 +39,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | --- | --- |
 | `npx second-brain-github` | Install, update or change your choices. Safe to run again. |
 | `npx second-brain-github doctor` | Check the tools, the repository and each client. |
-| `npx second-brain-github dashboard` | Open your memories at [127.0.0.1:8765](http://127.0.0.1:8765). |
+| `npx second-brain-github dashboard` | Open your memories at [127.0.0.1:8765](http://127.0.0.1:8765). Set `BRAIN_PORT` to use another port. |
 | `npx second-brain-github migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
 | `npx second-brain-github migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
 | `npx second-brain-github serve` | Run the memory server for an MCP client. Setup must run first. |
@@ -83,11 +83,13 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates and tasks. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
-| `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. |
+| `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |
+
+You can also run every tool [from a shell, and export or import your notes](docs/cli.md).
 
 Search has three modes. **Keyword** finds notes that contain every word. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first. Semantic results are the nearest notes, even when the match is weak.
 
-A repository in the original format accepts plain notes only. Run `migrate --apply` to use tags, links and tasks. Clients with an older version of this server cannot write after that.
+A repository in the original format accepts plain notes only and has no trash, so a deleted note leaves the file at once. Run `migrate --apply` to use tags, links and tasks. Clients with an older version of this server cannot write after that.
 
 ## Privacy and limits
 
@@ -126,11 +128,11 @@ npm test
 
 The tests use temporary home directories and a fake GitHub CLI. Tests that need Claude Code or Codex are skipped when those are not installed.
 
-The browser test writes to a real repository. Start the dashboard with an empty, disposable private repository, then run this in another shell.
+The browser test uses an in-memory repository and made-up notes. It needs no GitHub account.
 
 ```sh
 uv run playwright install chromium
-BRAIN_TEST_REPO=YOUR_LOGIN/disposable-repo uv run python check_browser.py
+uv run python check_browser.py
 ```
 
 Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).

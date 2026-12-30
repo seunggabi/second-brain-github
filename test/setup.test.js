@@ -317,8 +317,13 @@ test("hooks need hook.py and an explicit yes", (t) => {
   assert.match(missing.run(["--yes", "--recall"]).text, /not available in this version/);
   assert(!fs.existsSync(missing.file(".cursor", "hooks.json")));
   const box = sandbox(t, { clients: ["cursor"], hook: true });
-  box.ok([], "y\ny\n\n\n");
+  const text = box.ok([], "y\ny\n\n\n");
   assert(!fs.existsSync(box.file(".cursor", "hooks.json")));
+  for (const warning of ["personal details are not", "without a code block", "later delete"]) {
+    assert(text.includes(warning) && text.indexOf(warning) < text.indexOf("Capture: let"), warning);
+  }
+  box.ok(["--yes", "--recall"]);
+  assert.deepEqual(Object.keys(json(box.file(".cursor", "hooks.json")).hooks), ["sessionStart"], "recall never turns on capture");
 });
 
 test("migrate is a dry run by default", (t) => {
