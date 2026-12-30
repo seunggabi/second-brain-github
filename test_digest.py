@@ -286,8 +286,9 @@ class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
     WRITES = {"save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
-              "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep"}
-    FILES = {"export", "import"}  # A backup holds everything on purpose.
+              "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
+              "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
+    FILES = {"export", "import", "rollback", "obsidian"}  # A backup holds everything on purpose.
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -302,12 +303,14 @@ class HiddenEverywhereTest(DigestCase):
         commands = set(parser._subparsers._group_actions[0].choices)
         text = "zebra summary"
         key = self.propose(text)
-        brain.update(key, tags=["capsule:core", "capsule-slot:identity"], when=brain.today())
+        brain.update(key, tags=["capsule:core", "capsule-slot:identity", "decision", "standing"],
+                     when=brain.today())
         reads = dict(
             get=[[key], [key, "--revision", "1"]], history=[[key]], list_recent=[[]], list_page=[[]],
             recall=[["zebra"], ["source", "--hops", "2"]], search_memories=[["--query", "zebra"], []],
             explore_memory=[["--query", "zebra"], [], ["--id", key]], connections=[[source]], list_projects=[[]],
-            brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]])
+            brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
+            list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

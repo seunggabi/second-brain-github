@@ -893,7 +893,7 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
 
     def test_no_text_names_the_unregistered_package(self):
         paths = [p for pattern in ("*.py", "*.html", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)
-                 if p.name != "upstream-parity.md"]
+                 if p.name not in ("upstream-parity.md", "release.md")]  # design and maintainer texts
         unsafe = "npx second-brain" + "-github"
         self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])
         self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))
