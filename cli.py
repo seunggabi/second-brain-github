@@ -103,7 +103,7 @@ def main(argv=None):
         return 1
     except KeyboardInterrupt:
         return 130
-    return 0
+    return 3 if name in ("export", "import") and result["refused"] else 0
 
 
 if __name__ == "__main__":

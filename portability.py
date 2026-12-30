@@ -19,13 +19,17 @@ BATCH_BYTES = store.V1_LIMIT
 BATCH_NOTES = 200
 
 
+def note_order(note):
+    return str(note.get("id")) if isinstance(note, dict) else ""
+
+
 def canonical(notes):
-    return json.dumps(sorted(notes, key=lambda n: n["id"]), sort_keys=True, separators=(",", ":")).encode()
+    return json.dumps(sorted(notes, key=note_order), sort_keys=True, separators=(",", ":")).encode()
 
 
 def export_notes(path, overwrite=False):
     """Write all notes with their trash state, history and links. Only the owner can read the file."""
-    notes = sorted(store.load().entries.values(), key=lambda n: n["id"])
+    notes = sorted(store.load().entries.values(), key=note_order)
     document = dict(format=KIND, version=VERSION, count=len(notes),
                     sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
     path = Path(path)
@@ -33,6 +37,7 @@ def export_notes(path, overwrite=False):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
             file.write(store.dump(document))
+        refused = read(temporary)[1]
         if not overwrite:
             # Claiming the name first also protects a file that appears while the notes are loading.
             os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
@@ -41,7 +46,8 @@ def export_notes(path, overwrite=False):
         raise ValueError(f"{path} already exists. Choose another name or pass --overwrite.") from None
     finally:
         Path(temporary).unlink(missing_ok=True)
-    return dict(file=str(path), count=len(notes), sha256=document["sha256"])
+    return dict(file=str(path), count=len(notes), sha256=document["sha256"],
+                refused=[dict(id=k, reason=r) for k, r in refused.items()])
 
 
 # ---- validation: one malformed note would break every later read of the repository ----
@@ -82,9 +88,10 @@ OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, task=lam
                 due=is_day, valid_from=is_day, valid_until=is_day, snoozed_until=is_day)
 
 
-def check_fields(row, rules, where):
+def problem(row, rules):
+    """Name the first field that is wrong, without quoting it."""
     if set(row) - set(rules) - set(OPTIONAL):
-        raise ValueError(f"{where} has an unknown field.")
+        return "unknown field"
     for name, rule in {**rules, **OPTIONAL}.items():
         if name not in row and name in OPTIONAL:
             continue
@@ -93,13 +100,24 @@ def check_fields(row, rules, where):
         except ValueError:
             valid = False
         if not valid:
-            raise ValueError(f"{where} has a missing or invalid {name}.")
+            return f"missing or invalid {name}"
     if row.get("valid_from") and row.get("valid_until") and row["valid_until"] <= row["valid_from"]:
-        raise ValueError(f"{where} has a missing or invalid valid_until.")
+        return "invalid valid_until, it must be after valid_from"
+
+
+def note_problem(note, ids):
+    found = problem(note, dict(REQUIRED, id=is_text, history=is_history))
+    if found:
+        return found
+    for item in note["history"]:
+        if found := problem(item["before"], REQUIRED):
+            return f"{found} in its history"
+    if any(e["target"] not in ids or e["target"] == note["id"] for s in states(note) for e in s["links"]):
+        return "invalid links, one points to itself or to a note that is not in this file"
 
 
 def read(path):
-    """Return the notes of an export by ID after checking all of it. Errors never quote the file."""
+    """Return the well-formed notes by ID, and why each note that cannot be imported is refused."""
     try:
         document = json.loads(Path(path).read_text("utf-8"))
     except (ValueError, RecursionError):
@@ -108,25 +126,30 @@ def read(path):
         raise ValueError("This file is not a second-brain-github export.")
     if document.get("version") != VERSION:
         raise ValueError("This export has an unknown version. Upgrade second-brain-github.")
-    rows, notes = document.get("notes"), {}
+    rows = document.get("notes")
     if not isinstance(rows, list) or document.get("count") != len(rows):
         raise ValueError("The note count does not match. The file is incomplete or was changed.")
+    try:
+        intact = document.get("sha256") == hashlib.sha256(canonical(rows)).hexdigest()
+    except RecursionError:
+        intact = False
+    if not intact:
+        raise ValueError("The checksum does not match. The file is damaged or was changed.")
+    found, notes, refused = {}, {}, {}
     for number, row in enumerate(rows, 1):
         key = row.get("id") if isinstance(row, dict) else None
-        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or key in notes:
-            raise ValueError(f"Note {number} has a missing, invalid or repeated id.")
-        notes[key] = row
-    for number, row in enumerate(rows, 1):
-        where = f"Note {number}"
-        check_fields(row, dict(REQUIRED, id=is_text, history=is_history), where)
-        for item in row["history"]:
-            check_fields(item["before"], REQUIRED, f"{where} history")
-        for state in states(row):
-            if any(e["target"] not in notes or e["target"] == row["id"] for e in state["links"]):
-                raise ValueError(f"{where} links to itself or to a note that is not in this file.")
-    if document.get("sha256") != hashlib.sha256(canonical(rows)).hexdigest():
-        raise ValueError("The checksum does not match. The file is damaged or was changed.")
-    return notes
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or key in found:
+            refused[f"note {number}"] = "missing, invalid or repeated id"
+        else:
+            found[key] = row
+    for key, row in found.items():
+        reason = note_problem(row, found)
+        if not reason:
+            notes[key] = row
+            reason = refusal(row)
+        if reason:
+            refused[key] = reason
+    return notes, refused
 
 
 # ---- import ----
@@ -155,21 +178,21 @@ def relink(note, targets):
 
 def import_notes(path, apply=False):
     """Compare an export with the repository. Write the missing notes only when apply is set."""
-    notes = read(path)
+    notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
     copies = {key: hashlib.sha256(canonical([note])).hexdigest()[:32] for key, note in notes.items()}
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
     originals = {copy: key for key, copy in copies.items()}
-    refusals = {key: reason for key, note in notes.items() if (reason := refusal(note))}
     without_refused = dict.fromkeys(refusals)
     written = {}
 
     def plan(snapshot):
         if snapshot.format == 1:
             raise ValueError("This repository uses the original format. Run: npx second-brain-github migrate")
-        found = dict(new=[], identical=[], conflicting=[], refused=[])
-        targets, pending = dict(written), []
+        found = dict(new=[], identical=[], conflicting=[], refused=[
+            dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
+        targets, pending = {**without_refused, **written}, []
         for key, note in notes.items():
             if key in written:
                 continue

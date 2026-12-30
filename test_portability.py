@@ -157,6 +157,24 @@ class ImportTest(PortabilityTest):
         self.file = self.folder / "again.json"
         self.assertEqual(self.counts(self.load()), [0, 1, 0, 0])
 
+    def test_one_bad_note_does_not_block_a_backup(self):
+        a, b, _ = self.seed()
+        for key, fields in ((a, dict(valid_from="2026-02-01", valid_until="2026-01-01")), (b, dict(source=" "))):
+            row = dict(store.load().entries[key], **fields)
+            store.mutate(lambda _: (None, {key: row}))
+        report = portability.export_notes(self.file)
+        self.assertEqual({r["id"]: r["reason"].split(",")[0] for r in report["refused"]},
+                         {a: "invalid valid_until", b: "missing or invalid source"})
+        self.assertEqual(report["count"], 3)
+        self.use(FakeGitHub(), "target")
+        self.assertEqual(self.counts(self.load()), [1, 0, 0, 2])
+
+    def test_unreadable_export_is_not_saved(self):
+        self.seed()
+        with patch.object(portability, "read", side_effect=ValueError("bad")), self.assertRaises(ValueError):
+            portability.export_notes(self.file)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
     def test_too_large_notes_are_refused(self):
         brain.save_memory("ok")
         document = self.export()
@@ -181,7 +199,7 @@ class ImportTest(PortabilityTest):
                  ("not in this file", note(links=[dict(target="0" * 32, type="follows")])),
                  ("not in this file", past(links=[dict(target="0" * 32, type="follows")])),
                  ("itself", note(links=[dict(target=a, type="follows")])),
-                 ("unknown field", note(extra=1)), ("unknown field", note(extra=deep)),
+                 ("unknown field", note(extra=1)), ("unknown field", note(extra=deep[0][0])),
                  ("unknown field", past(history=[])), ("invalid text", past(text=None)),
                  ("invalid history", note(history=[dict(action="Bad 1", at="2026-01-01", before={})])),
                  ("invalid valid_until", note(valid_from="2026-01-02", valid_until="2026-01-01"))]
@@ -196,12 +214,14 @@ class ImportTest(PortabilityTest):
             document = copy.deepcopy(good)
             change(document)
             with self.subTest(message):
-                try:
-                    self.write(document)
-                except (KeyError, TypeError):
-                    self.write(document, seal=False)
-                with self.assertRaisesRegex(ValueError, message):
-                    self.load()
+                self.write(document)
+                if message in ("unknown version", "not a second"):
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.load(apply=False)
+                    continue
+                report = self.load(apply=False)
+                self.assertRegex(report["refused"][0]["reason"], message)
+                self.assertGreaterEqual(len(report["new"]), 1)
         for message, change in (("checksum", lambda d: d["notes"][0].update(text="changed")),
                                 ("checksum", lambda d: d.update(sha256=None)),
                                 ("count", lambda d: d["notes"].pop()), ("count", lambda d: d.update(notes={}))):
@@ -335,6 +355,17 @@ class CommandLineTest(PortabilityTest):
                 self.assertIn("error: ", err)
                 self.assertNotIn("hunter", err)
                 self.assertNotIn("Traceback", err)
+
+    def test_refused_notes_change_the_exit_code(self):
+        self.seed()
+        document = self.export()
+        document["notes"][0]["text"] = SECRET
+        self.write(document)
+        self.use(FakeGitHub(), "target")
+        for extra in ([], ["--apply"]):
+            code, out, err = self.run_cli("import", str(self.file), "--json", *extra)
+            self.assertEqual((code, len(json.loads(out)["refused"]), err), (3, 1, ""))
+        self.assertEqual(len(store.load().entries), 2)
 
     def test_model_download_can_finish(self):
         thread = Mock()

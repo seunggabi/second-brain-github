@@ -37,6 +37,7 @@ Add `--json` to print JSON. Errors go to standard error.
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong. |
+| 3 | `export` or `import` finished, but `import` refuses some notes. They are listed under `refused`. |
 | 130 | You pressed Ctrl+C. |
 
 ## Export
@@ -48,6 +49,8 @@ Add `--json` to print JSON. Errors go to standard error.
 The file holds every note with its trash state, history and links. It also holds a count and a SHA-256 checksum. An existing file is kept unless you pass `--overwrite`.
 
 Only your user account can read the file, but the notes in it are **not encrypted**. Keep it out of shared folders and Git repositories.
+
+The file is checked before it is saved. Notes that `import` would refuse are still in the file, and `refused` lists each ID with the reason.
 
 Repositories in the original format can be exported too.
 
@@ -65,10 +68,10 @@ The first command only shows what would happen. The second one writes.
 | `new` | Adds the note with its original ID. |
 | `identical` | Nothing. The note is already there. |
 | `conflicting` | Keeps your note. Adds the note from the file under `new_id` and points links from other added notes to it. |
-| `refused` | Skips the note because it is too large or looks like it contains a secret, in its text or its history. Only the ID and the reason are shown. |
+| `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. Only the ID and the reason are shown. |
 
-- Links to refused notes are removed. `removed_links` counts them. Refused notes do not change the exit code, so scripts should check `refused`.
-- A damaged file, an unknown version or an invalid field stops the import before anything is written.
+- Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
+- A damaged file or an unknown version stops the import before anything is written.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing.
 - To import into a repository in the original format, run `npx second-brain-github migrate` first.
