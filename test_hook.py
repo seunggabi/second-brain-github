@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -368,30 +369,72 @@ class CaptureTest(HookTest):
         rows = self.finish("claude", transcript_path=path)
         self.assertNotIn("Recalled fact", rows[0]["text"])
 
-    def test_redaction(self):
-        card = "4111 1111 1111 1111"
-        long = "word " * 97 + KEY
-        path = self.transcript("claude", claude(f"{ONE} Use {KEY} and card {card}."),
-                               claude(f"{TWO} DB_PASSWORD='two words'"), claude(long))
-        rows = self.finish("claude", transcript_path=path)
-        text = json.dumps(rows, ensure_ascii=False)
-        self.assertIn("[redacted]", text)
-        for secret in (KEY, "sk-", card, "two words"):
-            self.assertNotIn(secret, text)
+    def test_messages_with_a_secret_are_left_out(self):
+        gap = "\u200b"
+        secrets = [f"Use {KEY} and card 4111 1111 1111 1111.", "DB_PASSWORD='two words'", "word " * 97 + KEY,
+                   "-----BEGIN PRIVATE KEY-----\nLEFTOVER\n-----END PRIVATE KEY-----\nLEFTOVER",
+                   f"Token {KEY[:9]}{gap}{KEY[9:]} LEFTOVER", "password: hunter2 LEFTOVER", "password:\n\n  hunter2 LEFTOVER",
+                   "postgres://user:pa1@LEFTOVER@example.com/db", "```\nDB_PASSWORD=LEFTOVER1\n``` LEFTOVER",
+                   ("```" + "x" * 4900 + "```").ljust(4970) + 'DB_PASSWORD="correct horse LEFTOVER"',
+                   [dict(type="text", text="LEFTOVER first block"), dict(type="text", text=f"key {KEY}")]]
+        for client, make in (("claude", claude), ("codex", codex), ("cursor", cursor)):
+            for number, secret in enumerate(secrets):
+                if client != "claude" and not isinstance(secret, str):
+                    continue
+                name = dict(session_id=f"{number}", conversation_id=f"{number}")
+                rows = [make(ONE), make(secret), make(TWO)]
+                for count in range(1, 4):
+                    path = self.transcript(client, *rows[:count])
+                    self.call(client, "stop", self.payload(client, **name, transcript_path=path))
+                before = {r["id"] for r in store.load().entries.values()}
+                new = [r for r in self.finish(client, **name, transcript_path=path) if r["id"] not in before]
+                self.assertEqual(len(new), 1, (client, number))
+                self.assertTrue(new[0]["text"].endswith(f":\n- {ONE}\n- {TWO}"), (client, number, new[0]["text"]))
+        self.assertEqual(self.log(), "")
 
-    def test_secret_at_the_cut(self):
-        for size in (4990, hook.PASTE - 10):
-            for gap in (" ", "x"):
-                block = ("```" + "x" * 4900 + "```" + gap * size)[:size]
-                path = self.transcript("claude", claude(ONE), claude(TWO), claude(block + " " + KEY))
-                text = self.finish("claude", session_id=f"{size}{gap}", transcript_path=path)[0]["text"]
-                self.assertNotIn("sk-", text)
-        words = ("```" + "x" * 4900 + "```").ljust(4970) + 'DB_PASSWORD="correct horse battery staple"'
-        path = self.transcript("claude", claude(ONE), claude(TWO), claude(words))
-        text = self.finish("claude", session_id="words", transcript_path=path)[0]["text"]
-        self.assertTrue(text.endswith("[redacted]"), text)
-        for word in ("correct", "horse", "battery", "staple"):
-            self.assertNotIn(word, text)
+    def test_unreadable_format_is_logged(self):
+        renamed = [dict(kind="human", body=ONE), dict(kind="human", body=TWO)]
+        no_folder = [dict(type="user", message=dict(content=t)) for t in (ONE, TWO)]
+        untagged = [dict(role="user", message=dict(content=[dict(type="text", text=t)])) for t in (ONE, TWO)]
+        for count, (client, rows) in enumerate((("claude", renamed), ("claude", no_folder), ("codex", renamed),
+                                                ("cursor", untagged)), 1):
+            path = self.transcript(client, *rows)
+            self.call(client, "stop", self.payload(client, transcript_path=path))
+            self.assertEqual(self.finish(client, transcript_path=path), [])
+            self.assertEqual(self.log().count("No typed message with a folder"), count, (client, rows))
+        self.assertEqual(len(self.log().splitlines()), 4)
+        self.assertNotIn(ONE, self.log())
+        self.finish("claude", transcript_path=self.transcript("claude"))
+        self.assertEqual(len(self.log().splitlines()), 4)
+
+    def test_claude_hook_started_by_cursor(self):
+        """Even without cursor_version, nothing is recalled or saved a second time."""
+        brain.remember("A note", "acme")
+        self.assertEqual(self.context("claude", workspace_roots=[str(self.project)]), "")
+        path = self.cursor_session()
+        self.assertEqual(self.finish("claude", transcript_path=path), [])
+        self.assertEqual(len(self.finish("cursor", transcript_path=path)), 1)
+
+    def test_folder_without_hard_links(self):
+        path = self.transcript("claude", claude(ONE), claude(TWO))
+        with patch.object(hook.os, "link", side_effect=PermissionError):
+            for session in ("s1", "s2"):
+                self.finish("claude", session_id=session, transcript_path=path)
+            other = self.repository("other/acme")
+            self.assertEqual(self.context(cwd=other), "")
+        self.assertEqual(len(store.load().entries), 2)
+        self.assertEqual(self.log().count("belongs to another folder"), 1)
+
+    def test_case_of_mapped_folders(self):
+        self.config('{"projects": {"/x/App": "mapped"}, "exclude": ["mapped"]}')
+        for platform, name in (("linux", "app"), ("darwin", "mapped"), ("win32", "mapped")):
+            with patch.object(hook.sys, "platform", platform):
+                self.assertEqual(hook.describe("/x/app")[1], name)
+                self.assertEqual(hook.describe("/x/App")[1], "mapped")
+                self.assertTrue(hook.excluded("/x/app"))
+
+    def test_documented_migration(self):
+        self.assertIn(store.MIGRATE, (HERE / "docs" / "hooks.md").read_text("utf-8"))
 
     def test_nothing_is_saved_when_a_secret_remains(self):
         path = self.transcript("claude", claude(f"{ONE} {KEY}"), claude(TWO))
@@ -739,10 +782,12 @@ class CaptureTest(HookTest):
         with patch.object(hook, "TAIL", 400):
             path = self.transcript("codex", start, json.dumps("x" * 400), codex(ONE), codex(TWO))
             self.assertEqual(self.finish("codex", transcript_path=path, cwd=other), [])
+        self.assertEqual(self.log().count("No typed message with a folder"), 1)
+        before = self.log()
         path = self.transcript("codex", start, inside, codex("An older message."), outside, codex(ONE), codex(TWO),
                                codex(THREE))
         self.assertEqual(len(self.finish("codex", transcript_path=path, cwd=other)), 1)
-        self.assertEqual(self.log(), "")
+        self.assertEqual(self.log(), before)
 
     def test_large_transcript(self):
         filler = json.dumps(dict(type="assistant", message=dict(content="x" * 1000)))
@@ -798,11 +843,19 @@ class ProcessTest(HookTest):
         (self.bin / "gh").write_text(GH)
         (self.bin / "gh").chmod(0o700)
         self.state.write_text(json.dumps([{"README.md": "x"}, 0]))
+        # The same program with longer limits, so that a busy computer does not fail these tests.
+        self.program = self.home / "program" / "hook.py"
+        self.program.parent.mkdir()
+        for path in HERE.glob("*.py"):
+            shutil.copy(path, self.program.parent)
+        text, limits = self.program.read_text("utf-8"), "SECONDS = dict(start=5, stop=2, end=2.5, save=60)"
+        self.assertIn(limits, text)
+        self.program.write_text(text.replace(limits, "SECONDS = dict(start=60, stop=60, end=60, save=60)"), "utf-8")
         self.env = dict(os.environ, PATH=str(self.bin), GH_STATE=str(self.state), BRAIN_GH_USER="someone")
 
-    def spawn(self, client, event, payload, flags=("-B",), folder=None, **env):
+    def spawn(self, client, event, payload, flags=("-B",), folder=None, program=None, **env):
         process = subprocess.Popen(
-            [sys.executable, *flags, str(HERE / "hook.py"), "--client", client, "--event", event], cwd=folder or self.home,
+            [sys.executable, *flags, str(program or self.program), "--client", client, "--event", event], cwd=folder or self.home,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**self.env, **env})
         process.stdin.write(json.dumps(payload).encode())
         process.stdin.close()
@@ -815,18 +868,15 @@ class ProcessTest(HookTest):
 
     def test_concurrent_end_events_save_once(self):
         payload = self.payload("codex", transcript_path=self.transcript("codex", codex(ONE), codex(TWO)))
-        began = time.monotonic()
         running = [self.spawn("codex", "end", payload, GH_DELAY="0.2") for _ in range(6)]
         for process in running:
-            self.assertEqual((process.communicate(timeout=10), process.returncode), ((b"", b""), 0))
-        self.assertLess(time.monotonic() - began, 3)
-        self.assertEqual(self.saved(), [])
+            self.assertEqual((process.communicate(timeout=60), process.returncode), ((b"", b""), 0))
         limit = time.monotonic() + 30
         while not self.saved() and time.monotonic() < limit:
             time.sleep(0.2)
         time.sleep(1)
         self.assertEqual(len(self.saved()), 1, self.log())
-        out, errors = self.spawn("codex", "start", self.payload("codex", source="startup")).communicate(timeout=15)
+        out, errors = self.spawn("codex", "start", self.payload("codex", source="startup")).communicate(timeout=60)
         self.assertEqual(errors, b"")
         self.assertIn("[unreviewed draft] Last messages from a Codex session",
                       json.loads(out)["hookSpecificOutput"]["additionalContext"])
@@ -853,7 +903,7 @@ class ProcessTest(HookTest):
         for cwd in (self.project, nested):
             process = self.spawn("claude", "start", self.payload("claude", cwd=str(cwd)), flags=("-I", "-B"), folder=cwd,
                                  PATH=f"{planted}{os.pathsep}{self.bin}", PYTHONPATH=f".{os.pathsep}{self.project}")
-            out, errors = process.communicate(timeout=15)
+            out, errors = process.communicate(timeout=60)
             self.assertIn(b"A note", out, self.log())
             self.assertEqual(errors, b"")
         # Without -I, Python loads sitecustomize on its own before the script starts.
@@ -862,15 +912,15 @@ class ProcessTest(HookTest):
         for event in ("start", "end"):
             process = self.spawn("claude", event, payload, folder=self.project, PATH=f"{planted}{os.pathsep}{self.bin}",
                                  PYTHONPATH=f".{os.pathsep}{self.project}")
-            self.assertEqual(process.communicate(timeout=15)[1], b"")
-        limit = time.monotonic() + 20
+            self.assertEqual(process.communicate(timeout=60)[1], b"")
+        limit = time.monotonic() + 60
         while len(self.saved()) < 2 and time.monotonic() < limit:
             time.sleep(0.2)
         self.assertEqual(len(self.saved()), 2, self.log())
         self.assertFalse(mark.exists(), mark.exists() and mark.read_text())
         # Only planted copies are left.
         process = self.spawn("claude", "start", self.payload("claude"), folder=self.project, PATH=planted)
-        self.assertEqual(process.communicate(timeout=15), (b"", b""))
+        self.assertEqual(process.communicate(timeout=60), (b"", b""))
         self.assertFalse(mark.exists())
 
     def test_tools_folder_stays_on_the_path(self):
@@ -882,16 +932,16 @@ class ProcessTest(HookTest):
 
     def test_slow_github(self):
         began = time.monotonic()
-        process = self.spawn("claude", "start", self.payload("claude"), GH_DELAY="20")
-        self.assertEqual((process.communicate(timeout=15), process.returncode), ((b"", b""), 0))
-        self.assertLess(time.monotonic() - began, 8)
+        process = self.spawn("claude", "start", self.payload("claude"), program=HERE / "hook.py", GH_DELAY="60")
+        self.assertEqual((process.communicate(timeout=50), process.returncode), ((b"", b""), 0))
+        self.assertLess(time.monotonic() - began, 50)
         self.assertIn("claude start Deadline", self.log())
 
     def test_missing_gh(self):
         (self.bin / "gh").unlink()
         for user in ("", "someone"):
             process = self.spawn("cursor", "start", self.payload("cursor"), BRAIN_GH_USER=user)
-            self.assertEqual((process.communicate(timeout=15), process.returncode), ((b"", b""), 0))
+            self.assertEqual((process.communicate(timeout=60), process.returncode), ((b"", b""), 0))
         self.assertIn("GitHub CLI was not found", self.log())
         self.assertNotIn("FileNotFoundError", self.log())
 

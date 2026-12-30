@@ -1,6 +1,6 @@
 """Session hooks: `python -I hook.py --client claude|codex|cursor --event start|stop|end`, JSON on stdin.
 
-start prints notes for the project. end saves a short redacted extract. stop only remembers where Cursor keeps the
+start prints notes for the project. end saves a short extract without messages that hold a secret. stop only remembers where Cursor keeps the
 transcript. Always exits 0. Failures go to ~/.second-brain-github/hooks.log.
 """
 import os
@@ -36,6 +36,8 @@ OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000
 TAIL = 4_000_000
 MESSAGES, MESSAGE_LIMIT, SESSION_MINIMUM, PASTE = 3, 500, 100, 20_000
+# Checking a longer record for secrets could use up the time limit.
+INSPECT = 100_000
 # Longer than a worker can run.
 ABANDONED = 120
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
@@ -162,7 +164,12 @@ def full_path(text):
     # Real folders can have brackets in their names. Without such a folder, the text was meant as a pattern.
     if not path.is_absolute() or re.search(r"[*?]", text) or SPECIAL.search(text) and not path.exists():
         raise ValueError
-    return same_case(path.resolve())
+    return path.resolve()
+
+
+def project_key(path):
+    """Two folders on Linux can differ only in case, and a project name must not reach the wrong one."""
+    return same_case(path) if sys.platform in ("darwin", "win32") else Path(composed(path))
 
 
 def settings():
@@ -181,7 +188,8 @@ def settings():
         # These would match nothing, although they read like "this folder" or a pattern.
         if any(n in (".", "..") or SPECIAL.search(n) for n in names):
             raise ValueError
-        return (names, [full_path(p) for p in paths], {full_path(k): composed(v.strip()) for k, v in projects.items()},
+        return (names, [same_case(full_path(p)) for p in paths],
+                unique([(project_key(full_path(k)), composed(v.strip())) for k, v in projects.items()]),
                 [p for p in paths if not os.path.exists(Path(p.strip()).expanduser())])
     except (OSError, ValueError, AttributeError, RuntimeError):
         # A setting that cannot be used must not turn into "nothing is excluded".
@@ -198,7 +206,7 @@ def excluded(folder):
     places = [same_case(p) for p in (folder, *roots)]
     # A folder opened through a symbolic link also goes by the name of the link.
     links = [p for p in (given, *given.parents) if p.is_symlink()]
-    mapped = [projects[p] for p in places if p in projects]
+    mapped = [name for path, name in projects.items() if same_case(path) in places]
     known = {folded(name) for name in (project, *mapped, *(p.name for p in (*roots, *links)))}
     known |= {name.removesuffix(".git") for name in known}
     return bool(names & known) or any(p.is_relative_to(t) for p in places for t in targets)
@@ -225,7 +233,7 @@ def identity(root):
 def describe(folder):
     """Return (repository root or folder, project name, whether hooks.json sets the name, owner of the name)."""
     root, project = locate(folder)
-    mapped = settings()[2].get(same_case(root))
+    mapped = settings()[2].get(project_key(root))
     return root, mapped or project, bool(mapped), identity(root)
 
 
@@ -249,7 +257,14 @@ def project_for(folder):
         # The name "default" always belongs to the home folder.
         if mapped or project != "default" or root in (Path.home().resolve(), Path(root.anchor)):
             try:
-                os.link(temporary, claim)
+                try:
+                    os.link(temporary, claim)
+                except FileExistsError:
+                    raise
+                except OSError:
+                    # Some network and exFAT folders have no hard links. A half-written owner only refuses.
+                    with open(claim, "x", encoding="utf-8") as file:
+                        file.write(owner)
             except FileExistsError:
                 pass
             if mapped or project == "default" or claim.read_text("utf-8") == owner:
@@ -356,7 +371,7 @@ def typed(client, row):
 
 
 def extract(client, path, project):
-    """Return the last messages typed in the project, redacted and shortened, oldest first.
+    """Return the last messages typed in the project, shortened, oldest first. Messages with a secret are left out.
 
     A session can move between folders and the hook input names only the last one. Messages from another project or an
     unknown folder are left out. Nothing is returned when the search meets an excluded folder. Cursor transcripts have
@@ -367,6 +382,8 @@ def extract(client, path, project):
         file.seek(max(0, size - TAIL))
         lines = file.read(TAIL).split(b"\n")
     checked, found, waiting, inside = {}, {}, [], True
+    # Cursor names no folders.
+    any_text, any_folder = False, client == "cursor"
 
     def belongs(folder):
         """Return whether the folder is in the project, or None when it is excluded."""
@@ -379,8 +396,7 @@ def extract(client, path, project):
     def keep(texts):
         for text in texts:
             if len(found) < MESSAGES:
-                # Redact before shortening, or a secret cut in half would no longer be recognized.
-                found.setdefault(" ".join(FENCE.sub(" [code] ", guard.redact(text)).split())[:MESSAGE_LIMIT])
+                found.setdefault(" ".join(FENCE.sub(" [code] ", text).split())[:MESSAGE_LIMIT])
 
     for line in reversed(lines[1:] if size > TAIL else lines):
         if len(found) == MESSAGES:
@@ -400,9 +416,14 @@ def extract(client, path, project):
             if here and inside:
                 keep(waiting)
             waiting, inside = [], here
+        any_text, any_folder = any_text or bool(texts), any_folder or isinstance(folder, str)
+        whole = "\n".join(texts)
         # Very long messages are nearly always pasted files.
         texts = [t for t in map(str.strip, reversed(texts))
                  if t and len(t) <= PASTE and not MARKUP.search(t) and not t.startswith(INJECTED)]
+        # Redacting could keep a part of the secret, and a secret that is cut or folded may not be recognized.
+        if texts and (len(whole) > INSPECT or guard.find(whole) or guard.find(" ".join(whole.split()))):
+            texts = []
         if client == "codex":
             waiting += texts
         elif client == "claude" and texts:
@@ -413,6 +434,9 @@ def extract(client, path, project):
                 keep(texts)
         else:
             keep(texts)
+    if size and not (any_text and any_folder):
+        raise RuntimeError("No typed message with a folder was found in the transcript. Nobody typed anything, or the "
+                           "client changed its format.")
     return list(found)[::-1]
 
 
@@ -572,8 +596,8 @@ def run(client, event, stream):
         if event == "save":
             protect_path([payload["folder"]])
             return save(client, payload)
-        # Cursor also runs the hooks registered for Claude Code, which would recall and save everything twice.
-        if client != "cursor" and "cursor_version" in payload:
+        # Cursor also runs the hooks registered for Claude Code, which would recall everything twice.
+        if client != "cursor" and ("cursor_version" in payload or "workspace_roots" in payload):
             return None
         if not (payload.get("session_id") or payload.get("conversation_id")):
             return None
