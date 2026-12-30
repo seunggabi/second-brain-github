@@ -122,9 +122,11 @@ def view(row):
     return out
 
 
-def edit(key, action, message, **fields):
+def edit(key, action, message, check=None, **fields):
     def change(snapshot):
         before = pick(snapshot, key)
+        if check:
+            check(before)
         row = store.revise(before, action, **fields)
         refuse_duplicate(snapshot, {}, before, row)
         return view(row), {key: row}
@@ -398,6 +400,8 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         changed = {id: store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
+        # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
+        changed[id].pop("approved", None)
         old, new = supersedes(row), supersedes(before)
         # An undo can be followed at once by a status from the links. The version in between was never chosen.
         last = [h["action"] for h in row["history"][:past[-1] + 1]][-2:]
@@ -606,14 +610,18 @@ def brief(project: str = "") -> dict:
 def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "clear_date"],
             until: str = "") -> dict:
     """Settle one tracked item on the user's clear signal. snooze needs a future until date."""
+    def keep_snooze(row):
+        if action in ("snooze", "reopen", "clear_date") and "approved" in row:
+            raise ValueError("This is a standing instruction. Use set_standing_instruction.")
+
     if action == "snooze":
         value = day(until, "until")
         if not value or value <= today():
             raise ValueError("Snooze needs a future date.")
-        return edit(id, "snooze", "Snooze item", snoozed_until=value)
+        return edit(id, "snooze", "Snooze item", keep_snooze, snoozed_until=value)
     fields = dict(done=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
                   not_a_task=dict(task=None), clear_date=dict(due=None, snoozed_until=None))[action]
-    return edit(id, action, "Resolve item", **fields)
+    return edit(id, action, "Resolve item", keep_snooze, **fields)
 
 
 @server.tool()
@@ -647,6 +655,12 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
 
 explorer.register(sys.modules[__name__])
 
+
+if __name__ == "__main__":
+    # Modules that add tools import "brain" and must get this module, not a second copy with its own server.
+    sys.modules["brain"] = sys.modules[__name__]
+
+import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 
 if __name__ == "__main__":
     server.run(transport="stdio")

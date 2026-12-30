@@ -102,7 +102,8 @@ REQUIRED = dict(revision=lambda v: type(v) is int and v > 0, project=is_text, te
                 status=lambda v: v in ("active", "canonical", "draft", "deprecated"), links=is_links,
                 created_at=is_time)
 OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, task=lambda v: v in brain.TASKS,
-                due=is_day, valid_from=is_day, valid_until=is_day, snoozed_until=is_day)
+                due=is_day, valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
+                approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)))
 
 
 def problem(row, rules):
@@ -175,7 +176,7 @@ def read(path):
     for key, row in found.items():
         reason = note_problem(row, found)
         if not reason:
-            notes[key] = row
+            notes[key] = unapproved(row)
             reason = refusal(row)
         if reason:
             refused[key] = reason
@@ -199,6 +200,13 @@ def refusal(note):
     return f"looks like it contains a {', '.join(kinds)}" if kinds else None
 
 
+def unapproved(note):
+    """A file must not switch a standing instruction on, neither now nor through a later undo."""
+    def drop(state):
+        return {k: v for k, v in state.items() if k != "approved"}
+    return dict(drop(note), history=[dict(h, before=drop(h["before"])) for h in note["history"]])
+
+
 def relink(note, targets):
     """Point links at new IDs, also in history because undo restores them. A target of None drops the link."""
     def fix(state):
@@ -211,7 +219,7 @@ def matches(row, note, originals, refusals):
     """Compare a stored note with the file, allowing for the link changes an import makes."""
     row = relink(row, originals)
     kept = {e["target"] for state in states(row) for e in state["links"]}
-    return row == relink(note, {key: None for key in refusals if key not in kept})
+    return unapproved(row) == relink(note, {key: None for key in refusals if key not in kept})
 
 
 def fingerprint(note):
