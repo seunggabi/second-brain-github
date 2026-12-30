@@ -54,6 +54,18 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual((report["imported"], report["unchanged"]), (0, ["Note.md", "Sub/Deep.md"]))
         self.assertEqual((self.github.files, self.github.commits), (files, commits))
 
+    def test_two_computers_at_once_make_no_copies(self):
+        def elsewhere():
+            os.utime(self.vault / "Note.md", (0, 0))
+            self.put("Sub/Deep.md", "deep, edited on the other computer")
+            self.run_import()
+            self.put("Sub/Deep.md", "deep")
+        self.github.before_commit = elsewhere
+        report = self.run_import()
+        self.assertEqual((report["imported"], report["unchanged"], report["changed"]),
+                         (0, ["Note.md"], ["Sub/Deep.md"]))
+        self.assertEqual(len(store.load().entries), 2)
+
     def test_same_text_and_long_path(self):
         self.put("Twin.md", "deep")
         long = "/".join(["folder name"] * 20) + "/x.md"

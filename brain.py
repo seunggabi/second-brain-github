@@ -493,7 +493,9 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         if not past:
             raise ValueError("There is no earlier version to restore.")
         before = row["history"][past[-1]]["before"]
-        status, _, chosen = supersession(dict(before, history=row["history"][:past[-1]]))
+        status, covered, chosen = supersession(dict(before, history=row["history"][:past[-1]]))
+        if covered is None and any(h["action"] == "superseded" for h in row["history"][past[-1]:]):
+            chosen = False
         removed = {k: None for k in row if k not in before and k not in ("id", "history")}
         changed = {id: store.revise(row, "undo", **{**removed, **{
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}

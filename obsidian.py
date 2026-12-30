@@ -288,7 +288,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             json.dump(dict(format=portability.KIND, version=portability.VERSION, count=len(notes),
                            sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes), file)
         try:
-            result = portability.import_notes(export, apply, progress)
+            # IDs come from file paths, so an existing one is the same file, imported from here or elsewhere.
+            result = portability.import_notes(export, apply, progress, copy_conflicts=False)
         except RuntimeError as error:
             if undo:
                 error.args = (f"{error} To undo what was added: {undo}",)

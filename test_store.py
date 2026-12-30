@@ -2,7 +2,9 @@ import contextlib
 import io
 import json
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import brain
@@ -49,6 +51,28 @@ class UnconfirmedTest(StoreTest):
             brain.append(key, "two")
         self.assertNotIn("retry", str(caught.exception))
 
+    def test_unreadable_answer_after_a_commit(self):
+        key = brain.remember("one")["id"]
+        real = self.github.api
+        for answer in (store.Unconfirmed("unreadable"), {"data": None}):
+            def api(path, payload=None):
+                if payload and payload["query"].startswith("mutation"):
+                    real(path, payload)
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+                return real(path, payload)
+            with patch.object(store, "api", api):
+                brain.append(key, "more")
+        self.assertEqual(brain.get(key)["text"].count("more"), 2)
+
+    def test_success_without_json_is_unclear_only_for_writes(self):
+        done = subprocess.CompletedProcess([], 0, b"<html>", b"")
+        for query, expected in (("mutation", store.Unconfirmed), ("query", RuntimeError)):
+            with patch.object(store.subprocess, "run", return_value=done), self.assertRaises(expected) as caught:
+                REAL_API("graphql", dict(query=query))
+            self.assertIs(type(caught.exception), expected)
+
     def test_later_writer_makes_it_unknown(self):
         def other():
             self.github.files[store.entry_path("a" * 32)] = store.dump(dict(store.new_entry("x", "p"), id="a" * 32))
@@ -57,16 +81,19 @@ class UnconfirmedTest(StoreTest):
             brain.remember("one")
 
     def test_how_gh_failures_are_read(self):
-        def fail(stdout=b"", stderr=b""):
+        def fail(stdout=b"", stderr=b"", query="mutation"):
             with patch.object(store.subprocess, "run",
                               return_value=subprocess.CompletedProcess([], 1, stdout, stderr)):
-                REAL_API("graphql", {})
+                REAL_API("graphql", dict(query=query))
 
         for expected, options in ((store.NotFound, dict(stdout=NOT_FOUND)),
                                   (store.Unconfirmed, dict(stderr=b"error connecting to api.github.com")),
                                   (store.Unconfirmed, dict(stdout=b'{"message":"Server Error"}',
                                                            stderr=b"gh: Server Error (HTTP 502)")),
                                   (RuntimeError, dict(stderr=b"gh: Bad credentials (HTTP 401)")),
+                                  (RuntimeError, dict(stderr=b"error connecting", query="query")),
+                                  (store.Unconfirmed, dict(stderr=b"gh: Request Timeout (HTTP 408)")),
+                                  (store.Unconfirmed, dict(stdout=b'{"errors":[{"type":"INTERNAL"}]}')),
                                   (RuntimeError, dict(stdout=b'{"errors":[{"type":"FORBIDDEN"}]}'))):
             with self.subTest(options), self.assertRaises(expected) as caught:
                 fail(**options)
@@ -78,7 +105,9 @@ class BrokenFileTest(StoreTest):
         key = brain.remember("fine")["id"]
         good = json.loads(self.github.files[store.entry_path(key)])
         other = "f" * 32
-        bad = ["{ SECRET-BODY", "[]", json.dumps(dict(good, id=other, links=[{}])), json.dumps({"id": other}),
+        twin = dict(good, id=other)
+        bad = ["{ SECRET-BODY", "[]", json.dumps(dict(twin, text="\ud800")), json.dumps(dict(twin, history=[{}])),
+               json.dumps(dict(twin, history=[dict(action="update", at="x", before={})])), json.dumps(dict(good, id=other, links=[{}])), json.dumps({"id": other}),
                json.dumps(good)]
         for text in bad:
             _, path = self.break_note(text)
@@ -108,14 +137,27 @@ class BrokenFileTest(StoreTest):
 
 
 class CacheTest(StoreTest):
-    def test_cache_is_deleted_only_when_the_repository_is_gone(self):
+    def test_copy_stays_but_is_not_read_when_the_repository_is_gone(self):
         brain.remember("private text")
         path = store.cache_path("user/notes")
-        for error, kept in ((store.Unconfirmed("offline"), True), (RuntimeError("Bad credentials"), True),
-                            (store.NotFound("gone"), False)):
-            with patch.object(store, "api", side_effect=error), self.assertRaises(type(error)):
-                store.load()
-            self.assertEqual(path.exists(), kept)
+        for error in (store.Unconfirmed("offline"), RuntimeError("Bad credentials"), store.NotFound("Gone.")):
+            with patch.object(store, "api", side_effect=error), self.assertRaises(type(error)) as caught:
+                brain.list_recent()
+            self.assertTrue(path.exists())
+        self.assertIn(str(path), str(caught.exception))
+        self.assertNotIn("private text", str(caught.exception))
+
+    def test_broken_index_is_named_with_its_cause(self):
+        for text, cause in (("\ufeff[]", "byte order mark"), ("{ SECRET-BODY", "line 1, column 3"),
+                            ("null", "not a list"), ('[{"id": "a"}, 1]', "row 2 is not an object"),
+                            ('["SECRET-BODY"]', "row 1 is not an object"), ('[{"text": "x"}]', "row 1 has no id")):
+            self.github.files[store.INDEX] = text
+            self.github.commits += 1
+            with self.subTest(text), self.assertRaisesRegex(ValueError, "memories.json in user/notes is broken") \
+                    as caught:
+                brain.list_recent()
+            self.assertIn(cause, str(caught.exception))
+            self.assertNotIn("SECRET-BODY", str(caught.exception))
 
     def test_incomplete_cache_is_ignored(self):
         brain.remember("one")
@@ -229,6 +271,25 @@ class OldRowTest(StoreTest):
         brain.save_memory("another")
         rows = json.loads(self.github.files[store.INDEX])
         self.assertEqual([r.get("pinned") for r in rows if r["id"] == "1" * 32], [True])
+
+
+class RecordTest(StoreTest):
+    def test_broken_import_record_is_named(self):
+        brain.remember("one")
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "notes.json")
+            portability.export_notes(path)
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            portability.import_notes(path, True)
+            record = next(p for p in self.github.files if p.startswith("imports/"))
+            self.github.files = {"README.md": "x"}
+            for text in ("{", "{}", "[]", '{"added": []}'):
+                self.github.files[record] = text
+                self.github.commits += 1
+                for call in (portability.rollback_import, portability.import_notes):
+                    with self.subTest(text, call=call.__name__), self.assertRaisesRegex(ValueError, record):
+                        call(path, True)
 
 
 if __name__ == "__main__":

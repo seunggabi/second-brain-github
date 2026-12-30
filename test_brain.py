@@ -511,6 +511,13 @@ class RepeatedSaveTest(RepositoryTest):
         brain.remember(line)
         self.assertRaisesRegex(ValueError, "already exists", brain.append, two, "more")
 
+    def test_undo_with_cut_history_stays_superseded(self):
+        old, new = (brain.remember(t)["id"] for t in ("old", "new"))
+        for i in range(51):
+            brain.append(old, str(i))
+        brain.link(new, old, "supersedes")
+        self.assertEqual(brain.undo(old)["status"], "deprecated")
+
     def test_a_trashed_note_still_supersedes(self):
         new, old = self.pair()
         brain.forget(new)
