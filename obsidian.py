@@ -126,8 +126,13 @@ def matches(name, patterns):
     """A pattern without a slash names a file or folder at any depth. Callers pass every parent folder too."""
     for pattern in patterns:
         tried = name if "/" in pattern else name.rsplit("/", 1)[-1]
+        # Each **/ on its own stands for no folder or for some, so try every combination.
+        first, *rest = re.split(r"(?<![^/])\*\*/", pattern)
+        forms = [first]
+        for part in rest:
+            forms = [form + gap + part for form in forms for gap in ("**/", "")]
         # Literally too, because a folder may be called [Private].
-        if any(tried == p or fnmatchcase(tried, p) for p in (pattern, re.sub(r"(^|/)\*\*/", r"\1", pattern))):
+        if any(tried == form or fnmatchcase(tried, form) for form in forms):
             return True
     return False
 

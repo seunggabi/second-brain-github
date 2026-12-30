@@ -147,6 +147,21 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual(kept("Work/Private"), {"Private/b.md", "diary.md", "Work/diary.md"})
         self.assertEqual(kept("Work/**/a.md"), {"Private/b.md", "diary.md", "Work/diary.md"})
 
+    def test_several_recursive_parts(self):
+        for pattern, names in (
+                ("**/private/**/diary.md", ("Private/diary.md", "Private/2024/diary.md", "W/Private/diary.md",
+                                            "W/Private/2024/05/diary.md")),
+                ("a/**/b/**/c.md", ("a/b/c.md", "a/x/b/c.md", "a/b/x/c.md", "a/x/b/y/c.md")),
+                ("**/a/**/b/**/c.md", ("a/b/c.md", "z/a/b/c.md", "a/x/b/c.md", "a/b/x/c.md")),
+                ("a/**/**/c.md", ("a/c.md", "a/x/c.md")), ("a/**/b/**", ("a/b/c.md", "a/x/b/y/c.md"))):
+            for name in names:
+                with self.subTest(pattern, name=name):
+                    self.assertTrue(obsidian.matches(name.casefold(), [pattern]))
+        self.assertFalse(obsidian.matches("a/x/c.md", ["**/a/**/b/**/c.md"]))
+        self.put("Private/2024/diary.md", "diary")
+        report = self.run_import(apply=False, exclude=["**/Private/**/diary.md"])
+        self.assertEqual(report["new"], ["Note.md", "Sub/Deep.md"])
+
     def test_rollback(self):
         brain.save_memory("mine")
         with patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
