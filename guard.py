@@ -20,7 +20,7 @@ PATTERNS = {
     "bearer token": r"(?i:\bbearer\s+)[\w.~+/=-]{16,}",
     "login header": r"(?i:authorization[\"']?\s{0,9}:\s{0,9}[\"']?basic\s{1,9})[\w+/=]{8,}",
     "webhook URL": r"hooks\.slack\.com/services/\w+/\w+/\w+|discord(?:app)?\.com/api/webhooks/\d+/[\w-]{20,}",
-    "URL password": r"(?<=://)[^\s/:@]*:[^\s/]+(?=@)",
+    "URL password": r"(?<=://)[^\s/:@]*:[^\s/@]+(?=@)",
     "secret assignment": r"(?i:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|aws_key"
                          r"|credentials)(?i:[_-](?!(?:(?:count(?:er|down)?|limit(?:er)?|budget|type|name|usage|size|length|url|ttl)s?|polic(?:y|ies)|expir(?:e|es|ed|y|ation|ing)|index(?:es)?)[\"']?\s{0,9}[=:]"
                          r"|enabled[\"']?\s{0,9}[=:]\s{0,9}(?:true|false|yes|no|on|off|[01])\b)[a-z0-9]{1,20}){0,4}\d{0,3}[\"']?\s{0,9}(?:=\s{0,9}(?:\"[^\"]+\"|'[^']+'|[^\s\"']\S*)"
@@ -36,23 +36,9 @@ PATTERNS = {
     # A value such as "90일" must not hide a password written after it.
     "password after a number": r"(?:비밀번호|비번|패스워드|암호)\s{0,9}[:=]\s{0,9}\d+(?:일|년|월|개|자|회|번|시간|분|초|주|%)\S{0,9}"
                                r"[ \t]{1,9}(?=[!-~]{0,99}\d)(?=[!-~]{0,99}[A-Za-z])[!-~]{8,}",
-    # The same, where the secret comes later in the sentence. Lower case and a digit keep names like SHA-256 out.
-    "password after a rule": r"(?:비밀번호|비번|패스워드|암호|(?i:password|passwd))(?:\s{0,9}[:=]|은|는|이|가)\s{0,9}"
-                             r"\d{1,4}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%)[^\n]{0,40}?(?<![!-~])(?!https?:)"
-                             r"(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}",
-    "password option": r"(?<![\w-])--(?:password|passwd|token|secret|api-?key)[ \t]{1,9}"
-                       r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|(?=[!-~]{0,99}[\d!@#$%^&*\\`])[!-~]{4,}"
-                       # A word of letters only is a value when the line or the next option follows it.
-                       r"|(?!(?:option|flag|argument|value|parameter|prompt|setting)\b)[A-Za-z]{6,}(?=[ \t]*(?:$|\n|-)))",
-    "password block": r"(?i:password|passwd|secret|token|api[_-]?key|비밀번호)[\"']?[ \t]{0,9}:[ \t]{0,9}[|>][-+]?\d?[ \t]*\n"
-                      r"\s{0,9}(?P<v><[^<>\n]{1,60}>|\{\{[^}\n]{0,60}\}\}|\$\([^)\n]{0,60}\)|[!-~]{4,})[ \t]*(?=\n|$)",
-    "password element": r"<[\w.:-]{0,40}?(?i:password|passwd|secret|token|api[_-]?key)(?:[ \t][^<>\n]{0,100})?>"
-                        r"(?P<v>[^<\n]{4,})</",
-    "password after a space": r"(?:비밀번호|비번|패스워드)[ \t](?!https?:)(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}"
-                              r"(?=[ \t]*(?:$|\n)|[ \t]?(?:입니다|이야|야|임|이에요|예요|로(?![가-힣])))",
     "short password assignment": r"(?i:[a-z0-9]_(?:pass|pw))[\"']?\s{0,9}(?:=|:(?=\s{0,9}[\"']))\s{0,9}"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"']\S*)",
-    "curl password": r"\bcurl\b(?:[^\n]|\\\n){0,200}?(?<=\s)(?:-u|--user)(?:\\\n|[\s=]){0,9}(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
+    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
     "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
@@ -66,7 +52,7 @@ COMPILED = {name: re.compile(p, re.DOTALL if name == "private key" else 0) for n
 # Kinds whose value may be a reference to a secret instead of the secret.
 WITH_VALUE = {"URL password", "secret assignment", "password", "Korean password", "short password assignment",
               "curl password", "database command password"}
-WITH_VALUE |= {"computed password", "password option", "password block", "password element"}
+WITH_VALUE |= {"computed password"}
 
 # A value is exempt only when all of it is a reference or a placeholder. Anything unsure stays refused.
 _NAME = r"(?:[A-Z]+(?:_[A-Z0-9]+)*|[a-z]+(?:_[a-z]+)*)"
@@ -90,12 +76,7 @@ ASSIGNED = re.compile(
     r"[\"'.,;:)\]}]*(?: ?(?:로|를|을|은|는|이|가|에|의|입니다)\.?)?[ \t]*(?=\n|$)")
 # A shell word or URL part ends at a space, a closing quote or the @ before the host.
 WORD = re.compile(rf"{_QUOTABLE}(?=[\"']?(?:\s|$)|@)")
-WORD_KINDS = {"URL password", "curl password", "database command password", "password option"}
-ELEMENT = re.compile(rf"{_QUOTABLE}(?=</)")
-# A block is a reference only when nothing but the next key or list item follows it.
-BLOCK = re.compile(rf"{_QUOTABLE}[ \t]*(?=\n?$|\n(?:[\w.-]{{1,60}}:(?:\s|$)|---|- ))")
-# A quoted value up to its own closing quote, past escaped ones, or to the end of the line.
-QUOTED = re.compile(r"[ \t]{0,9}([\"'])(?:\\.|(?!\1)[^\\\n])*(?:\1|\\?(?=\n)|\\?$)")
+WORD_KINDS = {"URL password", "curl password", "database command password"}
 # A refused value that starts like code is hidden to the end of its line, so no argument is left behind.
 CODE = re.compile(r"\s{0,9}[\"']?(?:[$<*=\[]|\{\{|[A-Za-z_][\w.]*[\(\[]|(?:None|null|nil|undefined|[Tt]rue|[Ff]alse|xxx)\b)")
 COMPARED = re.compile(r"={1,2}\s{0,9}(?:\"[^\"\n]*\"|'[^'\n]*')")
@@ -138,30 +119,6 @@ def _cards(text):
                 yield start, found
 
 
-def _word_end(text, start):
-    """Return where the shell word at start ends, past quotes, escapes, substitutions and continued lines."""
-    closers, i = [], start
-    while i < len(text):
-        char, top = text[i], closers[-1] if closers else ""
-        if char == "\\" and top != "'":
-            i += 2
-            continue
-        if char == top:
-            closers.pop()
-        elif top and top in "\"'`":
-            if top == '"' and text.startswith("$(", i):
-                closers.append(")")
-                i += 1
-        elif char in "\"'`":
-            closers.append(char)
-        elif char in "({":
-            closers.append(")" if char == "(" else "}")
-        elif not closers and (char.isspace() or char in ";|&"):
-            break
-        i += 1
-    return min(i, len(text))
-
-
 def _spans(name, text):
     """Yield where one kind of secret appears. find and redact both use this, so they cannot disagree."""
     if name == "card or resident number":
@@ -184,12 +141,7 @@ def _spans(name, text):
                 value = match.start("v")
             else:
                 value = match.start() + re.search("[=:]", match.group()).end()
-            rule = (WORD if name in WORD_KINDS else ELEMENT if name == "password element"
-                    else BLOCK if name == "password block" else ASSIGNED)
-            harmless = rule.match(text, value)
-            # A URL password reaches the last @, so a reference must be all of it.
-            if name == "URL password" and harmless and harmless.end() != match.end():
-                harmless = None
+            harmless = (WORD if name in WORD_KINDS else ASSIGNED).match(text, value)
             # A quoted curl user must close the quote right after the password, or the password goes on.
             if harmless and (not match.groupdict().get("q") or text.startswith(match["q"], harmless.end())):
                 continue
@@ -200,15 +152,6 @@ def _spans(name, text):
             if quote:
                 closing = text.find(quote, value)
                 end = max(end, closing + 1)
-            quoted = QUOTED.match(text, match.start("q") if quote else value)
-            end = max(end, quoted.end() if quoted else 0)
-            # Hide the whole word, so no part of a value is left behind. A quoted curl user was handled above.
-            if not quote and name != "password element":
-                start = value + len(text[value:value + 10]) - len(text[value:value + 10].lstrip(" \t"))
-                end = max(end, _word_end(text, start))
-            # Indentation is gone after tidying, so where a block ends is unknown.
-            if name == "password block":
-                end = len(text)
             if name not in WORD_KINDS and CODE.match(text, value):
                 line = text.find("\n", value)
                 line = len(text) if line < 0 else line
