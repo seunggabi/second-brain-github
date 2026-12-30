@@ -1,3 +1,4 @@
+import html
 import json
 import os
 import secrets
@@ -29,7 +30,8 @@ BODY_LIMIT = 2 * 1024 * 1024
 
 
 async def index(request):
-    return HTMLResponse(PAGE.read_text("utf-8").replace("__NONCE__", request.state.nonce))
+    page = PAGE.read_text("utf-8").replace("__MIGRATE__", html.escape(store.MIGRATE))
+    return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
 def known(value, allowed):
@@ -107,6 +109,15 @@ ACTIONS = dict(
 )
 
 
+def missing(data):
+    """Say where a note went when an action cannot find it, usually because another tab removed it."""
+    snapshot = store.load()
+    rows = [snapshot.entries.get(data.get(name)) for name in ("id", "target")]
+    if any(r and r.get("deleted_at") for r in rows):
+        return dict(error="This memory is in the trash. Restore it from the Trash view to change it.", kind="trashed")
+    return dict(error="This memory no longer exists.", kind="gone")
+
+
 def access_problem():
     """Name the cause of a failed GitHub call where this computer can tell."""
     if not shutil.which("gh"):
@@ -140,6 +151,11 @@ async def api(request):
         return JSONResponse(dict(error=str(error), kind="conflict"), 409)
     except Exception as error:
         # Subclasses such as JSONDecodeError carry details that were not written for the page.
+        if type(error) is ValueError and str(error) == "Memory not found.":
+            try:
+                return JSONResponse(await run_in_threadpool(missing, data), 410)
+            except Exception:
+                pass
         if type(error) is ValueError:
             return JSONResponse(dict(error=str(error), kind="invalid"), 400)
         if type(error) is RuntimeError:
