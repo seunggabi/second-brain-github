@@ -150,6 +150,22 @@ test("several accounts always need a choice", (t) => {
   assert.equal(box.run(["--yes", "--account", "nobody"]).code, 1);
 });
 
+test("an account with a failed check still needs a choice", (t) => {
+  const box = sandbox(t, { accounts: ["work", "me"], clients: ["cursor"] });
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ ...box.github(), expired: "me" }));
+  assert.match(box.run(["--yes"]).text, /work, me.*--account/);
+  assert.deepEqual(box.github().repos, {});
+});
+
+test("CLAUDE_CONFIG_DIR is respected", { skip: !REAL.claude && "needs claude" }, (t) => {
+  const box = sandbox(t, { clients: ["claude"], hook: true });
+  box.env.CLAUDE_CONFIG_DIR = box.file("claude config");
+  box.ok(["--yes", "--recall"]);
+  assert(json(box.file("claude config", ".claude.json")).mcpServers["second-brain"]);
+  assert(json(box.file("claude config", "settings.json")).hooks.SessionStart);
+  assert(!fs.existsSync(box.file(".claude.json")) && !fs.existsSync(box.file(".claude")));
+});
+
 test("a missing sign-in is explained", (t) => {
   const result = sandbox(t, { accounts: [], clients: ["cursor"] }).run(["--yes"]);
   assert.equal(result.code, 1);

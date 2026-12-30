@@ -20,7 +20,7 @@ if (args[0] === "auth" && args[1] === "status") {
   if (!state.accounts.length) fail("You are not logged into any GitHub hosts.");
   console.log("github.com");
   state.accounts.forEach((login, i) =>
-    console.log(`  ✓ Logged in to github.com account ${login} (keyring)\n  - Active account: ${i === 0}`));
+    console.log(`  ${state.expired === login ? "X Failed to log in" : "✓ Logged in"} to github.com account ${login} (keyring)\n  - Active account: ${i === 0}`));
 } else if (args[0] === "auth" && args[1] === "token") {
   if (!state.accounts.includes(option("--user"))) fail("no oauth token found");
   console.log(token(option("--user")));
