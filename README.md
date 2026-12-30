@@ -108,7 +108,7 @@ Run setup first. Then use these values in any client that starts local MCP serve
   "mcpServers": {
     "second-brain": {
       "command": "/Users/YOU/.second-brain-github/versions/0.1.0/.venv/bin/python",
-      "args": ["/Users/YOU/.second-brain-github/versions/0.1.0/brain.py"],
+      "args": ["-I", "/Users/YOU/.second-brain-github/versions/0.1.0/brain.py"],
       "env": {
         "BRAIN_REPO": "YOUR_LOGIN/second-brain-data",
         "BRAIN_GH_USER": "YOUR_LOGIN"

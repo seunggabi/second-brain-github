@@ -9,7 +9,7 @@ const REPO = path.join(__dirname, "..");
 const VENV = path.join(REPO, ".venv");
 const REAL = Object.fromEntries(["claude", "codex", "git"].map((name) => [name, find(name)]));
 const LOGIN = "octo", DATA = "octo/second-brain-data";
-const HOOK_STUB = "import json, os, sys\nopen(os.environ['HOOK_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n";
+const HOOK_STUB = "import json, os, sys\nassert os.environ['BRAIN_REPO'] and os.environ['BRAIN_GH_USER']\nopen(os.environ['HOOK_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n";
 const TOML = `# my settings
 model = "example" # keep me
 
@@ -285,6 +285,7 @@ test("hooks: opt in, run, keep others, turn off and uninstall", { skip: !(REAL.c
   assert.deepEqual(Object.keys(codex.hooks).sort(), ["SessionEnd", "SessionStart"]);
   assert.deepEqual(claude.hooks.Stop, [other]);
   assert.equal(codex.hooks.SessionEnd[0].hooks[0].timeout, 3);
+  assert.equal(codex.hooks.SessionStart[0].hooks[0].additionalContextLimit, 0);
   assert.equal(cursor.version, 1);
 
   const commands = [...["SessionStart", "SessionEnd"].flatMap((event) =>
@@ -394,4 +395,50 @@ test("uninstall keeps hook files unless the user agrees", (t) => {
   assert(fs.existsSync(log));
   box.ok(["uninstall"], "y\ny\n");
   assert(!fs.existsSync(box.file(".second-brain-github")));
+});
+
+test("a project cannot load code through PYTHONPATH", (t) => {
+  const box = sandbox(t, { clients: ["cursor"], hook: true });
+  const project = path.join(box.base, "project"), marker = path.join(box.base, "planted");
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, "sitecustomize.py"), `open(${JSON.stringify(marker)}, "w").close()\n`);
+  box.env.PYTHONPATH = project;
+  box.ok(["--yes", "--recall", "--capture"]);
+  box.ok(["doctor"]);
+  box.ok(["migrate"]);
+  const { hooks } = json(box.file(".cursor", "hooks.json"));
+  const commands = Object.values(hooks).map(([hook]) => hook.command);
+  const start = (command) => assert.equal(spawnSync("sh", ["-c", command], { env: box.env, cwd: project }).status, 0);
+  assert.equal(commands.length, 3);
+  commands.forEach(start);
+  assert(!fs.existsSync(marker));
+  start(commands[0].replace(" -I ", " "));
+  assert(fs.existsSync(marker), "the planted file runs without -I, so this test can fail");
+});
+
+test("older entries without -I or env are updated and removed", (t) => {
+  const box = sandbox(t, { clients: ["cursor"], hook: true });
+  const hooks = box.file(".cursor", "hooks.json"), mcp = box.file(".cursor", "mcp.json");
+  const age = () => {
+    const data = json(hooks);
+    for (const [hook] of Object.values(data.hooks)) hook.command = hook.command.replace(/^.*?BRAIN_GH_USER='\w+' /, "").replace(" -I ", " ");
+    fs.writeFileSync(hooks, JSON.stringify(data));
+    const servers = json(mcp);
+    servers.mcpServers["second-brain"].args.shift();
+    fs.writeFileSync(mcp, JSON.stringify(servers));
+    assert(!read(hooks).includes("BRAIN_REPO") && !read(hooks).includes(" -I "));
+  };
+  box.ok(["--yes", "--recall", "--capture"]);
+  const current = json(hooks);
+  age();
+  box.ok(["--yes"]);
+  assert.deepEqual(json(hooks), current);
+  assert.equal(servers(box)["second-brain"].args[0], "-I");
+  box.ok(["uninstall", "--yes"]);
+  assert(!read(hooks).includes("hook.py"));
+  box.ok(["--yes", "--recall", "--capture"]);
+  age();
+  box.ok(["uninstall", "--yes"]);
+  assert(!read(hooks).includes("hook.py"));
+  assert(!read(mcp).includes("second-brain"));
 });
