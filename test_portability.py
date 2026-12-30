@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ import brain
 import cli
 import portability
 import store
-from test_brain import FakeGitHub, RepositoryTest
+from test_brain import REAL_API, FakeGitHub, RepositoryTest
 
 SECRET = "DB_PASSWORD=hunter"
 # The layout format 1 was released with. It must stay importable, so do not regenerate it with newer code.
@@ -634,6 +635,31 @@ class CommandLineTest(PortabilityTest):
         self.assertEqual((code, json.loads(out)["results"]), (0, []))
         self.assertIn("Downloading", err)
         thread.join.assert_called_once()
+
+    def test_repository_without_access(self):
+        self.seed()
+        self.ok("export", str(self.file))
+        cached = store.cache_path("user/notes").read_bytes()
+        files, commits = dict(self.github.files), self.github.commits
+        target = str(self.folder / "other.json")
+        for kind, path, message in (("NOT_FOUND", ["repository"], "Repository not found"),
+                                    ("FORBIDDEN", ["repository"], "GitHub request failed")):
+            body = json.dumps(dict(data=dict(repository=None), errors=[dict(type=kind, path=path)])).encode()
+            gh = subprocess.CompletedProcess([], 1, body, b"gh: refused")
+            for arguments in (["export", target], ["import", str(self.file)], ["import", str(self.file), "--apply"],
+                              ["rollback", str(self.file)], ["rollback", str(self.file), "--apply"]):
+                with self.subTest(kind=kind, arguments=arguments), patch.object(store, "api", REAL_API), \
+                        patch.object(store.subprocess, "run", return_value=gh) as run:
+                    code, out, err = self.run_cli(*arguments)
+                    self.assertEqual((code, out), (1, ""))
+                    self.assertIn(f"error: {message}", err)
+                    self.assertNotIn("Traceback", err)
+                    self.assertNotIn("하나", err)
+                    # The access check is the only request, so nothing is read or written after it.
+                    self.assertEqual(run.call_count, 1)
+        self.assertEqual((self.github.files, self.github.commits), (files, commits))
+        self.assertEqual(store.cache_path("user/notes").read_bytes(), cached)
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["notes.json"])
 
     def test_export_and_import(self):
         self.seed()
