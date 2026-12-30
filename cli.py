@@ -1,6 +1,7 @@
 """Command line access to every memory tool, plus export, import and Obsidian import."""
 import argparse
 import asyncio
+import base64
 import json
 import re
 import sys
@@ -10,14 +11,30 @@ from mcp.server.fastmcp.exceptions import ToolError
 import brain
 import obsidian
 import portability
+import store
+
+
+class ConfirmationRequired(ValueError):
+    pass
+
+
+def print_error(code, message, as_json):
+    print(json.dumps(dict(error=dict(code=code, message=message)), ensure_ascii=False) if as_json
+          else f"error: {message}", file=sys.stderr)
 
 
 class Parser(argparse.ArgumentParser):
+    as_json = False
+
     def error(self, message):
         # The default message repeats the rejected value, which may be a secret that ends up in a log.
         known = re.match(r"(argument [\w/, -]+: )?(invalid \w+ value|invalid choice|expected [\w ]+"
                          r"|unrecognized arguments|the following arguments are required: .*)", message)
-        super().error(known[0] if known else "invalid arguments")
+        message = known[0] if known else "invalid arguments"
+        if not self.as_json:
+            super().error(message)
+        print_error("usage", message, True)
+        sys.exit(2)
 
 
 def options(schema):
@@ -54,6 +71,15 @@ def build_parser(tools):
             else:
                 sub.add_argument(f"--{name}", dest=name, required=name in required, default=argparse.SUPPRESS,
                                  **settings)
+        if tool.name == "delete_memory":
+            sub.add_argument("--yes", dest="_yes", action="store_true",
+                             help="confirm a permanent delete in the original format")
+    sub = command("list_page", "List memories page by page, newest first. Pass next_cursor to --cursor.")
+    sub.add_argument("--limit", type=int, default=50, help="notes per page, 1 to 100")
+    sub.add_argument("--cursor", default="")
+    sub.add_argument("--project", default="")
+    sub.add_argument("--tag", default="")
+    sub.add_argument("--in_trash", action="store_true", help="list deleted notes")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -69,11 +95,53 @@ def build_parser(tools):
     return parser
 
 
+def list_page(limit, cursor, project, tag, in_trash):
+    """Continue after the last note shown, so notes added or removed in between do not shift the pages."""
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100.")
+    after = None
+    if cursor:
+        try:
+            after = json.loads(base64.urlsafe_b64decode(cursor.encode("ascii")))
+            if not (isinstance(after, list) and len(after) == 2 and all(isinstance(v, str) for v in after)):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Invalid cursor. Use next_cursor from the previous page.") from None
+
+    def position(row):
+        return [row["created_at"], row["id"]]
+
+    rows = sorted((r for r in store.load().entries.values() if bool(r.get("deleted_at")) == in_trash
+                   and brain.in_project(r, project) and (not tag or tag in r["tags"])
+                   and (not after or position(r) < after)), key=position, reverse=True)
+    following = None
+    if len(rows) > limit:
+        following = base64.urlsafe_b64encode(json.dumps(position(rows[limit - 1])).encode()).decode()
+    return dict(results=[brain.view(r) for r in rows[:limit]], next_cursor=following)
+
+
+def report_batches():
+    """Print a line after each commit of an import."""
+    commit, done = store.commit, []
+
+    def counted(*arguments):
+        result = commit(*arguments)
+        done.append(1)
+        print(f"Saved batch {len(done)}.", file=sys.stderr, flush=True)
+        return result
+    store.commit = counted
+    return lambda: setattr(store, "commit", commit)
+
+
 def call(name, arguments):
     try:
         result = asyncio.run(brain.server.call_tool(name, arguments))
     except ToolError as error:
-        raise ValueError(str(error.__cause__ or error)) from None
+        cause = error.__cause__
+        # Only messages written for the user are shown. Other errors may quote a note or a credential.
+        if isinstance(cause, store.Conflict) or cause and not isinstance(cause, (ValueError, RuntimeError, OSError)):
+            raise cause from None
+        raise ValueError(str(cause or error)) from None
     # FastMCP returns a pair for tools with an output schema, and otherwise only the JSON text.
     if isinstance(result, tuple):
         return result[1].get("result", result[1])
@@ -97,30 +165,63 @@ def render(value, pad=""):
     return pad + text.replace("\n", "\n" + pad)
 
 
+def run(name, arguments, confirmed):
+    if name == "list_page":
+        return list_page(**arguments)
+    if name == "delete_memory" and not confirmed and store.load().format == 1:
+        raise ConfirmationRequired("This repository uses the original format, which has no trash. "
+                                   "Pass --yes to delete the memory.")
+    if name not in ("export", "import", "obsidian"):
+        return call(name, arguments)
+    watching = sys.stderr.isatty()
+    if watching:
+        print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
+    if name == "export":
+        return portability.export_notes(**arguments)
+    restore = report_batches() if watching else None
+    try:
+        return (obsidian.import_vault if name == "obsidian" else portability.import_notes)(**arguments)
+    finally:
+        if restore:
+            restore()
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
     parser = build_parser(asyncio.run(brain.server.list_tools()))
+    Parser.as_json = "--json" in argv
     arguments = vars(parser.parse_args(argv))
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
+    confirmed = arguments.pop("_yes", False)
     try:
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
         if arguments.get("path") == "-" and name in ("export", "import"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
-        run = {"export": portability.export_notes, "import": portability.import_notes,
-               "obsidian": obsidian.import_vault}.get(name)
-        result = run(**arguments) if run else call(name, arguments)
+        result = run(name, arguments, confirmed)
         print(json.dumps(result, ensure_ascii=False, indent=2) if as_json else render(result))
         download = brain._download["thread"]
         if download and download.is_alive():
             # The download thread ends with this process, so leaving now would restart it on every search.
             print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
             download.join()
+    except ConfirmationRequired as error:
+        print_error("confirmation_required", str(error), as_json)
+        return 2
     except (ValueError, RuntimeError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        # A stopped import wraps the conflict that stopped it.
+        if isinstance(error, store.Conflict) or isinstance(error.__cause__, store.Conflict):
+            print_error("conflict", str(error), as_json)
+            return 4
+        print_error("failed", str(error), as_json)
         return 1
     except KeyboardInterrupt:
         return 130
+    except Exception as error:
+        # The message of an unforeseen error could quote a note or a credential.
+        print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
+        return 1
     return 3 if name in ("export", "import", "obsidian") and result["refused"] else 0
 
 

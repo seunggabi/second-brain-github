@@ -12,6 +12,7 @@ import cli
 import obsidian
 import store
 from test_brain import RepositoryTest
+from test_cli import Terminal
 
 SECRET = "DB_PASSWORD=hunter"
 
@@ -71,7 +72,8 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual(report["changed"], ["Note.md", "Sub/Deep.md"])
         (self.vault / "Note.md").rename(self.vault / "Renamed.md")
         (self.vault / "Sub/Deep.md").unlink()
-        self.assertEqual(self.run_import()["unchanged"], ["Renamed.md"])
+        report = self.run_import()
+        self.assertEqual((report["unchanged"], report["missing"]), (["Renamed.md"], ["Note.md"]))
         self.assertEqual((self.github.commits, len(store.load().entries)), (commits, 2))
 
     def test_never_leaves_the_chosen_folder(self):
@@ -116,11 +118,102 @@ class ObsidianTest(RepositoryTest):
             self.assertNotIn("ghp_", json.dumps(report))
         self.assertNotIn("hunter", json.dumps(self.github.files))
 
+    def test_exclude_forms_and_typos(self):
+        self.put("Private/diary.md", "diary")
+        self.put("[Secret Folder]/x.md", "bracket")
+        everything = ["Note.md", "Sub/Deep.md", "[Secret Folder]/x.md"]
+        for pattern in ("./Private", "Private/", "Private/**", "private\\", "Private ", str(self.vault / "Private")):
+            with self.subTest(pattern):
+                self.assertEqual(self.run_import(apply=False, exclude=[pattern])["new"], everything)
+        report = self.run_import(apply=False, exclude=["[Secret Folder]"])
+        self.assertNotIn("[Secret Folder]/x.md", report["new"])
+        for pattern in ("Privat", "[Private]", "", "/elsewhere/Private"):
+            with self.subTest(pattern), patch.object(obsidian, "build", side_effect=AssertionError), \
+                    self.assertRaisesRegex(ValueError, "matches nothing"):
+                self.run_import(exclude=["Private", pattern])
+        self.assertEqual(self.github.commits, 0)
+
+    def test_swapped_after_the_scan(self):
+        outside = self.root / "outside"
+        self.put("Deep.md", "outside text", outside)
+        real = obsidian.find_files
+        for swap in ("file", "parent"):
+            def swapped(*arguments):
+                found = real(*arguments)
+                if swap == "file":
+                    (self.vault / "Sub/Deep.md").unlink()
+                    (self.vault / "Sub/Deep.md").symlink_to(outside / "Deep.md")
+                else:
+                    (self.vault / "Sub").rename(self.root / "old")
+                    (self.vault / "Sub").symlink_to(outside)
+                return found
+            with self.subTest(swap), patch.object(obsidian, "find_files", swapped):
+                report = self.run_import()
+                self.assertEqual(report["refused"], [dict(path="Sub/Deep.md", reason="cannot be read")])
+                self.assertNotIn("outside text", json.dumps(self.github.files))
+            (self.vault / "Sub/Deep.md").unlink()
+            self.put("Sub/Deep.md", "deep")
+
+    def test_token_file_and_folder_names(self):
+        token = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE4f"
+        for name in (f"{token}.md", f"sub/{token}.md", f"{token}/a.md"):
+            self.put(name, name[::-1])
+        report = self.run_import()
+        self.assertEqual((len(report["refused"]), report["imported"]), (3, 2))
+        self.assertNotIn(token, json.dumps(report))
+        self.assertNotIn(token, json.dumps(self.github.files))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can list every folder")
+    def test_unreadable_folder(self):
+        name = "ghp_" + "abcd" * 9
+        folder = self.put(f"{name}/a.md", "a").parent
+        self.put("locked/b.md", "b")
+        for path in (folder, self.vault / "locked"):
+            path.chmod(0)
+            self.addCleanup(path.chmod, 0o700)
+        report = self.run_import()
+        self.assertEqual(sorted(r["path"] for r in report["refused"]), ["[file name withheld]", "locked"])
+        self.assertEqual(report["imported"], 2)
+        self.assertNotIn(name, json.dumps(report))
+
+    def test_name_as_on_disk(self):
+        if not (self.vault / "note.md").exists():
+            self.skipTest("the file system tells note.md and Note.md apart")
+        self.run_import()
+        self.put("Note.md", "edited")
+        self.put(".Hid/a.md", "hidden")
+        report = self.run_import("note.md")
+        self.assertEqual((report["changed"], report["imported"]), (["Note.md"], 0))
+        self.assertEqual(self.run_import("sub/deep.md")["unchanged"], ["Sub/Deep.md"])
+        self.assertEqual(self.run_import(".hid")["new"], [])
+
+    def test_vaults_with_the_same_name(self):
+        self.run_import()
+        other = self.root / "2/vault"
+        self.put("Note.md", "another vault", other)
+        report = obsidian.import_vault(other, apply=True)
+        self.assertEqual(report["changed"], ["Note.md"])
+        self.assertIn("same folder name", report["changed_reason"])
+
+    def test_name_that_is_not_utf8(self):
+        found = {"caf\udce9.md": self.vault / "Note.md"}, [], []
+        with patch.object(obsidian, "find_files", return_value=found):
+            report = self.run_import()
+        self.assertEqual(report["refused"], [dict(path="caf?.md", reason="the file or its name is not UTF-8")])
+
+    def test_size_is_checked_before_reading(self):
+        with (self.vault / "big.md").open("wb") as file:
+            file.truncate(obsidian.FILE_LIMIT + 1)
+            file.write(b"\xff")
+        self.assertEqual(self.run_import()["refused"], [dict(path="big.md", reason="too large")])
+
     def test_tags(self):
         for text, tags in (("---\ntags:\n  - a\n  - \"b c\"\nother:\n  - d\n---\n", ["a", "b c"]),
                            ("---\ntags: a, b # note\n---\n", ["a", "b"]), ("---\ntag: '#a'\n---", ["a"]),
                            ("---\ntags: []\n---\n", []), ("---\ntags: a\nno closing", []),
-                           ("body\n---\ntags: a\n---\n", [])):
+                           ("body\n---\ntags: a\n---\n", []),
+                           ("---\ntags: ['# a', '#b']\n---\n", ["a", "b"]), ("---\ntags: [a] #x\n---\n", ["a"]),
+                           ("---\ntags:\n# c\n  - a #x\n---\n", ["a"]), ("---\ntags: #x\n---\n", [])):
             with self.subTest(text):
                 self.assertEqual(obsidian.front_tags(text), tags)
 
@@ -133,6 +226,13 @@ class ObsidianTest(RepositoryTest):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["obsidian", str(self.vault), "--apply"]), 3)
         self.assertEqual(len(store.load().entries), 2)
+
+    def test_command_line_progress(self):
+        out, err = io.StringIO(), Terminal()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["obsidian", str(self.vault), "--apply", "--json"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["imported"], 2)
+        self.assertEqual(err.getvalue(), "Reading your notes from GitHub...\nSaved batch 1.\n")
 
 
 if __name__ == "__main__":
