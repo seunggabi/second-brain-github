@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unicodedata
 import unittest
 from datetime import date, timedelta
@@ -69,7 +70,7 @@ class RepositoryTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         for item in (patch.object(store, "api", self.github.api),
                      patch.object(brain, "model_state", return_value="missing"),
-                     patch.object(brain, "download_model"),
+                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"),
                      patch.dict(os.environ, BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder.name)):
             item.start()
             self.addCleanup(item.stop)
@@ -186,6 +187,18 @@ class StorageTest(RepositoryTest):
             brain.update_memory(key, "mine", "default", "old", "default")
         self.assertEqual(brain.get(key)["text"], "theirs")
 
+    def test_both_conflict_errors_are_recognized(self):
+        for kind, message in (("STALE_DATA", "Expected branch to point to a but it did not"),
+                              ("FORBIDDEN", "is at a746c4 but expected d0f01a")):
+            with patch.object(store.subprocess, "run") as run:
+                run.return_value.returncode = 1
+                run.return_value.stdout = json.dumps(dict(errors=[dict(type=kind, message=message)])).encode()
+                self.assertRaises(store.Conflict, API, "graphql", {})
+                run.return_value.stdout = b'{"errors":[{"type":"FORBIDDEN","message":"No access"}]}'
+                with self.assertRaises(RuntimeError) as caught:
+                    API("graphql", {})
+                self.assertNotIsInstance(caught.exception, store.Conflict)
+
     def test_token_is_passed_by_environment_only(self):
         store.account_token.cache_clear()
         self.addCleanup(store.account_token.cache_clear)
@@ -272,7 +285,8 @@ class GuardTest(RepositoryTest):
                "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc",
                "db_password=hunter", '{"password": "correct horse"}', "AWS_SECRET_ACCESS_KEY=abc",
                "redis://:hunter@h/0", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
-               unicodedata.normalize("NFD", "비밀번호는 abcd1234"), "pass\u200bword: abcd1234", "ｐａｓｓｗｏｒｄ： abcd1234"]
+               unicodedata.normalize("NFD", "비밀번호는 abcd1234"), "pass\u200bword: abcd1234", "ｐａｓｓｗｏｒｄ： abcd1234", "DB_PASSWORD: abcd1234", "client_secret: abc12345", "AWS_KEY=abcdef",
+               "pass\u3164word: abcd1234", "note\u200bsk-" + "a1" * 12]
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
             "order 1234567890123", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
@@ -293,6 +307,14 @@ class GuardTest(RepositoryTest):
         for text in self.SAFE:
             self.assertEqual(guard.find(text), [])
 
+
+    def test_hostile_input_is_fast(self):
+        for text in ("a-" * 50_000, "token" * 20_000, "password" + " " * 90_000, "secret-" * 14_000, "aA1" * 33_000,
+                     "4" * 99_000, "eyJ" + "a" * 99_000, "://" + "a" * 99_000, "bearer " * 14_000, "sk-" * 33_000,
+                     "-----BEGIN PRIVATE KEY-----" * 3_000, "4 " * 49_000):
+            start = time.perf_counter()
+            guard.find(text)
+            self.assertLess(time.perf_counter() - start, 1, text[:12])
 
     def test_old_secret_can_still_be_removed(self):
         rows = self.legacy("DB_PASSWORD=hunter")

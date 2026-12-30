@@ -6,9 +6,11 @@ memories.json into an object, so clients that only know format 1 refuse to write
 import base64
 import json
 import os
+import random
 import re
 import subprocess
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -22,7 +24,7 @@ BACKUP = "backup/memories.v1.json"
 V1_FIELDS = ("id", "project", "text", "created_at", "updated_at")
 V1_LIMIT = 950_000
 NOTE_LIMIT = 100_000
-RETRIES = 4
+RETRIES = 8
 
 
 class Conflict(RuntimeError):
@@ -83,7 +85,8 @@ def api(path, payload=None):
     except subprocess.TimeoutExpired:
         raise RuntimeError("GitHub did not respond in time. Check your connection and retry.") from None
     if result.returncode:
-        if b"STALE_DATA" in result.stdout or b"expectedHeadOid" in result.stdout + result.stderr:
+        # Commits that arrive together fail as FORBIDDEN with "is at X but expected Y" instead of STALE_DATA.
+        if b"STALE_DATA" in result.stdout or re.search(rb"is at \w+ but expected \w+", result.stdout):
             raise Conflict("The repository changed during this request. Refresh and retry.")
         raise RuntimeError("GitHub request failed. Check gh authentication, permissions and your connection.")
     return json.loads(result.stdout)
@@ -232,16 +235,20 @@ def mutate(change, message="Update memories"):
         if not changed:
             return result
         for key, row in changed.items():
-            if row:
-                guard.check(*written_text(row, snapshot.entries.get(key, {})))
-            if row and len(row["text"].encode()) > NOTE_LIMIT:
+            if not row:
+                continue
+            if len(row["text"].encode()) > NOTE_LIMIT:
                 raise ValueError("A memory can hold up to 100 KB.")
+            if max(len(row["project"]), len(row.get("source") or "")) > 200:
+                raise ValueError("Project and source can hold up to 200 characters.")
+            guard.check(*written_text(row, snapshot.entries.get(key, {})))
         try:
             commit(snapshot, serialize(snapshot, changed), message)
             return result
         except Conflict:
             if attempt == RETRIES - 1:
                 raise
+            time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
 
 
 def revise(entry, action, **fields):
