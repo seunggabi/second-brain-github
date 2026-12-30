@@ -514,6 +514,26 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(list(tools["update_memory"].inputSchema["properties"]), [
                     "memory_id", "text", "project", "expected_text", "expected_project"])
 
+    async def test_error_texts_reach_the_client(self):
+        # The fake has to be installed inside the server process, which patches in this one cannot reach.
+        code = ("import brain, store, test_brain; store.api = test_brain.FakeGitHub().api; "
+                "brain.server.run(transport='stdio')")
+        with tempfile.TemporaryDirectory() as folder:
+            params = StdioServerParameters(command=sys.executable, args=["-B", "-c", code], env=dict(
+                BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder))
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                refused = await client.call_tool("save_memory", dict(text="DB_PASSWORD=hunter"))
+                saved = await client.call_tool("save_memory", dict(text="mine"))
+                self.assertFalse(saved.isError)
+                stale = await client.call_tool("update_memory", dict(
+                    memory_id=json.loads(saved.content[0].text)["id"], text="new", project="default",
+                    expected_text="old", expected_project="default"))
+        for result, message in ((refused, "Not saved: this looks like it contains a"), (stale, "changed elsewhere")):
+            self.assertTrue(result.isError)
+            self.assertIn(message, result.content[0].text)
+        self.assertNotIn("hunter", str(refused))
+
 
 class RankingTest(unittest.TestCase):
     def test_ranking(self):
