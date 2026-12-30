@@ -296,7 +296,7 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
     def change(snapshot):
         row = pick(snapshot, id)
         if expected_revision and snapshot.format == 1:
-            raise ValueError("The original format has no revisions. Run: npx second-brain-github migrate")
+            raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         # A retry after a conflict must not overwrite an edit that arrived in between.
         version = row["revision"] if snapshot.format == 2 else (row["text"], row["project"])
         seen.append(version)
@@ -331,7 +331,7 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
     def change(snapshot):
         row = pick(snapshot, id, trashed=True)
         if expected_revision and snapshot.format == 1:
-            raise ValueError("The original format has no revisions. Run: npx second-brain-github migrate")
+            raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         # A retry after a conflict must not undo an edit that arrived in between.
         seen.append(row["revision"])
         if seen[-1] != seen[0]:
