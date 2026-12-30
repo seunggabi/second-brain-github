@@ -83,7 +83,11 @@ function snapshot(dir, skip = /\.venv|__pycache__|[/\\]\.cache|\.claude[/\\]back
 const servers = (box) => json(box.file(".cursor", "mcp.json")).mcpServers;
 const runtime = (box) => box.file(".second-brain-github", "versions", json(path.join(REPO, "package.json")).version);
 
-test("package and Python versions match", () => {
+test("package, Python and registry versions match", () => {
+  const { name, version, mcpName } = json(path.join(REPO, "package.json")), server = json(path.join(REPO, "server.json"));
+  assert.deepEqual([server.name, server.version, server.packages[0].identifier, server.packages[0].version],
+    [mcpName, version, name, version]);
+  assert(server.description.length <= 100);
   assert.match(read(path.join(REPO, "pyproject.toml")), new RegExp(`^version = "${json(path.join(REPO, "package.json")).version}"$`, "m"));
 });
 
@@ -278,12 +282,12 @@ test("hooks: opt in, run, keep others, turn off and uninstall", { skip: !(REAL.c
   const claude = json(box.file(".claude", "settings.json")), codex = json(box.file(".codex", "hooks.json"));
   const cursor = json(box.file(".cursor", "hooks.json"));
   assert.equal(claude.model, "x");
-  assert.deepEqual(claude.hooks.Stop[0], other);
-  assert.deepEqual(Object.keys(codex.hooks).sort(), ["SessionEnd", "SessionStart", "Stop"]);
+  assert.deepEqual(Object.keys(codex.hooks).sort(), ["SessionEnd", "SessionStart"]);
+  assert.deepEqual(claude.hooks.Stop, [other]);
   assert.equal(codex.hooks.SessionEnd[0].hooks[0].timeout, 3);
   assert.equal(cursor.version, 1);
 
-  const commands = [...["SessionStart", "Stop", "SessionEnd"].flatMap((event) =>
+  const commands = [...["SessionStart", "SessionEnd"].flatMap((event) =>
     [claude.hooks[event].at(-1).hooks[0].command, codex.hooks[event][0].hooks[0].command]),
   ...["sessionStart", "stop", "sessionEnd"].map((event) => cursor.hooks[event][0].command)];
   for (const command of commands) {
@@ -291,7 +295,7 @@ test("hooks: opt in, run, keep others, turn off and uninstall", { skip: !(REAL.c
     assert.equal(result.status, 0, result.stderr);
   }
   const calls = read(box.env.HOOK_LOG).trim().split("\n").sort();
-  assert.deepEqual(calls, ["claude", "codex", "cursor"].flatMap((client) => ["start", "stop", "end"]
+  assert.deepEqual(calls, ["claude", "codex", "cursor"].flatMap((client) => ["start", ...(client === "cursor" ? ["stop"] : []), "end"]
     .map((event) => JSON.stringify(["--client", client, "--event", event]).replaceAll(",", ", "))).sort());
 
   const before = snapshot(box.home);
@@ -322,14 +326,16 @@ test("migrate is a dry run by default", (t) => {
   assert.match(box.run(["migrate"]).text, /not installed/);
   box.ok(["--yes"]);
   assert.match(box.ok(["migrate"]), /already current: 0 memories/);
-  assert.equal(box.run(["migrate", "--apply", "--rollback"]).code, 1);
-  assert.match(box.ok(["migrate", "--rollback"], "\n"), /Stopped/);
   fs.writeFileSync(path.join(runtime(box), "store.py"),
-    "def migrate(apply): return dict(status=f'apply={apply}', memories=3)\ndef rollback(): raise ValueError('no room')\n");
+    "def migrate(apply): return dict(status=f'apply={apply}', memories=3)\n"
+    + "def rollback(apply=False):\n    if apply: raise ValueError('no room')\n"
+    + "    return dict(status='dry run', memories=3, trashed_left_out=2, deprecated_active_again=1)\n");
   assert.match(box.ok(["migrate"]), /apply=False: 3/);
   assert.match(box.ok(["migrate", "--apply"]), /apply=True: 3/);
   assert.match(box.ok(["migrate", "--apply", "--dry-run"]), /apply=False: 3/);
-  const result = box.run(["migrate", "--rollback", "--yes"]);
+  assert.match(box.ok(["migrate", "--rollback", "--yes"]), /dry run: 3[^]*2 in the trash[^]*1 deprecated[^]*--apply/);
+  assert.match(box.ok(["migrate", "--rollback", "--apply", "--dry-run"]), /dry run: 3/);
+  const result = box.run(["migrate", "--rollback", "--apply"]);
   assert.equal(result.code, 1);
   assert.match(result.text, /no room/);
   assert(!result.text.includes("Traceback"));
@@ -338,4 +344,49 @@ test("migrate is a dry run by default", (t) => {
 test("unknown input is refused", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   for (const args of [["nope"], ["--nope"], ["--clients", "vim"], ["--yes", "--repo", "bad"]]) assert.equal(box.run(args).code, 1);
+});
+
+test("secrets in an existing entry are never printed", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+  const box = sandbox(t);
+  const secret = "tok_SYNTHETIC1234", url = `https://user:${secret}@example.com/${secret}?key=${secret}`;
+  const env = { API_TOKEN: secret, BRAIN_REPO: "octo/old", BRAIN_GH_USER: "octo" };
+  const local = { command: "mine", args: ["--token", secret, `--key=${secret}`, `-p${secret}`, url, "/bin/sh"], env };
+  const remote = { type: "http", url, headers: { Authorization: `Bearer ${secret}` }, custom: secret };
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ mcpServers: { "second-brain": remote } }));
+  fs.writeFileSync(box.file(".cursor", "mcp.json"), JSON.stringify({ mcpServers: { "second-brain": local } }));
+  const config = box.file(".codex", "config.toml");
+  fs.writeFileSync(config, `[mcp_servers.second-brain]\ncommand = "mine"\nargs = ["${secret}"]\nenv = { API_TOKEN = "${secret}" }\n`);
+  const text = box.ok(["--dry-run"]);
+  assert(!text.includes("SYNTHETIC"), text);
+  for (const shown of ['"command": "mine"', "API_TOKEN", "octo/old", "Authorization", "--token", "example.com", "/bin/sh"]) {
+    assert(text.includes(shown), shown);
+  }
+  for (const broken of [`token = "${secret}`, `model = ["${secret}"]\n`]) {
+    fs.writeFileSync(config, broken);
+    const result = box.run(["--yes", "--clients", "codex"]);
+    assert.equal(result.code, 1);
+    assert(!result.text.includes("SYNTHETIC"), result.text);
+    assert.equal(read(config), broken);
+  }
+});
+
+test("serve runs the MCP server with the saved settings", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  assert.match(box.run(["serve"]).text, /not installed/);
+  box.ok(["--yes"]);
+  const hello = { jsonrpc: "2.0", id: 1, method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } };
+  const lines = box.ok(["serve"], JSON.stringify(hello) + "\n").split("\n").filter((line) => line.startsWith("{"));
+  assert.equal(JSON.parse(lines[0]).result.serverInfo.name, "second-brain-github");
+});
+
+test("uninstall keeps hook files unless the user agrees", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const log = box.file(".second-brain-github", "hooks.log");
+  box.ok(["--yes"]);
+  fs.writeFileSync(log, "x");
+  assert.match(box.ok(["uninstall", "--yes"]), /hooks\.log[^]*kept/);
+  assert(fs.existsSync(log));
+  box.ok(["uninstall"], "y\ny\n");
+  assert(!fs.existsSync(box.file(".second-brain-github")));
 });

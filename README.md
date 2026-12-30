@@ -1,5 +1,9 @@
 # Second Brain GitHub
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
+[![GitHub Stars](https://img.shields.io/github/stars/seunggabi/second-brain-github?style=social)](https://github.com/seunggabi/second-brain-github/stargazers)
+[![Sponsor](https://img.shields.io/badge/Sponsor-seunggabi-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/seunggabi)
+
 One shared memory for Claude Code, Codex and Cursor. Your notes live in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
 
 ## Install
@@ -36,7 +40,9 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `npx second-brain-github` | Install, update or change your choices. Safe to run again. |
 | `npx second-brain-github doctor` | Check the tools, the repository and each client. |
 | `npx second-brain-github dashboard` | Open your memories at [127.0.0.1:8765](http://127.0.0.1:8765). |
-| `npx second-brain-github migrate` | Preview the move from the original storage format. `--apply` does it, `--rollback` returns. |
+| `npx second-brain-github migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
+| `npx second-brain-github migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
+| `npx second-brain-github serve` | Run the memory server for an MCP client. Setup must run first. |
 | `npx second-brain-github uninstall` | Remove the server and its client settings. Your data repository stays. |
 
 | Option | Meaning |
@@ -54,6 +60,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
 - After each change, setup starts the server and reads your project list. If that fails, it restores the settings.
+- Automatic memory keeps its own files in `~/.second-brain-github`: `hooks.json`, `hooks/` and `hooks.log`. Uninstall keeps them unless you agree to remove them.
 - A file with invalid JSON or TOML is never changed.
 
 | Client | Server settings | Hooks, only if you turn them on |
@@ -127,3 +134,7 @@ BRAIN_TEST_REPO=YOUR_LOGIN/disposable-repo uv run python check_browser.py
 ```
 
 Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=seunggabi/second-brain-github&type=Date)](https://star-history.com/#seunggabi/second-brain-github&Date)

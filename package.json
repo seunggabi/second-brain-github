@@ -1,8 +1,10 @@
 {
   "name": "second-brain-github",
   "version": "0.1.0",
+  "mcpName": "io.github.seunggabi/second-brain-github",
   "description": "Shared memory for AI clients, stored in your own private GitHub repository",
   "license": "MIT",
+  "funding": "https://github.com/sponsors/seunggabi",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/seunggabi/second-brain-github.git"
