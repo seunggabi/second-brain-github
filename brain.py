@@ -319,12 +319,17 @@ def forget(id: str) -> dict:
 
 
 @server.tool()
-def undo(id: str, to_revision: int = 0) -> dict:
-    """Reverse the latest change to a memory, restore it from the trash or return to an earlier revision."""
-    seen = []
+def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
+    """Reverse the latest change to a memory, restore it from the trash or return to an earlier revision.
+
+    Pass expected_revision to refuse when the memory changed since it was read.
+    """
+    seen = [expected_revision] if expected_revision else []
 
     def change(snapshot):
         row = pick(snapshot, id, trashed=True)
+        if expected_revision and snapshot.format == 1:
+            raise ValueError("The original format has no revisions. Run: npx second-brain-github migrate")
         # A retry after a conflict must not undo an edit that arrived in between.
         seen.append(row["revision"])
         if seen[-1] != seen[0]:
