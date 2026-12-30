@@ -1,3 +1,4 @@
+import html
 import os
 import secrets
 import shutil
@@ -24,7 +25,8 @@ STATUSES = ("active", "canonical", "draft", "deprecated")
 
 
 async def index(request):
-    return HTMLResponse(PAGE.read_text("utf-8").replace("__NONCE__", request.state.nonce))
+    page = PAGE.read_text("utf-8").replace("__MIGRATE__", html.escape(store.MIGRATE))
+    return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
 def known(value, allowed):

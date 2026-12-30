@@ -2,12 +2,15 @@ import base64
 import hashlib
 import json
 import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import time
 import unicodedata
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -452,6 +455,68 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(list(tools["update_memory"].inputSchema["properties"]), [
                     "memory_id", "text", "project", "expected_text", "expected_project"])
 
+    async def test_error_texts_reach_the_client(self):
+        # The fake has to be installed inside the server process, which patches in this one cannot reach.
+        code = ("import brain, store, test_brain; store.api = test_brain.FakeGitHub().api; "
+                "brain.server.run(transport='stdio')")
+        with tempfile.TemporaryDirectory() as folder:
+            params = StdioServerParameters(command=sys.executable, args=["-B", "-c", code], env=dict(
+                BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder))
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                refused = await client.call_tool("save_memory", dict(text="DB_PASSWORD=hunter"))
+                saved = await client.call_tool("save_memory", dict(text="mine"))
+                self.assertFalse(saved.isError)
+                stale = await client.call_tool("update_memory", dict(
+                    memory_id=json.loads(saved.content[0].text)["id"], text="new", project="default",
+                    expected_text="old", expected_project="default"))
+        for result, message in ((refused, "Not saved: this looks like it contains a"), (stale, "changed elsewhere")):
+            self.assertTrue(result.isError)
+            self.assertIn(message, result.content[0].text)
+        self.assertNotIn("hunter", str(refused))
+
+
+class ModelTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.hub = Path(folder.name)
+        brain.embedding_model.cache_clear()
+        self.addCleanup(brain.embedding_model.cache_clear)
+        for item in (patch("huggingface_hub.constants.HF_HUB_CACHE", folder.name),
+                     patch("huggingface_hub.file_download.constants.HF_HUB_CACHE", folder.name)):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def cache(self, revision, *names):
+        snapshot = self.hub / f"models--{brain.MODEL.replace('/', '--')}" / "snapshots" / revision
+        snapshot.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (snapshot / name).write_text("x")
+        return str(snapshot)
+
+    def load(self, download=None):
+        with patch("huggingface_hub.snapshot_download", return_value=download) as fetch, \
+                patch("model2vec.StaticModel.from_pretrained") as loader:
+            brain.embedding_model()
+        return fetch, loader
+
+    def test_cached_revision_loads_without_network(self):
+        folder = self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        self.assertEqual(brain.model_state(), "ready")
+        fetch, loader = self.load()
+        fetch.assert_not_called()
+        loader.assert_called_once_with(folder)
+
+    def test_other_or_partial_revision_downloads_the_pinned_one(self):
+        self.cache("0" * 40, "model.safetensors", "tokenizer.json", "config.json")
+        self.cache(brain.MODEL_REVISION, "tokenizer.json", "config.json")
+        self.assertNotEqual(brain.model_state(), "ready")
+        fetch, loader = self.load("downloaded")
+        fetch.assert_called_once_with(brain.MODEL, revision=brain.MODEL_REVISION,
+                                      allow_patterns=["*.json", "model.safetensors"])
+        loader.assert_called_once_with("downloaded")
+
 
 class RankingTest(unittest.TestCase):
     def test_ranking(self):
@@ -483,6 +548,42 @@ class RankingTest(unittest.TestCase):
             with self.subTest(query):
                 hits = brain.rank(rows, query, "", "semantic")
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
+
+
+
+class MigrateCommandTest(unittest.TestCase):
+    ROOT = Path(__file__).parent
+
+    def test_shown_command_converts_a_repository(self):
+        note = dict(id="a" * 32, project="p", text="old note", created_at="2026-01-01T00:00:00+00:00")
+        with tempfile.TemporaryDirectory() as folder:
+            state, gh = Path(folder, "state.json"), Path(folder, "gh")
+            state.write_text(json.dumps([{"memories.json": store.dump([note])}, 0]))
+            gh.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", f"""
+import json, sys
+sys.path.insert(0, {str(self.ROOT)!r})
+from test_brain import FakeGitHub
+github = FakeGitHub()
+github.files, github.commits = json.load(open({str(state)!r}))
+body = json.load(sys.stdin) if "--input" in sys.argv else None
+print(json.dumps(github.api(sys.argv[4], body)))
+json.dump([github.files, github.commits], open({str(state)!r}, "w"))
+"""]) + ' "$@"\n')
+            gh.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in ("BRAIN_GH_USER", "GH_TOKEN", "GITHUB_TOKEN")}
+            env.update(PATH=os.pathsep.join([folder, env["PATH"]]), BRAIN_REPO="me/notes", BRAIN_CACHE_DIR=folder)
+            result = subprocess.run(store.MIGRATE, shell=True, cwd=self.ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("'memories': 1", result.stdout)
+            files, _ = json.loads(state.read_text())
+        self.assertEqual(json.loads(files["memories.json"])["format"], 2)
+        self.assertEqual(json.loads(files[store.entry_path(note["id"])])["text"], "old note")
+
+    def test_no_text_names_the_unregistered_package(self):
+        paths = [*self.ROOT.glob("*.py"), *self.ROOT.glob("*.html"), self.ROOT / "docs" / "cli.md"]
+        unsafe = "npx second-brain" + "-github"
+        self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])
+        self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))
 
 
 if __name__ == "__main__":
