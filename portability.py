@@ -207,7 +207,7 @@ def import_notes(path, apply=False):
 
     def plan(snapshot):
         if snapshot.format == 1:
-            raise ValueError("This repository uses the original format. Run: npx second-brain-github migrate")
+            raise ValueError(f"This repository uses the original format. {store.MIGRATE_HINT}")
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
