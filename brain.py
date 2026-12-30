@@ -55,6 +55,11 @@ def clean_tags(tags):
     return tags
 
 
+def check_period(row):
+    if row.get("valid_from") and row.get("valid_until") and row["valid_until"] <= row["valid_from"]:
+        raise ValueError("valid_until must be after valid_from.")
+
+
 def day(value, name):
     """Normalize a year, month or date to the first day it covers."""
     if value in (None, ""):
@@ -194,7 +199,8 @@ def _save(text, project, **fields):
         for row in live(snapshot):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated":
                 added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v}
-                tags = list(dict.fromkeys([*row["tags"], *fields.get("tags", [])]))
+                check_period({**row, **added})
+                tags = clean_tags([*row["tags"], *fields.get("tags", [])])
                 if tags != row["tags"]:
                     added["tags"] = tags
                 return {"id": row["id"], "created": False}, {
@@ -295,8 +301,7 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         row = store.revise(row, "update", **fields)
-        if row.get("valid_from") and row.get("valid_until") and row["valid_until"] <= row["valid_from"]:
-            raise ValueError("valid_until must be after valid_from.")
+        check_period(row)
         return view(row), {id: row}
     return store.mutate(change, "Update memory")
 
