@@ -1,43 +1,540 @@
-"""Run only against a fresh, empty test repository."""
-import os
+"""Drive the real page offline: an in-memory repository, a stub model and synthetic notes.
 
+Usage: check_browser.py [check ...] [--shots DIR]. Without names every check runs.
+"""
+import argparse
+import os
+import socket
+import tempfile
+import threading
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
+import brain
+import store
+from test_brain import FakeGitHub
 
-target = os.environ.get("BRAIN_TEST_REPO")
-if not target:
-    raise SystemExit("Set BRAIN_TEST_REPO to an empty disposable private repository.")
+SCRIPT = "<script>window.hacked = 1</script><img src=x onerror='window.hacked = 1'>"
+UNBROKEN = "https://example.org/" + "abcdefghij" * 60
+MEANING = {"car", "automobile"}
 
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.launch()
-    page = browser.new_page()
-    page.set_default_timeout(90000)
-    page.goto("http://127.0.0.1:8765")
-    page.wait_for_load_state("networkidle")
-    print(page.locator("#status").inner_text(), flush=True)
-    expect(page.locator("#status")).to_have_text("0 of 0 memories")
-    expect(page.locator("#repo")).to_have_text("Private / " + target)
-    for count, text in enumerate(["A car with four wheels", "Fresh bread recipe"], 1):
-        page.click("#new")
-        page.fill("#folder", "test")
-        page.fill("#body", text)
-        page.click("#entry .primary")
-        expect(page.locator("article")).to_have_count(count)
+class StubModel:
+    tokenizer = SimpleNamespace(encode=lambda word, **_: SimpleNamespace(tokens=[word]))
+
+    def encode(self, texts):
+        import numpy as np
+        return np.array([[1.0, 0.1] if MEANING & set(t.split()) else [0.1, 1.0] for t in texts])
+
+
+def free_port():
+    for port in range(8800, 8820):
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind(("127.0.0.1", port))
+            listener.listen()
+            return listener, port
+        except OSError:
+            listener.close()
+    raise SystemExit("No free port between 8800 and 8819.")
+
+
+class World:
+    """The fake outside world that the dashboard talks to."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.reset()
+
+    def reset(self):
+        self.github, self.model, self.offline, self.delay = FakeGitHub(), "ready", False, 0
+
+    def api(self, path, payload=None):
+        time.sleep(self.delay)
+        if self.offline:
+            raise RuntimeError("GitHub request failed.")
+        with self.lock:
+            return self.github.api(path, payload)
+
+    def download(self):
+        if self.model != "ready":
+            self.model = "downloading"
+
+    def seed(self):
+        day = lambda n: (date.today() + timedelta(days=n)).isoformat()
+        notes = [
+            dict(content=f"Reading note {i}: short ideas are easier to find again.", project="reading")
+            for i in range(1, 36)
+        ] + [
+            dict(content="A car with four wheels needs new tires before winter.", project="home", tags=["garage"]),
+            dict(content="제주 여행은 3박 4일로 정했다. 숙소는 바다 근처로 예약한다.", project="travel", tags=["제주", "가족"],
+                 when=day(5), task=True),
+            dict(content="Use one commit for each change.\n\nThis keeps undo simple.", project="second-brain",
+                 tags=["decision", "auto-capture"]),
+            dict(content="Renew the library card", project="home", when=day(-3), task=True),
+            dict(content="회의록을 정리해서 팀에 공유하기", project="work", task=True),
+            dict(content="Pick a paint color for the hallway", project="home", tags=["house", "spring"], task=True),
+            dict(content="Morning walks help me think.", project="journal"),
+        ]
+        ids = [brain.remember(**n)["id"] for n in notes]
+        brain.move_task(ids[-2], "in_progress")
+        brain.set_status(ids[-5], "canonical")
+        brain.append(ids[-5], "Confirmed after two weeks of use.")
+        brain.link(ids[-5], ids[-1], "drawn_from")
+        brain.forget(brain.remember("An old grocery list", "home")["id"])
+
+
+world = World()
+
+
+def save(page, text):
+    page.fill("#text", text)
+    page.click("#capture .primary")
+
+
+def article(page, text):
+    return page.locator("#list article").filter(has_text=text)
+
+
+def open_note(page, text):
+    article(page, text).locator(".item").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+
+
+def capture(page):
+    page.click("#capture summary")
+    page.fill("#project", "garden")
+    page.fill("#tags", "plants, #spring")
+    page.fill("#due", date.today().isoformat())
+    page.check("#task")
+    save(page, "씨앗 심기")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    expect(article(page, "씨앗 심기")).to_contain_text("garden")
+    expect(article(page, "씨앗 심기")).to_contain_text("#spring")
+    expect(page.locator("#home section").nth(1)).to_contain_text("씨앗 심기")
+    expect(page.locator("#text")).to_have_value("")
+    save(page, "password: abcd1234")
+    expect(page.locator("#capture-error")).to_contain_text("looks like it contains")
+    expect(page.locator("#text")).to_have_value("password: abcd1234")
+    page.fill("#text", "")
+
+
+def library(page):
+    expect(page.locator("#status")).to_have_text("42 memories")
+    expect(page.locator("#list article")).to_have_count(30)
+    page.click("#list .more")
+    expect(page.locator("#list article")).to_have_count(42)
+    expect(article(page, "Use one commit")).to_contain_text("Auto-captured")
+    page.select_option("#in-tag", "decision")
+    expect(page.locator("#list article")).to_have_count(1)
+    page.select_option("#in-tag", "")
+    page.select_option("#in-project", "home")
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    page.select_option("#mode", "keyword")
+    page.fill("#query", "nothing like this")
+    page.press("#query", "Enter")
+    page.get_by_role("button", name="Clear search and filters").click()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    page.click("#list .more")
+    page.get_by_role("button", name="Reading note 1:").click()
+    page.get_by_label("Add an update").fill("Still true.")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    page.keyboard.press("Escape")
+    expect(page.locator("#status")).to_have_text("42 memories")
+    expect(page.locator("#list article")).to_have_count(42)
+    # The seeded trash and links are reachable from the same data.
+    open_note(page, "Use one commit")
+    expect(page.locator("#sheet")).to_contain_text("Drawn from")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+
+
+def edit(page):
+    open_note(page, "Renew the library card")
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("Renew the museum card")
+    page.get_by_label("Due date").last.fill("")
+    page.locator("#sheet").get_by_label("Status").select_option("draft")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    expect(page.locator("#sheet .text")).to_have_text("Renew the museum card")
+    expect(page.locator("#sheet .meta")).to_contain_text("Draft")
+    expect(page.locator("#sheet .meta")).not_to_contain_text("Overdue")
+    page.get_by_label("Add an update").fill("Bring a photo")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text")).to_contain_text("Bring a photo")
+    page.get_by_text("Link to another memory").click()
+    page.get_by_label("Find the other memory").fill("tires")
+    page.get_by_role("button", name="Find", exact=True).click()
+    page.get_by_role("button", name="Link to this").click()
+    expect(page.locator("#sheet")).to_contain_text("A car with four wheels")
+    page.get_by_role("button", name="Remove link").click()
+    expect(page.locator("#sheet")).to_contain_text("Not linked to anything yet.")
+    # Typed text survives a mistaken Escape.
+    page.get_by_label("Add an update").fill("half typed")
+    page.once("dialog", lambda d: d.dismiss())
+    page.keyboard.press("Escape")
+    expect(page.get_by_label("Add an update")).to_have_value("half typed")
+
+
+def conflict(page):
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Edit").click()
+    text = page.locator("#sheet textarea")
+    text.fill("Evening walks help me think.")
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.update(note["id"], "Changed by another client.")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error")).to_contain_text("changed somewhere else")
+    expect(page.locator("#sheet .old")).to_have_text("Changed by another client.")
+    expect(text).to_have_value("Evening walks help me think.")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Evening walks help me think.")
+
+
+def undo(page):
+    open_note(page, "Morning walks")
+    page.get_by_label("Add an update").fill("Also after lunch.")
+    page.get_by_role("button", name="Add update").click()
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks help me think.")
+    expect(page.locator("#detail-title")).to_be_focused()
+    page.get_by_text("History (2)").click()
+    expect(page.locator("#sheet ol")).to_contain_text("Also after lunch.")
+    page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
+    expect(page.locator("#sheet .text")).to_contain_text("Also after lunch.")
+    expect(page.locator("#detail-title")).to_be_focused()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    # Saving without a change must not offer to undo the change before it.
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("nothing to change")
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+    page.get_by_label("Add an update").fill("Mine.")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator("#detail-title")).to_be_focused()
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.append(note["id"], "Theirs.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("changed elsewhere")
+    expect(page.locator("#sheet .text")).to_contain_text("Theirs.")
+    # The button stays off while its request runs.
+    expect(page.locator("#status")).to_have_text("42 memories")
+    world.delay = 0.3
+    last = page.get_by_role("button", name="Undo last change")
+    last.click()
+    expect(last).to_be_disabled()
+    world.delay = 0
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    expect(page.locator("#sheet .text")).not_to_contain_text("Theirs.")
+
+
+def line_breaks(page):
+    brain.remember("First line\r\nSecond line", "home", tags=["windows"])
+    page.reload()
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    open_note(page, "Second line")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("nothing to change")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    assert not asked, asked
+
+
+def copy(page):
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.forget(note["id"])
+    brain.undo(note["id"])
+    page.reload()
+    open_note(page, "Morning walks")
+    page.get_by_text("History (2)").click()
+    # The permission belongs to the browser, so both answers are staged here.
+    for reply, text in (("Promise.resolve()", "Copied."), ("Promise.reject()", "Not copied.")):
+        page.evaluate(f"void (navigator.clipboard.writeText = () => {reply})")
+        page.get_by_role("button", name="Copy text").click()
+        expect(page.locator("#toast")).to_contain_text(text)
+
+
+def trash(page):
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Move to trash").click()
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    expect(article(page, "Morning walks")).to_have_count(0)
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(article(page, "Morning walks")).to_have_count(1)
+    page.click("nav a[href='#trash']")
+    expect(page.locator("#trash")).to_contain_text("keeps every version")
+    page.locator("#bin article").filter(has_text="old grocery").get_by_role("button", name="Restore").click()
+    expect(page.locator("#bin")).to_contain_text("The trash is empty")
+    expect(page.locator("#trash h1")).to_be_focused()
+    page.click("nav a[href='#library']")
+    expect(page.locator("#library")).to_be_visible()
+    expect(article(page, "old grocery")).to_have_count(1)
+
+
+def board(page):
+    page.locator("nav a[href='#tasks']").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#tasks h1")).to_be_visible()
+    column = lambda state: page.locator(f"[data-state={state}]")
+    for state in ("in_progress", "in_review", "blocked", "done", "todo"):
+        summary = page.locator(".card").filter(has_text="회의록").locator("summary")
+        summary.focus()
+        page.keyboard.press("Enter")
+        choices = page.locator(".card").filter(has_text="회의록").locator("details button")
+        expect(choices.first).to_be_visible()
+        names = choices.all_inner_texts()
+        target = page.locator(f"[data-state={state}] h2").evaluate("n => n.firstChild.data")
+        for _ in range(names.index(target) + 1):
+            page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        expect(page.locator("#toast")).to_contain_text(f"Moved to {target}")
+        expect(column(state)).to_contain_text("회의록")
+        expect(page.locator(".card").filter(has_text="회의록").locator("summary")).to_be_focused()
+    page.locator(".card").filter(has_text="회의록").drag_to(column("done"))
+    expect(page.locator("#toast")).to_contain_text("Moved to Done")
+    expect(column("done")).to_contain_text("회의록")
+    assert any(r["text"].startswith("회의록") and r["task"] == "done" for r in store.load().entries.values())
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(column("todo")).to_contain_text("회의록")
+
+
+def script(page):
+    save(page, SCRIPT)
+    expect(article(page, "window.hacked").locator(".item")).to_have_text(SCRIPT)
+    open_note(page, "window.hacked")
+    expect(page.locator("#sheet .text")).to_have_text(SCRIPT)
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet").get_by_label("Project").fill(SCRIPT)
+    page.get_by_label("Tags, separated").last.fill(SCRIPT)
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .meta")).to_contain_text("#<script>")
+    page.get_by_text("History (1)").click()
+    assert page.evaluate("window.hacked") is None
+    assert page.locator("img").count() == 0
+
+
+def unbroken(page):
+    page.set_viewport_size(dict(width=375, height=800))
+    save(page, UNBROKEN)
+    expect(article(page, "example.org")).to_have_count(1)
+    fits(page)
+    open_note(page, "example.org")
+    fits(page)
+    assert page.evaluate("document.querySelector('#detail').scrollWidth <= innerWidth")
+
+
+def model(page):
+    world.model = "missing"
     page.fill("#query", "automobile")
-    page.select_option("#mode", "semantic")
-    expect(page.locator("article small")).to_have_count(2)
-    print(page.locator("#list").inner_text(), flush=True)
-    expect(page.locator("article p").first).to_have_text("A car with four wheels")
-    page.set_viewport_size({"width": 375, "height": 800})
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.locator(".edit").first.click()
-    page.fill("#body", "Electric vehicle")
-    page.click("#entry .primary")
-    expect(page.get_by_text("Electric vehicle", exact=True)).to_be_visible()
-    page.on("dialog", lambda dialog: dialog.accept())
-    for text in ["Electric vehicle", "Fresh bread recipe"]:
-        page.locator("article").filter(has_text=text).locator(".danger").click()
-        expect(page.get_by_text(text, exact=True)).to_have_count(0)
-    expect(page.locator("#status")).to_have_text("0 of 0 memories")
-    browser.close()
+    page.press("#query", "Enter")
+    expect(page.locator("#search-state")).to_contain_text("exact word matches only")
+    expect(page.locator("#list")).to_contain_text("No memories match")
+    page.fill("#text", "typing during the download")
+    world.model = "failed"
+    expect(page.locator("#search-state")).to_contain_text("could not be loaded")
+    page.locator("#search-state").get_by_role("button", name="Try again").click()
+    expect(page.locator("#search-state")).to_contain_text("running in the background")
+    world.model = "ready"
+    expect(page.locator("#status")).to_contain_text("Search by meaning is ready")
+    expect(page.locator("#list article").first).to_contain_text("A car with four wheels")
+    expect(page.locator("#search-state")).to_be_empty()
+    expect(page.locator("#text")).to_have_value("typing during the download")
+    page.fill("#text", "")
+
+
+def original(page):
+    world.github.files = {"memories.json": store.dump([
+        dict(id=f"{i:032x}", project="old", text=t, created_at=f"2026-01-0{i + 1}T00:00:00+00:00")
+        for i, t in enumerate(["First note", "두 번째 메모"])])}
+    world.github.commits += 1
+    page.reload()
+    expect(page.locator("#upgrade")).to_contain_text(store.MIGRATE)
+    expect(page.locator("#in-tag")).to_be_hidden()
+    save(page, "Third note")
+    expect(page.locator("#list article")).to_have_count(3)
+    open_note(page, "First note")
+    page.get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("First note, edited")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("First note, edited")
+    # This format keeps no history, so an Undo offered here could only fail.
+    undo = page.get_by_role("button", name="Undo")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    expect(undo).to_have_count(0)
+    page.get_by_label("Add an update").fill("More")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(undo).to_have_count(0)
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Delete").click()
+    expect(page.locator("#list article")).to_have_count(2)
+    page.click("nav a[href='#tasks']")
+    expect(page.locator("#board")).to_contain_text("new format")
+    assert store.load().format == 1
+
+
+def offline(page):
+    world.offline = True
+    save(page, "Keep this text")
+    expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#text")).to_have_value("Keep this text")
+    # Without a network the local server still answers, so the browser is the one that knows.
+    page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
+    page.click("#capture .primary")
+    expect(page.locator("#capture-error")).to_contain_text("You are offline")
+    page.evaluate("delete navigator.onLine")
+    page.context.set_offline(True)
+    page.click("#capture .primary")
+    expect(page.locator("#capture-error")).to_contain_text("You are offline")
+    expect(page.locator("#text")).to_have_value("Keep this text")
+    page.click("#filters button")
+    expect(page.locator("#problem")).to_contain_text("You are offline")
+    expect(page.locator("#list article")).to_have_count(30)
+    world.offline = False
+    # Reconnecting refreshes the page without a click.
+    page.context.set_offline(False)
+    expect(page.locator("#problem")).to_be_empty()
+    page.click("#capture .primary")
+    expect(article(page, "Keep this text")).to_have_count(1)
+
+
+def signin(page):
+    world.offline = True
+    with patch("dashboard.access_problem", return_value="signin"):
+        page.reload()
+        expect(page.locator("#problem")).to_contain_text("gh auth login")
+    world.offline = False
+    page.get_by_role("button", name="Try again").click()
+    expect(page.locator("#status")).to_have_text("42 memories")
+
+
+def first_use(page):
+    world.github, world.delay = FakeGitHub(), 0.3
+    page.reload()
+    expect(page.locator("#status")).to_contain_text("Loading your notes")
+    expect(page.locator("#list")).to_contain_text("Your library is empty")
+    world.delay = 0
+    save(page, "The first note")
+    expect(page.locator("#status")).to_have_text("1 memory")
+
+
+def theme(page):
+    color = lambda: page.evaluate("getComputedStyle(document.body).backgroundColor")
+    light = color()
+    page.emulate_media(color_scheme="dark")
+    dark = color()
+    assert light != dark
+    page.select_option("#theme", "light")
+    assert color() == light
+    page.reload()
+    assert color() == light
+
+
+def fits(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+    small = page.evaluate("""() => [...document.querySelectorAll('button,a,select,summary,textarea,input,.check')]
+      .filter(n => n.checkVisibility() && n.type !== 'checkbox')
+      .filter(n => { const r = n.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 })
+      .map(n => n.outerHTML.slice(0, 120))""")
+    assert not small, small
+
+
+def layout(page, shots=None):
+    """Check size and overflow in every view, width and theme, and optionally keep screenshots."""
+    def look(name):
+        fits(page)
+        if shots:
+            page.screenshot(path=str(shots / f"{name}-{width}-{scheme}.png"), full_page=not name.startswith("memory"))
+    for width in (375, 1280):
+        for scheme in ("light", "dark"):
+            page.set_viewport_size(dict(width=width, height=900))
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            page.goto(page.url.split("#")[0])
+            expect(page.locator("#status")).to_have_text("42 memories")
+            page.select_option("#in-project", "home")
+            expect(page.locator("#status")).to_have_text("3 of 42 memories")
+            page.click("#capture summary")
+            look("library")
+            open_note(page, "Renew the library card")
+            look("memory")
+            page.get_by_role("button", name="Edit").click()
+            look("memory-edit")
+            page.keyboard.press("Escape")
+            for view in ("tasks", "trash"):
+                page.click(f"nav a[href='#{view}']")
+                look(view)
+            page.click("nav a[href='#library']")
+
+
+CHECKS = dict(capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
+              first_use=first_use, theme=theme, layout=layout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checks", nargs="*", metavar="check", help=", ".join(CHECKS))
+    parser.add_argument("--shots", type=Path)
+    args = parser.parse_args()
+    if unknown := set(args.checks) - set(CHECKS):
+        parser.error(f"unknown check: {', '.join(unknown)}")
+    listener, port = free_port()
+    failed = []
+    with tempfile.TemporaryDirectory() as cache, \
+            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
+            patch.object(store, "api", world.api), patch.object(brain, "model_state", lambda: world.model), \
+            patch.object(brain, "download_model", world.download), \
+            patch.object(brain, "embedding_model", StubModel):
+        import dashboard
+        server = uvicorn.Server(uvicorn.Config(dashboard.app, log_level="error"))
+        threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True).start()
+        with patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            for name in args.checks or CHECKS:
+                world.reset()
+                # Commit counts restart with each repository, so an old cache would look current.
+                Path(cache, "example__notes.json").unlink(missing_ok=True)
+                world.seed()
+                context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
+                page, problems = context.new_page(), []
+                page.set_default_timeout(8000)
+                page.on("pageerror", lambda e: problems.append(str(e)))
+                page.on("console", lambda m: problems.append(m.text) if "Security Policy" in m.text else None)
+                page.on("request", lambda r: problems.append(r.url) if f"//127.0.0.1:{port}/" not in r.url else None)
+                try:
+                    page.goto(f"http://127.0.0.1:{port}")
+                    expect(page.locator("#status")).to_have_text("42 memories")
+                    CHECKS[name](page, args.shots) if name == "layout" else CHECKS[name](page)
+                    if args.shots:
+                        page.screenshot(path=str(args.shots / f"after-{name}.png"))
+                    assert not problems, problems
+                    print("ok  ", name, flush=True)
+                except AssertionError as error:
+                    failed.append(name)
+                    print("FAIL", name, error, flush=True)
+                except Exception as error:
+                    failed.append(name)
+                    print("FAIL", name, type(error).__name__, error, flush=True)
+                context.close()
+            browser.close()
+        server.should_exit = True
+    raise SystemExit(f"{len(failed)} failed: {', '.join(failed)}" if failed else None)
+
+
+if __name__ == "__main__":
+    main()

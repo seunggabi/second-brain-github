@@ -1,0 +1,175 @@
+import contextlib
+import io
+import os
+import plistlib
+import shlex
+import subprocess
+import unittest
+from datetime import date, timedelta
+from unittest.mock import patch
+
+import brain
+import reminders
+import store
+from test_brain import RepositoryTest
+
+HOSTILE = '-x "quoted" $(id) `id` <b>&\\" & do shell script "id"'
+
+
+def day(offset):
+    return (date(2026, 6, 15) + timedelta(days=offset)).isoformat()
+
+
+class ReminderTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        # No test may show a real notification.
+        for item in (patch.object(reminders.subprocess, "run"), patch.object(reminders.sys, "platform", "darwin"),
+                     patch.object(brain, "today", return_value=day(0))):
+            mock = item.start()
+            self.addCleanup(item.stop)
+            if item.attribute == "run":
+                self.run_mock = mock
+
+    def bodies(self):
+        return [call.args[0][-2] for call in self.run_mock.call_args_list]
+
+    def state(self):
+        return store.cache_path("user/notes").with_suffix(".reminded")
+
+    def test_count_only_and_once(self):
+        for text, offset in ((HOSTILE, -1), ("today", 0), ("tomorrow", 1)):
+            brain.remember(text, when=day(offset))
+        done = brain.remember("finished", when=day(-1), task=True)["id"]
+        brain.resolve(done, "done")
+        self.assertEqual(reminders.remind(), 2)
+        self.assertEqual(reminders.remind(), 0)
+        self.assertEqual(self.bodies(), ["2 notes are due or overdue."])
+        self.assertNotIn("quoted", repr(self.run_mock.call_args) + self.state().read_text())
+
+    def test_one_date_per_run(self):
+        brain.remember("pay", when=day(0))
+        reminders.remind()
+        brain.today.side_effect = [day(0), day(1)]
+        self.assertEqual(reminders.remind(), 0)
+
+    def test_earlier_time_zone_does_not_repeat(self):
+        brain.remember("pay", when=day(0))
+        self.assertEqual(reminders.remind(), 1)
+        brain.today.return_value = day(-1)
+        self.assertEqual(reminders.remind(), 0)
+        brain.today.return_value = day(0)
+        self.assertEqual(reminders.remind(), 0)
+
+    def test_nothing_due(self):
+        brain.remember("later", when=day(3))
+        self.assertEqual(reminders.remind(), 0)
+        self.run_mock.assert_not_called()
+
+    def test_new_due_date_and_finished_snooze_remind_again(self):
+        key = brain.remember("pay", when=day(-1))["id"]
+        other = brain.remember("call", when=day(1))["id"]
+        self.assertEqual(reminders.remind(), 1)
+        brain.today.return_value = day(1)
+        self.assertEqual(reminders.remind(), 2)
+        brain.resolve(key, "snooze", day(2))
+        self.assertEqual(reminders.remind(), 0)
+        brain.today.return_value = day(2)
+        self.assertEqual(reminders.remind(), 2)
+        brain.update(other, when=day(0))
+        self.assertEqual(reminders.remind(), 2)
+        self.assertEqual(len(self.bodies()), 4)
+
+    def test_snooze_without_a_run_in_between(self):
+        key = brain.remember("pay", when=day(0))["id"]
+        reminders.remind()
+        brain.resolve(key, "snooze", day(1))
+        brain.today.return_value = day(1)
+        self.assertEqual(reminders.remind(), 1)
+
+    def test_failed_notification_is_retried(self):
+        brain.remember("pay", when=day(0))
+        self.run_mock.side_effect = subprocess.CalledProcessError(1, "osascript secret-body")
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(reminders.main(["--show-text"]), 1)
+        self.assertNotIn("secret-body", errors.getvalue())
+        self.assertFalse(self.state().exists())
+        self.assertEqual(list(self.state().parent.glob("tmp*")), [])
+        self.run_mock.side_effect = None
+        self.assertEqual(reminders.remind(), 1)
+
+    def test_text_is_passed_as_one_argument(self):
+        brain.remember(HOSTILE + "\nsecond line", when=day(0))
+        reminders.remind(show_text=True)
+        command = self.run_mock.call_args.args[0]
+        self.assertEqual(command[-3:], ["--", "1 note is due or overdue.\n" + HOSTILE[:60], "Second brain"])
+        self.assertNotIn("shell", self.run_mock.call_args.kwargs)
+        self.assertNotIn(HOSTILE[:10], " ".join(command[:-3]))
+
+    def test_other_systems(self):
+        brain.remember(HOSTILE, when=day(0))
+        with patch.object(reminders.sys, "platform", "linux"):
+            reminders.notify(HOSTILE)
+        self.assertEqual(self.run_mock.call_args.args[0][:3], ["notify-send", "--", "Second brain"])
+        self.assertIn("&lt;b&gt;&amp;", self.run_mock.call_args.args[0][3])
+        with patch.object(reminders.sys, "platform", "win32"):
+            reminders.notify(HOSTILE)
+        self.assertEqual(self.run_mock.call_args.args[0][-1], reminders.POWERSHELL)
+        self.assertEqual(self.run_mock.call_args.kwargs["env"]["REMINDER_BODY"], HOSTILE)
+
+    def test_linux_escapes_cannot_become_markup(self):
+        with patch.object(reminders.sys, "platform", "linux"):
+            reminders.notify(r"\074a href=\042x\042\076 <b>")
+        self.assertEqual(self.run_mock.call_args.args[0][3], r"\\074a href=\\042x\\042\\076 &lt;b&gt;")
+
+    def test_windows_setup_refuses_cmd_operators(self):
+        with patch.object(reminders.sys, "platform", "win32"):
+            for value in ("C:\\a&calc", "C:\\%TEMP%", "x|y"):
+                with patch.dict(os.environ, BRAIN_CACHE_DIR=value), self.assertRaisesRegex(ValueError, "safe command"):
+                    reminders.schedule()
+            with patch.object(reminders.sys, "executable", "C:\\R&D\\python.exe"), self.assertRaises(ValueError):
+                reminders.schedule()
+
+    def test_setup_explains_sign_in_without_printing_tokens(self):
+        with patch.dict(os.environ, GH_TOKEN="synthetic-value", GH_CONFIG_DIR="/cfg"):
+            os.environ.pop("BRAIN_GH_USER", None)
+            text = reminders.schedule()
+        self.assertIn("BRAIN_GH_USER", text)
+        self.assertIn("/cfg", text)
+        self.assertNotIn("synthetic-value", text)
+
+    def test_damaged_state_file_is_ignored(self):
+        brain.remember("pay", when=day(0))
+        self.state().parent.mkdir(parents=True, exist_ok=True)
+        for content in ('["x"]', '"abc"', '{"a": 1}', "[1]", "5"):
+            self.state().write_text(content)
+            self.assertEqual(reminders.remind(), 1, content)
+
+    def test_setup_refuses_line_breaks(self):
+        for system in ("darwin", "linux", "win32"):
+            with patch.object(reminders.sys, "platform", system), \
+                    patch.dict(os.environ, BRAIN_CACHE_DIR="/a\n* * * * * id"), self.assertRaises(ValueError):
+                reminders.schedule()
+
+    def test_setup_makes_the_gh_folder_absolute(self):
+        with patch.dict(os.environ, GH_CONFIG_DIR="cfg"):
+            self.assertIn(os.path.abspath("cfg"), reminders.schedule())
+
+    def test_setup_only_prints(self):
+        with patch.dict(os.environ, BRAIN_CACHE_DIR="/a b/100%"):
+            text = reminders.schedule()
+            plist = plistlib.loads(text[text.index("<?xml"):text.index("</plist>") + 8].encode())
+            self.assertEqual(plist["EnvironmentVariables"]["BRAIN_CACHE_DIR"], "/a b/100%")
+            self.assertNotIn("--show-text", plist["ProgramArguments"])
+            with patch.object(reminders.sys, "platform", "linux"):
+                line = reminders.schedule(True).splitlines()[-1]
+                self.assertIn("BRAIN_CACHE_DIR='/a b/100\\%'", line)
+                self.assertEqual(shlex.split(line)[-1], "--show-text")
+        with patch.object(reminders.sys, "platform", "win32"):
+            self.assertIn("schtasks /Create /SC HOURLY", reminders.schedule())
+        self.run_mock.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

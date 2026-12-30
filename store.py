@@ -30,6 +30,9 @@ NOTE_LIMIT = 100_000
 RETRIES = 8
 # GitHub stops requests after about 10 seconds. One commit with 3000 files did not finish.
 FILES_PER_COMMIT = 500
+# The only place that names the command. It is not an npx command because nobody owns that npm name yet.
+MIGRATE = 'uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"'
+MIGRATE_HINT = f"To convert it at once, without a preview, set BRAIN_REPO and run this in your second-brain-github folder: {MIGRATE}"
 
 
 class Conflict(RuntimeError):
@@ -249,12 +252,12 @@ def serialize(snapshot, changed):
         for row in changed.values():
             if row and (row["tags"] or row["links"] or set(row) - set(V1_FIELDS) - {
                     "revision", "tags", "status", "links", "history"} or row["status"] != "active"):
-                raise ValueError("This repository uses the original format. Run: npx second-brain-github migrate")
+                raise ValueError(f"This repository uses the original format. {MIGRATE_HINT}")
         rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in entries.values() if r]
         rows.sort(key=lambda r: r["created_at"], reverse=True)
         raw = dump(rows)
         if len(raw.encode()) > V1_LIMIT:
-            raise ValueError("Storage limit exceeded (950 KB). Run: npx second-brain-github migrate")
+            raise ValueError(f"The original format is full (950 KB). {MIGRATE_HINT}")
         return {INDEX: raw}
     files = {entry_path(key): dump(trim(row)) if row else None for key, row in changed.items()}
     if INDEX not in snapshot.files:
