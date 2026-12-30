@@ -8,6 +8,7 @@ import time
 import unicodedata
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -471,6 +472,48 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result.isError)
             self.assertIn(message, result.content[0].text)
         self.assertNotIn("hunter", str(refused))
+
+
+class ModelTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.hub = Path(folder.name)
+        brain.embedding_model.cache_clear()
+        self.addCleanup(brain.embedding_model.cache_clear)
+        for item in (patch("huggingface_hub.constants.HF_HUB_CACHE", folder.name),
+                     patch("huggingface_hub.file_download.constants.HF_HUB_CACHE", folder.name)):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def cache(self, revision, *names):
+        snapshot = self.hub / f"models--{brain.MODEL.replace('/', '--')}" / "snapshots" / revision
+        snapshot.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (snapshot / name).write_text("x")
+        return str(snapshot)
+
+    def load(self, download=None):
+        with patch("huggingface_hub.snapshot_download", return_value=download) as fetch, \
+                patch("model2vec.StaticModel.from_pretrained") as loader:
+            brain.embedding_model()
+        return fetch, loader
+
+    def test_cached_revision_loads_without_network(self):
+        folder = self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        self.assertEqual(brain.model_state(), "ready")
+        fetch, loader = self.load()
+        fetch.assert_not_called()
+        loader.assert_called_once_with(folder)
+
+    def test_other_or_partial_revision_downloads_the_pinned_one(self):
+        self.cache("0" * 40, "model.safetensors", "tokenizer.json", "config.json")
+        self.cache(brain.MODEL_REVISION, "tokenizer.json", "config.json")
+        self.assertNotEqual(brain.model_state(), "ready")
+        fetch, loader = self.load("downloaded")
+        fetch.assert_called_once_with(brain.MODEL, revision=brain.MODEL_REVISION,
+                                      allow_patterns=["*.json", "model.safetensors"])
+        loader.assert_called_once_with("downloaded")
 
 
 class RankingTest(unittest.TestCase):
