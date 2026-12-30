@@ -325,7 +325,7 @@ function explain(error) {
 }
 const sentence = error => explain(error).join(' ').trim()
 /* The change may be in GitHub although no answer says so. */
-const lost = error => ['stopped', 'github', 'unknown', 'unconfirmed'].includes(error.kind)
+const lost = error => !error.unsaved && ['stopped', 'github', 'unknown', 'unconfirmed'].includes(error.kind)
 // The text of an unconfirmed save says by itself that it may be stored.
 const failed = (prefix, error) => (error.kind === 'unconfirmed' ? '' : lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
 
@@ -380,7 +380,7 @@ function covered() {
 
 /* Undo from the revision the reader saw, so that a newer change is never reversed by accident. */
 async function undo({id, revision:expected}, pressed, revision = 0) {
-  if ($('detail').open && !settled()) return
+  if ($('detail').open && open?.note.id === id && !settled()) return
   const unchanged = $('detail').open && open?.note.id === id && watchSheet()
   say('Undoing…')
   if (pressed) pressed.disabled = true
@@ -391,7 +391,7 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
   } catch (error) {
     if (pressed) pressed.disabled = false
     // A refused undo stays refused, so show the newer version instead of offering a retry.
-    const refused = error.kind === 'invalid'
+    const refused = ['invalid', 'trashed', 'gone'].includes(error.kind)
     if ((refused || lost(error)) && unchanged && unchanged()) await view(id)
     say(failed('Not undone.', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
   }
@@ -600,10 +600,13 @@ async function view(id, from = document.activeElement) {
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
     $('detail').showModal()
   }
+  // A refresh keeps the added text, so only a replaced window stops it. Another note also must not cover new typing.
+  const here = $('sheet').firstElementChild, unchanged = watchSheet()
+  const stale = () => mine !== views || !$('detail').open || (again ? !here.isConnected : !unchanged())
   try {
     const fresh = await request('detail', {id})
     // Only the latest request may draw, and only while the dialog is open.
-    if (mine !== views || !$('detail').open) return
+    if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
     const draft = again && $('sheet').querySelector('textarea[data-draft]')?.value
@@ -613,7 +616,7 @@ async function view(id, from = document.activeElement) {
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
-    if (mine !== views || !$('detail').open) return
+    if (stale()) return
     if (again && dirty()) return say(sentence(error))
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, !['trashed', 'gone'].includes(error.kind) && button('Try again', () => view(id), 'primary'),
@@ -700,7 +703,8 @@ function editor() {
       } catch (error) {
         conflict = error.kind === 'conflict'
         const now = (conflict || lost(error)) && await current().catch(() => null)
-        if (!now || !holds(now, sent)) throw error
+        if (now && !holds(now, sent)) error.unsaved = true
+        if (!now || error.unsaved) throw error
         result = now
       }
     })
@@ -753,8 +757,11 @@ function addition(note) {
         result = await write('append', {id:note.id, text:text.value})
       } catch (error) {
         if (!lost(error)) throw error
+        // The next try looks again, in case the first one is still on its way.
         unsure = true
-        if (!(result = await landed().catch(() => false))) throw error
+        result = await landed().catch(() => null)
+        if (result === false) error.unsaved = true
+        if (!result) throw error
       }
     })
     if (!saved) return
