@@ -11,6 +11,14 @@ import brain
 import portability
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # The default message repeats the rejected value, which may be a secret that ends up in a log.
+        known = re.match(r"(argument [\w/, -]+: )?(invalid \w+ value|invalid choice|expected [\w ]+"
+                         r"|unrecognized arguments|the following arguments are required: .*)", message)
+        super().error(known[0] if known else "invalid arguments")
+
+
 def options(schema):
     """Translate one JSON schema property to argparse. Unusual types are entered as JSON."""
     schema = next((s for s in schema.get("anyOf", []) if s.get("type") != "null"), schema)
@@ -26,7 +34,7 @@ def build_parser(tools):
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--json", dest="_json", action="store_true", default=argparse.SUPPRESS,
                         help="print JSON for scripts")
-    parser = argparse.ArgumentParser(prog="cli.py", description=__doc__, parents=[shared],
+    parser = Parser(prog="cli.py", description=__doc__, parents=[shared],
                                      epilog="Pass - as a text value to read it from standard input.")
     commands = parser.add_subparsers(dest="_command", required=True, metavar="command")
 
@@ -89,6 +97,8 @@ def main(argv=None):
     try:
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
+        if arguments.get("path") == "-" and name in ("export", "import"):
+            raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
         run = {"export": portability.export_notes, "import": portability.import_notes}.get(name)
         result = run(**arguments) if run else call(name, arguments)

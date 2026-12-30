@@ -175,6 +175,55 @@ class ImportTest(PortabilityTest):
             portability.export_notes(self.file)
         self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_duplicate_original_ids_are_not_dropped(self):
+        rows = self.legacy("A", "B")
+        rows[1]["id"] = rows[0]["id"]
+        self.github.files["memories.json"] = store.dump(rows)
+        self.github.commits += 1
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            portability.export_notes(self.file)
+        self.assertFalse(self.file.exists())
+
+    def test_partly_refused_links_do_not_create_a_copy(self):
+        a, b, c = self.seed()
+        document = self.export()
+        notes = {n["id"]: n for n in document["notes"]}
+        notes[b]["text"] = notes[c]["text"] = SECRET
+        self.write(document)
+        self.use(FakeGitHub(), "target")
+        self.github.files = {store.INDEX: store.dump(dict(format=2)), store.entry_path(b): store.dump(notes[b])}
+        self.github.commits += 1
+        self.assertEqual(self.counts(self.load()), [1, 1, 0, 1])
+        self.assertEqual([e["target"] for e in store.load().entries[a]["links"]], [b])
+        self.assertEqual(self.counts(self.load()), [0, 2, 0, 1])
+
+    def test_secret_in_history_action(self):
+        key = self.seed()[0]
+        document = self.export()
+        next(n for n in document["notes"] if n["id"] == key)["history"][0]["action"] = "ghp_" + "abcd" * 9
+        self.write(document)
+        self.assertRegex(self.load(apply=False)["refused"][0]["reason"], "provider token")
+
+    def test_id_taken_between_batches(self):
+        first, last = (dict(store.new_entry(t, "p"), id=i * 32) for t, i in (("first", "1"), ("last", "2")))
+        first["links"] = [dict(target=last["id"], type="follows")]
+        store.mutate(lambda _: (None, {n["id"]: n for n in (first, last)}))
+        self.export()
+        self.use(FakeGitHub(), "target")
+        real, calls, other = store.mutate, [], dict(store.new_entry("theirs", "p"), id=last["id"])
+
+        def mutate(change, message):
+            calls.append(message)
+            if len(calls) == 2:
+                real(lambda _: (None, {other["id"]: other}))
+            return real(change, message)
+        with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate):
+            self.assertEqual(self.load()["imported"], 2)
+        found = store.load().entries
+        self.assertEqual(found[last["id"]], other)
+        self.assertEqual(found[found[first["id"]]["links"][0]["target"]]["text"], "last")
+        self.assertEqual(self.counts(self.load()), [0, 2, 0, 0])
+
     def test_too_large_notes_are_refused(self):
         brain.save_memory("ok")
         document = self.export()
@@ -346,6 +395,9 @@ class CommandLineTest(PortabilityTest):
 
     def test_errors(self):
         for arguments, code in ((["get", "missing"], 1), (["save_memory", SECRET], 1), (["save_memory", "-"], 1),
+                                (["export", "-"], 1), (["import", "-"], 1), (["save_memory", "x", SECRET], 2),
+                                (["list_recent", "--n", SECRET], 2), (["get", "x", "--json=" + SECRET], 2),
+                                ([SECRET], 2), (["set_status", "x", SECRET], 2),
                                 (["link", "-", "-"], 1), (["import", str(self.folder / "none")], 1),
                                 (["export", str(self.folder / "none" / "x")], 1), (["list_recent", "--n", "0"], 1),
                                 (["list_recent", "--n", "x"], 2), (["set_status", "x", "bad"], 2), (["nope"], 2), ([], 2)):

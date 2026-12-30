@@ -29,7 +29,10 @@ def canonical(notes):
 
 def export_notes(path, overwrite=False):
     """Write all notes with their trash state, history and links. Only the owner can read the file."""
-    notes = sorted(store.load().entries.values(), key=note_order)
+    snapshot = store.load()
+    if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
+        raise ValueError("memories.json contains duplicate IDs. Fix them before exporting.")
+    notes = sorted(snapshot.entries.values(), key=note_order)
     document = dict(format=KIND, version=VERSION, count=len(notes),
                     sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
     path = Path(path)
@@ -164,6 +167,7 @@ def refusal(note):
             or len(store.dump(note).encode()) > store.NOTE_LIMIT * 5):
         return "too large"
     texts = {text for state in states(note) for text in store.written_text(state, {})}
+    texts.update(h["action"] for h in note["history"])
     kinds = sorted({kind for text in texts for kind in guard.find(text)})
     return f"looks like it contains a {', '.join(kinds)}" if kinds else None
 
@@ -176,6 +180,13 @@ def relink(note, targets):
     return dict(fix(note), history=[dict(h, before=fix(h["before"])) for h in note["history"]])
 
 
+def matches(row, note, originals, refusals):
+    """Compare a stored note with the file, allowing for the link changes an import makes."""
+    row = relink(row, originals)
+    kept = {e["target"] for state in states(row) for e in state["links"]}
+    return row == relink(note, {key: None for key in refusals if key not in kept})
+
+
 def import_notes(path, apply=False):
     """Compare an export with the repository. Write the missing notes only when apply is set."""
     notes, refusals = read(path)
@@ -184,7 +195,6 @@ def import_notes(path, apply=False):
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
     originals = {copy: key for key, copy in copies.items()}
-    without_refused = dict.fromkeys(refusals)
     written = {}
 
     def plan(snapshot):
@@ -192,13 +202,13 @@ def import_notes(path, apply=False):
             raise ValueError("This repository uses the original format. Run: npx second-brain-github migrate")
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
-        targets, pending = {**without_refused, **written}, []
+        targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
         for key, note in notes.items():
             if key in written:
                 continue
             row, item = snapshot.entries.get(key), dict(
                 id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
-            if row and relink(row, originals) in (note, relink(note, without_refused)):
+            if row and matches(row, note, originals, refusals):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:
@@ -213,6 +223,11 @@ def import_notes(path, apply=False):
                 pending.append(key)
         rows = {key: dict(relink(notes[key], targets), id=targets[key]) for key in pending}
         found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
+        for key, row in written.items():
+            # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
+            fixed = dict(relink(notes[key], targets), id=row["id"])
+            if fixed != row and snapshot.entries.get(row["id"]) == row:
+                rows[key] = fixed
         return found, rows
 
     def write(snapshot):
@@ -223,7 +238,7 @@ def import_notes(path, apply=False):
             if batch and (size > BATCH_BYTES or len(batch) == BATCH_NOTES):
                 break
             batch[key] = row
-        return (found, {k: r["id"] for k, r in batch.items()}), {r["id"]: r for r in batch.values()}
+        return (found, batch), {r["id"]: r for r in batch.values()}
 
     if not apply:
         found = plan(store.load())[0]
