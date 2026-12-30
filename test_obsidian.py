@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 import brain
 import cli
 import obsidian
+import portability
 import store
 from test_brain import RepositoryTest
 from test_cli import Terminal
@@ -127,11 +129,72 @@ class ObsidianTest(RepositoryTest):
                 self.assertEqual(self.run_import(apply=False, exclude=[pattern])["new"], everything)
         report = self.run_import(apply=False, exclude=["[Secret Folder]"])
         self.assertNotIn("[Secret Folder]/x.md", report["new"])
-        for pattern in ("Privat", "[Private]", "", "/elsewhere/Private"):
+        self.put(".trash/Private-old.md", "gone")
+        self.put("media/cat.png", "png")
+        for pattern in ("Privat", "[Private]", "", "/elsewhere/Private", "*Private-*", "media"):
             with self.subTest(pattern), patch.object(obsidian, "build", side_effect=AssertionError), \
                     self.assertRaisesRegex(ValueError, "matches nothing"):
                 self.run_import(exclude=["Private", pattern])
         self.assertEqual(self.github.commits, 0)
+
+    def test_exclude_at_any_depth(self):
+        for name in ("Work/Private/a.md", "Private/b.md", "diary.md", "Work/diary.md"):
+            self.put(name, name)
+        kept = lambda pattern: set(self.run_import(apply=False, exclude=[pattern])["new"]) - {"Note.md", "Sub/Deep.md"}
+        self.assertEqual(kept("Private"), {"diary.md", "Work/diary.md"})
+        self.assertEqual(kept("diary.md"), {"Work/Private/a.md", "Private/b.md"})
+        self.assertEqual(kept("**/diary.md"), {"Work/Private/a.md", "Private/b.md"})
+        self.assertEqual(kept("Work/Private"), {"Private/b.md", "diary.md", "Work/diary.md"})
+        self.assertEqual(kept("Work/**/a.md"), {"Private/b.md", "diary.md", "Work/diary.md"})
+
+    def test_rollback(self):
+        brain.save_memory("mine")
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            self.assertNotIn("rollback", self.run_import(apply=False))
+            self.assertFalse((self.root / "cache" / "obsidian").exists())
+            report = self.run_import()
+            export = Path(shlex.split(report["rollback"])[-1])
+            self.assertEqual(export.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("rollback", self.run_import())
+            self.assertEqual(portability.rollback_import(export, apply=True)["removed"], 2)
+        self.assertEqual([r["text"] for r in brain.list_recent()], ["mine"])
+
+    def test_stopped_import_names_the_rollback(self):
+        real = self.github.api
+        calls = []
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                calls.append(path)
+                if len(calls) == 2:
+                    raise RuntimeError("Connection lost.")
+            return real(path, payload)
+        with patch.object(store, "api", api), patch.object(portability, "BATCH_NOTES", 1), \
+                patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(RuntimeError, "cli.py rollback ") as caught:
+                self.run_import()
+            export = shlex.split(str(caught.exception))[-1]
+            self.assertEqual(portability.rollback_import(export, apply=True)["removed"], 1)
+
+    def test_vault_swapped_for_a_link(self):
+        outside = self.root / "outside"
+        self.put("Note.md", "outside text", outside)
+        real = obsidian.find_files
+
+        def swapped(*arguments):
+            found = real(*arguments)
+            self.vault.rename(self.root / "old")
+            self.vault.symlink_to(outside)
+            return found
+        with patch.object(obsidian, "find_files", swapped):
+            self.assertEqual(self.run_import()["imported"], 0)
+        self.assertNotIn("outside text", json.dumps(self.github.files))
+
+    def test_descriptor_is_closed_when_it_is_not_a_file(self):
+        before = len(os.listdir("/dev/fd"))
+        with self.assertRaises(OSError):
+            obsidian.build(self.vault, self.vault / "Sub", "0" * 32, "obsidian/Sub", "p")
+        self.assertEqual(len(os.listdir("/dev/fd")), before)
 
     def test_swapped_after_the_scan(self):
         outside = self.root / "outside"
@@ -232,7 +295,7 @@ class ObsidianTest(RepositoryTest):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(cli.main(["obsidian", str(self.vault), "--apply", "--json"]), 0)
         self.assertEqual(json.loads(out.getvalue())["imported"], 2)
-        self.assertEqual(err.getvalue(), "Reading your notes from GitHub...\nSaved batch 1.\n")
+        self.assertEqual(err.getvalue(), "Reading your notes from GitHub...\nSaved 2 of 2 notes.\n")
 
 
 if __name__ == "__main__":

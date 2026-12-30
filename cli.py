@@ -1,4 +1,4 @@
-"""Command line access to every memory tool, plus export, import and Obsidian import."""
+"""Command line access to every memory tool, plus export, import, rollback and Obsidian import."""
 import argparse
 import asyncio
 import base64
@@ -86,11 +86,14 @@ def build_parser(tools):
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
+    sub.add_argument("path", help="the imported file")
+    sub.add_argument("--apply", action="store_true", help="move the listed notes")
     sub = command("obsidian", "Import Markdown files from an Obsidian vault. Writes only with --apply.")
     sub.add_argument("vault")
     sub.add_argument("paths", nargs="*", help="files or folders inside the vault, all of it by default")
     sub.add_argument("--project", default="default")
-    sub.add_argument("--exclude", action="append", help="skip matching vault paths, for example 'Private*'")
+    sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     return parser
 
@@ -120,17 +123,8 @@ def list_page(limit, cursor, project, tag, in_trash):
     return dict(results=[brain.view(r) for r in rows[:limit]], next_cursor=following)
 
 
-def report_batches():
-    """Print a line after each commit of an import."""
-    commit, done = store.commit, []
-
-    def counted(*arguments):
-        result = commit(*arguments)
-        done.append(1)
-        print(f"Saved batch {len(done)}.", file=sys.stderr, flush=True)
-        return result
-    store.commit = counted
-    return lambda: setattr(store, "commit", commit)
+def report_progress(done, total):
+    print(f"Saved {done} of {total} notes.", file=sys.stderr, flush=True)
 
 
 def call(name, arguments):
@@ -171,19 +165,25 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "import", "obsidian"):
+    if name not in ("export", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
     if name == "export":
         return portability.export_notes(**arguments)
-    restore = report_batches() if watching else None
-    try:
-        return (obsidian.import_vault if name == "obsidian" else portability.import_notes)(**arguments)
-    finally:
-        if restore:
-            restore()
+    if name == "rollback":
+        return portability.rollback_import(**arguments)
+    run_import = obsidian.import_vault if name == "obsidian" else portability.import_notes
+    return run_import(**arguments, progress=report_progress if watching else None)
+
+
+def wait_for_download():
+    download = brain._download["thread"]
+    if download and download.is_alive():
+        # The download thread ends with this process, so leaving now would restart it on every search.
+        print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
+        download.join()
 
 
 def main(argv=None):
@@ -196,16 +196,12 @@ def main(argv=None):
     try:
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
-        if arguments.get("path") == "-" and name in ("export", "import"):
+        if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
         result = run(name, arguments, confirmed)
         print(json.dumps(result, ensure_ascii=False, indent=2) if as_json else render(result))
-        download = brain._download["thread"]
-        if download and download.is_alive():
-            # The download thread ends with this process, so leaving now would restart it on every search.
-            print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
-            download.join()
+        wait_for_download()
     except ConfirmationRequired as error:
         print_error("confirmation_required", str(error), as_json)
         return 2
@@ -215,6 +211,11 @@ def main(argv=None):
             print_error("conflict", str(error), as_json)
             return 4
         print_error("failed", str(error), as_json)
+        # A search that found nothing without the model still has its download running.
+        try:
+            wait_for_download()
+        except KeyboardInterrupt:
+            return 130
         return 1
     except KeyboardInterrupt:
         return 130

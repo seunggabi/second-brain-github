@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import brain
 import store
@@ -29,6 +29,18 @@ class CliTest(RepositoryTest):
         self.assertEqual(out, "")
         self.assertNotIn("hunter", err)
         return code, json.loads(err)["error"]["code"]
+
+    def test_download_is_joined_when_search_finds_nothing_without_the_model(self):
+        brain.save_memory("car")
+        with patch.dict(brain._download) as download:
+            download["thread"] = thread = Mock()
+            thread.is_alive.return_value = True
+            code, out, err = self.run_cli("search_memories", "--query", "automobile", "--mode", "semantic")
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("The search model is not ready", err)
+            thread.join.assert_called_once_with()
+            thread.join.side_effect = KeyboardInterrupt
+            self.assertEqual(self.run_cli("search_memories", "--query", "x", "--mode", "hybrid")[0], 130)
 
     def test_pages_stay_stable_while_notes_change(self):
         with patch.object(store, "now", return_value="2026-01-01T00:00:00+00:00"):
@@ -75,13 +87,14 @@ class CliTest(RepositoryTest):
             brain.forget(brain.list_recent()[0]["id"])
             self.github.files = {"README.md": "x"}
             self.github.commits += 1
-            commit = store.commit
             with patch.object(io, "StringIO", Terminal):
                 code, out, err = self.run_cli("import", path, "--apply", "--json")
             self.assertEqual((code, json.loads(out)["imported"]), (0, 1))
-            self.assertIn("Saved batch 1.", err)
-            self.assertNotIn("Saved batch 2.", err)
-            self.assertIs(store.commit, commit)
+            self.assertIn("Saved 1 of 1 notes.", err)
+            code, out, err = self.run_cli("rollback", path, "--json")
+            self.assertEqual((code, len(json.loads(out)["remove"]), err), (0, 1, ""))
+            self.assertEqual(self.ok("rollback", path, "--apply")["removed"], 1)
+            self.assertEqual(self.ok("list_recent"), [])
 
     def test_reads_match_the_mcp_tools(self):
         a, b = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two"))

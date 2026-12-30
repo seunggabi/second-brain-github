@@ -37,7 +37,7 @@ The first `recall` waits for the search model to download after it prints keywor
 .venv/bin/python cli.py list_page --limit 50 --cursor NEXT_CURSOR --json
 ```
 
-The result has `results` and `next_cursor`. Pass `next_cursor` to `--cursor` with the same filters (`--project`, `--tag`, `--in_trash`) until it is `null`. Notes added, edited or deleted between pages do not make other notes repeat or disappear. Notes added after the first page are not included.
+The result has `results` and `next_cursor`. Pass `next_cursor` to `--cursor` with the same filters (`--project`, `--tag`, `--in_trash`) until it is `null`. Notes added, edited or deleted between pages do not make other notes repeat or disappear. Notes with a newer date than the last note shown are not included.
 
 ## Confirm a permanent delete
 
@@ -57,7 +57,7 @@ Add `--json` to print JSON. Only the result goes to standard output. With `--jso
 | `usage`, `confirmation_required` | 2 |
 | `conflict` | 4 |
 
-Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import` and `obsidian` report progress only when standard error is a terminal.
+Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import`, `rollback` and `obsidian` report progress only when standard error is a terminal.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -73,6 +73,8 @@ Standard error can also hold progress and model download messages, even when the
 ```sh
 .venv/bin/python cli.py export notes.json
 ```
+
+A path ending in `.jsonl` gets a header line and then one note per line. `import` reads both layouts.
 
 The file holds every note with its trash state, history and links. It also holds a count and a SHA-256 checksum. An existing file is kept unless you pass `--overwrite`.
 
@@ -100,9 +102,28 @@ The first command only shows what would happen. The second one writes.
 
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
+- There is no size limit. The whole file is read into memory.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
-- To import into a repository in the original format, run `npx second-brain-github migrate` first.
+- To import into a repository in the original format, convert it first. Run this from the project directory with `BRAIN_REPO` set. It converts at once, without a preview.
+
+  ```sh
+  uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"
+  ```
+
+## Roll back an import
+
+```sh
+.venv/bin/python cli.py rollback notes.json
+.venv/bin/python cli.py rollback notes.json --apply
+```
+
+The first command lists the notes that importing this file added. The second one moves them to the trash.
+
+- Each import records what it added in `imports/` in your repository. Without a record, nothing is touched. The record holds IDs and checksums, no note text.
+- A note is kept if it changed since the import, or if another note links to it. `kept` lists these.
+- If a rollback stops halfway, run it again.
+- To get a note back, run `undo` with its ID. Importing the same file again adds copies of the rolled back notes instead.
 
 ## Obsidian
 
@@ -113,9 +134,10 @@ The first command only shows what would happen. The second one writes.
 
 The first command only shows what would happen. Name files or folders inside the vault to limit the import. Each new Markdown file becomes a note in `--project` (`default` if not given). The note keeps the whole file, tags come from the front matter, and the source is `obsidian/` followed by the path in the vault. Attachments are not copied. macOS and Linux only.
 
-- `--exclude` takes a path in the vault or a pattern such as `'Private*'`, ignoring case. It can be repeated. A value that matches nothing stops the command before anything is read.
+- `--exclude` ignores case and can be repeated: without a slash (`Private`, `'Private*'`) it matches a file or folder of that name at any depth, with a slash it matches the path from the top of the vault, where `**/` also matches no folder. A value that matches no Markdown file or its folder stops the command before anything is read.
 - Hidden files and folders and symbolic links are never read. Hard links are read like any file, even if the same file also exists outside the vault.
 - A file is refused if it looks like it contains a secret, if a part of its path does, or if it cannot be read. A long file name with mixed case and digits can look like a token.
 - Importing again only adds new files. A changed file is listed under `changed` and its note is not touched. A file that was both renamed and edited becomes a new note.
 - Notes whose file is no longer in the vault are listed under `missing`. Nothing is removed.
+- `--apply` saves the added notes to a file next to the local cache (`~/.cache/second-brain-github/obsidian/`) and reports the `rollback` command for it. The file holds note text and only your user account can read it. An import that stopped and was run again has one file per run. The rolled back notes are in the trash and stay in Git history; importing the vault again does not add them.
 - Vaults are told apart by their folder name. Two vaults with the same name share the notes for equal paths: give each its own `--project`.

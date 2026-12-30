@@ -4,6 +4,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import stat
 import tempfile
 import unicodedata
@@ -86,30 +87,49 @@ def front_tags(text):
 
 
 def scan(vault):
-    """List every name in the vault without opening a file, and the folders that cannot be listed."""
-    names, hidden = set(), []
-    for root, folders, files in os.walk(vault, onerror=lambda e: hidden.append(relative(vault, e.filename))):
+    """List every name in the vault without opening a file, and the folders that cannot be listed.
+
+    importable holds only the Markdown files an import could read, and their folders.
+    """
+    names, importable, unreadable = set(), set(), []
+
+    def fail(error):
+        unreadable.append(relative(vault, error.filename))
+
+    for root, folders, files in os.walk(vault, onerror=fail):
         names.update(relative(vault, Path(root, n)) for n in folders + files)
-    return names, hidden
+        for path in (Path(root, n) for n in files):
+            parts = path.relative_to(vault).parts
+            if (path.suffix.lower() == ".md" and not any(p.startswith(".") for p in parts)
+                    and not os.path.islink(path)):
+                importable.update(nfc("/".join(parts[:i])) for i in range(1, len(parts) + 1))
+    # What an unreadable folder holds is unknown, so excluding it is not a mistake.
+    importable.update(f for f in unreadable if f != ".")
+    return names, importable, unreadable
 
 
 def exclude_patterns(vault, exclude, names):
     """A pattern that matches nothing is most likely a typo that would import what it should keep out."""
-    folded, patterns = [n.casefold() for n in names], []
+    patterns = []
     for given in exclude or []:
         pattern = nfc(given).strip().replace("\\", "/")
         if os.path.isabs(pattern) and Path(pattern).is_relative_to(vault):
             pattern = relative(vault, pattern)
         pattern = posixpath.normpath(pattern).strip("/").casefold()
-        if not any(matches(name, [pattern]) for name in folded):
-            raise ValueError(f"--exclude {shown(given)} matches nothing in the vault. Nothing was imported.")
+        if not any(matches(name.casefold(), [pattern]) for name in names):
+            raise ValueError(f"--exclude {shown(given)} matches nothing that could be imported. Nothing was imported.")
         patterns.append(pattern)
     return patterns
 
 
 def matches(name, patterns):
-    # Literally too, because a folder may be called [Private].
-    return any(name == pattern or fnmatchcase(name, pattern) for pattern in patterns)
+    """A pattern without a slash names a file or folder at any depth. Callers pass every parent folder too."""
+    for pattern in patterns:
+        tried = name if "/" in pattern else name.rsplit("/", 1)[-1]
+        # Literally too, because a folder may be called [Private].
+        if any(tried == p or fnmatchcase(tried, p) for p in (pattern, re.sub(r"(^|/)\*\*/", r"\1", pattern))):
+            return True
+    return False
 
 
 def find_files(vault, paths, patterns):
@@ -161,7 +181,7 @@ def find_files(vault, paths, patterns):
 
 def open_inside(vault, parts):
     """Open one part at a time without following links, so nothing swapped in after the scan is read."""
-    folder = os.open(vault, os.O_RDONLY | os.O_DIRECTORY)
+    folder = os.open(vault, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for part in parts[:-1]:
             inner = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
@@ -174,7 +194,13 @@ def open_inside(vault, parts):
 
 
 def build(vault, path, key, source, project):
-    with os.fdopen(open_inside(vault, path.relative_to(vault).parts), encoding="utf-8-sig") as file:
+    descriptor = open_inside(vault, path.relative_to(vault).parts)
+    try:
+        file = os.fdopen(descriptor, encoding="utf-8-sig")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    with file:
         found = os.fstat(file.fileno())
         if not stat.S_ISREG(found.st_mode):
             raise ValueError("not a regular file")
@@ -187,7 +213,7 @@ def build(vault, path, key, source, project):
     return dict(store.new_entry(text, project), id=key, created_at=changed, tags=front_tags(text), source=source)
 
 
-def import_vault(vault, paths=None, project="default", exclude=None, apply=False):
+def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None):
     """Preview the notes a vault would add. Write them only when apply is set.
 
     Files that already have a note are never rewritten, so an import cannot undo edits.
@@ -200,8 +226,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         raise ValueError("The vault folder was not found.")
     if not project:
         raise ValueError("Enter a project.")
-    present, hidden = scan(vault)
-    files, skipped, refused = find_files(vault, paths, exclude_patterns(vault, exclude, present))
+    present, importable, unreadable = scan(vault)
+    files, skipped, refused = find_files(vault, paths, exclude_patterns(vault, exclude, importable))
     entries = store.load().entries
 
     def note_id(name):
@@ -243,14 +269,25 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         shown(name) for key, row in entries.items()
         if not row.get("deleted_at") and row.get("source", "").startswith(PREFIX)
         and (name := row["source"].removeprefix(PREFIX)) not in present and note_id(name) == key
-        and not any(folder == "." or name.startswith(folder + "/") for folder in hidden))
+        and not any(folder == "." or name.startswith(folder + "/") for folder in unreadable))
     # Refused notes never reach the disk. The rest go through the same checks and batches as any import.
     with tempfile.TemporaryDirectory() as folder:
-        export = Path(folder, "vault.json")
-        export.write_text(json.dumps(dict(
-            format=portability.KIND, version=portability.VERSION, count=len(notes),
-            sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes)), "utf-8")
-        result = portability.import_notes(export, apply)
+        export, undo = Path(folder, "vault.json"), None
+        if apply and notes:
+            # rollback finds its record by the imported file, so that file has to stay.
+            record = portability.receipt_path({note["id"]: note for note in notes})
+            export = store.cache_path(store.repository()).parent / "obsidian" / Path(record).name
+            export.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            undo = f"cli.py rollback {shlex.quote(str(export))}"
+        with os.fdopen(os.open(export, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            json.dump(dict(format=portability.KIND, version=portability.VERSION, count=len(notes),
+                           sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes), file)
+        try:
+            result = portability.import_notes(export, apply, progress)
+        except RuntimeError as error:
+            if undo:
+                error.args = (f"{error} To undo what was added: {undo}",)
+            raise
     refused += [dict(path=names[r["id"]], reason=r["reason"]) for r in result["refused"]]
     new = [names[r["id"]] for r in result["new"]]
     unchanged += [names[r["id"]] for r in result["identical"]]
@@ -259,4 +296,6 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                f"{len(missing)} no longer in the vault, {len(refused)} refused, {len(skipped)} skipped")
     report = dict(new=new, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
+    if undo and result["imported"]:
+        report["rollback"] = undo
     return dict(report, changed_reason=CHANGED) if changed else report
