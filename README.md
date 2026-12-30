@@ -1,87 +1,129 @@
 # Second Brain GitHub
 
-Share memories across MCP clients using a private GitHub repository. Search and edit the same notes from a local web dashboard. Embeddings run on your computer. No Cloudflare deployment or hosted model API is required.
+One shared memory for Claude Code, Codex and Cursor. Your notes live in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
 
-## Quick start
+## Install
 
-Install Git, [GitHub CLI](https://cli.github.com/) and [uv](https://docs.astral.sh/uv/). Authenticate with `gh auth login` if needed.
+```sh
+npx second-brain-github
+```
+
+**The package is not on npm yet, so that command does not work today.** Until it is published, run the same setup from a copy of this repository.
 
 ```sh
 git clone https://github.com/seunggabi/second-brain-github.git
 cd second-brain-github
-uv sync --locked --no-dev
-gh api user --jq .login
-gh repo create second-brain-data --private --add-readme
-export BRAIN_REPO="$(gh api user --jq .login)/second-brain-data"
-uv run --locked --no-dev python dashboard.py
+node bin/second-brain-github.js
 ```
 
-Open [the library](http://127.0.0.1:8765). Save a memory, choose a project and search. Press Ctrl+C to stop the dashboard. MCP runs independently.
+In the examples below, replace `npx second-brain-github` with `node bin/second-brain-github.js` for now.
 
-If the data repository already exists, skip its creation. Use an initialized private repository with Contents read/write permission on the default branch. Set `BRAIN_REPO` in each shell. With multiple accounts, run `export GH_TOKEN="$(gh auth token --user YOUR_LOGIN)"` in a dedicated shell before starting the dashboard.
+You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.github.com/) 2.40 or later and [uv](https://docs.astral.sh/uv/). Setup tells you how to install what is missing. uv downloads the right Python for you.
 
-## Connect an MCP client
+Setup asks before each step:
 
-From the project directory with `BRAIN_REPO` set, register the server with Codex.
+1. **Account.** If GitHub CLI knows several accounts, you choose one. Setup never picks for you and never switches your active account.
+2. **Data repository.** It uses `YOUR_LOGIN/second-brain-data`, or creates it as a private repository. It stops if the repository is public.
+3. **Clients.** It finds Claude Code, Codex and Cursor, shows the settings it will add and connects the ones you accept.
+4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes.
 
-```sh
-codex mcp add second-brain --env "BRAIN_REPO=$BRAIN_REPO" -- "$PWD/.venv/bin/python" "$PWD/brain.py"
-```
+Restart your AI client, then try: "Remember that I prefer short answers." Keyword search works at once. Search by meaning starts after a model of about 1 GB downloads on first use.
 
-For other stdio clients, replace the absolute paths and login below. The client needs access to `gh` on its PATH and credentials for the data repository. Avoid saving tokens in client configuration.
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npx second-brain-github` | Install, update or change your choices. Safe to run again. |
+| `npx second-brain-github doctor` | Check the tools, the repository and each client. |
+| `npx second-brain-github dashboard` | Open your memories at [127.0.0.1:8765](http://127.0.0.1:8765). |
+| `npx second-brain-github migrate` | Preview the move from the original storage format. `--apply` does it, `--rollback` returns. |
+| `npx second-brain-github uninstall` | Remove the server and its client settings. Your data repository stays. |
+
+| Option | Meaning |
+| --- | --- |
+| `--yes` | Accept the suggested answers. With several accounts you must also pass `--account`. |
+| `--dry-run` | Show what would change. |
+| `--account LOGIN` | GitHub account to use. |
+| `--repo OWNER/NAME` | Data repository. |
+| `--clients claude,codex,cursor` | Connect only these clients. |
+| `--recall`, `--capture` | Turn on automatic recall or capture. |
+
+## What setup changes
+
+- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
+- Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
+- Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
+- After each change, setup starts the server and reads your project list. If that fails, it restores the settings.
+- A file with invalid JSON or TOML is never changed.
+
+| Client | Server settings | Hooks, only if you turn them on |
+| --- | --- | --- |
+| Claude Code | `~/.claude.json` | `~/.claude/settings.json` |
+| Codex | `~/.codex/config.toml` | `~/.codex/hooks.json` |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/hooks.json` |
+
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected.
+
+**Codex does not run new hooks until you trust them.** Open Codex, run `/hooks` and approve them. Do this again after an update.
+
+## Tools for your AI client
+
+| Tools | Use |
+| --- | --- |
+| `remember`, `append`, `update`, `set_status` | Save and maintain memories. |
+| `recall`, `get`, `list_recent`, `list_projects`, `history` | Find and read them. |
+| `forget`, `undo` | Move a memory to the trash, or restore it. |
+| `link`, `unlink`, `connections` | Connect related memories. |
+| `brief`, `resolve`, `move_task` | Follow due dates and tasks. |
+| `get_prompt_capsule` | Get stable context from confirmed memories. |
+| `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. |
+
+Search has three modes. **Keyword** finds notes that contain every word. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first. Semantic results are the nearest notes, even when the match is weak.
+
+A repository in the original format accepts plain notes only. Run `migrate --apply` to use tags, links and tasks. Clients with an older version of this server cannot write after that.
+
+## Privacy and limits
+
+- Your data repository must be private. The server checks this on every read.
+- **A deleted note stays in Git history.** Anyone who can read the repository can read that history. The server rejects text that looks like a secret, but do not rely on it.
+- Your AI client sees the memories it reads.
+- A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
+- The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
+
+## Connect another MCP client
+
+Run setup first. Then use these values in any client that starts local MCP servers. Replace the paths, version and login.
 
 ```json
 {
   "mcpServers": {
     "second-brain": {
-      "command": "/absolute/path/second-brain-github/.venv/bin/python",
-      "args": ["/absolute/path/second-brain-github/brain.py"],
-      "env": {"BRAIN_REPO": "YOUR_LOGIN/second-brain-data"}
+      "command": "/Users/YOU/.second-brain-github/versions/0.1.0/.venv/bin/python",
+      "args": ["/Users/YOU/.second-brain-github/versions/0.1.0/brain.py"],
+      "env": {
+        "BRAIN_REPO": "YOUR_LOGIN/second-brain-data",
+        "BRAIN_GH_USER": "YOUR_LOGIN"
+      }
     }
   }
 }
 ```
-
-| Tool | Behavior |
-| --- | --- |
-| `save_memory(text, project)` | Returns the existing ID for identical text in the same project. |
-| `search_memories(query, project, limit, mode)` | Defaults to the latest 10 results, up to 100. An empty query lists recent notes. |
-| `update_memory(memory_id, text, project, expected_text, expected_project)` | Requires the original text and project to prevent stale edits. |
-| `delete_memory(memory_id)` | Removes the note from the current file. |
-
-## Search modes
-
-- **Keyword** (MCP default) matches every whitespace-separated term as a case-insensitive substring.
-- **Semantic** ranks notes by cosine similarity. Try saving “A car with four wheels” and searching for “automobile”.
-- **Hybrid** (dashboard default) puts keyword matches first, then ranks by similarity within each group.
-
-Use lowercase mode names in MCP calls. Semantic and hybrid search return nearest neighbors even for weak matches. Scores are similarities, not probabilities.
-
-The first vector search downloads [multilingual Model2Vec weights](https://huggingface.co/minishlab/potion-multilingual-128M) from Hugging Face. To preload them, run `uv run --no-dev python -c "from brain import embedding_model; embedding_model()"`. The model stays in memory for the process lifetime. Each search embeds the current project locally. Only the notes are committed.
-
-## Privacy and limits
-
-- The source repository is public. Store your data in a separate private repository. The server checks visibility on each load.
-- **Deleting a note leaves previous versions in Git history.** Anyone with repository access can read that history. Keep secrets out of notes. MCP results are visible to your AI client.
-- The dashboard listens on loopback. Keep it on a trusted machine. Local processes can access it. Do not expose it through a tunnel or public proxy.
-- The server reads the entire `memories.json` file. Writes are capped at 950 KB. Concurrent writes use GitHub file SHA checks. Refresh and retry after a conflict.
 
 ## Development
 
 ```sh
 uv sync --locked
 uv run --locked python -m unittest -v
+npm test
 ```
 
-The automated suite uses mocked GitHub and model responses plus a real MCP stdio handshake.
+The tests use temporary home directories and a fake GitHub CLI. Tests that need Claude Code or Codex are skipped when those are not installed.
 
-Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).
-
-### Live browser test
-
-Start the dashboard against an empty disposable private repository. In another shell, run the following commands with the same repository name. This writes synthetic notes, edits one and deletes them. Their commits remain in Git history.
+The browser test writes to a real repository. Start the dashboard with an empty, disposable private repository, then run this in another shell.
 
 ```sh
 uv run playwright install chromium
 BRAIN_TEST_REPO=YOUR_LOGIN/disposable-repo uv run python check_browser.py
 ```
+
+Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).

@@ -21,6 +21,8 @@ V1_FIELDS = ("id", "project", "text", "created_at", "updated_at")
 V1_LIMIT = 950_000
 NOTE_LIMIT = 100_000
 RETRIES = 4
+# Desktop apps start servers with a short PATH, so setup links the gh it found into tools/.
+os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH") or os.defpath, str(Path(__file__).parent / "tools")])
 
 
 class Conflict(RuntimeError):

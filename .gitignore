@@ -2,3 +2,5 @@
 __pycache__/
 memories.json
 .env*
+node_modules/
+*.tgz

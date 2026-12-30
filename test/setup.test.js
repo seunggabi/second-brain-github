@@ -1,0 +1,325 @@
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const REPO = path.join(__dirname, "..");
+const VENV = path.join(REPO, ".venv");
+const REAL = Object.fromEntries(["claude", "codex", "git"].map((name) => [name, find(name)]));
+const LOGIN = "octo", DATA = "octo/second-brain-data";
+const HOOK_STUB = "import json, os, sys\nopen(os.environ['HOOK_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n";
+const TOML = `# my settings
+model = "example" # keep me
+
+[mcp_servers.other]
+command = "other" # and me
+
+[projects."/tmp/a b"]
+trust_level = "trusted"
+`;
+
+assert(fs.existsSync(VENV), "Run this first: uv sync --locked");
+
+function find(name) {
+  const dir = process.env.PATH.split(path.delimiter).find((d) => fs.existsSync(path.join(d, name)));
+  return dir && fs.realpathSync(path.join(dir, name));
+}
+
+const read = (file) => fs.readFileSync(file, "utf8");
+const json = (file) => JSON.parse(read(file));
+
+function sandbox(t, { accounts = [LOGIN], repos = {}, clients = ["claude", "codex", "cursor"], hook = false } = {}) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "second brain ")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const home = path.join(base, "my home"), bin = path.join(base, "bin"), app = path.join(base, "app");
+  for (const dir of [home, bin, app, path.join(home, ".codex")]) fs.mkdirSync(dir);
+  if (clients.includes("cursor")) fs.mkdirSync(path.join(home, ".cursor"));
+
+  for (const name of fs.readdirSync(REPO).filter((n) => /\.(py|html|toml|lock|json)$/.test(n)).concat("bin", "lib")) {
+    fs.cpSync(path.join(REPO, name), path.join(app, name), { recursive: true });
+  }
+  fs.rmSync(path.join(app, "hook.py"), { force: true });
+  if (hook) fs.writeFileSync(path.join(app, "hook.py"), HOOK_STUB);
+
+  const script = (name, text) => fs.writeFileSync(path.join(bin, name), text, { mode: 0o755 });
+  script("gh", `#!/bin/sh\nFAKE_GH_DIR='${bin}' exec '${process.execPath}' '${path.join(__dirname, "fake-gh.js")}' "$@"\n`);
+  script("uv", `#!/bin/sh\n[ -e .venv ] || ln -s '${VENV}' .venv\n`);
+  fs.writeFileSync(path.join(bin, "gh.json"), JSON.stringify({ accounts, repos }));
+  fs.symlinkSync(process.execPath, path.join(bin, "node"));
+  for (const name of ["git", ...clients]) if (REAL[name]) fs.symlinkSync(REAL[name], path.join(bin, name));
+
+  const env = { HOME: home, CODEX_HOME: path.join(home, ".codex"), PATH: `${bin}:/usr/bin:/bin`, TERM: "dumb",
+    HOOK_LOG: path.join(base, "hook.log"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+  const output = [];
+  const run = (args, input = "") => {
+    assert(env.HOME.startsWith(base));
+    const result = spawnSync(process.execPath, [path.join(app, "bin", "second-brain-github.js"), ...args],
+      { env, input, encoding: "utf8", timeout: 120_000 });
+    output.push(result.stdout, result.stderr);
+    return { code: result.status, text: result.stdout + result.stderr };
+  };
+  const ok = (args, input) => {
+    const result = run(args, input);
+    assert.equal(result.code, 0, result.text);
+    return result.text;
+  };
+  const file = (...parts) => path.join(home, ...parts);
+  return { base, home, bin, app, env, output, run, ok, file, github: () => json(path.join(bin, "gh.json")) };
+}
+
+function snapshot(dir, skip = /\.venv|__pycache__|[/\\]\.cache|\.claude[/\\]backups/) {
+  const found = {};
+  for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, item.name);
+    if (skip.test(full)) continue;
+    if (item.isDirectory()) Object.assign(found, snapshot(full, skip));
+    else if (item.isFile()) found[full] = read(full);
+  }
+  return found;
+}
+
+const servers = (box) => json(box.file(".cursor", "mcp.json")).mcpServers;
+const runtime = (box) => box.file(".second-brain-github", "versions", json(path.join(REPO, "package.json")).version);
+
+test("package and Python versions match", () => {
+  assert.match(read(path.join(REPO, "pyproject.toml")), new RegExp(`^version = "${json(path.join(REPO, "package.json")).version}"$`, "m"));
+});
+
+test("fresh install, repeated install, settings and uninstall", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+  const box = sandbox(t);
+  fs.writeFileSync(box.file(".codex", "config.toml"), TOML);
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ zeta: 1, mcpServers: { other: { command: "x" } } }));
+  const cursor = '{\n    "mcpServers": {\n        "other": {\n            "command": "x"\n        }\n    },\n    "extra": true\n}\n';
+  fs.writeFileSync(box.file(".cursor", "mcp.json"), cursor);
+
+  const text = box.ok(["--yes"]);
+  assert.match(text, /Owner: octo\n\s+Name:\s+second-brain-data/);
+  assert.equal(box.github().repos[DATA].visibility, "private");
+  assert.match(text, /1 GB/);
+
+  const entry = servers(box)["second-brain"];
+  assert(entry.command.startsWith(runtime(box)));
+  assert.deepEqual(entry.env, { BRAIN_REPO: DATA, BRAIN_GH_USER: LOGIN });
+  const claude = json(box.file(".claude.json"));
+  assert.equal(claude.zeta, 1);
+  assert.deepEqual(claude.mcpServers.other, { command: "x" });
+  assert.deepEqual(claude.mcpServers["second-brain"], entry);
+  const toml = read(box.file(".codex", "config.toml"));
+  for (const line of TOML.split("\n")) assert(toml.includes(line), line);
+  assert.match(toml, /\[mcp_servers\.second-brain\]/);
+  assert(!fs.existsSync(box.file(".cursor", "hooks.json")), "hooks are off by default");
+
+  const before = snapshot(box.home);
+  assert.match(box.ok(["--yes"]), /Cursor: already connected/);
+  assert.deepEqual(snapshot(box.home), before);
+  assert.match(box.ok(["doctor"]), /ok {4}Codex: connected, recall off, capture off/);
+
+  assert.match(box.ok(["uninstall", "--yes"]), /Removed/);
+  assert.equal(read(box.file(".cursor", "mcp.json")), cursor);
+  assert.equal(read(box.file(".codex", "config.toml")), TOML);
+  assert.deepEqual(json(box.file(".claude.json")).mcpServers, { other: { command: "x" } });
+  assert(!fs.existsSync(box.file(".second-brain-github")));
+  assert(box.github().repos[DATA], "the data repository stays");
+
+  assert(!box.output.join("").includes("SENTINEL"));
+  assert(!read(path.join(box.bin, "gh.log")).includes("SENTINEL"));
+  assert(!read(path.join(box.bin, "gh.log")).includes("switch"));
+});
+
+test("no token is stored anywhere in the home directory", (t) => {
+  const box = sandbox(t, { hook: true });
+  box.ok(["--yes", "--recall", "--capture"]);
+  const files = snapshot(box.home, /\.venv/);
+  assert(Object.keys(files).length > 5);
+  for (const [file, content] of Object.entries(files)) assert(!content.includes("SENTINEL"), file);
+});
+
+test("several accounts always need a choice", (t) => {
+  const box = sandbox(t, { accounts: ["work", "me"], clients: ["cursor"] });
+  const refused = box.run(["--yes"]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.text, /work, me.*--account/);
+  assert.deepEqual(box.github().repos, {});
+  assert.equal(box.run([], "\n").code, 1, "an empty answer must not pick the active account");
+  assert.deepEqual(box.github().repos, {});
+  box.ok([], "2\ny\ny\n");
+  assert.equal(servers(box)["second-brain"].env.BRAIN_GH_USER, "me");
+  assert.deepEqual(Object.keys(box.github().repos), ["me/second-brain-data"]);
+  assert.equal(box.run(["--yes", "--account", "nobody"]).code, 1);
+});
+
+test("a missing sign-in is explained", (t) => {
+  const result = sandbox(t, { accounts: [], clients: ["cursor"] }).run(["--yes"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /gh auth login/);
+});
+
+test("a missing uv is explained and never installed without a yes", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  fs.rmSync(path.join(box.bin, "uv"));
+  for (const args of [["--yes"], []]) {
+    const result = box.run(args, "\n");
+    assert.equal(result.code, 1);
+    assert.match(result.text, /astral\.sh\/uv\/install\.sh/);
+  }
+  assert(!fs.existsSync(box.file(".local")));
+});
+
+test("repository checks", (t) => {
+  const box = sandbox(t, { clients: ["cursor"], repos: {
+    [DATA]: { visibility: "public", files: ["README.md"] },
+    "octo/internal": { visibility: "internal", files: ["README.md"] },
+    "octo/work": { visibility: "private", files: ["README.md", "src"] },
+    "octo/empty": { visibility: "private", files: [] } } });
+  for (const args of [["--yes"], ["--yes", "--repo", "octo/internal"]]) {
+    const result = box.run(args);
+    assert.equal(result.code, 1);
+    assert.match(result.text, /need a private repository/);
+  }
+  assert(!fs.existsSync(box.file(".second-brain-github")));
+  assert.equal(box.run(["--repo", "octo/work"], "\n").code, 1, "unrelated content defaults to no");
+  assert.equal(box.run(["--yes", "--repo", "someone/else"]).code, 1);
+  box.ok(["--repo", "octo/work"], "y\ny\n");
+  assert.equal(servers(box)["second-brain"].env.BRAIN_REPO, "octo/work");
+  box.ok(["--yes", "--repo", "octo/empty"]);
+  assert.deepEqual(box.github().repos["octo/empty"].files, ["README.md"]);
+});
+
+test("dry run changes nothing", (t) => {
+  const box = sandbox(t, { hook: true });
+  const before = snapshot(box.home);
+  assert.match(box.ok(["--dry-run", "--recall"]), /Nothing was changed/);
+  assert.deepEqual(snapshot(box.home), before);
+  assert.deepEqual(box.github().repos, {});
+});
+
+test("invalid settings are refused and kept", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+  const box = sandbox(t);
+  const broken = { ".claude.json": '{"a": 1,', ".cursor/mcp.json": "// note\n{}", ".codex/config.toml": "bad = [" };
+  for (const [name, text] of Object.entries(broken)) fs.writeFileSync(box.file(name), text);
+  const result = box.run(["--yes"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /mcp\.json is not valid JSON/);
+  for (const [name, text] of Object.entries(broken)) assert.equal(read(box.file(name)), text);
+});
+
+test("a failed handshake restores every client", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+  const box = sandbox(t);
+  fs.writeFileSync(path.join(box.app, "brain.py"), "raise SystemExit('broken server')\n");
+  fs.writeFileSync(box.file(".codex", "config.toml"), TOML);
+  fs.writeFileSync(box.file(".claude.json"), '{"zeta":1}');
+  const result = box.run(["--yes"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /broken server/);
+  assert.equal(read(box.file(".codex", "config.toml")), TOML);
+  assert.equal(read(box.file(".claude.json")), '{"zeta":1}');
+  assert(!fs.existsSync(box.file(".cursor", "mcp.json")));
+});
+
+test("a server that cannot reach gh fails the handshake", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  fs.rmSync(path.join(runtime(box), "tools", "gh"));
+  const result = box.run(["doctor"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /FAIL {2}Cursor/);
+});
+
+test("a different second-brain entry is shown and kept unless accepted", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const text = '{"mcpServers":{"second-brain":{"command":"mine"}}}';
+  fs.writeFileSync(box.file(".cursor", "mcp.json"), text);
+  assert.match(box.ok(["--clients", "cursor"], "y\n\n"), /"command": "mine"/);
+  assert.equal(read(box.file(".cursor", "mcp.json")), text);
+  box.ok(["uninstall", "--yes"]);
+  assert.equal(read(box.file(".cursor", "mcp.json")), text, "uninstall keeps an entry that is not ours");
+  box.ok([], "y\n");
+  assert.notEqual(servers(box)["second-brain"].command, "mine");
+  const copy = fs.readdirSync(box.file(".cursor")).find((name) => name.includes("backup"));
+  assert.equal(read(box.file(".cursor", copy)), text);
+});
+
+test("a linked settings file stays a link", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  fs.writeFileSync(box.file("dotfile.json"), "{}", { mode: 0o640 });
+  fs.symlinkSync(box.file("dotfile.json"), box.file(".cursor", "mcp.json"));
+  box.ok(["--yes"]);
+  assert(fs.lstatSync(box.file(".cursor", "mcp.json")).isSymbolicLink());
+  assert.equal(fs.statSync(box.file("dotfile.json")).mode & 0o777, 0o640);
+  assert(json(box.file("dotfile.json")).mcpServers["second-brain"]);
+});
+
+test("hooks: opt in, run, keep others, turn off and uninstall", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+  const box = sandbox(t, { hook: true });
+  const other = { hooks: [{ type: "command", command: "echo mine" }] };
+  fs.mkdirSync(box.file(".claude"));
+  fs.writeFileSync(box.file(".claude", "settings.json"), JSON.stringify({ model: "x", hooks: { Stop: [other], PreToolUse: [other] } }));
+
+  const text = box.ok(["--yes", "--recall", "--capture"]);
+  assert.match(text, /run \/hooks/);
+  const claude = json(box.file(".claude", "settings.json")), codex = json(box.file(".codex", "hooks.json"));
+  const cursor = json(box.file(".cursor", "hooks.json"));
+  assert.equal(claude.model, "x");
+  assert.deepEqual(claude.hooks.Stop[0], other);
+  assert.deepEqual(Object.keys(codex.hooks).sort(), ["SessionEnd", "SessionStart", "Stop"]);
+  assert.equal(codex.hooks.SessionEnd[0].hooks[0].timeout, 3);
+  assert.equal(cursor.version, 1);
+
+  const commands = [...["SessionStart", "Stop", "SessionEnd"].flatMap((event) =>
+    [claude.hooks[event].at(-1).hooks[0].command, codex.hooks[event][0].hooks[0].command]),
+  ...["sessionStart", "stop", "sessionEnd"].map((event) => cursor.hooks[event][0].command)];
+  for (const command of commands) {
+    const result = spawnSync("sh", ["-c", command], { env: box.env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const calls = read(box.env.HOOK_LOG).trim().split("\n").sort();
+  assert.deepEqual(calls, ["claude", "codex", "cursor"].flatMap((client) => ["start", "stop", "end"]
+    .map((event) => JSON.stringify(["--client", client, "--event", event]).replaceAll(",", ", "))).sort());
+
+  const before = snapshot(box.home);
+  box.ok(["--yes"]);
+  assert.deepEqual(snapshot(box.home), before, "a repeated install keeps the choice");
+
+  box.ok(["--clients", "claude,codex,cursor"], "y\nn\n");
+  const kept = json(box.file(".claude", "settings.json")).hooks;
+  assert.deepEqual(kept.Stop, [other]);
+  assert(kept.SessionStart && !kept.SessionEnd);
+
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(json(box.file(".claude", "settings.json")), { model: "x", hooks: { Stop: [other], PreToolUse: [other] } });
+  assert(!read(box.file(".codex", "hooks.json")).includes("hook.py"));
+});
+
+test("hooks need hook.py and an explicit yes", (t) => {
+  const missing = sandbox(t, { clients: ["cursor"] });
+  assert.match(missing.run(["--yes", "--recall"]).text, /not available in this version/);
+  assert(!fs.existsSync(missing.file(".cursor", "hooks.json")));
+  const box = sandbox(t, { clients: ["cursor"], hook: true });
+  box.ok([], "y\ny\n\n\n");
+  assert(!fs.existsSync(box.file(".cursor", "hooks.json")));
+});
+
+test("migrate is a dry run by default", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  assert.match(box.run(["migrate"]).text, /not installed/);
+  box.ok(["--yes"]);
+  assert.match(box.ok(["migrate"]), /already current: 0 memories/);
+  assert.equal(box.run(["migrate", "--apply", "--rollback"]).code, 1);
+  assert.match(box.ok(["migrate", "--rollback"], "\n"), /Stopped/);
+  fs.writeFileSync(path.join(runtime(box), "store.py"),
+    "def migrate(apply): return dict(status=f'apply={apply}', memories=3)\ndef rollback(): raise ValueError('no room')\n");
+  assert.match(box.ok(["migrate"]), /apply=False: 3/);
+  assert.match(box.ok(["migrate", "--apply"]), /apply=True: 3/);
+  assert.match(box.ok(["migrate", "--apply", "--dry-run"]), /apply=False: 3/);
+  const result = box.run(["migrate", "--rollback", "--yes"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /no room/);
+  assert(!result.text.includes("Traceback"));
+});
+
+test("unknown input is refused", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  for (const args of [["nope"], ["--nope"], ["--clients", "vim"], ["--yes", "--repo", "bad"]]) assert.equal(box.run(args).code, 1);
+});
