@@ -38,6 +38,14 @@ class StorageTest(unittest.TestCase):
             self.assertFalse(brain.delete_memory(item["id"]))
             self.assertEqual(len(brain.search_memories()), 1)
 
+    def test_update(self):
+        with patch.object(brain, "api", self.github):
+            key = brain.save_memory("old", "a")["id"]
+            self.assertTrue(brain.update_memory(key, "new", "b", "old", "a"))
+            with self.assertRaises(ValueError):
+                brain.update_memory(key, "stale", "a", "old", "a")
+            self.assertEqual(brain.search_memories(project="b")[0]["text"], "new")
+
     def test_public(self):
         with patch.object(brain, "api", return_value={"visibility": "public"}) as api:
             with self.assertRaises(ValueError):
@@ -60,4 +68,39 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
                 await client.initialize()
                 tools = await client.list_tools()
                 self.assertEqual({t.name for t in tools.tools},
-                                 {"save_memory", "search_memories", "delete_memory"})
+                                 {"save_memory", "search_memories", "delete_memory", "update_memory"})
+
+
+class RankingTest(unittest.TestCase):
+    def test_ranking(self):
+        import numpy as np
+
+        rows = [dict(text="car", project="a"), dict(text="vehicle", project="a"),
+                dict(text="other", project="b")]
+        with patch.object(brain, "embedding_model") as model:
+            model.return_value.encode.return_value = np.array([[1, 0], [1, 2], [7, 0]])
+            hits = brain.rank(rows, "car", "a", "semantic")
+            self.assertEqual([r["text"] for r in hits], ["vehicle", "car"])
+            self.assertEqual(hits[0]["similarity"], 1)
+            self.assertEqual(brain.rank(rows, "car", "a", "hybrid")[0]["text"], "car")
+            self.assertEqual(brain.rank(rows, "", "", "semantic"), rows)
+            self.assertEqual(model.return_value.encode.call_count, 2)
+
+
+class DashboardTest(unittest.TestCase):
+    def test_origin(self):
+        from starlette.testclient import TestClient
+        import dashboard
+
+        url = "http://" + dashboard.ADDRESS
+        with TestClient(dashboard.app, base_url=url) as client:
+            self.assertEqual(client.get("/").status_code, 200)
+            self.assertEqual(client.get("/", headers={"host": "example.org"}).status_code, 403)
+            self.assertEqual(client.post("/api", json={}).status_code, 403)
+            with patch.object(brain, "load", return_value=([],)), patch.dict(
+                os.environ, BRAIN_REPO="user/notes"
+            ):
+                result = client.post("/api", headers={"origin": url}, json={
+                    "action": "search", "query": "", "mode": "keyword", "project": ""
+                })
+                self.assertEqual(result.json()["total"], 0)

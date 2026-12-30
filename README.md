@@ -1,25 +1,34 @@
 # Second Brain GitHub
 
-여러 AI 도구에서 프로젝트 결정과 메모를 공유하는 로컬 MCP 서버입니다.
-각 기기에서 같은 비공개 GitHub 저장소를 지정하면 최신 기억을 읽습니다.
-Cloudflare 계정이나 별도 서버 배포가 필요 없습니다.
+Share memories across MCP clients using a private GitHub repository. Search and edit the same notes from a local web dashboard. Embeddings run on your computer. No Cloudflare deployment or hosted model API is required.
 
-## 시작하기
+## Quick start
 
-GitHub CLI(`gh`), Git, `uv`가 필요합니다. 이미 로그인했다면 계정만 확인하세요.
+Install Git, [GitHub CLI](https://cli.github.com/) and [uv](https://docs.astral.sh/uv/). Authenticate with `gh auth login` if needed.
 
 ```sh
-gh auth login
-gh api user --jq .login
-gh repo create second-brain-data --private --add-readme
 git clone https://github.com/seunggabi/second-brain-github.git
 cd second-brain-github
-uv sync --locked
-codex mcp add second-brain --env "BRAIN_REPO=$(gh api user --jq .login)/second-brain-data" -- "$PWD/.venv/bin/python" "$PWD/brain.py"
+uv sync --locked --no-dev
+gh api user --jq .login
+gh repo create second-brain-data --private --add-readme
+export BRAIN_REPO="$(gh api user --jq .login)/second-brain-data"
+uv run --locked --no-dev python dashboard.py
 ```
 
-다른 stdio MCP 클라이언트는 아래 설정에서 절대 경로와 계정명을 바꾸세요.
-클라이언트의 PATH에 `gh`가 있어야 합니다.
+Open [the library](http://127.0.0.1:8765). Save a memory, choose a project and search. Press Ctrl+C to stop the dashboard. MCP runs independently.
+
+If the data repository already exists, skip its creation. Use an initialized private repository with Contents read/write permission on the default branch. Set `BRAIN_REPO` in each shell. With multiple accounts, run `export GH_TOKEN="$(gh auth token --user YOUR_LOGIN)"` in a dedicated shell before starting the dashboard.
+
+## Connect an MCP client
+
+From the project directory with `BRAIN_REPO` set, register the server with Codex.
+
+```sh
+codex mcp add second-brain --env "BRAIN_REPO=$BRAIN_REPO" -- "$PWD/.venv/bin/python" "$PWD/brain.py"
+```
+
+For other stdio clients, replace the absolute paths and login below. The client needs access to `gh` on its PATH and credentials for the data repository. Avoid saving tokens in client configuration.
 
 ```json
 {
@@ -33,32 +42,46 @@ codex mcp add second-brain --env "BRAIN_REPO=$(gh api user --jq .login)/second-b
 }
 ```
 
-## 사용 예시
+| Tool | Behavior |
+| --- | --- |
+| `save_memory(text, project)` | Returns the existing ID for identical text in the same project. |
+| `search_memories(query, project, limit, mode)` | Defaults to the latest 10 results, up to 100. An empty query lists recent notes. |
+| `update_memory(memory_id, text, project, expected_text, expected_project)` | Requires the original text and project to prevent stale edits. |
+| `delete_memory(memory_id)` | Removes the note from the current file. |
 
-1. “서재 프로젝트에 ‘검색은 SQLite FTS5로 결정’을 저장해 줘.”
-2. “서재 프로젝트에서 SQLite 관련 기억을 찾아 줘.”
-3. “방금 찾은 기억을 ID로 삭제해 줘.”
+## Search modes
 
-| 도구 | 동작 |
-|---|---|
-| `save_memory(text, project)` | 같은 프로젝트의 동일 본문은 기존 ID를 반환합니다. |
-| `search_memories(query, project, limit)` | 대소문자를 무시하고 모든 검색어가 포함된 본문을 찾습니다. 기본은 최근 10건입니다. |
-| `delete_memory(memory_id)` | 현재 목록에서 한 건을 제거합니다. |
+- **Keyword** (MCP default) matches every whitespace-separated term as a case-insensitive substring.
+- **Semantic** ranks notes by cosine similarity. Try saving “A car with four wheels” and searching for “automobile”.
+- **Hybrid** (dashboard default) puts keyword matches first, then ranks by similarity within each group.
 
-## 저장 방식과 한계
+Use lowercase mode names in MCP calls. Semantic and hybrid search return nearest neighbors even for weak matches. Scores are similarities, not probabilities.
 
-- 전용 비공개 저장소의 기본 브랜치에 `memories.json`을 커밋합니다. 초기 커밋과 Contents 읽기·쓰기 권한이 필요합니다.
-- 각 요청에서 저장소 공개 범위를 확인합니다. 저장소를 공개로 전환하면 과거 기록도 노출됩니다.
-- **삭제해도 Git 이력에 본문이 남습니다.** 민감정보를 저장하지 마세요. 조회 결과는 연결된 AI 클라이언트에 전달됩니다.
-- 파일 전체를 읽으며 최대 950 KB까지 저장합니다. 동시 수정으로 쓰기가 거절되면 다시 조회한 뒤 재시도하세요.
-- 첫 버전은 키워드 검색을 지원합니다. 벡터 검색과 웹 화면은 제공하지 않습니다.
+The first vector search downloads [multilingual Model2Vec weights](https://huggingface.co/minishlab/potion-multilingual-128M) from Hugging Face. To preload them, run `uv run --no-dev python -c "from brain import embedding_model; embedding_model()"`. The model stays in memory for the process lifetime. Each search embeds the current project locally. Only the notes are committed.
 
-## 개발
+## Privacy and limits
+
+- The source repository is public. Store your data in a separate private repository. The server checks visibility on each load.
+- **Deleting a note leaves previous versions in Git history.** Anyone with repository access can read that history. Keep secrets out of notes. MCP results are visible to your AI client.
+- The dashboard listens on loopback. Keep it on a trusted machine. Local processes can access it. Do not expose it through a tunnel or public proxy.
+- The server reads the entire `memories.json` file. Writes are capped at 950 KB. Concurrent writes use GitHub file SHA checks. Refresh and retry after a conflict.
+
+## Development
 
 ```sh
+uv sync --locked
 uv run --locked python -m unittest -v
 ```
 
-GitHub API는 모의 응답으로 검사하고 MCP 연결은 로컬 프로세스로 검증합니다.
+The automated suite uses mocked GitHub and model responses plus a real MCP stdio handshake.
 
-[Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare)의 아이디어를 참고해 독립적으로 구현했습니다. MIT 라이선스로 배포합니다.
+Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).
+
+### Live browser test
+
+Start the dashboard against an empty disposable private repository. In another shell, run the following commands with the same repository name. This writes synthetic notes, edits one and deletes them. Their commits remain in Git history.
+
+```sh
+uv run playwright install chromium
+BRAIN_TEST_REPO=YOUR_LOGIN/disposable-repo uv run python check_browser.py
+```

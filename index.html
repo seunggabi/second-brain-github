@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Second Brain · Library</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f6f1;color:#1a312d;font:16px/1.55 "Avenir Next",sans-serif}
+main{max-width:1030px;padding:0 5vw 64px;margin:auto}
+header,.bar,.meta,footer{display:flex;align-items:center;gap:12px}
+header{padding:24px 0;border-bottom:1px solid #cad1c9}
+header strong{letter-spacing:-.6px;font-size:19px}
+#repo{margin-left:auto;overflow-wrap:anywhere;text-align:right}
+small,#repo,.meta,summary{font:13px/1.6 ui-monospace,monospace;color:#50645e}
+h1{font:normal clamp(36px,6vw,68px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:0 auto 0 0}
+.bar{margin:54px 0 28px}
+input,textarea,select,button{font:inherit;color:inherit;border:1px solid #c9d1c9;background:#fffefa;padding:11px 14px;border-radius:8px;min-width:0}
+button,select{cursor:pointer}
+button{font-weight:600;font-size:14px;transition:background .18s}
+button:hover{background:#e0e7dc}
+.primary{background:#135845;color:white;border-color:transparent}
+.primary:hover{background:#0b4334}
+button:disabled{opacity:.55;cursor:wait}
+#filters{display:grid;grid-template-columns:minmax(0,1fr) 20% 19% auto;gap:8px}
+#status{display:block;padding:24px 0 14px}
+article{border-top:1px solid #c9d1c9;padding:22px 0}
+.meta{flex-wrap:wrap;gap:9px}
+.meta span{background:#dfeadf;color:#205641;border-radius:4px;padding:2px 8px;overflow-wrap:anywhere}
+.meta button{padding:4px 10px;background:transparent;border-color:transparent}
+.meta button:hover{border-color:#c9d1c9}
+.edit{margin-left:auto}
+.danger,#error{color:#a53720}
+p{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0;font-size:18px}
+dialog{width:min(540px,94vw);background:#f7f6f1;color:inherit;border:0;border-radius:14px;padding:28px}
+dialog::backdrop{background:#102b2580}
+dialog h2{margin-top:0;font:32px Georgia,serif}
+label,input,textarea{display:block;width:100%}
+label{margin:16px 0}
+footer{justify-content:flex-end}
+#empty{text-align:center;padding:48px 0;border:1px dashed #bdc7bd;border-radius:12px}
+@media(max-width:680px){
+#filters{grid-template-columns:1fr 1fr}
+#query,#filters button{grid-column:1/-1}
+header{flex-wrap:wrap}#repo{width:100%;text-align:left}
+.bar{margin:32px 0 20px}.meta{gap:4px}.meta button{padding:6px}
+}
+</style>
+<main>
+<header>
+<svg width="35" height="35" viewBox="0 0 36 36" fill="none" stroke="#135845" stroke-width="2.5" aria-hidden="true">
+<path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
+</svg>
+<strong>Second Brain</strong><small id="repo"></small>
+</header>
+<div class="bar"><h1>Library</h1><button class="primary" id="new">+ New memory</button></div>
+<form id="filters">
+<input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…">
+<select id="project" aria-label="Project"><option value="">All projects</option></select>
+<select id="mode" aria-label="Search mode">
+<option value="hybrid">Hybrid</option><option value="semantic">Semantic</option><option value="keyword">Keyword</option>
+</select>
+<button>Search</button>
+</form>
+<small id="status" role="status"></small>
+<section id="list"></section>
+<dialog id="editor">
+<form id="entry">
+<h2 id="title">New memory</h2>
+<label>Project<input id="folder" required list="projects"></label>
+<datalist id="projects"></datalist>
+<label>Memory<textarea rows="6" id="body" placeholder="What would you like to remember?" required></textarea></label>
+<small id="error" role="alert"></small>
+<footer><button type="button" id="cancel">Cancel</button><button class="primary">Save</button></footer>
+</form>
+</dialog>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+let current, busy = false
+function node(tag, text, cls='') {
+  const el = document.createElement(tag)
+  el.textContent = text
+  el.className = cls
+  return el
+}
+async function request(data) {
+  const response = await fetch('/api', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+  })
+  const result = await response.json()
+  if (!response.ok) throw Error(result.error || 'Request failed')
+  return result
+}
+function edit(row) {
+  current = row
+  $('title').textContent = row ? 'Edit memory' : 'New memory'
+  $('folder').value = row?.project ?? ($('project').value || 'default')
+  $('body').value = row?.text ?? ''
+  $('error').textContent = ''
+  $('editor').showModal()
+  $('body').focus()
+}
+function render(row) {
+  const article = node('article','')
+  const meta = node('div','','meta')
+  meta.append(node('span',row.project),node('time',new Date(row.created_at).toLocaleDateString()))
+  if (row.similarity != null) meta.append(node('small','cosine ' + row.similarity.toFixed(3)))
+  const change = node('button','Edit','edit')
+  change.onclick = () => edit(row)
+  const remove = node('button','Delete','danger')
+  remove.onclick = () => {
+    if (confirm('Delete this memory? Previous versions remain in Git history.'))
+      refresh({action:'delete',id:row.id})
+  }
+  meta.append(change,remove)
+  article.append(meta,node('p',row.text))
+  return article
+}
+async function refresh(mutation) {
+  if (busy) return
+  busy = true
+  const controls = document.querySelectorAll('input,textarea,button,select')
+  controls.forEach(el => el.disabled = true)
+  $('status').textContent = mutation ? 'Saving changes…' : 'Searching…'
+  let notice = ''
+  try {
+    if (mutation) {
+      const result = await request(mutation)
+      if (result.created === false) notice = 'Already saved. '
+      $('editor').close()
+      $('query').value = ''
+      if (mutation.project) $('project').value = ''
+    }
+    const project = $('project').value
+    const data = await request({action:'search',project,mode:$('mode').value,query:$('query').value})
+    $('repo').textContent = 'Private / ' + data.repo
+    const names = [...new Set([...data.projects, project].filter(Boolean))]
+    $('project').replaceChildren(new Option('All projects',''),...names.map(p => new Option(p,p)))
+    $('project').value = project
+    $('projects').replaceChildren(...data.projects.map(p => new Option(p,p)))
+    $('status').textContent = notice + data.rows.length + ' of ' + data.total + ' memories'
+    $('list').replaceChildren(...data.rows.map(render))
+    if (!data.rows.length) {
+      const empty = node('div',data.total ? 'No matches. Try a different search or project.' : 'Save your first memory to start your library.')
+      empty.id = 'empty'
+      $('list').append(empty)
+    }
+  } catch (error) {
+    $('status').textContent = error.message
+    $('error').textContent = error.message
+    if (!$('editor').open) $('list').replaceChildren()
+  } finally {
+    busy = false
+    controls.forEach(el => el.disabled = false)
+  }
+}
+$('new').onclick = () => edit(null)
+$('cancel').onclick = () => $('editor').close()
+$('entry').onsubmit = event => {
+  event.preventDefault()
+  refresh({action:current ? 'update' : 'save',id:current?.id,expected_text:current?.text,
+    expected_project:current?.project,text:$('body').value,project:$('folder').value})
+}
+$('filters').onsubmit = event => { event.preventDefault(); refresh() }
+$('project').onchange = $('mode').onchange = () => refresh()
+refresh()
+</script>
+</html>

@@ -4,6 +4,8 @@ import os
 import re
 import subprocess
 import uuid
+from functools import lru_cache
+from typing import Literal
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -21,17 +23,17 @@ def api(path, payload=None):
         capture_output=True, timeout=30,
     )
     if result.returncode:
-        raise RuntimeError("GitHub 요청 실패. gh 인증, 저장소 권한과 동시 수정을 확인하세요.")
+        raise RuntimeError("GitHub request failed. Check gh authentication, permissions and concurrent changes.")
     return json.loads(result.stdout)
 
 
 def load():
     repo = os.environ.get("BRAIN_REPO", "")
     if not re.fullmatch(r"[\w-]+/[\w.-]+", repo, re.ASCII):
-        raise ValueError("BRAIN_REPO=owner/repo 설정이 필요합니다.")
+        raise ValueError("Set BRAIN_REPO to owner/repo.")
     info = api(f"repos/{repo}")
     if info["visibility"] != "private":
-        raise ValueError("비공개 저장소만 사용할 수 있습니다.")
+        raise ValueError("Only private repositories are supported.")
     root = f"repos/{repo}/contents"
     branch = info["default_branch"]
     ref = quote(branch, safe="")
@@ -40,20 +42,20 @@ def load():
     if any(item["name"] == "memories.json" for item in entries):
         file = api(f"{path}?ref={ref}")
         if file["encoding"] != "base64":
-            raise ValueError("파일 크기 또는 형식을 확인하세요.")
+            raise ValueError("Check the file size and encoding.")
         data = json.loads(base64.b64decode(file["content"]))
         if not isinstance(data, list):
-            raise ValueError("memories.json 형식 오류")
+            raise ValueError("Invalid memories.json format.")
         return path, branch, file["sha"], data
     if len(entries) >= 1000:
-        raise ValueError("전용 저장소를 사용하세요.")
+        raise ValueError("Use a dedicated repository.")
     return path, branch, None, []
 
 
 def write(path, branch, sha, records):
     raw = (json.dumps(records, ensure_ascii=False, indent=2) + "\n").encode()
     if len(raw) > 950_000:
-        raise ValueError("저장 한도 950 KB를 초과했습니다.")
+        raise ValueError("Storage limit exceeded (950 KB).")
     payload = dict(message="Update memories", branch=branch,
                    content=base64.b64encode(raw).decode())
     if sha:
@@ -63,10 +65,10 @@ def write(path, branch, sha, records):
 
 @server.tool()
 def save_memory(text: str, project: str = "default") -> dict:
-    """사용자가 저장을 요청한 내용을 기록합니다. 비밀 정보는 제외하세요."""
+    """Save a memory at the user's request. Exclude secrets."""
     text, project = text.strip(), project.strip()
     if not text or not project:
-        raise ValueError("본문과 프로젝트를 입력하세요.")
+        raise ValueError("Enter both text and project.")
     path, branch, sha, records = load()
     for record in records:
         if record["text"] == text and record["project"] == project:
@@ -77,20 +79,71 @@ def save_memory(text: str, project: str = "default") -> dict:
     return {"id": record["id"], "created": True}
 
 
-@server.tool()
-def search_memories(query: str = "", project: str = "", limit: int = 10) -> list[dict]:
-    """본문에서 모든 검색어가 포함된 기억을 최신순으로 반환합니다. 빈 검색어는 최근 목록입니다."""
-    if not 1 <= limit <= 100:
-        raise ValueError("limit은 1~100입니다.")
+@lru_cache(maxsize=1)
+def embedding_model():
+    from model2vec import StaticModel
+
+    return StaticModel.from_pretrained("minishlab/potion-multilingual-128M")
+
+
+def rank(records, query, project, mode):
+    rows = [r for r in records if not project or r["project"] == project]
     terms = query.casefold().split()
-    records = load()[-1]
-    return [r for r in records if (not project or r["project"] == project)
-            and all(t in r["text"].casefold() for t in terms)][:limit]
+    if not terms or not rows:
+        return rows
+
+    def matches(row):
+        return all(term in row["text"].casefold() for term in terms)
+
+    if mode == "keyword":
+        return [r for r in rows if matches(r)]
+    if mode not in ("semantic", "hybrid"):
+        raise ValueError("Unknown search mode.")
+
+    import numpy as np
+
+    vectors = embedding_model().encode([query] + [r["text"] for r in rows])
+    vectors = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+    scores = vectors[1:] @ vectors[0]
+    scored = [dict(r, similarity=round(float(score), 4)) for r, score in zip(rows, scores)]
+    return sorted(scored, key=lambda r: (
+        mode == "hybrid" and matches(r), r["similarity"]
+    ), reverse=True)
+
+
+@server.tool()
+def search_memories(query: str = "", project: str = "", limit: int = 10,
+                    mode: Literal["keyword", "semantic", "hybrid"] = "keyword") -> list[dict]:
+    """Use keyword for all terms, semantic for vector similarity or hybrid for exact matches first."""
+    if not 1 <= limit <= 100:
+        raise ValueError("Limit must be between 1 and 100.")
+    return rank(load()[-1], query, project, mode)[:limit]
+
+
+@server.tool()
+def update_memory(memory_id: str, text: str, project: str, expected_text: str,
+                  expected_project: str) -> bool:
+    """Edit a memory only if the original text and project still match."""
+    text, project = text.strip(), project.strip()
+    if not text or not project:
+        raise ValueError("Enter both text and project.")
+    path, branch, sha, records = load()
+    for row in records:
+        if row["id"] != memory_id and (row["text"], row["project"]) == (text, project):
+            raise ValueError("This memory already exists.")
+    for row in records:
+        if row["id"] == memory_id:
+            if (row["text"], row["project"]) != (expected_text, expected_project):
+                raise ValueError("This memory changed elsewhere. Refresh before editing.")
+            row.update(text=text, project=project, updated_at=datetime.now(timezone.utc).isoformat())
+            write(path, branch, sha, records)
+            return True
+    raise ValueError("Memory not found.")
 
 
 @server.tool()
 def delete_memory(memory_id: str) -> bool:
-    """사용자가 지정한 기억을 현재 목록에서 삭제합니다. Git 이력에는 남습니다."""
+    """Remove a memory from the current list. Git history retains previous versions."""
     path, branch, sha, records = load()
     kept = [r for r in records if r["id"] != memory_id]
     if len(kept) == len(records):
