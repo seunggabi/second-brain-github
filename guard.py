@@ -12,7 +12,7 @@ PATTERNS = {
     "webhook URL": r"hooks\.slack\.com/services/\w+/\w+/\w+",
     "URL password": r"(?<=://)[^\s/:@]*:[^\s/@]+(?=@)",
     "secret assignment": r"(?i:token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|aws_key"
-                         r"|credentials)(?i:[_-](?!count|polic|limit|budget|type|name|usage|size|length|expir|ttl|index|url)[a-z0-9]{1,20}){0,4}\d{0,3}[\"']?\s{0,9}(?:=\s{0,9}(?:\"[^\"]+\"|'[^']+'|[^\s\"']\S*)"
+                         r"|credentials)(?i:[_-](?!count|polic|limit|budget|type|name|usage|size|length|expir|ttl|index|url|reset|enabled)[a-z0-9]{1,20}){0,4}\d{0,3}[\"']?\s{0,9}(?:=\s{0,9}(?:\"[^\"]+\"|'[^']+'|[^\s\"']\S*)"
                          r"|:\s{0,9}(?:\"[^\"]+\"|'[^']+'))",
     "password": r"(?i:password|passwd|passcode|\bpwd|api[ _-]?key|access[ _-]?key|secret|token|비밀번호|암호|패스워드)"
                 r"[\"']?\s{0,9}(?:[:=]|(?i:\bis\b)|은|는)\s{0,9}(?=\S{0,200}\d)\S{4,}",
@@ -21,6 +21,7 @@ PATTERNS = {
     "resident number": r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-[1-8]\d{6}(?!\d)",
 }
 COMPILED = {name: re.compile(p, re.DOTALL if name == "private key" else 0) for name, p in PATTERNS.items()}
+YEARS = re.compile(r"(?:19|20)\d\d(?:[ -](?:19|20)\d\d)*")
 DIGIT_GROUPS = re.compile(r"\d+(?:[ -]\d+)*")
 RESIDENT = re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[1-8]\d{6}(?!\d)")
 
@@ -47,7 +48,7 @@ def _cards(text):
                 size += end - first
                 if size > 19:
                     break
-                if size >= 13 and _is_card(text[start:end]):
+                if size >= 13 and _is_card(text[start:end]) and not YEARS.fullmatch(text[start:end]):
                     found = end
                 if end - first < 4:  # Only the last group of a card is shorter. This also skips dates.
                     break

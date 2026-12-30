@@ -18,6 +18,9 @@ import guard
 import store
 
 
+REAL_API = store.api
+
+
 class FakeGitHub:
     """In-memory repository that enforces the expected head like GitHub does."""
 
@@ -193,6 +196,11 @@ class StorageTest(RepositoryTest):
         self.assertTrue(brain.delete_memory(key))
         self.assertLess(max(len(t) for t in self.github.files.values()), 600_000)
 
+    def test_missing_github_cli_is_explained(self):
+        with patch.dict(os.environ, BRAIN_GH_USER="someone"), \
+                patch.object(store.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertRaisesRegex(RuntimeError, "cli.github.com", REAL_API, "user")
+
     def test_unwritable_cache_does_not_stop_reading(self):
         brain.save_memory("one")
         with patch.object(store.tempfile, "mkstemp", side_effect=PermissionError(13, "denied")):
@@ -349,6 +357,11 @@ class LifecycleTest(RepositoryTest):
 
 
 class RepeatedSaveTest(RepositoryTest):
+    def test_merged_details_are_checked(self):
+        brain.remember("fact", tags=[f"a{i}" for i in range(40)], valid_from="2026-01-01")
+        self.assertRaisesRegex(ValueError, "64 tags", brain.remember, "fact", tags=[f"b{i}" for i in range(40)])
+        self.assertRaisesRegex(ValueError, "after valid_from", brain.remember, "fact", valid_until="2020-01-01")
+
     def test_new_details_are_kept(self):
         key = brain.remember("pay rent", tags=["home"])["id"]
         self.assertEqual(brain.remember("pay rent", tags=["bill"], task=True, when="2099-01-01"),
@@ -382,7 +395,7 @@ class GuardTest(RepositoryTest):
                "DB_PASSWORD" + " " * 30 + "= hunter", "password:" + "\t" * 20 + "abcd1234", "token" + "\n" * 20 + "= abcd1234"]
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
             "order 1234567890123", "timestamp 1798638075000", "max_tokens=4096", "tokenizer=cl100k_base",
-            "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "TOKEN_TYPE=jwt",
+            "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "2023 2024 2025 2026", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
             "2026-12-30 14 05 17 2026-12-31", "call 010-1234-5678 or 02-123-4567", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
             "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]
