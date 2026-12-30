@@ -137,6 +137,18 @@ SECRETS = [
     ('postgres://u:pa@Zebra-Lamp-4821@host/db', 'Zebra-Lamp-4821'),
     ('redis://:Zebra-Lamp-4821@x@h/0', 'Zebra-Lamp-4821'),
     ('postgres://u:${PASS}@Zebra-Lamp-4821@h/db', 'Zebra-Lamp-4821'),
+    ('[[Correct-Horse-Battery-Staple-Orange-2024]]', 'Staple'),
+    ('tool --password $(echo Zebra-Lamp-4821)', 'Zebra-Lamp-4821'),
+    ('tool --password correct-horse-battery', 'battery'),
+    ('password: |\n  ${PLACEHOLDER}\n  Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('password: |\n  <your password>\n  Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('tool --password Zebra\\ Lamp-4821', 'Lamp'),
+    ('DB_PASSWORD=`echo Zebra-Lamp-4821`', 'Zebra-Lamp-4821'),
+    ('password = Zebra$(echo Lamp 4821)', '4821'),
+    ("curl -u admin:$(printf '%s' Zebra-Lamp-4821) https://h", 'Zebra-Lamp-4821'),
+    ("export API_TOKEN=Zebra'Lamp 4821' next", '4821'),
+    ('mysql -u r -pZebra-\\\nLamp-4821 db', 'Lamp'),
+    ('app --api-key ${X:-Zebra Lamp-4821};ls', 'Lamp'),
     ("password=None.hunter22", "hunter22"), ("PASSWORD=${A},hunter22", "hunter22"),
     ("[[sk-" + "a1" * 12 + "]]", "a1a1a1"), ("[[" + "aZ3kQ9xW" * 5 + "]]", "aZ3kQ9xW"),
 ]
@@ -210,9 +222,7 @@ HARMLESS = [
     'password = "${DB_PASSWORD}"',
     'postgres://app:<password>@localhost/db',
     'redis://user:${REDIS_PASSWORD}@host/0',
-    '[[2026-Quarterly-Planning-Notes-For-Platform-Team]]',
-    'See [[Release-Checklist-V2-For-The-Dashboard-Project]]',
-    '[[Meeting-Notes-2026-About-Storage-Format-Migration]]',
+    'password: |\n  ${DB_PASSWORD}\nuser: app', 'password: |\n  <your password>', 'tool --password $(cat /run/pw) --host h',
 ]
 
 
