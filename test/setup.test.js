@@ -524,7 +524,7 @@ test("the server uses the gh that setup found, not another one on PATH", (t) => 
 
 test("the package holds exactly the files that the programs need", () => {
   const present = (name) => fs.existsSync(path.join(REPO, name));
-  const needed = new Set(["brain.py", "cli.py", "dashboard.py", "hook.py", "reminders.py"].filter(present));
+  const needed = new Set(["brain.py", "cli.py", "dashboard.py", "hook.py", "http_api.py", "reminders.py"].filter(present));
   for (const name of needed) {
     if (!name.endsWith(".py")) continue;
     const text = read(path.join(REPO, name));
