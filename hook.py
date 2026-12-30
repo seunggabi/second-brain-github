@@ -53,33 +53,68 @@ def home():
     return Path.home() / ".second-brain-github"
 
 
+# ---- what may be saved ----
+#
+# Save only when every message is proven to come from an allowed folder of this project. The proof needs each input
+# below. One that is missing, unreadable or contradictory means that the message or the whole session is not saved.
+#
+#   hooks.json                          settings()        only a file that does not exist means "no exclusions"
+#   folders in the hook input           workspaces()
+#   .git, its gitdir and its commondir  shared()          prove the main repository, for exclusions and for the name
+#   owner of the project name           project_for()
+#   transcript path and file            transcript()
+#   folder of each message              extract()         Claude Code and Codex
+#   messages seen at each stop          stop() and end()  Cursor, where messages name no folder
+
+
 # ---- which project a session belongs to ----
 
-def main_repository(folder, proven=True):
-    """Return the main repository of a linked worktree, or the folder itself."""
+def present(path):
+    """Like exists(), but true for a broken link, and an error when the answer is unknown."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
+def shared(folder):
+    """Return (shared Git folder, main repository) of a folder with .git, or fail when its files do not prove them."""
     git = folder / ".git"
-    if git.is_file() and not git.is_symlink():
-        link = re.match(r"gitdir: (.+)", git.read_text("utf-8"))
-        entry = (folder / link[1].strip()).resolve() if link else folder
-        if (entry.parent.name, entry.parent.parent.name) == ("worktrees", ".git"):
-            back = entry / "gitdir"
-            # Any folder can name a repository in its .git file. Only a real worktree is named by that repository too.
-            if not proven or back.is_file() and (entry / back.read_text("utf-8").strip()).resolve() == git:
-                return entry.parents[2]
-    return folder
+    try:
+        entry = git.resolve(strict=True)
+        linked = entry.is_file()
+        if linked:
+            entry = (folder / re.fullmatch(r"gitdir: (.+)", entry.read_text("utf-8").rstrip())[1]).resolve(strict=True)
+        if not present(entry / "commondir"):
+            # A submodule or a repository with a separate Git folder. A worktree without commondir is damaged.
+            if not linked or entry.parent.name != "worktrees" and (entry / "HEAD").is_file():
+                return entry, folder
+            raise ValueError
+        common = (entry / (entry / "commondir").read_text("utf-8").rstrip()).resolve(strict=True)
+        # Any folder can name a repository in its .git file. Only a real worktree is named by that repository too.
+        if entry.parent == common / "worktrees" and os.path.samefile(
+                entry / (entry / "gitdir").read_text("utf-8").rstrip(), git):
+            if common.name == ".git":
+                return common, common.parent
+            if re.search(r"^\s*bare\s*=\s*true\s*$", (common / "config").read_text("utf-8"), re.MULTILINE):
+                return common, common
+        # Otherwise the main folder is elsewhere, and Git does not record where.
+        raise ValueError
+    except (OSError, ValueError, TypeError):
+        raise RuntimeError("The .git file of a folder does not lead to its main repository, so nothing was recalled or "
+                           "saved. If the folder was moved, run: git worktree repair") from None
 
 
 def repositories(folder):
-    """Return every repository that encloses the folder, nearest first, with the main repository of each worktree.
-
-    Used only to refuse things, so a worktree whose main repository was moved or deleted still counts as part of it.
-    """
+    """Return every repository that encloses the folder, with the main and shared folders of each. Only to refuse."""
     found, waiting = [], [folder]
     while waiting:
         place = waiting.pop(0)
         for parent in (place, *place.parents):
-            if (parent / ".git").exists():
-                for root in (parent, main_repository(parent, proven=False)):
+            if present(parent / ".git"):
+                common, main = shared(parent)
+                for root in (parent, main, common, common.parent):
                     if root not in found:
                         found.append(root)
                         waiting.append(root)
@@ -94,8 +129,9 @@ def locate(folder):
         # Dotfiles repositories would otherwise turn every unrelated folder into one project.
         if parent == user_home:
             break
-        if (parent / ".git").exists():
-            root = main_repository(parent)
+        if present(parent / ".git"):
+            main = shared(parent)[1]
+            root = main if (main / ".git").is_dir() else parent
             break
     return root, "default" if root in (user_home, Path(root.anchor)) else composed(root.name)
 
@@ -130,9 +166,12 @@ def full_path(text):
 
 
 def settings():
-    """Return (excluded names, excluded folders, {folder: project name})."""
+    """Return (excluded names, excluded folders, {folder: project name}, excluded paths that do not exist)."""
+    file = home() / "hooks.json"
+    if not present(file):
+        return set(), [], {}, []
     try:
-        data = json.loads((home() / "hooks.json").read_text("utf-8"), object_pairs_hook=unique)
+        data = json.loads(file.read_text("utf-8"), object_pairs_hook=unique)
         entries, projects = data.get("exclude", []), data.get("projects", {})
         if set(data) - {"exclude", "projects"} or not isinstance(entries, list) or not all(
                 isinstance(v, str) and v.strip() for v in (*entries, *projects.keys(), *projects.values())):
@@ -142,10 +181,9 @@ def settings():
         # These would match nothing, although they read like "this folder" or a pattern.
         if any(n in (".", "..") or SPECIAL.search(n) for n in names):
             raise ValueError
-        return names, [full_path(p) for p in paths], {full_path(k): composed(v.strip()) for k, v in projects.items()}
-    except FileNotFoundError:
-        return set(), [], {}
-    except (ValueError, AttributeError, RuntimeError):
+        return (names, [full_path(p) for p in paths], {full_path(k): composed(v.strip()) for k, v in projects.items()},
+                [p for p in paths if not os.path.exists(Path(p.strip()).expanduser())])
+    except (OSError, ValueError, AttributeError, RuntimeError):
         # A setting that cannot be used must not turn into "nothing is excluded".
         raise RuntimeError(
             'hooks.json is not valid, so nothing was recalled or saved. It must look like {"exclude": ["project-name", '
@@ -154,12 +192,16 @@ def settings():
 
 
 def excluded(folder):
-    names, targets, projects = settings()
-    folder, (root, project) = Path(folder).resolve(), locate(folder)
+    names, targets, projects, _ = settings()
+    given, folder, (root, project) = Path(folder), Path(folder).resolve(), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
     places = [same_case(p) for p in (folder, *roots)]
-    known = {project, *(r.name for r in roots), *(projects[p] for p in places if p in projects)}
-    return bool(names & {folded(name) for name in known}) or any(p.is_relative_to(t) for p in places for t in targets)
+    # A folder opened through a symbolic link also goes by the name of the link.
+    links = [p for p in (given, *given.parents) if p.is_symlink()]
+    mapped = [projects[p] for p in places if p in projects]
+    known = {folded(name) for name in (project, *mapped, *(p.name for p in (*roots, *links)))}
+    known |= {name.removesuffix(".git") for name in known}
+    return bool(names & known) or any(p.is_relative_to(t) for p in places for t in targets)
 
 
 def identity(root):
@@ -382,45 +424,48 @@ def session_files(client, payload):
     return key, folder / f"{key}.path", folder / f"{key}.saved"
 
 
+def blocked(client, payload):
+    return session_files(client, payload)[1].with_suffix(".blocked")
+
+
 def block(client, payload):
     """Never save this Cursor conversation: its transcript does not show which text came from which folder."""
     if client == "cursor":
-        session_files(client, payload)[1].write_text(json.dumps(dict(path=None, project=None)), "utf-8")
+        # A file of its own, which no later event writes or removes.
+        blocked(client, payload).touch()
 
 
-def typed_before(path):
-    """Return whether a Cursor conversation already has more than the one message that this turn answers."""
+def all_typed(path):
+    """Return everything typed in a Cursor transcript. A record that cannot be read could hide a message, so it fails."""
     if path.stat().st_size > TAIL:
-        return True
-    count = 0
-    for line in path.read_bytes().split(b"\n"):
-        try:
-            count += bool(typed("cursor", json.loads(line)))
-        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-            continue
-    return count > 1
+        raise RuntimeError("The Cursor transcript is too large to check.")
+    return [text for line in path.read_bytes().split(b"\n") if line.strip() for text in typed("cursor", json.loads(line))]
+
+
+def history(path, texts, project):
+    return dict(path=str(path), project=project, count=len(texts),
+                digest=hashlib.sha256(json.dumps(texts).encode()).hexdigest())
 
 
 def stop(client, payload, folders):
-    path = payload.get("transcript_path")
     if client != "cursor":
         return
     _, remembered, claim = session_files(client, payload)
-    if claim.exists() and claim.read_text("utf-8"):
+    if blocked(client, payload).exists() or claim.exists() and claim.read_text("utf-8"):
         return
-    project = common_project(folders)
-    if remembered.exists():
-        earlier = json.loads(remembered.read_text("utf-8"))["project"]
-        if earlier and earlier != project:
-            block(client, payload)
-    elif path:
-        real = transcript(client, path)
-        # Earlier turns ran without this hook, so nothing shows where they were typed.
-        if not project or typed_before(real):
-            return block(client, payload)
-        # Fails instead of replacing a block that another event wrote in the meantime.
-        with open(remembered, "x", encoding="utf-8") as file:
-            json.dump(dict(path=str(real), project=project), file)
+    project, path = common_project(folders), payload.get("transcript_path")
+    if not project or not path:
+        return block(client, payload)
+    real = transcript(client, path)
+    texts, first = all_typed(real), not remembered.exists()
+    earlier = history(real, [], project) if first else json.loads(remembered.read_text("utf-8"))
+    # Each turn has one typed message. A second new one belongs to a turn without this event, maybe in another folder.
+    # The digest shows that the messages counted before are still the same ones.
+    if len(texts) - earlier["count"] > 1 or earlier != history(real, texts[:earlier["count"]], project):
+        return block(client, payload)
+    # "x" fails when another first event was faster, which then blocks the conversation.
+    with open(remembered, "x" if first else "w", encoding="utf-8") as file:
+        json.dump(history(real, texts, project), file)
 
 
 def end(client, payload, folders):
@@ -433,16 +478,20 @@ def end(client, payload, folders):
     project = common_project(folders)
     path = payload.get("transcript_path")
     if client == "cursor":
-        # Without a record from stop, nothing shows where the messages were typed.
-        if not remembered.exists():
+        if blocked(client, payload).exists():
             return
-        earlier = json.loads(remembered.read_text("utf-8"))
-        if not project or earlier["project"] != project:
+        # Without a record from stop, nothing shows where the messages were typed.
+        earlier = json.loads(remembered.read_text("utf-8")) if remembered.exists() else {}
+        if not project or earlier.get("project") != project:
             return block(client, payload)
-        path = earlier["path"]
+        path = path or earlier["path"]
     if not path:
         return
-    messages = extract(client, transcript(client, path), project)
+    real = transcript(client, path)
+    messages = extract(client, real, project)
+    # Checked after reading, so that a message that arrives in between is noticed too.
+    if client == "cursor" and earlier != history(real, all_typed(real), project):
+        return block(client, payload)
     if sum(map(len, messages)) < SESSION_MINIMUM:
         return
     project = project_for(folders[0])
@@ -496,11 +545,14 @@ def record(client, event, error):
     where = Path(frame.filename).name
     ours = type(error) in (RuntimeError, ValueError, store.Conflict) and where in ("hook.py", "store.py", "guard.py")
     detail = f": {error}" if ours else ""
+    write_log(client, event, f"{type(error).__name__} at {where}:{frame.lineno}{detail}")
+
+
+def write_log(client, event, text):
     home().mkdir(parents=True, exist_ok=True)
     log = home() / "hooks.log"
     with open(log, "w" if log.exists() and log.stat().st_size > 100_000 else "a", encoding="utf-8") as file:
-        file.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} {client} {event} "
-                   f"{type(error).__name__} at {where}:{frame.lineno}{detail}\n")
+        file.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} {client} {event} {text}\n")
 
 
 def expire(*_):
@@ -535,6 +587,10 @@ def run(client, event, stream):
             # The conversation can continue in another folder, where a later event would save all of it.
             block(client, payload)
             raise
+        missing = settings()[3]
+        if missing:
+            write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
+                      + json.dumps(missing, ensure_ascii=False))
         protect_path(folders)
         return dict(start=start, end=end)[event](client, payload, folders)
     finally:

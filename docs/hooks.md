@@ -32,39 +32,44 @@ Create `~/.second-brain-github/hooks.json`. The list applies to recall and captu
 ```
 
 - **A path** starts with `/` or `~`. It also covers every folder inside it.
-- **A name** has no slash. It covers the project with that name, its linked worktrees and the repositories nested inside it.
+- **A name** has no slash. It covers the project with that name, its linked worktrees and the repositories nested inside it. For a worktree of a bare repository, use the name of the bare repository, with or without `.git`, or of the folder that holds it. The name of a symbolic link works only when the client reports the folder by that link. The full path always works.
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 
 The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
 
-Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path without these characters is not checked, so a spelling mistake in it excludes nothing.**
+Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path that does not exist excludes nothing.** `hooks.log` names such paths at each `start` and `end`, so look there after you change the list. A name is not checked.
 
 If any folder of a Cursor workspace is excluded, the hooks do nothing there, and that conversation is never saved, even if it continues elsewhere. If capture meets an excluded folder while it looks for your last messages in Claude Code or Codex, it saves nothing.
 
 ## Sessions that move between projects
 
-Capture saves only messages from the project the session ended in.
+Capture saves a message only when it is proven to come from an allowed folder of the project the session ended in.
 
 | Client | How the folder of a message is known | When it is unknown |
 | --- | --- | --- |
 | Claude Code | Each message names its folder. | The message is left out. |
 | Codex | Records before and after the message name the folder. Both must be in the project. | The message is left out. |
-| Cursor | Messages name no folder, so the workspace after each turn decides. | Nothing is saved. |
+| Cursor | Messages name no folder, so the workspace and the number of messages after each turn decide. | Nothing is saved. |
 
 A folder that was deleted counts as unknown. If the last folder of the session was deleted, such as a removed worktree, nothing is saved.
 
-A Cursor conversation is saved only if `stop` ran after its first message and every later event was in the same single project. It is **never** saved after one of these:
+A Cursor conversation is saved only if `stop` ran after every message and every event was in the same single project. It is **never** saved after one of these:
 
 - An event in an excluded folder, in a workspace with more than one project, in another project or without a usable folder.
 - An event while `hooks.json` was not valid.
-- A conversation that had more than one message when `stop` first ran, for example because you turned capture on in the middle.
+- Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done.
+- An earlier message that was changed or removed, for example when you go back and edit it.
+- A transcript that is missing, damaged, larger than 4 MB or suddenly in another file.
 
-If Cursor stops the hook by force or does not run it for a turn, that turn cannot be noticed.
+**These cases cannot be noticed from the records:**
+
+- **A folder that changes its meaning during a session.** If you point a symbolic link at another project, or create a worktree of another repository at the same path, older text from that path counts as text of the new project. Start a new session after such a change.
+- **A Cursor turn without `stop`, followed by a `stop` in the first project for which nobody typed anything.** The one new message then looks like the message of that turn.
 
 ## Which project a folder belongs to
 
-The project name is the name of the Git repository folder, or of the current folder outside a repository. A linked worktree uses the name of its main repository. A Cursor workspace uses its first folder. Your home folder uses the project `default`, and no other folder can use that name on its own. Recall finds only notes saved under exactly that name.
+The project name is the name of the Git repository folder, or of the current folder outside a repository. A linked worktree uses the name of its main repository. A worktree of a bare repository uses its own folder name, unless the bare repository is a folder called `.git`. A Cursor workspace uses its first folder. Your home folder uses the project `default`, and no other folder can use that name on its own. Recall finds only notes saved under exactly that name.
 
 Two unrelated folders can have the same name. The first folder that uses a name keeps it on this computer. The hooks remember the address of its `origin` remote without any password, or its path when it has no such remote. Other clones of the same remote share the project. Any other folder with that name gets no recall and is not captured, and `hooks.log` says so.
 
@@ -114,6 +119,8 @@ The hooks never stop your session and never print errors. Look in `~/.second-bra
 | `FileNotFoundError` or `GitHub CLI was not found` | `gh` is not on the `PATH` of the client, or the only copy is inside the project. |
 | `belongs to another folder` | Another folder used this project name first. See the section about projects. |
 | `hooks.json is not valid` | The settings file has a mistake. Nothing is recalled or saved until you correct it. |
+| `does not lead to its main repository` | The Git files of a folder are damaged, or a worktree was moved without `git worktree move`. `git worktree repair` fixes a moved one. It also appears for worktrees of a repository made with `--separate-git-dir`, because Git does not record where the main folder is. Such worktrees are not supported. |
+| `These excluded paths do not exist` | A path in `exclude` is misspelled or was removed. |
 | `outside the client's transcript folder` | The transcript was not in the folder this client uses, so it was not read. |
 
 Transcripts are read only from `~/.claude/projects`, `~/.codex/sessions` and `~/.cursor/projects`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. Codex and Cursor do not promise a stable transcript format. If the format changes, capture saves nothing.

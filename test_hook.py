@@ -103,12 +103,13 @@ class HookTest(RepositoryTest):
         return out.getvalue()
 
     def cursor_session(self, *texts, stop=True, **fields):
-        """Write a Cursor transcript, with the stop event after its first message as in a real conversation."""
+        """Write a Cursor transcript, with the stop event after each message as in a real conversation."""
         texts = texts or (ONE, TWO)
-        path = self.transcript("cursor", cursor(texts[0]))
-        if stop:
-            self.assertEqual(self.call("cursor", "stop", self.payload("cursor", transcript_path=path, **fields)), "")
-        return self.transcript("cursor", *map(cursor, texts))
+        for count in range(1, len(texts) + 1):
+            path = self.transcript("cursor", *map(cursor, texts[:count]))
+            if stop:
+                self.assertEqual(self.call("cursor", "stop", self.payload("cursor", transcript_path=path, **fields)), "")
+        return path
 
     def finish(self, client, **fields):
         """Run the end event with the detached worker replaced by a call in this process."""
@@ -123,9 +124,11 @@ class HookTest(RepositoryTest):
         path = self.home / ".second-brain-github" / "hooks.log"
         return path.read_text("utf-8") if path.exists() else ""
 
-    def worktree(self, folder, name="branch"):
-        entry = self.project / ".git" / "worktrees" / name
+    def worktree(self, folder, name="branch", store=None):
+        """Write the files that `git worktree add` writes. The store is the shared Git folder."""
+        entry = (store or self.project / ".git") / "worktrees" / name
         entry.mkdir(parents=True)
+        (entry / "commondir").write_text("../..\n")
         folder.mkdir(parents=True, exist_ok=True)
         (folder / ".git").write_text(f"gitdir: {entry}\n")
         (entry / "gitdir").write_text(f"{folder}/.git\n")
@@ -447,17 +450,166 @@ class CaptureTest(HookTest):
             for known in (False, True):
                 name = dict(conversation_id=f"{number}{known}")
                 self.config(valid)
-                path = self.cursor_session(workspace_roots=[beta], stop=known, **name)
+                # A single message, so that only the event below can stop this conversation.
+                path = self.cursor_session(ONE + TWO, workspace_roots=[beta], stop=known, **name)
                 self.config(config)
                 self.call("cursor", event, self.payload("cursor", workspace_roots=roots, transcript_path=path, **name))
                 self.config(valid)
-                # A single message, so that only the earlier event can stop this conversation.
-                path = self.transcript("cursor", cursor(ONE + TWO))
                 later = dict(name, workspace_roots=[beta], transcript_path=path)
                 for _ in range(2):
                     self.call("cursor", "stop", self.payload("cursor", **later))
                 self.assertEqual(self.finish("cursor", **later), [], (config, roots, event, known))
         self.assertEqual(len(self.log().splitlines()), 2)
+        path = self.cursor_session(ONE + TWO, workspace_roots=[beta], conversation_id="control")
+        self.assertEqual(len(self.finish("cursor", workspace_roots=[beta], conversation_id="control")), 1)
+
+    def test_cursor_turn_without_stop(self):
+        one, two = cursor(ONE), cursor(TWO)
+        both = dict(role="user", message=dict(content=one["message"]["content"] + two["message"]["content"]))
+        secret = cursor("This was typed in another workspace, where the stop event did not run.")
+        # Transcripts at each stop, and the one at the end.
+        cases = dict(control=([[one], [one, two]], [one, two]),
+                     skipped=([[one], [one, secret, two]], [one, secret, two]),
+                     skipped_first=([[secret, one]], [secret, one]),
+                     skipped_before_end=([[one], [one, two]], [one, two, secret]),
+                     two_in_one_record=([[both]], [both]),
+                     two_in_a_later_record=([[one], [one, both]], [one, both]),
+                     rewritten=([[one], [one, two], [one, secret]], [one, secret]),
+                     shorter=([[one], [one, two], [one], [one, two]], [one, two]),
+                     damaged=([[one], [one, "{ broken", two]], [one, "{ broken", two]),
+                     never=([], [one, two]))
+        for name, (stops, last) in cases.items():
+            with self.subTest(name):
+                before = len(store.load().entries)
+                for rows in stops:
+                    path = self.transcript("cursor", *rows)
+                    self.call("cursor", "stop", self.payload("cursor", conversation_id=name, transcript_path=path))
+                path = self.transcript("cursor", *last)
+                for _ in range(2):
+                    rows = self.finish("cursor", conversation_id=name, transcript_path=path)
+                    self.call("cursor", "stop", self.payload("cursor", conversation_id=name, transcript_path=path))
+                self.assertEqual(len(rows) - before, name == "control")
+        other = self.transcript("cursor", one, two, name="other.jsonl")
+        for number, field in enumerate((None, other, "missing")):
+            for event in ("stop", "end"):
+                if (event, field) == ("end", None):
+                    continue
+                name = dict(conversation_id=f"path{number}{event}")
+                path = self.cursor_session(**name)
+                before = len(store.load().entries)
+                self.call("cursor", event, self.payload("cursor", transcript_path=field, **name))
+                self.assertEqual(len(self.finish("cursor", transcript_path=field, **name)), before, (event, field))
+        with patch.object(hook, "TAIL", 100):
+            before = len(store.load().entries)
+            self.cursor_session(conversation_id="large")
+        self.assertEqual(len(self.finish("cursor", conversation_id="large")), before)
+
+    def test_every_input_must_be_proven(self):
+        """See "what may be saved" in hook.py. The cases of each client's messages have their own tests."""
+        linked, private = self.home / "elsewhere" / "branch", self.home / ".second-brain-github"
+        self.worktree(linked)
+        entry = self.project / ".git" / "worktrees" / "branch"
+        path = Path(self.transcript("claude", *[claude(t, cwd=str(linked)) for t in (ONE, TWO)]))
+        fields = dict(cwd=str(linked), transcript_path=str(path))
+        self.config("{}")
+        self.assertEqual(len(self.finish("claude", session_id="control", **fields)), 1)
+        owner = next((private / "hooks").glob("*.project"))
+        # None makes the file unreadable. It becomes a folder, because a test that runs as root can read every file.
+        files = {private / "hooks.json": ("", None), linked / ".git": ("", "gitdir: /missing\n"),
+                 entry / "commondir": ("", "/missing\n", f"{self.home}\n", None),
+                 entry / "gitdir": ("", "/missing\n", f"{self.project}/.git\n", None),
+                 owner: ("", "example.com/other", None), path: ("", None)}
+        for file, contents in files.items():
+            kept = file.read_bytes()
+            for content in contents:
+                file.unlink()
+                if content is None:
+                    file.mkdir()
+                else:
+                    file.write_text(content)
+                self.assertEqual(len(self.finish("claude", session_id=f"{file}{content}", **fields)), 1, (file, content))
+                file.rmdir() if content is None else file.unlink()
+                file.write_bytes(kept)
+        for file in (entry / "commondir", entry / "gitdir", path):
+            kept = file.read_bytes()
+            file.unlink()
+            self.assertEqual(len(self.finish("claude", session_id=f"{file}", **fields)), 1, file)
+            file.write_bytes(kept)
+        for cwd in (None, "", "relative", [], str(self.home / "missing")):
+            self.assertEqual(len(self.finish("claude", session_id="folder", **{**fields, "cwd": cwd})), 1, cwd)
+        self.assertEqual(len(self.finish("claude", session_id="control2", **fields)), 2)
+
+    def test_excluded_shared_repository(self):
+        """Worktrees of a bare repository and of one with a separate Git folder."""
+        bare, separate = self.home / "stores" / "secret.git", self.home / "separate" / "hidden.git"
+        for folder, setting in ((bare, "true"), (separate, "false")):
+            folder.mkdir(parents=True)
+            (folder / "HEAD").write_text("ref: refs/heads/main\n")
+            (folder / "config").write_text(f"[core]\n\tbare = {setting}\n")
+        one, two, main = (self.home / "trees" / n for n in ("one", "two", "main"))
+        self.worktree(one, "one", bare)
+        self.worktree(two, "two", separate)
+        main.mkdir()
+        (main / ".git").write_text(f"gitdir: {separate}\n")
+        linked = self.home / "trees" / "symbolic"
+        linked.mkdir()
+        (linked / ".git").symlink_to(self.project / ".git")
+
+        def saved(folder, *exclude):
+            self.config(json.dumps(dict(exclude=exclude)))
+            before = len(store.load().entries)
+            path = self.transcript("claude", *[claude(t, cwd=str(folder)) for t in (ONE, TWO)])
+            return len(self.finish("claude", session_id=str(time.monotonic_ns()), cwd=str(folder),
+                                   transcript_path=path)) - before
+
+        for folder, entries in ((one, ("secret", "secret.git", "stores", "~/stores", "~/stores/secret.git")),
+                                (main, ("main", "hidden", "separate", "~/separate")), (linked, ("acme", "~/work"))):
+            self.assertEqual(saved(folder, "unrelated"), 1, folder)
+            for entry in entries:
+                self.assertEqual(saved(folder, entry), 0, (folder, entry))
+        self.assertEqual(self.log(), "")
+        # Nothing in these files leads to "main", which could be excluded.
+        self.assertEqual(saved(two, "main"), 0)
+        self.assertIn("does not lead to its main repository", self.log())
+
+    def test_planted_worktree_cannot_take_a_name(self):
+        planted = self.home / "download"
+        entry = planted / "worktrees" / "x"
+        entry.mkdir(parents=True)
+        (planted / ".git").write_text(f"gitdir: {entry}\n")
+        (entry / "gitdir").write_text(f"{planted}/.git\n")
+        (entry / "commondir").write_text(f"{self.project}/.git\n")
+        path = self.transcript("claude", *[claude(t, cwd=str(planted)) for t in (ONE, TWO)])
+        self.assertEqual(self.finish("claude", cwd=str(planted), transcript_path=path), [])
+
+    def test_symbolic_links_in_exclusions(self):
+        path = self.transcript("claude", claude(ONE), claude(TWO))
+        file = self.home / ".second-brain-github" / "hooks.json"
+        file.parent.mkdir(exist_ok=True)
+        file.symlink_to(self.home / "missing.json")
+        self.assertEqual(self.finish("claude", transcript_path=path), [])
+        self.assertIn("hooks.json is not valid", self.log())
+        file.unlink()
+        link, source = self.home / "shortcut", self.project / "src"
+        link.symlink_to(self.project)
+        source.mkdir()
+        self.config('{"exclude": ["Shortcut"]}')
+        for folder in (link, link / "src"):
+            path = self.transcript("claude", *[claude(t, cwd=str(folder)) for t in (ONE, TWO)])
+            self.assertEqual(self.finish("claude", cwd=str(folder), transcript_path=path), [], folder)
+            # The session moved away from the linked folder.
+            self.assertEqual(self.finish("claude", transcript_path=path), [], folder)
+        self.config('{"exclude": ["~/shortcut"]}')
+        self.assertEqual(self.finish("claude", transcript_path=path), [])
+
+    def test_missing_excluded_path_is_logged_once(self):
+        self.config('{"exclude": ["~/work/clinet", "~/work", "any-name"]}')
+        self.context()
+        self.config('{"exclude": ["~/work/clinet", "any-name"]}')
+        self.finish("claude", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        self.assertEqual(self.log().count("\n"), 1)
+        self.assertIn('exclude nothing: ["~/work/clinet"]', self.log())
+        self.assertNotIn(ONE, self.log())
 
     def test_cursor_without_history(self):
         path = self.transcript("cursor", cursor(ONE), cursor(TWO))
