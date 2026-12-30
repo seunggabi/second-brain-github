@@ -18,6 +18,9 @@ import guard
 import store
 
 
+REAL_API = store.api
+
+
 class FakeGitHub:
     """In-memory repository that enforces the expected head like GitHub does."""
 
@@ -193,6 +196,11 @@ class StorageTest(RepositoryTest):
         self.assertTrue(brain.delete_memory(key))
         self.assertLess(max(len(t) for t in self.github.files.values()), 600_000)
 
+    def test_missing_github_cli_is_explained(self):
+        with patch.dict(os.environ, BRAIN_GH_USER="someone"), \
+                patch.object(store.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertRaisesRegex(RuntimeError, "cli.github.com", REAL_API, "user")
+
     def test_unwritable_cache_does_not_stop_reading(self):
         brain.save_memory("one")
         with patch.object(store.tempfile, "mkstemp", side_effect=PermissionError(13, "denied")):
@@ -349,6 +357,11 @@ class LifecycleTest(RepositoryTest):
 
 
 class RepeatedSaveTest(RepositoryTest):
+    def test_merged_details_are_checked(self):
+        brain.remember("fact", tags=[f"a{i}" for i in range(40)], valid_from="2026-01-01")
+        self.assertRaisesRegex(ValueError, "64 tags", brain.remember, "fact", tags=[f"b{i}" for i in range(40)])
+        self.assertRaisesRegex(ValueError, "after valid_from", brain.remember, "fact", valid_until="2020-01-01")
+
     def test_new_details_are_kept(self):
         key = brain.remember("pay rent", tags=["home"])["id"]
         self.assertEqual(brain.remember("pay rent", tags=["bill"], task=True, when="2099-01-01"),
@@ -373,7 +386,8 @@ class GuardTest(RepositoryTest):
     SECRETS = ["key sk-" + "a1" * 12, "DB_PASSWORD=hunter", "비밀번호는 abcd1234", "postgres://u:pw@h/db",
                "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc",
                "db_password=hunter", "glpat-" + "a1" * 10, "sk_test_" + "a1" * 10,
-               "Authorization: Basic dXNlcjpwYXNz", "https://hooks.slack.com/services/T0/B0/abc", "SECRET_KEY=abc", "DB_PASSWORD_PROD=abc", "SECRET_KEY_BASE=abc", "api_key_prod=abc",
+               "Authorization: Basic dXNlcjpwYXNz", "https://hooks.slack.com/services/T0/B0/abc", "SECRET_KEY=abc", "DB_PASSWORD_PROD=abc", "SECRET_KEY_BASE=abc", "PASSWORD_RESET_KEY=abc", "password_reset_code=483920",
+               "TOKEN_NAME_KEY=abc", "password_enabled=hunter", "api_key_prod=abc",
                "6212 3456 7890 0000 003", "4111-1111 1111-1111", "41111111 11111111", "9001011234568", "4111 1111 1111 1111 12/28", "3782-822463-10005",
                "4111 1111 1111 1111  123", "12  4111 1111 1111 1111", "1234 4111 1111 1111 1111", '{"password": "correct horse"}', "AWS_SECRET_ACCESS_KEY=abc",
                "redis://:hunter@h/0", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
@@ -382,7 +396,7 @@ class GuardTest(RepositoryTest):
                "DB_PASSWORD" + " " * 30 + "= hunter", "password:" + "\t" * 20 + "abcd1234", "token" + "\n" * 20 + "= abcd1234"]
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
             "order 1234567890123", "timestamp 1798638075000", "max_tokens=4096", "tokenizer=cl100k_base",
-            "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "TOKEN_TYPE=jwt",
+            "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "2023 2024 2025 2026", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
             "2026-12-30 14 05 17 2026-12-31", "call 010-1234-5678 or 02-123-4567", "Password: required for login",
             "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
             "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]
