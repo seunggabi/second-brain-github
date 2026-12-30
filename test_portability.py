@@ -475,6 +475,25 @@ class RollbackTest(PortabilityTest):
         self.assertEqual(self.undo()["removed"], 0)
         self.assertEqual(self.live(), {mine, a})
 
+    def test_only_the_recorded_import_can_be_rolled_back(self):
+        mine = brain.remember("already there")["id"]
+        document = self.export()
+        self.use(FakeGitHub(), "target")
+        row = document["notes"][0]
+        store.mutate(lambda _: (None, {mine: row}))
+        self.seed()
+        document["notes"].append(dict(store.new_entry("imported", "p")))
+        self.write(document)
+        self.load()
+        brain.remember("written later")
+        commits = self.github.commits
+        self.export("later.json")
+        with self.assertRaisesRegex(ValueError, "no record"):
+            portability.rollback_import(self.folder / "later.json", True)
+        self.assertEqual(self.github.commits, commits)
+        self.assertEqual(self.undo()["removed"], 1)
+        self.assertEqual(store.load().entries[mine], row)
+
     def test_without_a_record_nothing_is_touched(self):
         self.seed()
         self.export()

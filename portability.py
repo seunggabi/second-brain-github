@@ -70,13 +70,14 @@ def is_day(value):
     return isinstance(value, str) and brain.day(value, "Date") == value
 
 
-# fromisoformat ignores extra fraction digits, which could carry a card number past the secret scan.
-TIME = r"\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?)?"
-
-
 def is_time(value):
-    return isinstance(value, str) and bool(re.fullmatch(TIME, value, re.ASCII)) and bool(
-        datetime.fromisoformat(value))
+    return isinstance(value, str) and value.isascii() and bool(datetime.fromisoformat(value))
+
+
+def is_stamp(value):
+    """A history time skips the secret scan, and fromisoformat ignores extra digits that could hide a card number."""
+    return is_time(value) and bool(re.fullmatch(
+        r"\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)?)?", value))
 
 
 def is_tags(value):
@@ -92,7 +93,7 @@ def is_links(value):
 def is_history(value):
     return isinstance(value, list) and len(value) <= 50 and all(
         isinstance(h, dict) and set(h) == {"action", "at", "before"} and isinstance(h["before"], dict)
-        and isinstance(h["action"], str) and re.fullmatch(r"[a-z_]{1,40}", h["action"]) and is_time(h["at"])
+        and isinstance(h["action"], str) and re.fullmatch(r"[a-z_]{1,40}", h["action"]) and is_stamp(h["at"])
         for h in value)
 
 
