@@ -203,6 +203,8 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
         elif action == "snooze":
             fields = dict(snoozed_until=value)
         elif action == "resume":
+            if len(row["text"]) > INSTRUCTION_LIMIT:
+                raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
             if not is_active(row, row["project"]):
                 check_room(brain.live(snapshot), row["project"])
             fields = dict(status="active", snoozed_until=None, approved=approval(row))

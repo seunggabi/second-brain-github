@@ -12,6 +12,7 @@ counts in the calibration too.
 
 A tag does not switch an instruction on. `add` and `resume` store a hash of the project, text and triggers in
 the note's `approved` field. Editing, appending to, moving or importing the note switches it off until `resume`.
+`undo` returns a note to an earlier state, so it also takes back a stop or a snooze.
 
 **Limit:** the server cannot tell whether you asked for a call. An AI client can call the add or resume tool on
 its own. Review what `standing_instructions` returns, and use your client's tool permissions to require
@@ -19,5 +20,6 @@ confirmation.
 
 ## Older versions
 
-Older versions keep the `approved` field when they read and edit notes. Their `import` refuses a note that has
-it as an unknown field, and their `export` reports such a note as refused. Upgrade before moving notes this way.
+Older versions keep the `approved` field when they read, edit and undo notes. Their `import` refuses a note that
+has it, even only in its history (a stopped instruction), as an unknown field. Their `export` still writes such a
+note but reports it as refused. Upgrade before moving notes this way.

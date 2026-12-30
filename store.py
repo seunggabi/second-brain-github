@@ -261,6 +261,7 @@ def serialize(snapshot, changed):
 def written_text(row, previous):
     """Yield the text this write adds. Unchanged text stays editable even if an old note holds a secret."""
     for name, value in row.items():
+        # approved is a hash the server computes, and its digit runs must not be read as a card number.
         if name not in ("id", "history", "links", "approved") and value != previous.get(name):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 

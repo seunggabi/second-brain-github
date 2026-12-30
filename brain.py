@@ -495,17 +495,17 @@ def brief(project: str = "") -> dict:
 def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "clear_date"],
             until: str = "") -> dict:
     """Settle one tracked item on the user's clear signal. snooze needs a future until date."""
+    def keep_snooze(row):
+        if action in ("snooze", "reopen", "clear_date") and "approved" in row:
+            raise ValueError("This is a standing instruction. Use set_standing_instruction.")
+
     if action == "snooze":
         value = day(until, "until")
         if not value or value <= today():
             raise ValueError("Snooze needs a future date.")
-        return edit(id, "snooze", "Snooze item", snoozed_until=value)
+        return edit(id, "snooze", "Snooze item", keep_snooze, snoozed_until=value)
     fields = dict(done=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
                   not_a_task=dict(task=None), clear_date=dict(due=None, snoozed_until=None))[action]
-
-    def keep_snooze(row):
-        if "snoozed_until" in fields and "approved" in row:
-            raise ValueError("This is a standing instruction. Use set_standing_instruction.")
     return edit(id, action, "Resolve item", keep_snooze, **fields)
 
 

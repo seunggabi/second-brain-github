@@ -117,9 +117,9 @@ class StandingTest(RepositoryTest):
     def test_task_actions_keep_the_snooze(self):
         key = decisions.add_standing_instruction("Later", "a")["id"]
         decisions.set_standing_instruction(key, "snooze", "2999")
-        for action in ("reopen", "clear_date"):
+        for action, until in (("reopen", ""), ("clear_date", ""), ("snooze", "2030")):
             with self.assertRaisesRegex(ValueError, "standing instruction"):
-                brain.resolve(key, action)
+                brain.resolve(key, action, until)
         self.assertEqual(self.texts(), [])
 
     def test_only_delivered_instructions_fill_the_limit(self):
@@ -148,9 +148,23 @@ class StandingTest(RepositoryTest):
             self.assertEqual(portability.import_notes(path, apply=True)["imported"], 1)
         self.assertEqual(self.texts(), [])
         self.assertNotIn("approved", json.dumps(store.load().entries))
+
+    def test_rollback_and_migrate_switch_instructions_off(self):
+        decisions.add_standing_instruction("Write tests", "a")
         store.rollback(apply=True)
         store.migrate(apply=True)
-        self.assertEqual(self.texts(), [])
+        self.assertEqual((len(brain.list_recent()), self.texts()), (1, []))
+
+    def test_undo_takes_a_stop_back(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        decisions.set_standing_instruction(key, "stop")
+        brain.undo(key)
+        self.assertEqual(self.texts(), ["Write tests"])
+
+    def test_resume_refuses_a_long_note(self):
+        key = brain.remember("x" * 1001, "a", ["standing"])["id"]
+        with self.assertRaisesRegex(ValueError, "characters"):
+            decisions.set_standing_instruction(key, "resume")
 
 
 if __name__ == "__main__":
