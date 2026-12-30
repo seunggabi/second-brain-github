@@ -27,8 +27,8 @@ PATTERNS = {
                          r"|:\s{0,9}(?:\"[^\"]+\"|'[^']+'))",
     "password": r"(?i:password|passwd|passcode|\bpwd|api[ _-]?key|access[ _-]?key|secret|token|비밀번호|비번|암호|패스워드)"
                 r"[\"']?\s{0,9}(?:[:=]|(?i:\bis\b)|은|는|이|가)\s{0,9}"
-                # A number with a unit is a rule, such as "every 90 days", unless the value goes on with letters or digits.
-                r"(?P<v>(?!\d[\d,.]{0,12}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%)[^A-Za-z0-9\s]*(?!\S))(?=\S{0,200}\d)\S{4,})",
+                # A short number with a unit is a rule, such as "every 90 days", unless the value goes on.
+                r"(?P<v>(?!\d{1,4}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%)[가-힣]*(?:[.,\s]|$))(?=\S{0,200}\d)\S{4,})",
     "Korean password": r"(?:비밀번호|비번|패스워드|암호)\s{0,9}[:=]\s{0,9}(?P<v>(?!\d+[가-힣])[!-~]{4,})",
     "computed password": r"(?i:password|passwd|secret|token|api[_-]?key)[\"']?\s{0,9}:\s{0,9}"
                          r"(?P<v>(?:\$\(|\{\{|[A-Za-z_][\w.]*\()[^\n]*)",
@@ -43,7 +43,8 @@ PATTERNS = {
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
     "random token": r"(?<![\w/+-])(?=[\w+-]*\d)(?=[\w+-]*[a-z])(?=[\w+-]*[A-Z])[\w+-]{32,}(?![\w/+-])",
-    "resident number": rf"(?<!\d)(?<!\d\.){_BIRTH} ?[{_DASH}. ·] ?[1-8]\d{{6}}(?!\d)",
+    "resident number": # A dot also follows decimals, so only that form is skipped after "digit.", which a list number looks like.
+                       rf"(?<!\d){_BIRTH}(?: ?[{_DASH} ·] ?|(?<!\d\.\d{{6}}) ?\. ?)[1-8]\d{{6}}(?!\d)",
     # Numbers issued since October 2020 have no checksum, so a label is the only sign when there is no separator.
     "labelled resident number": rf"(?:주민(?:등록)?\s?번호|외국인\s?등록\s?번호|(?i:\brrn\b))[^\d\n]{{0,10}}{_BIRTH}[1-8]\d{{6}}(?!\d)",
 }
@@ -118,13 +119,6 @@ def _cards(text):
                 yield start, found
 
 
-def _wordy(token):
-    """Whether a long name reads as words, such as a note title, and not as random characters."""
-    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", token)
-    return (len(words) >= 3 and sum(map(len, words)) / len(words) >= 4
-            and len(re.findall(r"\d+", token)) <= 3)
-
-
 def _spans(name, text):
     """Yield where one kind of secret appears. find and redact both use this, so they cannot disagree."""
     if name == "card or resident number":
@@ -136,8 +130,12 @@ def _spans(name, text):
             if _is_resident(match.group()):
                 yield match.span()
         return
+    covered = 0
     for match in COMPILED[name].finditer(text):
         end = match.end()
+        # Already hidden. Looking again would read the rest of a long line once per match.
+        if end <= covered:
+            continue
         if name in WITH_VALUE:
             if "v" in match.re.groupindex:
                 value = match.start("v")
@@ -159,10 +157,12 @@ def _spans(name, text):
                 line = len(text) if line < 0 else line
                 # Brackets inside quoted text do not close a call.
                 code = re.sub(r"\"[^\"]*\"|'[^']*'", "", text[value:line])
-                opened = sum(map(code.count, "([{")) - sum(map(code.count, ")]}"))
-                end = max(end, len(text) if opened > 0 else line)
-        if name == "random token" and _wordy(match.group()):
-            continue
+                # Count what stays open, so a stray closer earlier on the line cannot offset a later opener.
+                opened = 0
+                for bracket in re.findall(r"[()\[\]{}]", code):
+                    opened = opened + 1 if bracket in "([{" else max(opened - 1, 0)
+                end = max(end, len(text) if opened else line)
+        covered = max(covered, end)
         yield match.start(), end
 
 
