@@ -417,6 +417,13 @@ def extract(client, path, project):
                 keep(waiting)
             waiting, inside = [], here
         any_text, any_folder = any_text or bool(texts), any_folder or isinstance(folder, str)
+        if client == "claude" and texts:
+            # Before any filter, or a message that is left out would hide that the session was in an excluded folder.
+            here = belongs(folder)
+            if here is None:
+                return []
+            if not here:
+                continue
         whole = "\n".join(texts)
         # Very long messages are nearly always pasted files.
         texts = [t for t in map(str.strip, reversed(texts))
@@ -426,12 +433,6 @@ def extract(client, path, project):
             texts = []
         if client == "codex":
             waiting += texts
-        elif client == "claude" and texts:
-            here = belongs(folder)
-            if here is None:
-                return []
-            if here:
-                keep(texts)
         else:
             keep(texts)
     if size and not (any_text and any_folder):

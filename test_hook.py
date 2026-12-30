@@ -392,6 +392,26 @@ class CaptureTest(HookTest):
                 self.assertTrue(new[0]["text"].endswith(f":\n- {ONE}\n- {TWO}"), (client, number, new[0]["text"]))
         self.assertEqual(self.log(), "")
 
+    def test_left_out_message_in_an_excluded_folder(self):
+        other = self.repository("work/open")
+        self.config('{"exclude": ["acme"]}')
+        dropped = dict(secret=f"Use {KEY}", tag="<b>bold</b>", paste="x " * hook.PASTE, injected="Caveat: text",
+                       large="x " * hook.INSPECT, fine="hello")
+        for name, text in dropped.items():
+            session = dict(session_id=name, conversation_id=name)
+            path = self.transcript("claude", claude(text), claude(ONE, cwd=other), claude(TWO, cwd=other))
+            self.assertEqual(self.finish("claude", **session, cwd=other, transcript_path=path), [], name)
+            path = self.transcript("codex", turn(self.project, "session_meta"), codex(text), turn(other), codex(ONE),
+                                   codex(TWO))
+            self.assertEqual(self.finish("codex", **session, cwd=other, transcript_path=path), [], name)
+            for count, folder in ((1, str(self.project)), (2, other), (3, other)):
+                path = self.transcript("cursor", *map(cursor, (text, ONE, TWO)[:count]))
+                fields = dict(session, workspace_roots=[folder], transcript_path=path)
+                self.call("cursor", "stop", self.payload("cursor", **fields))
+            self.assertEqual(self.finish("cursor", **fields), [], name)
+        path = self.transcript("claude", claude(f"Use {KEY}", cwd=other), claude(ONE, cwd=other), claude(TWO, cwd=other))
+        self.assertEqual(len(self.finish("claude", session_id="control", cwd=other, transcript_path=path)), 1)
+
     def test_unreadable_format_is_logged(self):
         renamed = [dict(kind="human", body=ONE), dict(kind="human", body=TWO)]
         no_folder = [dict(type="user", message=dict(content=t)) for t in (ONE, TWO)]
