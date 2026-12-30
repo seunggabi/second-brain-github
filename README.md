@@ -91,10 +91,11 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates and tasks. |
+| `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
 | `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |
 
-You can also run every tool [from a shell, and export or import your notes](docs/cli.md).
+You can also run every tool [from a shell, and export or import your notes](docs/cli.md), or get [desktop reminders](docs/reminders.md) for due notes.
 
 Search has three modes. **Keyword** finds notes that contain every word. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first. Semantic results are the nearest notes, even when the match is weak.
 
