@@ -1,0 +1,107 @@
+"""A table of invented secrets and harmless texts. Token formats are assembled so scanners ignore this file."""
+import time
+import unittest
+
+import guard
+
+A, H, D = "a1B2" * 16, "0a1b" * 16, "a1" * 24
+CARD, RRN = "4111 1111 1111 1111", "900101-1234567"
+PGP = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBFake+Line/One\nSecondfakeline==\n-----END PGP PRIVATE KEY BLOCK-----"
+
+# (text, the part that must not survive redaction)
+SECRETS = [
+    # Provider tokens
+    ("key sk-" + "a1" * 12, "a1a1a1"), ("ghp_" + A[:36], A[:36]), ("github_pat_" + A[:30], A[:30]),
+    ("xoxb-" + "1234567890-" + D[:20], D[:20]), ("AKIA" + "ABCDEFGH" * 2, "ABCDEFGH"), ("AIza" + A[:35], A[:35]),
+    ("npm_" + A[:36], A[:36]), ("glpat-" + D[:20], D[:20]), ("hf_" + A[:34], A[:34]), ("sk_live_" + D[:24], D[:24]),
+    ("dop_v1_" + H, H), ("doo_v1_" + H, H), ("token dapi" + H[:32], H[:32]), ("dapi" + H[:32] + "-2", H[:32]),
+    ("shpat_" + H[:32], H[:32]), ("shpss_" + H[:32], H[:32]), ("AGE-SECRET-KEY-1" + "QPZRY9X8" * 7 + "QP", "QPZRY9X8"),
+    ("https://discord.com/api/webhooks/123456789012345678/" + A[:60], A[:60]),
+    ("https://discordapp.com/api/webhooks/123456789012345678/" + D, D),
+    ("https://hooks.slack.com/services/T0/B0/abc", "T0/B0/abc"),
+    ("eyJ" + A[:12] + "." + A[:12] + "." + A[:12], A[:12]),
+    # Tokens wrapped onto a second line
+    ("sk-" + "a1" * 6 + "\n" + "b2" * 8, "b2b2b2"), ("ghp_" + A[:10] + "\n" + A[10:36], A[10:36]),
+    ("dop_v1_" + H[:30] + "\n" + H[30:], H[30:]), ("AKIA" + "ABCD1234\nEFGH5678", "EFGH5678"),
+    ("eyJ" + A[:12] + "." + A[:12] + "\n" + A[:8] + "." + A[:12], A[:8]),
+    # Keys and headers
+    (PGP, "Secondfakeline"), (PGP, "lQOYBFake"),
+    ("-----BEGIN RSA PRIVATE KEY-----\nMIIfake\n-----END RSA PRIVATE KEY-----", "MIIfake"),
+    ("-----BEGIN PRIVATE KEY-----\nabcfake", "abcfake"),
+    ("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"), ("Bearer " + A[:30], A[:30]),
+    # Assignments and commands
+    ("DB_PASSWORD=hunter", "hunter"), ("DB_PASS=hunter2x", "hunter2x"), ("export MYSQL_PASS='s3cretpw'", "s3cretpw"),
+    ("smtp_pass = qwerty99", "qwerty99"), ("REDIS_PW=zxcvbn12", "zxcvbn12"),
+    ("curl -u admin:s3cretpw https://example.com", "s3cretpw"), ("curl -sS --user 'bob:hunterx' http://h", "hunterx"),
+    ("mysql -uroot -ps3cretpw db", "s3cretpw"), ("mysqldump -h db -pHunterTwo app", "HunterTwo"),
+    ("postgres://u:pw9x@h/db", "pw9x"), ('{"password": "correct horse"}', "correct horse"),
+    ("password = 'correct horse'", "correct horse"), ('if token == "tok-9f8e7d": pass', "tok-9f8e7d"),
+    ("PASSWORD=${DB_PASSWORD:-hunter2}", "hunter2"), ("password: Tr0ub4dor&3", "Tr0ub4dor"),
+    # Korean
+    ("비번: qwer1234", "qwer1234"), ("비번 = letmein", "letmein"), ("비밀번호: hunterxx", "hunterxx"),
+    ("비밀번호가 qwer1234 입니다", "qwer1234"), ("비밀번호는 abcd1234입니다", "abcd1234"),
+    ("암호는 zxcv!2345", "zxcv!2345"), ("비번은 1234야", "1234"), ("패스워드가 pa55word", "pa55word"),
+    # Resident numbers
+    (RRN, "1234567"), ("900101 1234567", "1234567"), ("900101.1234567", "1234567"), ("900101–1234567", "1234567"),
+    ("900101—1234567", "1234567"), ("900101 - 1234567", "1234567"), ("9001011234568", "1234568"),
+    ("주민번호 9001011234567", "1234567"), ("주민등록번호: 0502283123456", "3123456"),
+    # Cards
+    (CARD, "1111 1111"), ("4111.1111.1111.1111", "1111.1111"), ("4111\n1111\n1111\n1111", "1111\n1111"),
+    ("4111 1111\n1111 1111", "1111 1111"), ("3782.822463.10005", "822463"), ("5555-5555-5555-4444", "5555-4444"),
+    ("4111–1111–1111–1111", "1111–1111"), ("card 4012888888881881", "88888888"),
+    # Invisible characters must not let a finding survive redaction
+    (CARD + "\u200b5", "1111 1111"), ("note\u200bsk-" + "a1" * 12, "a1a1a1"), ("pass\u200bword: abcd1234", "abcd1234"),
+    ("password: ab\u200bcd1234", "cd1234"), ("x\u200b" + RRN, "1234567"),
+    ("[[sk-" + "a1" * 12 + "]]", "a1a1a1"), ("[[" + "aZ3kQ9xW" * 5 + "]]", "aZ3kQ9xW"),
+]
+
+HARMLESS = [
+    # Code and placeholders
+    "password = getpass.getpass()", "password = os.getenv('DB_PASSWORD')", 'token = os.environ["API_TOKEN"]',
+    "if token == x:", "if password != confirm:", "DB_PASSWORD=${DB_PASSWORD}", "export API_TOKEN=$API_TOKEN",
+    "password: <your-password>", "api_key = <API_KEY>", "token: {{ secrets.TOKEN }}", "password = None",
+    "password: ********", "PGPASSWORD=$(cat /run/secrets/db)", "secret = get_secret()", "token = self.next_token()",
+    "redis://user:${REDIS_PASSWORD}@host/0", "postgres://app:<password>@localhost/db",
+    "curl -u $USER:$TOKEN https://example.com", "curl -u admin https://example.com",
+    "mysql -u root -p mydb", "mysql -uroot -p${DB_PASS} app", "mkdir -p build/out", "ssh -p 2222 host",
+    "docker run -p 8080:80 nginx", "mysqldump --port=3306 app", "DB_PASS=${DB_PASS}", "passenger=3", "bypass=1",
+    "first_pass = true", "tests pass: 10", "max_tokens=4096", "tokenizer=cl100k_base", "token_count=5",
+    "password_policy = strict", "secretary = Kim", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
+    # Korean
+    "비밀번호 변경 방법", "비밀번호는 90일마다 바꾼다", "비밀번호가 8자 이상이어야 한다", "비밀번호는 2027년부터 필수",
+    "암호는 10자리 이상", "비밀번호가 틀리면 3회까지 재시도", "비번: 다음 회의에서 정함", "비밀번호: 변경 예정",
+    "암호화는 AES-256 사용", "토큰 만료는 3600초", "주민센터 9시에 방문", "주문번호 1234567890123",
+    "회의는 2026.12.31 14:00, 참석 12명", "매출 1,234,567원, 전년 대비 8.5% 증가",
+    "연도별: 2023 2024 2025 2026", "2023.2024.2025.2026", "2023\n2024\n2025\n2026",
+    "금액\n1000\n2500\n3000\n4200", "서버 192.168.100.200 점검", "버전 1.2.3 -> 1.2.4",
+    # Numbers and identifiers
+    "id 550e8400-e29b-41d4-a716-446655440000", "order 1234567890123", "timestamp 1798638075000",
+    "epoch ms 1801011234567", "barcode 8801234567893", "call 010-1234-5678 or 02-123-4567",
+    "2026-12-30 14 05 17 2026-12-31", "period 260101-261231", "range 100000 - 200000", "pi 3.14159265358979",
+    "commit " + "0123456789abcdef" * 2 + "01234567", "src/components/settings/AccountPanel2/IndexFile.tsx",
+    # Prose
+    "How to reset a password", "Password: required for login", "The token budget is 2000 per call",
+    "Secret: the cafe behind the station", "Run sk-learn\nthen read the 2 examples",
+    "A bearer of bad news arrived", "-----BEGIN PUBLIC KEY-----\nabc",
+    # Long names
+    "[[2026-Quarterly-Planning-Notes-For-Platform-Team]]", "[[MeetingNotes2026AboutStorageFormatMigration]]",
+    "See [[Release-Checklist-V2-For-The-Dashboard-Project]]", "test_round_trip_2_Keeps_History_And_Links_Intact",
+]
+
+
+class GuardTableTest(unittest.TestCase):
+    def test_secrets(self):
+        for text, payload in SECRETS:
+            with self.subTest(text[:40]):
+                self.assertTrue(guard.find(text))
+                self.assertNotIn(payload, guard.redact(text))
+                self.assertEqual(guard.find(guard.redact(text)), [])
+
+    def test_harmless(self):
+        for text in HARMLESS:
+            with self.subTest(text):
+                self.assertEqual(guard.find(text), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
