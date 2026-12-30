@@ -6,13 +6,9 @@
 
 One shared memory for Claude Code, Codex and Cursor. Your notes live in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
 
+**Your AI client sends the notes it reads to its AI provider**, such as Anthropic or OpenAI. With automatic recall on, this happens at the start of every session.
+
 ## Install
-
-```sh
-npx second-brain-github
-```
-
-**The package is not on npm yet, so that command does not work today.** Until it is published, run the same setup from a copy of this repository.
 
 ```sh
 git clone https://github.com/seunggabi/second-brain-github.git
@@ -20,11 +16,14 @@ cd second-brain-github
 node bin/second-brain-github.js
 ```
 
-In the examples below, replace `npx second-brain-github` with `node bin/second-brain-github.js` for now.
+<!-- Before the npm release: remove this note and replace the commands in this file. -->
+> **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
+
+Run all commands on this page in the `second-brain-github` folder.
 
 You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.github.com/) 2.40 or later and [uv](https://docs.astral.sh/uv/). Setup tells you how to install what is missing. uv downloads the right Python for you.
 
-Setup asks before each step:
+Setup goes through four steps. It asks before it creates a repository, connects a client or turns on automatic memory. It does not ask before it installs the server in `~/.second-brain-github`. Clients that you name with `--clients` are connected without a question.
 
 1. **Account.** If GitHub CLI knows several accounts, you choose one. Setup never picks for you and never switches your active account.
 2. **Data repository.** It uses `YOUR_LOGIN/second-brain-data`, or creates it as a private repository. It stops if the repository is public, and asks first if it belongs to another account. The owner and collaborators of a repository can read the notes in it.
@@ -37,13 +36,13 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 | Command | What it does |
 | --- | --- |
-| `npx second-brain-github` | Install, update or change your choices. Safe to run again. |
-| `npx second-brain-github doctor` | Check the tools, the repository and each client. |
-| `npx second-brain-github dashboard` | Open your memories at [127.0.0.1:8765](http://127.0.0.1:8765). Set `BRAIN_PORT` to use another port. |
-| `npx second-brain-github migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
-| `npx second-brain-github migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
-| `npx second-brain-github serve` | Run the memory server for an MCP client. Setup must run first. |
-| `npx second-brain-github uninstall` | Remove the server and its client settings. Your data repository stays. |
+| `node bin/second-brain-github.js` | Install, update or change your choices. Safe to run again. |
+| `node bin/second-brain-github.js doctor` | Check the tools, the repository and each client. |
+| `node bin/second-brain-github.js dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
+| `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
+| `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
+| `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
+| `node bin/second-brain-github.js uninstall` | Remove the server and its client settings. Your data repository stays. |
 
 | Option | Meaning |
 | --- | --- |
@@ -53,6 +52,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `--repo OWNER/NAME` | Data repository. |
 | `--clients claude,codex,cursor` | Connect only these clients. |
 | `--recall`, `--capture` | Turn on automatic recall or capture. |
+| `--no-recall`, `--no-capture` | Turn it off. |
 
 ## What setup changes
 
@@ -73,6 +73,14 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected.
 
 **Codex does not run new hooks until you trust them.** Open Codex, run `/hooks` and approve them. Do this again after an update.
+
+## Turn automatic memory off
+
+This turns off capture in every connected client. Use `--no-recall` for recall. You can also run setup again and answer no. Running setup with only `--yes` keeps your earlier choice.
+
+```sh
+node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
+```
 
 ## Tools for your AI client
 
@@ -96,20 +104,20 @@ A repository in the original format accepts plain notes only and has no trash, s
 
 - Your data repository must be private. The server checks this on every read.
 - **A deleted note stays in Git history.** Anyone who can read the repository can read that history. The server rejects text that looks like a secret, but do not rely on it.
-- Your AI client sees the memories it reads.
+- Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ## Connect another MCP client
 
-Run setup first. Then use these values in any client that starts local MCP servers. Replace the paths, version and login.
+Run setup first. Then use these values in any client that starts local MCP servers. Replace `YOU`, `VERSION` and `YOUR_LOGIN`. The folder in `~/.second-brain-github/versions` shows the version. Change it here after an update.
 
 ```json
 {
   "mcpServers": {
     "second-brain": {
-      "command": "/Users/YOU/.second-brain-github/versions/0.1.0/.venv/bin/python",
-      "args": ["-I", "/Users/YOU/.second-brain-github/versions/0.1.0/brain.py"],
+      "command": "/Users/YOU/.second-brain-github/versions/VERSION/.venv/bin/python",
+      "args": ["-I", "/Users/YOU/.second-brain-github/versions/VERSION/brain.py"],
       "env": {
         "BRAIN_REPO": "YOUR_LOGIN/second-brain-data",
         "BRAIN_GH_USER": "YOUR_LOGIN"

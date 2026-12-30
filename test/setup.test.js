@@ -187,7 +187,7 @@ test("a missing uv is explained and never installed without a yes", (t) => {
   for (const args of [["--yes"], []]) {
     const result = box.run(args, "\n");
     assert.equal(result.code, 1);
-    assert.match(result.text, /astral\.sh\/uv\/install\.sh/);
+    assert.match(result.text, /astral\.sh\/uv\/\d+\.\d+\.\d+\/install\.sh/);
   }
   assert(!fs.existsSync(box.file(".local")));
 });
@@ -520,4 +520,53 @@ test("the server uses the gh that setup found, not another one on PATH", (t) => 
   fs.writeFileSync(path.join(other, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   box.env.PATH = `${other}:${box.env.PATH}`;
   box.ok(["migrate"]);
+});
+
+test("the package holds exactly the files that the programs need", () => {
+  const present = (name) => fs.existsSync(path.join(REPO, name));
+  const needed = new Set(["brain.py", "cli.py", "dashboard.py", "hook.py"].filter(present));
+  for (const name of needed) {
+    if (!name.endsWith(".py")) continue;
+    const text = read(path.join(REPO, name));
+    for (const [, list, from] of text.matchAll(/^[ \t]*(?:import[ \t]+([\w., \t]+)|from[ \t]+(\w+)[ \t]+import)/gm)) {
+      for (const item of (from || list).split(",")) {
+        const file = `${item.trim().split(/[ .]/)[0]}.py`;
+        if (present(file)) needed.add(file);
+      }
+    }
+    for (const [, file] of text.matchAll(/["']([\w-]+\.(?:html|js|css))["']/g)) if (present(file)) needed.add(file);
+  }
+  const result = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: REPO, encoding: "utf8" });
+  const output = JSON.parse(result.stdout), [{ files }] = Array.isArray(output) ? output : Object.values(output);
+  const packed = files.map((file) => file.path).filter((file) => !/^(bin|lib)\//.test(file)).sort();
+  assert.deepEqual(packed, [...needed, "LICENSE", "README.md", "package.json", "pyproject.toml", "uv.lock"].sort());
+});
+
+test("Python shows the same command as the launcher", () => {
+  const command = /const COMMAND = "(.+)";/.exec(read(path.join(REPO, "lib", "cli.js")))[1];
+  assert(read(path.join(REPO, "store.py")).includes(`MIGRATE = "${command} migrate"`));
+  assert(read(path.join(REPO, "docs", "cli.md")).includes(`${command} migrate --apply`));
+  assert(read(path.join(REPO, "README.md")).includes(`\n${command}\n`));
+});
+
+test("one broken hook file does not stop the other clients", (t) => {
+  const box = sandbox(t, { hook: true });
+  fs.mkdirSync(box.file(".claude"));
+  fs.writeFileSync(box.file(".claude", "settings.json"), "{broken");
+  const result = box.run(["--yes", "--recall"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /Claude Code hooks: .*settings\.json is not valid JSON/);
+  assert.equal(read(box.file(".claude", "settings.json")), "{broken");
+  assert(json(box.file(".codex", "hooks.json")).hooks.SessionStart);
+  assert(json(box.file(".cursor", "hooks.json")).hooks.sessionStart);
+});
+
+test("--no-capture turns capture off and leaves recall on", (t) => {
+  const box = sandbox(t, { clients: ["cursor"], hook: true });
+  const events = () => Object.keys(json(box.file(".cursor", "hooks.json")).hooks);
+  box.ok(["--yes", "--recall", "--capture"]);
+  assert.equal(events().length, 3);
+  box.ok(["--yes", "--no-capture"]);
+  assert.deepEqual(events(), ["sessionStart"]);
+  assert.equal(box.run(["--yes", "--capture", "--no-capture"]).code, 1);
 });

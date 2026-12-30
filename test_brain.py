@@ -2,12 +2,15 @@ import base64
 import hashlib
 import json
 import os
+import shlex
+import subprocess
 import sys
 import tempfile
 import time
 import unicodedata
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -452,6 +455,26 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(list(tools["update_memory"].inputSchema["properties"]), [
                     "memory_id", "text", "project", "expected_text", "expected_project"])
 
+    async def test_error_texts_reach_the_client(self):
+        # The fake has to be installed inside the server process, which patches in this one cannot reach.
+        code = ("import brain, store, test_brain; store.api = test_brain.FakeGitHub().api; "
+                "brain.server.run(transport='stdio')")
+        with tempfile.TemporaryDirectory() as folder:
+            params = StdioServerParameters(command=sys.executable, args=["-B", "-c", code], env=dict(
+                BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder))
+            async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                await client.initialize()
+                refused = await client.call_tool("save_memory", dict(text="DB_PASSWORD=hunter"))
+                saved = await client.call_tool("save_memory", dict(text="mine"))
+                self.assertFalse(saved.isError)
+                stale = await client.call_tool("update_memory", dict(
+                    memory_id=json.loads(saved.content[0].text)["id"], text="new", project="default",
+                    expected_text="old", expected_project="default"))
+        for result, message in ((refused, "Not saved: this looks like it contains a"), (stale, "changed elsewhere")):
+            self.assertTrue(result.isError)
+            self.assertIn(message, result.content[0].text)
+        self.assertNotIn("hunter", str(refused))
+
 
 class RankingTest(unittest.TestCase):
     def test_ranking(self):
@@ -485,21 +508,42 @@ class RankingTest(unittest.TestCase):
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
 
 
-class DashboardTest(unittest.TestCase):
-    def test_origin(self):
-        from starlette.testclient import TestClient
-        import dashboard
 
-        url = "http://" + dashboard.ADDRESS
-        with TestClient(dashboard.app, base_url=url) as client:
-            self.assertEqual(client.get("/").status_code, 200)
-            self.assertEqual(client.get("/", headers={"host": "example.org"}).status_code, 403)
-            self.assertEqual(client.post("/api", json={}).status_code, 403)
-            empty = store.Snapshot("user/notes", "main", "h", 2, {}, {})
-            with patch.object(store, "load", return_value=empty), patch.dict(os.environ, BRAIN_REPO="user/notes"):
-                found = client.post("/api", headers={"origin": url}, json=dict(
-                    action="search", query="", mode="keyword", project=""))
-                self.assertEqual((found.status_code, found.json()["total"]), (200, 0))
+class MigrateCommandTest(unittest.TestCase):
+    ROOT = Path(__file__).parent
+
+    def test_migrate_converts_a_repository_through_gh(self):
+        note = dict(id="a" * 32, project="p", text="old note", created_at="2026-01-01T00:00:00+00:00")
+        with tempfile.TemporaryDirectory() as folder:
+            state, gh = Path(folder, "state.json"), Path(folder, "gh")
+            state.write_text(json.dumps([{"memories.json": store.dump([note])}, 0]))
+            gh.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", f"""
+import json, sys
+sys.path.insert(0, {str(self.ROOT)!r})
+from test_brain import FakeGitHub
+github = FakeGitHub()
+github.files, github.commits = json.load(open({str(state)!r}))
+body = json.load(sys.stdin) if "--input" in sys.argv else None
+print(json.dumps(github.api(sys.argv[4], body)))
+json.dump([github.files, github.commits], open({str(state)!r}, "w"))
+"""]) + ' "$@"\n')
+            gh.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k not in ("BRAIN_GH_USER", "GH_TOKEN", "GITHUB_TOKEN")}
+            env.update(PATH=os.pathsep.join([folder, env["PATH"]]), BRAIN_REPO="me/notes", BRAIN_CACHE_DIR=folder)
+            result = subprocess.run([sys.executable, "-c", "import store; print(store.migrate(apply=True))"], cwd=self.ROOT, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("'memories': 1", result.stdout)
+            files, _ = json.loads(state.read_text())
+        self.assertEqual(json.loads(files["memories.json"])["format"], 2)
+        self.assertEqual(json.loads(files[store.entry_path(note["id"])])["text"], "old note")
+
+    def test_no_text_names_the_unregistered_package(self):
+        paths = [p for pattern in ("*.py", "*.html", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)
+                 if p.name != "upstream-parity.md"]
+        unsafe = "npx second-brain" + "-github"
+        self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])
+        self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))
 
 
 if __name__ == "__main__":

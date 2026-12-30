@@ -32,6 +32,9 @@ RETRIES = 8
 FILES_PER_COMMIT = 500
 # Setup links the gh it found into tools/. Desktop apps have a short PATH, and it may hold another gh.
 os.environ["PATH"] = os.pathsep.join([str(Path(__file__).parent / "tools"), os.environ.get("PATH") or os.defpath])
+# The same command as COMMAND in lib/cli.js. Change both once the npm package is published.
+MIGRATE = "node bin/second-brain-github.js migrate"
+MIGRATE_HINT = f"To preview the conversion, run this in your second-brain-github folder: {MIGRATE}"
 
 
 class Conflict(RuntimeError):
@@ -247,12 +250,12 @@ def serialize(snapshot, changed):
         for row in changed.values():
             if row and (row["tags"] or row["links"] or set(row) - set(V1_FIELDS) - {
                     "revision", "tags", "status", "links", "history"} or row["status"] != "active"):
-                raise ValueError("This repository uses the original format. Run: npx second-brain-github migrate")
+                raise ValueError(f"This repository uses the original format. {MIGRATE_HINT}")
         rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in entries.values() if r]
         rows.sort(key=lambda r: r["created_at"], reverse=True)
         raw = dump(rows)
         if len(raw.encode()) > V1_LIMIT:
-            raise ValueError("Storage limit exceeded (950 KB). Run: npx second-brain-github migrate")
+            raise ValueError(f"The original format is full (950 KB). {MIGRATE_HINT}")
         return {INDEX: raw}
     files = {entry_path(key): dump(trim(row)) if row else None for key, row in changed.items()}
     if INDEX not in snapshot.files:

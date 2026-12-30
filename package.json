@@ -15,9 +15,14 @@
   "files": [
     "bin/",
     "lib/",
-    "*.py",
-    "!test_*.py",
-    "!check_browser.py",
+    "brain.py",
+    "cli.py",
+    "dashboard.py",
+    "guard.py",
+    "hook.py",
+    "portability.py",
+    "search_text.py",
+    "store.py",
     "index.html",
     "pyproject.toml",
     "uv.lock"
