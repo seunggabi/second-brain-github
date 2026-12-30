@@ -28,16 +28,44 @@ Pass `-` to read a value from standard input. This keeps the note out of your sh
 
 The first `recall` waits for the search model to download after it prints keyword results. Press Ctrl+C to skip the download.
 
+## List every note
+
+`list_recent` stops at 100 notes. `list_page` goes through all of them, newest first.
+
+```sh
+.venv/bin/python cli.py list_page --limit 50 --json
+.venv/bin/python cli.py list_page --limit 50 --cursor NEXT_CURSOR --json
+```
+
+The result has `results` and `next_cursor`. Pass `next_cursor` to `--cursor` with the same filters (`--project`, `--tag`, `--in_trash`) until it is `null`. Notes added, edited or deleted between pages do not make other notes repeat or disappear. Notes added after the first page are not included.
+
+## Confirm a permanent delete
+
+`delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.
+
 ## Use it in scripts
 
-Add `--json` to print JSON. Errors go to standard error.
+Add `--json` to print JSON. Only the result goes to standard output. With `--json`, an error is one line of JSON on standard error:
+
+```json
+{"error": {"code": "failed", "message": "Memory not found."}}
+```
+
+| Error code | Exit code |
+| --- | --- |
+| `failed`, `unexpected` | 1 |
+| `usage`, `confirmation_required` | 2 |
+| `conflict` | 4 |
+
+Standard error can also hold progress and model download messages, even when the command succeeds. `export` and `import` report progress only when standard error is a terminal.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
-| 2 | The command or its options are wrong. |
+| 2 | The command or its options are wrong, or `--yes` is missing. |
 | 3 | `export` or `import` finished, but `import` refuses some notes. They are listed under `refused`. |
+| 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
 ## Export
