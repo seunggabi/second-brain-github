@@ -195,6 +195,12 @@ class ActionTest(RepositoryTest):
         self.assertEqual({r["text"] for r in self.load()["rows"]}, {"two", "three"})
         self.assertIsInstance(json.loads(self.github.files["memories.json"]), list)
 
+    def test_a_change_that_may_be_saved_does_not_ask_for_a_retry(self):
+        text = "GitHub did not confirm the change, so it may or may not have been saved."
+        with patch.object(store, "mutate", side_effect=store.Unconfirmed(text)):
+            found = self.call("append", 502, id="a" * 32, text="x")
+        self.assertEqual((found["kind"], found["error"]), ("unconfirmed", text))
+
     def test_errors_name_the_cause_without_details(self):
         blank = dict(query="", project="", tag="", mode="hybrid")
         with patch.object(store, "api", side_effect=RuntimeError("GitHub request failed.")):
