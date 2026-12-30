@@ -232,6 +232,18 @@ class ObsidianTest(RepositoryTest):
                 self.run_import()
         self.assertEqual(len(list((self.root / "cache" / "obsidian").iterdir())), 1)
 
+    def test_the_rollback_file_stays_when_the_write_may_arrive_late(self):
+        real = self.github.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                raise store.Unconfirmed("GitHub did not confirm this change.")
+            return real(path, payload)
+        with patch.object(store, "api", api), patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.root / "cache")):
+            with self.assertRaisesRegex(store.Unconfirmed, "cli.py rollback "):
+                self.run_import()
+        self.assertEqual(len(list((self.root / "cache" / "obsidian").iterdir())), 1)
+
     def test_repeated_recursive_parts_count_once(self):
         with patch.object(obsidian, "fnmatchcase", return_value=False) as tried:
             obsidian.matches("x/y.md", ["a/" + "**/" * 12 + "c.md"])

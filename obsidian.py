@@ -301,7 +301,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             # IDs come from file paths, so an existing one is the same file, imported from here or elsewhere.
             result = portability.import_notes(export, apply, progress, copy_conflicts=False)
         except Exception as error:
-            if undo and not recorded(record):
+            # An unconfirmed write may still arrive, so its rollback file has to stay.
+            if undo and not isinstance(error, store.Unconfirmed) and not recorded(record):
                 export.unlink()
             elif undo and isinstance(error, RuntimeError):
                 error.args = (f"{error} To undo what was added: {undo}",)
