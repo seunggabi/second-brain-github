@@ -13,7 +13,7 @@
 - Only text you typed. Assistant replies, tool output, code blocks and text added by the client are left out.
 - A message that contains a tag such as `<button>` is left out as a whole, because clients add their own text in tags. This also keeps recalled notes from being saved again.
 - **Text you paste without a code block counts as typed text.**
-- Each message is cut to 500 characters. A session with less than 100 characters is not saved.
+- Each message is cut to 500 characters. A message longer than 20,000 characters is left out, because it is nearly always a pasted file. A session with less than 100 characters is not saved.
 - Passwords, tokens, card numbers and similar values are replaced with `[redacted]`. If something still looks like a secret, nothing is saved. This check finds known patterns only. It does not find names, addresses or other private facts.
 - Each session is saved once. If you resume a saved session, later messages are not added.
 - Codex also ends a session when you archive or delete a conversation. **A conversation you delete there can still be saved here.**
@@ -30,9 +30,24 @@ Create `~/.second-brain-github/hooks.json`. The list applies to recall and captu
 {"exclude": ["project-name", "~/work/client", "/absolute/path"]}
 ```
 
-A path also covers every folder inside it. Upper and lower case are treated the same. If the file is not valid, the hooks do nothing.
+A path also covers every folder inside it. A name also covers repositories nested inside that project and its linked worktrees. Upper and lower case are treated the same. If the file is not valid, the hooks do nothing.
 
-The project name is the name of the Git repository folder, or of the current folder outside a repository. A linked worktree uses the name of its main repository. Your home folder uses the project `default`. Recall finds only notes saved under exactly that name.
+- **Claude Code and Codex:** a session can move between folders. If one of the captured messages comes from an excluded folder, or its folder is unknown, nothing is saved.
+- **Cursor:** if any folder in the workspace is excluded, the hooks do nothing. Cursor transcripts do not say which folder a message belongs to.
+
+## Which project a folder belongs to
+
+The project name is the name of the Git repository folder, or of the current folder outside a repository. A linked worktree uses the name of its main repository. A Cursor workspace uses its first folder. Your home folder uses the project `default`, and no other folder can use that name on its own. Recall finds only notes saved under exactly that name.
+
+Two unrelated folders can have the same name. The first folder that uses a name keeps it on this computer. The hooks remember the address of its `origin` remote without any password, or its path when it has no such remote. Other clones of the same remote share the project. Any other folder with that name gets no recall and is not captured, and `hooks.log` says so.
+
+To use such a folder, add it to `projects` in `~/.second-brain-github/hooks.json`. Give the path of the repository folder and the project name to use. The name can be new, or one that another folder already uses.
+
+```json
+{"exclude": ["~/work/client"], "projects": {"~/clients/acme": "client-acme"}}
+```
+
+**The first folder to use a name is trusted.** If you already have notes for a project, open your own folder for it before you open an unknown one with the same name. A repository also states its own `origin` address, so do not open a downloaded folder that contains a `.git` folder you do not trust.
 
 ## Registration
 
@@ -62,6 +77,7 @@ The hooks never stop your session and never print errors. Look in `~/.second-bra
 | --- | --- |
 | `Deadline` | GitHub took too long. Recall stops after 5 seconds and saving after 60. |
 | `FileNotFoundError` or `GitHub CLI was not found` | `gh` is not on the `PATH` of the client. |
+| `belongs to another folder` | Another folder used this project name first. See the section about projects. |
 | `outside the client's transcript folder` | The transcript was not in the folder this client uses, so it was not read. |
 
 Transcripts are read only from `~/.claude/projects`, `~/.codex/sessions` and `~/.cursor/projects`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. Codex and Cursor do not promise a stable transcript format. If the format changes, capture saves nothing.

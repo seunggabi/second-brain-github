@@ -42,7 +42,11 @@ print(json.dumps(out))
 
 
 def claude(text, **extra):
-    return dict(type="user", message=dict(role="user", content=text), **extra)
+    return {**dict(type="user", message=dict(role="user", content=text), cwd="/"), **extra}
+
+
+def turn(folder, kind="turn_context"):
+    return dict(type=kind, payload=dict(cwd=str(folder)))
 
 
 def codex(text):
@@ -79,6 +83,8 @@ class HookTest(RepositoryTest):
         folder = self.home / dict(claude=".claude/projects/x", codex=".codex/sessions/2026", cursor=".cursor/projects/x")[client]
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / name
+        if client == "codex" and not any("turn_context" in str(r) or "session_meta" in str(r) for r in rows):
+            rows = (turn(self.project, "session_meta"), *rows)
         path.write_text("\n".join(r if isinstance(r, str) else json.dumps(r) for r in rows), "utf-8")
         return str(path)
 
@@ -106,6 +112,20 @@ class HookTest(RepositoryTest):
     def log(self):
         path = self.home / ".second-brain-github" / "hooks.log"
         return path.read_text("utf-8") if path.exists() else ""
+
+    def worktree(self, folder, name="branch"):
+        entry = self.project / ".git" / "worktrees" / name
+        entry.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ".git").write_text(f"gitdir: {entry}\n")
+        (entry / "gitdir").write_text(f"{folder}/.git\n")
+
+    def repository(self, path, origin=None):
+        folder = self.home / path
+        (folder / ".git").mkdir(parents=True, exist_ok=True)
+        if origin:
+            (folder / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {origin}\n')
+        return str(folder)
 
     def config(self, text):
         folder = self.home / ".second-brain-github"
@@ -165,6 +185,8 @@ class RecallTest(HookTest):
         tree = self.home / "elsewhere" / "branch"
         tree.mkdir(parents=True)
         (tree / ".git").write_text(f"gitdir: {self.project}/.git/worktrees/branch\n")
+        self.assertEqual(self.context(cwd=str(tree)), "")
+        self.worktree(tree)
         self.assertIn("A note", self.context(cwd=str(nested)))
         self.assertIn("A note", self.context(cwd=str(tree)))
         self.assertEqual(self.context(cwd=str(self.home / "work")), "")
@@ -180,10 +202,71 @@ class RecallTest(HookTest):
         self.assertEqual(self.log(), "")
         self.config('{"exclude": ["other", "~/work/ac"]}')
         self.assertIn("A note", self.context())
-        for broken in ("{", "[]", '{"exclude": "acme"}', '{"exclude": [1]}'):
+        for broken in ("{", "[]", '{"exclude": "acme"}', '{"exclude": [1]}', '{"projects": []}',
+                       '{"projects": {"acme": "x"}}', '{"projects": {"/acme": ""}}'):
             self.config(broken)
             self.assertEqual(self.context(), "", broken)
         self.assertIn("hooks.json must look like", self.log())
+
+    def test_excluded_name_covers_nested_repositories(self):
+        inner = self.repository("work/acme/vendor/inner")
+        brain.remember("A note", "inner")
+        brain.remember("A note", "acme")
+        self.assertIn("A note", self.context(cwd=inner))
+        linked = self.home / "elsewhere" / "branch"
+        self.worktree(linked)
+        nested = self.repository("elsewhere/branch/deep")
+        brain.remember("A note", "deep")
+        self.assertIn("A note", self.context(cwd=nested))
+        self.config('{"exclude": ["acme"]}')
+        for folder in (inner, str(linked), nested):
+            self.assertEqual(self.context(cwd=folder), "", folder)
+        self.config('{"exclude": ["branch"]}')
+        self.assertEqual(self.context(cwd=str(linked)), "")
+
+    def test_cursor_checks_every_root(self):
+        brain.remember("A note", "acme")
+        other = self.repository("work/other")
+        roots = [str(self.project), other]
+        self.assertIn("A note", self.context("cursor", workspace_roots=roots))
+        self.assertEqual(self.context("cursor", workspace_roots=[*roots, "relative"]), "")
+        self.assertEqual(self.context("cursor", workspace_roots=[*roots, None]), "")
+        self.assertEqual(self.context("cursor", workspace_roots=str(self.project)), "")
+        self.config('{"exclude": ["other"]}')
+        self.assertEqual(self.context("cursor", workspace_roots=roots), "")
+        path = self.transcript("cursor", cursor(ONE), cursor(TWO))
+        self.assertEqual(self.finish("cursor", workspace_roots=roots, transcript_path=path), [])
+
+    def test_same_name_in_another_folder(self):
+        brain.remember("A note", "acme")
+        self.assertIn("A note", self.context())
+        other = self.repository("clients/acme")
+        path = self.transcript("claude", claude(ONE), claude(TWO))
+        self.assertEqual(self.context(cwd=other), "")
+        self.assertEqual(self.finish("claude", cwd=other, transcript_path=path), [])
+        self.assertIn('The project name "acme" belongs to another folder', self.log())
+        self.assertIn("A note", self.context())
+        self.config(json.dumps(dict(projects={other: "acme"})))
+        self.assertIn("A note", self.context(cwd=other))
+        self.config(json.dumps(dict(projects={"~/clients/acme": "client"})))
+        self.assertEqual(self.finish("claude", cwd=other, transcript_path=path)[0]["project"], "client")
+        self.config(json.dumps(dict(projects={other: "client"}, exclude=["client"])))
+        self.assertEqual(self.context(cwd=other), "")
+
+    def test_same_origin_is_the_same_project(self):
+        brain.remember("A note", "acme")
+        for folder, origin in (("a", "https://user:PRIVATE@Example.com/me/acme.git"), ("b", "git@example.com:me/acme"),
+                               ("c", "ssh://git@example.com/me/acme.git/")):
+            self.assertIn("A note", self.context(cwd=self.repository(f"{folder}/acme", origin)), origin)
+        for folder, origin in (("d", "https://example.com/you/acme"), ("e", "../me/acme"), ("f", None)):
+            self.assertEqual(self.context(cwd=self.repository(f"{folder}/acme", origin)), "", origin)
+        stored = "".join(p.read_text() for p in (self.home / ".second-brain-github" / "hooks").iterdir())
+        self.assertEqual(stored, "example.com/me/acme")
+
+    def test_default_belongs_to_home(self):
+        brain.remember("A note", "default")
+        self.assertEqual(self.context(cwd=self.repository("work/default")), "")
+        self.assertIn("A note", self.context(cwd=str(self.home)))
 
 
 class CaptureTest(HookTest):
@@ -242,9 +325,16 @@ class CaptureTest(HookTest):
             self.assertNotIn(secret, text)
 
     def test_secret_at_the_cut(self):
-        block = "```" + "x" * 4900 + "```"
-        path = self.transcript("claude", claude(ONE), claude(f"{TWO} {block} ".ljust(4990) + KEY))
-        self.assertNotIn("sk-", self.finish("claude", transcript_path=path)[0]["text"])
+        for size in (4990, hook.PASTE - 10):
+            for gap in (" ", "x"):
+                block = ("```" + "x" * 4900 + "```" + gap * size)[:size]
+                path = self.transcript("claude", claude(ONE), claude(TWO), claude(block + " " + KEY))
+                text = self.finish("claude", session_id=f"{size}{gap}", transcript_path=path)[0]["text"]
+                self.assertNotIn("sk-", text)
+        words = ("```" + "x" * 4900 + "```").ljust(4970) + 'DB_PASSWORD="correct horse battery staple"'
+        path = self.transcript("claude", claude(ONE), claude(TWO), claude(words))
+        text = self.finish("claude", session_id="words", transcript_path=path)[0]["text"]
+        self.assertTrue(text.endswith("[code] [redacted]"), text)
 
     def test_nothing_is_saved_when_a_secret_remains(self):
         path = self.transcript("claude", claude(f"{ONE} {KEY}"), claude(TWO))
@@ -311,6 +401,27 @@ class CaptureTest(HookTest):
         other.mkdir()
         self.transcript("claude", claude(ONE, cwd=str(self.project)), claude(TWO, cwd=str(self.project)))
         self.assertEqual(self.finish("claude", transcript_path=path, cwd=str(other)), [])
+        self.transcript("claude", claude(ONE), claude(TWO, cwd=None))
+        self.assertEqual(self.finish("claude", transcript_path=path, cwd=str(other)), [])
+        self.assertEqual(self.log(), "")
+
+    def test_codex_folder_changes(self):
+        other = self.repository("work/open")
+        self.config('{"exclude": ["acme"]}')
+        start, inside, outside = turn(other, "session_meta"), turn(self.project), turn(other)
+        for rows in ((start, codex(ONE), inside, codex(TWO)), (start, codex(ONE), codex(TWO), inside),
+                     (start, inside, codex(ONE), codex(TWO), codex(THREE), outside),
+                     (codex(ONE), outside, codex(TWO)), (start, codex(ONE), codex(TWO), turn("open")),
+                     (start, codex(ONE), '{"type": "turn_context", bro', codex(TWO))):
+            path = self.transcript("codex", *rows)
+            self.assertEqual(self.finish("codex", transcript_path=path, cwd=other), [], rows)
+        with patch.object(hook, "TAIL", 400):
+            path = self.transcript("codex", start, json.dumps("x" * 400), codex(ONE), codex(TWO))
+            self.assertEqual(self.finish("codex", transcript_path=path, cwd=other), [])
+        path = self.transcript("codex", start, inside, codex("An older message."), outside, codex(ONE), codex(TWO),
+                               codex(THREE))
+        self.assertEqual(len(self.finish("codex", transcript_path=path, cwd=other)), 1)
+        self.assertEqual(self.log(), "")
 
     def test_large_transcript(self):
         filler = json.dumps(dict(type="assistant", message=dict(content="x" * 1000)))

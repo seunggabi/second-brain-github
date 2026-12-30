@@ -10,6 +10,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import traceback
 from datetime import date, datetime
 from pathlib import Path
@@ -22,7 +23,7 @@ SECONDS = dict(start=5, stop=2, end=2.5, save=60)
 OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000
 TAIL = 4_000_000
-MESSAGES, MESSAGE_LIMIT, SESSION_MINIMUM = 3, 500, 100
+MESSAGES, MESSAGE_LIMIT, SESSION_MINIMUM, PASTE = 3, 500, 100, 20_000
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 INJECTED = ("# AGENTS.md", "[Request interrupted", "Caveat:", "This session is being continued from",
@@ -39,6 +40,34 @@ def home():
 
 # ---- which project a session belongs to ----
 
+def main_repository(folder):
+    """Return the main repository of a linked worktree, or the folder itself."""
+    git = folder / ".git"
+    if git.is_file() and not git.is_symlink():
+        link = re.match(r"gitdir: (.+)", git.read_text("utf-8"))
+        entry = (folder / link[1].strip()).resolve() if link else folder
+        back = entry / "gitdir"
+        # Any folder can name a repository in its .git file. Only a real worktree is named by that repository too.
+        if (entry.parent.name, entry.parent.parent.name) == ("worktrees", ".git") and back.is_file() \
+                and (entry / back.read_text("utf-8").strip()).resolve() == git:
+            return entry.parents[2]
+    return folder
+
+
+def repositories(folder):
+    """Return every repository that encloses the folder, nearest first, with the main repository of each worktree."""
+    found, waiting = [], [folder]
+    while waiting:
+        place = waiting.pop(0)
+        for parent in (place, *place.parents):
+            if (parent / ".git").exists():
+                for root in (parent, main_repository(parent)):
+                    if root not in found:
+                        found.append(root)
+                        waiting.append(root)
+    return found
+
+
 def locate(folder):
     """Return (repository root or folder, project name). A linked worktree counts as its main repository."""
     folder, user_home = Path(folder).resolve(), Path.home().resolve()
@@ -47,51 +76,116 @@ def locate(folder):
         # Dotfiles repositories would otherwise turn every unrelated folder into one project.
         if parent == user_home:
             break
-        git = parent / ".git"
-        if git.exists():
-            linked = git.is_file() and re.match(r"gitdir: (.*)[/\\]\.git[/\\]worktrees[/\\]", git.read_text("utf-8"))
-            root = (parent / linked[1]).resolve() if linked else parent
+        if (parent / ".git").exists():
+            root = main_repository(parent)
             break
     return root, "default" if root in (user_home, Path(root.anchor)) else root.name
 
 
-def excluded(folder):
+def same_case(path):
+    # Case is ignored because the usual macOS and Windows file systems ignore it.
+    return Path(str(path).casefold())
+
+
+def settings():
+    """Return (excluded names and paths, {folder: project name})."""
     try:
-        names = json.loads((home() / "hooks.json").read_text("utf-8")).get("exclude", [])
-        if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+        data = json.loads((home() / "hooks.json").read_text("utf-8"))
+        names, projects = data.get("exclude", []), data.get("projects", {})
+        if not isinstance(names, list) or not all(isinstance(v, str) and v.strip() for v in (
+                *names, *projects.keys(), *projects.values())):
+            raise ValueError
+        folders = {Path(k).expanduser(): v.strip() for k, v in projects.items()}
+        if not all(k.is_absolute() for k in folders):
             raise ValueError
     except FileNotFoundError:
-        return False
+        return [], {}
     except (ValueError, AttributeError):
         # An unreadable list must not turn into "nothing is excluded".
-        raise RuntimeError('hooks.json must look like {"exclude": ["project-name", "/path/to/folder"]}.') from None
-    root, project = locate(folder)
-    # Case is ignored because the usual macOS and Windows file systems ignore it.
-    places = [Path(str(p).casefold()) for p in (Path(folder).resolve(), root)]
+        raise RuntimeError('hooks.json must look like {"exclude": ["project-name", "/path/to/folder"], '
+                           '"projects": {"/path/to/folder": "project-name"}}.') from None
+    return names, {same_case(k.resolve()): v for k, v in folders.items()}
+
+
+def excluded(folder):
+    names, projects = settings()
+    folder, (root, project) = Path(folder).resolve(), locate(folder)
+    roots = [root, *repositories(folder), *repositories(root)]
+    places = [same_case(p) for p in (folder, *roots)]
+    known = {project, *(r.name for r in roots), *(projects[p] for p in places if p in projects)}
+    known = {name.casefold() for name in known}
     for name in names:
         if re.search(r"[/\\]|^~", name):
-            target = Path(str(Path(name).expanduser().resolve()).casefold())
+            target = same_case(Path(name).expanduser().resolve())
             if any(p.is_relative_to(target) for p in places):
                 return True
-        elif name.casefold() == project.casefold():
+        elif name.strip().casefold() in known:
             return True
     return False
 
 
-def workspace(client, payload):
-    folder = (payload.get("workspace_roots") or [None])[0] if client == "cursor" else payload.get("cwd")
-    return folder if isinstance(folder, str) and os.path.isabs(folder) else None
+def identity(root):
+    """Return host/path of the origin remote, or the folder when there is no usable origin."""
+    git = root / ".git"
+    config = git / "config"
+    # Read directly, because an app started from the desktop may not have git on its PATH.
+    if not git.is_symlink() and config.is_file():
+        section = re.search(r'^\s*\[remote "origin"\][ \t]*\n(.*?)(?=^\s*\[|\Z)', config.read_text("utf-8", "replace"),
+                            re.DOTALL | re.MULTILINE)
+        line = section and re.search(r"^\s*url\s*=\s*(\S+)\s*$", section[1], re.MULTILINE)
+        # Credentials in the URL are dropped here and never stored.
+        url = line and re.fullmatch(r"(?:(?:https?|ssh|git)://(?:[^/]*@)?([^/@]+)/|(?:[^/@:]+@)?([^/@:]{2,}):(?!//))(.+)",
+                                    line[1])
+        if url:
+            path = re.sub(r"(?:\.git)?$", "", url[3].split("?")[0].strip("/"))
+            return f"{(url[1] or url[2]).casefold()}/{path}"
+    return str(root)
+
+
+def project_for(folder):
+    """Return the project name, or fail when another folder with the same name used it first."""
+    root, project = locate(folder)
+    mapped = settings()[1].get(same_case(root))
+    project = mapped or project
+    owner = identity(root)
+    folder = home() / "hooks"
+    folder.mkdir(parents=True, exist_ok=True)
+    claim = folder / f"{hashlib.sha256(project.encode()).hexdigest()[:24]}.project"
+    # Written in full before it gets its name, so that a second session never reads half of it.
+    handle, temporary = tempfile.mkstemp(dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(owner)
+        # The name "default" always belongs to the home folder.
+        if mapped or project != "default" or root in (Path.home().resolve(), Path(root.anchor)):
+            try:
+                os.link(temporary, claim)
+            except FileExistsError:
+                pass
+            if mapped or project == "default" or claim.read_text("utf-8") == owner:
+                return project
+    finally:
+        os.unlink(temporary)
+    raise RuntimeError(f'The project name "{project}" belongs to another folder. '
+                       'Add this folder to "projects" in hooks.json to use it here.')
+
+
+def workspaces(client, payload):
+    """Return the session folders, main one first, or nothing when any of them is unusable."""
+    folders = payload.get("workspace_roots") if client == "cursor" else [payload.get("cwd")]
+    usable = isinstance(folders, list) and all(isinstance(f, str) and os.path.isabs(f) for f in folders)
+    return folders if usable else []
 
 
 # ---- start ----
 
-def start(client, payload):
+def start(client, payload, folder):
     # Resumed sessions already hold the earlier block. Compaction drops it, so "compact" recalls again.
     if payload.get("source") in ("resume", "fork"):
         return None
     import brain
 
-    project, on = locate(workspace(client, payload))[1], brain.today()
+    project, on = project_for(folder), brain.today()
     rows = [r for r in brain.live(store.load()) if brain.in_project(r, project) and brain.is_current(r, on)]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {r['due']}", r, 300) for r in plan["overdue"][:10]]
@@ -159,34 +253,54 @@ def typed(client, row):
 
 
 def extract(client, path):
-    """Return the last typed messages, redacted and shortened, oldest first."""
+    """Return the last typed messages, redacted and shortened, oldest first.
+
+    A session can move between folders and the hook input names only the last one. Nothing is returned when the folder
+    of a message is excluded or unknown. Cursor transcripts have no folders, so its workspace folders decide.
+    """
     with open(path, "rb") as file:
         size = file.seek(0, os.SEEK_END)
         file.seek(max(0, size - TAIL))
         lines = file.read(TAIL).split(b"\n")
-    found = {}
+    allowed, found, settled = set(), {}, True
+
+    def usable(folder):
+        if isinstance(folder, str) and os.path.isabs(folder) and folder not in allowed and not excluded(folder):
+            allowed.add(folder)
+        return folder in allowed
+
     for line in reversed(lines[1:] if size > TAIL else lines):
         try:
             row = json.loads(line)
+            if client == "codex" and row["type"] in ("session_meta", "turn_context"):
+                # Codex names the folder in records around the messages, so both neighbors of a message are checked.
+                if not usable(row["payload"].get("cwd")):
+                    return []
+                settled = True
+                if len(found) == MESSAGES:
+                    break
+                continue
             texts = typed(client, row)
             folder = row.get("cwd")
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            if client == "codex" and (b"turn_context" in line or b"session_meta" in line):
+                return []
             continue
         for text in reversed(texts):
             text = text.strip()
-            if not text or MARKUP.search(text) or text.startswith(INJECTED):
+            # Very long messages are nearly always pasted files.
+            if len(found) == MESSAGES or not text or len(text) > PASTE or MARKUP.search(text) \
+                    or text.startswith(INJECTED):
                 continue
-            # A session can move between folders, and the payload names only the last one.
-            if folder and excluded(folder):
+            if client == "claude" and not usable(folder):
                 return []
             # Redact before shortening, or a secret cut in half would no longer be recognized.
-            if len(text) > 5000:
-                text = text[:5000].rsplit(None, 1)[0]
-            text = " ".join(guard.redact(FENCE.sub(" [code] ", text)).split())[:MESSAGE_LIMIT]
+            text = " ".join(FENCE.sub(" [code] ", guard.redact(text)).split())[:MESSAGE_LIMIT]
             found.setdefault(text)
-            if len(found) == MESSAGES:
-                return list(found)[::-1]
-    return list(found)[::-1]
+            settled = client != "codex"
+        if len(found) == MESSAGES and settled:
+            break
+    return list(found)[::-1] if settled else []
 
 
 def session_files(client, payload):
@@ -197,7 +311,7 @@ def session_files(client, payload):
     return key, folder / f"{key}.path", folder / f"{key}.saved"
 
 
-def stop(client, payload):
+def stop(client, payload, _):
     path = payload.get("transcript_path")
     if client != "cursor" or not path:
         return
@@ -206,7 +320,7 @@ def stop(client, payload):
         remembered.write_text(str(transcript(client, path)), "utf-8")
 
 
-def end(client, payload):
+def end(client, payload, folder):
     key, remembered, claim = session_files(client, payload)
     if claim.exists():
         return
@@ -216,7 +330,7 @@ def end(client, payload):
     messages = extract(client, transcript(client, path))
     if sum(map(len, messages)) < SESSION_MINIMUM:
         return
-    project = locate(workspace(client, payload))[1]
+    project = project_for(folder)
     text = f"Last messages from a {CLIENTS[client]} session on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
     if guard.find(text) or guard.find(project):
         return
@@ -292,10 +406,10 @@ def run(client, event, stream):
             return None
         if not (payload.get("session_id") or payload.get("conversation_id")):
             return None
-        folder = workspace(client, payload)
-        if not folder or excluded(folder):
+        folders = workspaces(client, payload)
+        if not folders or any(excluded(f) for f in folders):
             return None
-        return dict(start=start, stop=stop, end=end)[event](client, payload)
+        return dict(start=start, stop=stop, end=end)[event](client, payload, folders[0])
     finally:
         if hasattr(signal, "setitimer"):
             signal.setitimer(signal.ITIMER_REAL, 0)
