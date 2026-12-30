@@ -33,6 +33,7 @@ def export_notes(path, overwrite=False):
     A path ending in .jsonl gets a header line and then one note per line.
     """
     snapshot = store.load()
+    store.require_complete(snapshot)
     if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
         raise ValueError("memories.json contains duplicate IDs. Fix them before exporting.")
     notes = sorted(snapshot.entries.values(), key=note_order)
