@@ -1,0 +1,12 @@
+# Security
+
+Report a security problem privately through [GitHub Security Advisories](https://github.com/seunggabi/second-brain-github/security/advisories/new). Please do not open a public issue.
+
+Only the latest version on `main` receives fixes.
+
+## Good to know
+
+- Notes live in your own private GitHub repository. A local cache in `~/.cache/second-brain-github` holds a copy.
+- GitHub CLI keeps your credentials. This project does not write tokens to disk.
+- Saving rejects common secret formats, but no detector finds everything. Do not save secrets.
+- Deleting a note leaves earlier versions in Git history. If a secret was saved, revoke it.
