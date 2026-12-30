@@ -1,4 +1,4 @@
-"""Command line access to every memory tool, plus export and import."""
+"""Command line access to every memory tool, plus export, import and Obsidian import."""
 import argparse
 import asyncio
 import json
@@ -8,6 +8,7 @@ import sys
 from mcp.server.fastmcp.exceptions import ToolError
 
 import brain
+import obsidian
 import portability
 
 
@@ -59,6 +60,12 @@ def build_parser(tools):
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("obsidian", "Import Markdown files from an Obsidian vault. Writes only with --apply.")
+    sub.add_argument("vault")
+    sub.add_argument("paths", nargs="*", help="files or folders inside the vault, all of it by default")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--exclude", action="append", help="skip matching vault paths, for example 'Private*'")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
     return parser
 
 
@@ -100,7 +107,8 @@ def main(argv=None):
         if arguments.get("path") == "-" and name in ("export", "import"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
-        run = {"export": portability.export_notes, "import": portability.import_notes}.get(name)
+        run = {"export": portability.export_notes, "import": portability.import_notes,
+               "obsidian": obsidian.import_vault}.get(name)
         result = run(**arguments) if run else call(name, arguments)
         print(json.dumps(result, ensure_ascii=False, indent=2) if as_json else render(result))
         download = brain._download["thread"]
@@ -113,7 +121,7 @@ def main(argv=None):
         return 1
     except KeyboardInterrupt:
         return 130
-    return 3 if name in ("export", "import") and result["refused"] else 0
+    return 3 if name in ("export", "import", "obsidian") and result["refused"] else 0
 
 
 if __name__ == "__main__":
