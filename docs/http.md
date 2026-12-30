@@ -78,7 +78,7 @@ Every response has an `X-Request-ID` header. REST errors look like `{"error": ".
 
 ### Safe retries
 
-Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The same key and body return the first result with `Idempotency-Replayed: true` and change nothing. After 400, 409 or 503 the key can be used again. After 500 or 502, read the memory first, then use a new key. The server remembers 200 keys until it stops and drops the oldest finished one first.
+Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The same key and body return the first result with `Idempotency-Replayed: true` and change nothing. After 400, 404, 409 or 503 the key can be used again. After 500 or 502, read the memory first, then use a new key. The server remembers 200 keys until it stops and drops the oldest finished one first.
 
 ## Not supported
 

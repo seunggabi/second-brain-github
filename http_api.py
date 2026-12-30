@@ -240,7 +240,7 @@ def tool_route(method, path, name, fixed):
         # shortcut: keys are kept in memory for this run. Store them on disk if clients must retry after a restart.
         keys[key] = digest, None
         result = await answer(request, work)
-        if result[1] in (400, 409):
+        if result[1] in (400, 404, 409):
             # Nothing was written, so the same key may try again. Any other failure may have reached GitHub.
             keys.pop(key, None)
         else:
