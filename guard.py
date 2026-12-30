@@ -41,11 +41,11 @@ PATTERNS = {
                              r"\d{1,4}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%)[^\n]{0,40}?(?<![!-~])(?!https?:)"
                              r"(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}",
     "password option": r"(?<![\w-])--(?:password|passwd|token|secret|api-?key)[ \t]{1,9}"
-                       r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|(?=[!-~]{0,99}[\d!@#$%^&*])[!-~]{4,}"
+                       r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|(?=[!-~]{0,99}[\d!@#$%^&*\\`])[!-~]{4,}"
                        # A word of letters only is a value when the line or the next option follows it.
                        r"|(?!(?:option|flag|argument|value|parameter|prompt|setting)\b)[A-Za-z]{6,}(?=[ \t]*(?:$|\n|-)))",
     "password block": r"(?i:password|passwd|secret|token|api[_-]?key|비밀번호)[\"']?[ \t]{0,9}:[ \t]{0,9}[|>][-+]?\d?[ \t]*\n"
-                      r"\s{0,9}(?P<v>[!-~]{4,})[ \t]*(?=\n|$)",
+                      r"\s{0,9}(?P<v><[^<>\n]{1,60}>|\{\{[^}\n]{0,60}\}\}|\$\([^)\n]{0,60}\)|[!-~]{4,})[ \t]*(?=\n|$)",
     "password element": r"<[\w.:-]{0,40}?(?i:password|passwd|secret|token|api[_-]?key)(?:[ \t][^<>\n]{0,100})?>"
                         r"(?P<v>[^<\n]{4,})</",
     "password after a space": r"(?:비밀번호|비번|패스워드)[ \t](?!https?:)(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}"
@@ -92,11 +92,10 @@ ASSIGNED = re.compile(
 WORD = re.compile(rf"{_QUOTABLE}(?=[\"']?(?:\s|$)|@)")
 WORD_KINDS = {"URL password", "curl password", "database command password", "password option"}
 ELEMENT = re.compile(rf"{_QUOTABLE}(?=</)")
+# A block is a reference only when nothing but the next key or list item follows it.
+BLOCK = re.compile(rf"{_QUOTABLE}[ \t]*(?=\n?$|\n(?:[\w.-]{{1,60}}:(?:\s|$)|---|- ))")
 # A quoted value up to its own closing quote, past escaped ones, or to the end of the line.
 QUOTED = re.compile(r"[ \t]{0,9}([\"'])(?:\\.|(?!\1)[^\\\n])*(?:\1|\\?(?=\n)|\\?$)")
-# A title of words and short numbers joined by hyphens. Random characters practically never have this shape.
-_PART = r"(?:[A-Z]?[a-z]{2,20}|[A-Z]{2,5}|[Vv]?\d{1,4})"
-TITLE = re.compile(rf"{_PART}(?:[-_]{_PART}){{3,}}")
 # A refused value that starts like code is hidden to the end of its line, so no argument is left behind.
 CODE = re.compile(r"\s{0,9}[\"']?(?:[$<*=\[]|\{\{|[A-Za-z_][\w.]*[\(\[]|(?:None|null|nil|undefined|[Tt]rue|[Ff]alse|xxx)\b)")
 COMPARED = re.compile(r"={1,2}\s{0,9}(?:\"[^\"\n]*\"|'[^'\n]*')")
@@ -139,6 +138,30 @@ def _cards(text):
                 yield start, found
 
 
+def _word_end(text, start):
+    """Return where the shell word at start ends, past quotes, escapes, substitutions and continued lines."""
+    closers, i = [], start
+    while i < len(text):
+        char, top = text[i], closers[-1] if closers else ""
+        if char == "\\" and top != "'":
+            i += 2
+            continue
+        if char == top:
+            closers.pop()
+        elif top and top in "\"'`":
+            if top == '"' and text.startswith("$(", i):
+                closers.append(")")
+                i += 1
+        elif char in "\"'`":
+            closers.append(char)
+        elif char in "({":
+            closers.append(")" if char == "(" else "}")
+        elif not closers and (char.isspace() or char in ";|&"):
+            break
+        i += 1
+    return min(i, len(text))
+
+
 def _spans(name, text):
     """Yield where one kind of secret appears. find and redact both use this, so they cannot disagree."""
     if name == "card or resident number":
@@ -161,7 +184,8 @@ def _spans(name, text):
                 value = match.start("v")
             else:
                 value = match.start() + re.search("[=:]", match.group()).end()
-            rule = WORD if name in WORD_KINDS else ELEMENT if name == "password element" else ASSIGNED
+            rule = (WORD if name in WORD_KINDS else ELEMENT if name == "password element"
+                    else BLOCK if name == "password block" else ASSIGNED)
             harmless = rule.match(text, value)
             # A URL password reaches the last @, so a reference must be all of it.
             if name == "URL password" and harmless and harmless.end() != match.end():
@@ -178,6 +202,10 @@ def _spans(name, text):
                 end = max(end, closing + 1)
             quoted = QUOTED.match(text, match.start("q") if quote else value)
             end = max(end, quoted.end() if quoted else 0)
+            # Hide the whole word, so no part of a value is left behind. A quoted curl user was handled above.
+            if not quote and name != "password element":
+                start = value + len(text[value:value + 10]) - len(text[value:value + 10].lstrip(" \t"))
+                end = max(end, _word_end(text, start))
             # Indentation is gone after tidying, so where a block ends is unknown.
             if name == "password block":
                 end = len(text)
@@ -191,9 +219,6 @@ def _spans(name, text):
                 for bracket in re.findall(r"[()\[\]{}]", code):
                     opened = opened + 1 if bracket in "([{" else max(opened - 1, 0)
                 end = max(end, len(text) if opened else line)
-        if (name == "random token" and text.endswith("[[", 0, match.start()) and text.startswith("]]", end)
-                and TITLE.fullmatch(match.group())):
-            continue
         covered = max(covered, end)
         yield match.start(), end
 
