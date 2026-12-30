@@ -4,6 +4,8 @@ import json
 import os
 import sys
 import tempfile
+import time
+import unicodedata
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -16,6 +18,9 @@ import guard
 import store
 
 
+REAL_API = store.api
+
+
 class FakeGitHub:
     """In-memory repository that enforces the expected head like GitHub does."""
 
@@ -26,7 +31,7 @@ class FakeGitHub:
 
     @staticmethod
     def sha(text):
-        return hashlib.sha1(text.encode()).hexdigest()
+        return hashlib.sha1(b"blob %d\0" % len(text.encode()) + text.encode()).hexdigest()
 
     @property
     def head(self):
@@ -50,7 +55,7 @@ class FakeGitHub:
             for item in data["fileChanges"]["additions"]:
                 self.files[item["path"]] = base64.b64decode(item["contents"]).decode()
             self.commits += 1
-            return dict(data={})
+            return dict(data=dict(createCommitOnBranch=dict(commit=dict(oid=self.head))))
         if "visibility" in query:
             return dict(data=dict(repository=dict(visibility=self.visibility, defaultBranchRef=dict(
                 name="main", target=dict(oid=self.head)))))
@@ -68,7 +73,7 @@ class RepositoryTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         for item in (patch.object(store, "api", self.github.api),
                      patch.object(brain, "model_state", return_value="missing"),
-                     patch.object(brain, "download_model"),
+                     patch.object(brain, "download_model"), patch.object(store.time, "sleep"),
                      patch.dict(os.environ, BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=folder.name)):
             item.start()
             self.addCleanup(item.stop)
@@ -127,18 +132,45 @@ class MigrationTest(RepositoryTest):
                          [(k, found[k]["created_at"]) for k in (r["id"] for r in rows)])
         self.assertEqual(store.migrate(apply=True)["status"], "already current")
         brain.save_memory("after", "a")
-        self.assertEqual(store.rollback()["memories"], 3)
+        brain.forget(brain.save_memory("gone")["id"])
+        kept = dict(self.github.files)
+        self.assertEqual(store.rollback()["trashed_left_out"], 1)
+        self.assertEqual(self.github.files, kept)
+        self.assertEqual(store.rollback(apply=True)["memories"], 3)
+        self.assertIn("gone", self.github.files[store.ROLLBACK_BACKUP])
         texts = {r["text"] for r in json.loads(self.github.files["memories.json"])}
         self.assertEqual(texts, {"하나", "two", "after"})
         self.assertFalse([p for p in self.github.files if p.startswith("entries/")])
 
-    def test_interrupted(self):
+    def test_interrupted_run_can_be_repeated(self):
+        self.legacy("one", "two", "three")
+        original = self.github.files["memories.json"]
+        real, calls = self.github.api, []
+
+        def fail_on_second_commit(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                calls.append(path)
+                if len(calls) == 2:
+                    raise RuntimeError("connection lost")
+            return real(path, payload)
+        with patch.object(store, "FILES_PER_COMMIT", 1):
+            with patch.object(store, "api", fail_on_second_commit):
+                self.assertRaises(RuntimeError, store.migrate, apply=True)
+            self.assertEqual(self.github.files["memories.json"], original)
+            brain.delete_memory(f"{0:032x}")
+            brain.save_memory("written in between", "a")
+            self.assertEqual(store.migrate(apply=True)["memories"], 3)
+            self.assertEqual({r["text"] for r in brain.list_recent()}, {"two", "three", "written in between"})
+            store.rollback(apply=True)
+        self.assertEqual(store.load().format, 1)
+        self.assertFalse([p for p in self.github.files if p.startswith("entries/")])
+
+    def test_write_during_migration_stops_the_switch(self):
         self.legacy("one")
-        before = dict(self.github.files)
-        self.github.before_commit = lambda: setattr(self.github, "commits", 99)
-        with self.assertRaises(store.Conflict):
-            store.migrate(apply=True)
-        self.assertEqual(self.github.files, before)
+        self.github.before_commit = lambda: brain.save_memory("late", "a")
+        self.assertRaises(store.Conflict, store.migrate, apply=True)
+        self.assertEqual(store.load().format, 1)
+        self.assertEqual(store.migrate(apply=True)["memories"], 2)
 
     def test_beyond_original_limit(self):
         self.legacy("one")
@@ -149,6 +181,47 @@ class MigrationTest(RepositoryTest):
 
 
 class StorageTest(RepositoryTest):
+    def test_large_note_can_still_be_removed(self):
+        rows = self.legacy("x" * 150_000)
+        rows[0]["project"] = "p" * 300
+        self.github.files["memories.json"] = store.dump(rows)
+        self.github.commits += 1
+        store.migrate(apply=True)
+        key = brain.list_recent()[0]["id"]
+        for action in (lambda: brain.set_status(key, "draft"), lambda: brain.forget(key), lambda: brain.undo(key)):
+            action()
+        key = brain.save_memory("y" * 90_000)["id"]
+        for _ in range(8):
+            brain.append(key, "more")
+        self.assertTrue(brain.delete_memory(key))
+        self.assertLess(max(len(t) for t in self.github.files.values()), 600_000)
+
+    def test_missing_github_cli_is_explained(self):
+        with patch.dict(os.environ, BRAIN_GH_USER="someone"), \
+                patch.object(store.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertRaisesRegex(RuntimeError, "cli.github.com", REAL_API, "user")
+
+    def test_unwritable_cache_does_not_stop_reading(self):
+        brain.save_memory("one")
+        with patch.object(store.tempfile, "mkstemp", side_effect=PermissionError(13, "denied")):
+            self.assertEqual(len(brain.list_recent()), 1)
+
+    def test_retry_does_not_overwrite_another_edit(self):
+        key = brain.save_memory("old")["id"]
+        self.github.before_commit = lambda: brain.update(key, "theirs")
+        self.assertRaisesRegex(ValueError, "elsewhere", brain.update, key, "mine")
+        self.assertEqual(brain.get(key)["text"], "theirs")
+        self.github.before_commit = lambda: brain.update(key, "theirs again")
+        self.assertRaisesRegex(ValueError, "elsewhere", brain.undo, key)
+        self.assertEqual(brain.get(key)["text"], "theirs again")
+
+    def test_original_format_refuses_unsafe_writes(self):
+        rows = self.legacy("one", "two")
+        self.assertRaisesRegex(ValueError, "migrate", brain.update, rows[0]["id"], "x", expected_revision=1)
+        self.github.files["memories.json"] = store.dump([*rows, rows[0]])
+        self.github.commits += 1
+        self.assertRaisesRegex(ValueError, "duplicate", brain.save_memory, "three")
+
     def test_public(self):
         self.github.visibility = "PUBLIC"
         with self.assertRaisesRegex(ValueError, "private"):
@@ -169,7 +242,12 @@ class StorageTest(RepositoryTest):
         store.load()
         self.assertEqual(self.github.blob_reads, reads)
         brain.save_memory("two")
-        store.load()
+        self.assertEqual({r["text"] for r in brain.list_recent()}, {"one", "two"})
+        self.assertEqual(self.github.blob_reads, reads)
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=os.environ["BRAIN_CACHE_DIR"] + "/other"):
+            brain.save_memory("from another computer")
+            reads = self.github.blob_reads
+        self.assertEqual(len(brain.list_recent()), 3)
         self.assertEqual(self.github.blob_reads, reads + 1)
         self.assertEqual(store.cache_path("user/notes").stat().st_mode & 0o077, 0)
 
@@ -184,6 +262,18 @@ class StorageTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "elsewhere"):
             brain.update_memory(key, "mine", "default", "old", "default")
         self.assertEqual(brain.get(key)["text"], "theirs")
+
+    def test_both_conflict_errors_are_recognized(self):
+        for kind, message in (("STALE_DATA", "Expected branch to point to a but it did not"),
+                              ("FORBIDDEN", "is at a746c4 but expected d0f01a")):
+            with patch.object(store.subprocess, "run") as run:
+                run.return_value.returncode = 1
+                run.return_value.stdout = json.dumps(dict(errors=[dict(type=kind, message=message)])).encode()
+                self.assertRaises(store.Conflict, API, "graphql", {})
+                run.return_value.stdout = b'{"errors":[{"type":"FORBIDDEN","message":"No access"}]}'
+                with self.assertRaises(RuntimeError) as caught:
+                    API("graphql", {})
+                self.assertNotIsInstance(caught.exception, store.Conflict)
 
     def test_token_is_passed_by_environment_only(self):
         store.account_token.cache_clear()
@@ -266,16 +356,56 @@ class LifecycleTest(RepositoryTest):
         self.assertEqual(brain.get_prompt_capsule("core"), first)
 
 
+class RepeatedSaveTest(RepositoryTest):
+    def test_merged_details_are_checked(self):
+        brain.remember("fact", tags=[f"a{i}" for i in range(40)], valid_from="2026-01-01")
+        self.assertRaisesRegex(ValueError, "64 tags", brain.remember, "fact", tags=[f"b{i}" for i in range(40)])
+        self.assertRaisesRegex(ValueError, "after valid_from", brain.remember, "fact", valid_until="2020-01-01")
+
+    def test_new_details_are_kept(self):
+        key = brain.remember("pay rent", tags=["home"])["id"]
+        self.assertEqual(brain.remember("pay rent", tags=["bill"], task=True, when="2099-01-01"),
+                         dict(id=key, created=False))
+        self.assertEqual(brain.get(key)["tags"], ["home", "bill"])
+        self.assertEqual(len(brain.brief()["open_tasks"]), 1)
+        brain.set_status(key, "deprecated")
+        self.assertEqual(brain.search_memories("rent"), [])
+        self.assertTrue(brain.remember("pay rent")["created"])
+
+    def test_unlink_restores_a_superseded_memory(self):
+        new, old = brain.save_memory("new")["id"], brain.save_memory("old")["id"]
+        brain.link(new, old, "supersedes")
+        brain.link(new, old, "relates_to")
+        brain.unlink(new, old, "relates_to")
+        self.assertEqual(brain.connections(new)[0]["status"], "deprecated")
+        brain.unlink(new, old)
+        self.assertEqual(brain.get(old)["status"], "active")
+
+
 class GuardTest(RepositoryTest):
     SECRETS = ["key sk-" + "a1" * 12, "DB_PASSWORD=hunter", "비밀번호는 abcd1234", "postgres://u:pw@h/db",
-               "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc"]
+               "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc",
+               "db_password=hunter", "glpat-" + "a1" * 10, "sk_test_" + "a1" * 10,
+               "Authorization: Basic dXNlcjpwYXNz", "https://hooks.slack.com/services/T0/B0/abc", "SECRET_KEY=abc", "DB_PASSWORD_PROD=abc", "SECRET_KEY_BASE=abc", "PASSWORD_RESET_KEY=abc", "password_reset_code=483920",
+               "TOKEN_NAME_KEY=abc", "password_enabled=hunter", "api_key_prod=abc",
+               "6212 3456 7890 0000 003", "4111-1111 1111-1111", "41111111 11111111", "9001011234568", "4111 1111 1111 1111 12/28", "3782-822463-10005",
+               "4111 1111 1111 1111  123", "12  4111 1111 1111 1111", "1234 4111 1111 1111 1111", '{"password": "correct horse"}', "AWS_SECRET_ACCESS_KEY=abc",
+               "redis://:hunter@h/0", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
+               unicodedata.normalize("NFD", "비밀번호는 abcd1234"), "pass\u200bword: abcd1234", "ｐａｓｓｗｏｒｄ： abcd1234", "DB_PASSWORD: abcd1234", "client_secret: abc12345", "AWS_KEY=abcdef",
+               "pass\u3164word: abcd1234", "note\u200bsk-" + "a1" * 12,
+               "DB_PASSWORD" + " " * 30 + "= hunter", "password:" + "\t" * 20 + "abcd1234", "token" + "\n" * 20 + "= abcd1234"]
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
-            "order 1234567890123", "Password: required for login"]
+            "order 1234567890123", "timestamp 1798638075000", "max_tokens=4096", "tokenizer=cl100k_base",
+            "token_count=5", "secretary = Kim", "password_policy = strict", "token_limit=9", "2023 2024 2025 2026", "password_reset_enabled=true", "TOKEN_TYPE=jwt",
+            "2026-12-30 14 05 17 2026-12-31", "call 010-1234-5678 or 02-123-4567", "Password: required for login",
+            "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
+            "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]
 
     def test_every_write_path(self):
         key = brain.save_memory("plain")["id"]
         for text in self.SECRETS:
             for call in (lambda: brain.save_memory(text), lambda: brain.remember("x", tags=[text]),
+                         lambda: brain.remember("x", source=text), lambda: brain.remember("x", project=text),
                          lambda: brain.append(key, text), lambda: brain.update(key, text),
                          lambda: brain.update_memory(key, text, "default", "plain", "default")):
                 with self.assertRaisesRegex(ValueError, "Not saved") as caught:
@@ -287,12 +417,32 @@ class GuardTest(RepositoryTest):
             self.assertEqual(guard.find(text), [])
 
 
+    def test_hostile_input_is_fast(self):
+        for text in ("a-" * 50_000, "token" * 20_000, "password" + " " * 90_000, " \n" * 45_000, "a " * 45_000, "secret-" * 14_000, "aA1" * 33_000,
+                     "4" * 99_000, "eyJ" + "a" * 99_000, "://" + "a" * 99_000, "bearer " * 14_000, "sk-" * 33_000,
+                     "-----BEGIN PRIVATE KEY-----" * 3_000, "eyJ-" * 25_000, "4 " * 49_000, "4444 " * 19_000, "4111 1111 1111 1111 " * 4_500):
+            start = time.perf_counter()
+            guard.find(text)
+            self.assertLess(time.perf_counter() - start, 1, text[:12])
+
+    def test_old_secret_can_still_be_removed(self):
+        rows = self.legacy("DB_PASSWORD=hunter")
+        store.migrate(apply=True)
+        brain.set_status(rows[0]["id"], "deprecated")
+        brain.forget(rows[0]["id"])
+        self.assertEqual(brain.list_recent(), [])
+
+
 class TransportTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools(self):
         params = StdioServerParameters(command=sys.executable, args=["brain.py"])
         async with stdio_client(params) as streams:
             async with ClientSession(*streams) as client:
                 await client.initialize()
+                refused = await client.call_tool("remember", dict(content="x", tags="ghp_" + "a1" * 12))
+                self.assertTrue(refused.isError)
+                self.assertNotIn("a1a1", str(refused.content))
+                self.assertIn("tags", str(refused.content))
                 tools = {t.name: t for t in (await client.list_tools()).tools}
                 self.assertLessEqual({
                     "save_memory", "search_memories", "delete_memory", "update_memory", "remember", "append",
@@ -319,8 +469,6 @@ class RankingTest(unittest.TestCase):
             self.assertEqual(model.return_value.encode.call_count, 2)
 
     def test_decomposed_korean_matches(self):
-        import unicodedata
-
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]
         self.assertEqual(brain.rank(rows, "제주", "", "keyword"), rows)
 
@@ -347,6 +495,11 @@ class DashboardTest(unittest.TestCase):
             self.assertEqual(client.get("/").status_code, 200)
             self.assertEqual(client.get("/", headers={"host": "example.org"}).status_code, 403)
             self.assertEqual(client.post("/api", json={}).status_code, 403)
+            empty = store.Snapshot("user/notes", "main", "h", 2, {}, {})
+            with patch.object(store, "load", return_value=empty), patch.dict(os.environ, BRAIN_REPO="user/notes"):
+                found = client.post("/api", headers={"origin": url}, json=dict(
+                    action="search", query="", mode="keyword", project=""))
+                self.assertEqual((found.status_code, found.json()["total"]), (200, 0))
 
 
 if __name__ == "__main__":

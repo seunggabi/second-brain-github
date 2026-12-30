@@ -9,6 +9,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
 import brain
+import store
 
 ADDRESS = "127.0.0.1:8765"
 ROOT = Path(__file__).parent
@@ -28,8 +29,8 @@ def execute(data):
     if action == "delete":
         return brain.delete_memory(data["id"])
     if action == "search":
-        records = brain.load()[-1]
-        rows = brain.rank(records, data["query"], data["project"], data["mode"])
+        records = brain.live(store.load())
+        rows = brain.search(records, data["query"], data["project"], data["mode"])[0]
         return dict(repo=os.environ["BRAIN_REPO"], total=len(records),
                     projects=sorted({r["project"] for r in records}), rows=rows)
     raise ValueError("Unsupported request.")
