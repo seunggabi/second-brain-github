@@ -27,7 +27,7 @@ You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.gi
 Setup asks before each step:
 
 1. **Account.** If GitHub CLI knows several accounts, you choose one. Setup never picks for you and never switches your active account.
-2. **Data repository.** It uses `YOUR_LOGIN/second-brain-data`, or creates it as a private repository. It stops if the repository is public.
+2. **Data repository.** It uses `YOUR_LOGIN/second-brain-data`, or creates it as a private repository. It stops if the repository is public, and asks first if it belongs to another account. The owner and collaborators of a repository can read the notes in it.
 3. **Clients.** It finds Claude Code, Codex and Cursor, shows the settings it will add and connects the ones you accept.
 4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes. Read [what they save and send](docs/hooks.md) first.
 
@@ -47,7 +47,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 | Option | Meaning |
 | --- | --- |
-| `--yes` | Accept the suggested answers. With several accounts you must also pass `--account`. |
+| `--yes` | Accept the suggested answers. With several accounts you must also pass `--account`. It refuses a repository of another account. |
 | `--dry-run` | Show what would change. |
 | `--account LOGIN` | GitHub account to use. |
 | `--repo OWNER/NAME` | Data repository. |
@@ -59,7 +59,8 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 - The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
-- After each change, setup starts the server and reads your project list. If that fails, it restores the settings.
+- After it adds the server to a client, setup starts the server and reads your project list. If that fails, it restores the server settings. This does not test hooks.
+- An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.
 - Automatic memory keeps its own files in `~/.second-brain-github`: `hooks.json`, `hooks/` and `hooks.log`. Uninstall keeps them unless you agree to remove them.
 - A file with invalid JSON or TOML is never changed.
 
@@ -126,7 +127,7 @@ uv run --locked python -m unittest -v
 npm test
 ```
 
-The tests use temporary home directories and a fake GitHub CLI. Tests that need Claude Code or Codex are skipped when those are not installed.
+The tests use temporary home directories and a fake GitHub CLI. They use Claude Code and Codex if installed, and small stand-ins otherwise. Set `FAKE_CLIENTS=1` to always use the stand-ins.
 
 The browser test uses an in-memory repository and made-up notes. It needs no GitHub account.
 

@@ -7,7 +7,9 @@ const { test } = require("node:test");
 
 const REPO = path.join(__dirname, "..");
 const VENV = path.join(REPO, ".venv");
-const REAL = Object.fromEntries(["claude", "codex", "git"].map((name) => [name, find(name)]));
+// FAKE_CLIENTS=1 runs the tests as on a computer without Claude Code and Codex.
+const REAL = Object.fromEntries(["claude", "codex", "git"].map((name) =>
+  [name, name !== "git" && process.env.FAKE_CLIENTS ? undefined : find(name)]));
 const LOGIN = "octo", DATA = "octo/second-brain-data";
 const HOOK_STUB = "import json, os, sys\nassert os.environ['BRAIN_REPO'] and os.environ['BRAIN_GH_USER']\nopen(os.environ['HOOK_LOG'], 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n";
 const TOML = `# my settings
@@ -48,7 +50,10 @@ function sandbox(t, { accounts = [LOGIN], repos = {}, clients = ["claude", "code
   script("uv", `#!/bin/sh\n[ -e .venv ] || ln -s '${VENV}' .venv\n`);
   fs.writeFileSync(path.join(bin, "gh.json"), JSON.stringify({ accounts, repos }));
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
-  for (const name of ["git", ...clients]) if (REAL[name]) fs.symlinkSync(REAL[name], path.join(bin, name));
+  for (const name of ["git", ...clients]) {
+    if (REAL[name]) fs.symlinkSync(REAL[name], path.join(bin, name));
+    else if (name !== "cursor") script(name, `#!/bin/sh\nexec '${process.execPath}' '${path.join(__dirname, "fake-client.js")}' ${name} "$@"\n`);
+  }
 
   const env = { HOME: home, CODEX_HOME: path.join(home, ".codex"), PATH: `${bin}:/usr/bin:/bin`, TERM: "dumb",
     HOOK_LOG: path.join(base, "hook.log"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
@@ -91,7 +96,7 @@ test("package, Python and registry versions match", () => {
   assert.match(read(path.join(REPO, "pyproject.toml")), new RegExp(`^version = "${json(path.join(REPO, "package.json")).version}"$`, "m"));
 });
 
-test("fresh install, repeated install, settings and uninstall", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+test("fresh install, repeated install, settings and uninstall", (t) => {
   const box = sandbox(t);
   fs.writeFileSync(box.file(".codex", "config.toml"), TOML);
   fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ zeta: 1, mcpServers: { other: { command: "x" } } }));
@@ -161,7 +166,7 @@ test("an account with a failed check still needs a choice", (t) => {
   assert.deepEqual(box.github().repos, {});
 });
 
-test("CLAUDE_CONFIG_DIR is respected", { skip: !REAL.claude && "needs claude" }, (t) => {
+test("CLAUDE_CONFIG_DIR is respected", (t) => {
   const box = sandbox(t, { clients: ["claude"], hook: true });
   box.env.CLAUDE_CONFIG_DIR = box.file("claude config");
   box.ok(["--yes", "--recall"]);
@@ -215,7 +220,7 @@ test("dry run changes nothing", (t) => {
   assert.deepEqual(box.github().repos, {});
 });
 
-test("invalid settings are refused and kept", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+test("invalid settings are refused and kept", (t) => {
   const box = sandbox(t);
   const broken = { ".claude.json": '{"a": 1,', ".cursor/mcp.json": "// note\n{}", ".codex/config.toml": "bad = [" };
   for (const [name, text] of Object.entries(broken)) fs.writeFileSync(box.file(name), text);
@@ -225,7 +230,7 @@ test("invalid settings are refused and kept", { skip: !(REAL.claude && REAL.code
   for (const [name, text] of Object.entries(broken)) assert.equal(read(box.file(name)), text);
 });
 
-test("a failed handshake restores every client", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+test("a failed handshake restores every client", (t) => {
   const box = sandbox(t);
   fs.writeFileSync(path.join(box.app, "brain.py"), "raise SystemExit('broken server')\n");
   fs.writeFileSync(box.file(".codex", "config.toml"), TOML);
@@ -271,7 +276,7 @@ test("a linked settings file stays a link", (t) => {
   assert(json(box.file("dotfile.json")).mcpServers["second-brain"]);
 });
 
-test("hooks: opt in, run, keep others, turn off and uninstall", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+test("hooks: opt in, run, keep others, turn off and uninstall", (t) => {
   const box = sandbox(t, { hook: true });
   const other = { hooks: [{ type: "command", command: "echo mine" }] };
   fs.mkdirSync(box.file(".claude"));
@@ -352,7 +357,7 @@ test("unknown input is refused", (t) => {
   for (const args of [["nope"], ["--nope"], ["--clients", "vim"], ["--yes", "--repo", "bad"]]) assert.equal(box.run(args).code, 1);
 });
 
-test("secrets in an existing entry are never printed", { skip: !(REAL.claude && REAL.codex) && "needs claude and codex" }, (t) => {
+test("secrets in an existing entry are never printed", (t) => {
   const box = sandbox(t);
   const secret = "tok_SYNTHETIC1234", url = `https://user:${secret}@example.com/${secret}?key=${secret}`;
   const env = { API_TOKEN: secret, BRAIN_REPO: "octo/old", BRAIN_GH_USER: "octo" };
@@ -441,4 +446,68 @@ test("older entries without -I or env are updated and removed", (t) => {
   box.ok(["uninstall", "--yes"]);
   assert(!read(hooks).includes("hook.py"));
   assert(!read(mcp).includes("second-brain"));
+});
+
+test("--yes keeps a second-brain entry that is not ours", (t) => {
+  const box = sandbox(t);
+  const other = { type: "http", url: "https://example.com/mcp", headers: { Authorization: "Bearer x" } };
+  const text = JSON.stringify({ mcpServers: { "second-brain": other } });
+  const toml = '[mcp_servers.second-brain]\nurl = "https://example.com/mcp"\n';
+  const files = { ".claude.json": text, ".cursor/mcp.json": text, ".codex/config.toml": toml };
+  for (const [name, content] of Object.entries(files)) fs.writeFileSync(box.file(name), content);
+  for (const args of [["--yes"], ["--yes", "--clients", "claude,codex,cursor"], ["--yes", "--dry-run"]]) {
+    const output = box.ok(args);
+    for (const label of ["Claude Code", "Codex", "Cursor"]) {
+      assert.match(output, new RegExp(`${label}: kept the existing entry[^]*without --yes`));
+    }
+    assert.doesNotMatch(output, /replace it with/);
+  }
+  for (const [name, content] of Object.entries(files)) assert.equal(read(box.file(name)), content, name);
+});
+
+test("a repository of another owner needs an explicit yes", (t) => {
+  const box = sandbox(t, { clients: ["cursor"], repos: { "team/notes": { visibility: "private", files: ["README.md"] } } });
+  const refused = box.run(["--yes", "--repo", "team/notes"]);
+  assert.equal(refused.code, 1, refused.text);
+  assert.match(refused.text, /owner and collaborators can read/);
+  assert.equal(box.run(["--repo", "team/notes"], "\n").code, 1, "the default is no");
+  assert(!fs.existsSync(box.file(".second-brain-github")));
+  box.ok(["--repo", "team/notes"], "y\ny\n");
+  assert.equal(servers(box)["second-brain"].env.BRAIN_REPO, "team/notes");
+});
+
+test("a failure after a concurrent save restores the entry exactly", (t) => {
+  const box = sandbox(t);
+  // The server saves a setting as a running client would, and then stops.
+  fs.writeFileSync(path.join(box.app, "brain.py"), `import json, os
+path = os.environ["CHANGE"]
+text = open(path).read()
+if path.endswith(".toml"):
+    text += '\\n[projects."/new"]\\ntrust_level = "trusted"\\n'
+else:
+    text = json.dumps({**json.loads(text), "concurrent": 1})
+open(path, "w").write(text)
+raise SystemExit("broken server")
+`);
+  const remote = { url: "https://example.com/mcp", headers: { "X-Key": "a" }, note: [1] };
+  const block = '[mcp_servers.second-brain] # mine\nurl = "https://example.com/mcp"\n\n[mcp_servers.second-brain.http_headers]\nX-Key = "a" # keep\n';
+  const cases = { claude: [".claude.json", JSON.stringify({ zeta: 1, mcpServers: { "second-brain": { type: "http", ...remote } } })],
+    cursor: [".cursor/mcp.json", JSON.stringify({ zeta: 1, mcpServers: { "second-brain": remote } })],
+    codex: [".codex/config.toml", `${TOML}\n${block}\n# next\n[projects."/z"]\ntrust_level = "trusted"\n`] };
+  for (const [name, [file, content]] of Object.entries(cases)) {
+    fs.writeFileSync(box.file(file), content);
+    box.env.CHANGE = box.file(file);
+    const result = box.run(["--clients", name], "y\ny\n".slice(name === "claude" ? 0 : 2));
+    assert.equal(result.code, 1);
+    assert.match(result.text, /broken server[^]*settings were restored/, name);
+    if (name === "codex") {
+      const text = read(box.file(file));
+      assert(text.includes(block) && text.includes('[projects."/new"]') && text.includes(TOML.trim()), text);
+      assert(!text.includes(".second-brain-github"));
+      assert.equal(text.split("# next").length, 2, text);
+    } else {
+      const data = json(box.file(file)), { mcpServers } = JSON.parse(content);
+      assert.deepEqual([data.concurrent, data.zeta, data.mcpServers], [1, 1, mcpServers], name);
+    }
+  }
 });
