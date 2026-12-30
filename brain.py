@@ -1,6 +1,7 @@
 import hashlib
 import os
 import re
+import sys
 import threading
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 
 import store
 from search_text import prepare
+import explorer
 
 
 class Server(FastMCP):
@@ -319,7 +321,7 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
     def change(snapshot):
         row = pick(snapshot, id)
         if expected_revision and snapshot.format == 1:
-            raise ValueError("The original format has no revisions. Run: npx second-brain-github migrate")
+            raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         # A retry after a conflict must not overwrite an edit that arrived in between.
         version = row["revision"] if snapshot.format == 2 else (row["text"], row["project"])
         seen.append(version)
@@ -354,7 +356,7 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
     def change(snapshot):
         row = pick(snapshot, id, trashed=True)
         if expected_revision and snapshot.format == 1:
-            raise ValueError("The original format has no revisions. Run: npx second-brain-github migrate")
+            raise ValueError(f"The original format has no revisions. {store.MIGRATE_HINT}")
         # A retry after a conflict must not undo an edit that arrived in between.
         seen.append(row["revision"])
         if seen[-1] != seen[0]:
@@ -553,6 +555,9 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
             text += block
     text = text.strip()
     return dict(text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest())
+
+
+explorer.register(sys.modules[__name__])
 
 
 if __name__ == "__main__":
