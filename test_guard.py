@@ -89,7 +89,21 @@ HARMLESS = [
 ]
 
 
+# Each repeats the start of a pattern, which is where backtracking would grow.
+HOSTILE = ["curl " * 20_000, "curl -u " * 12_000, "mysql " * 16_000, "mysql -p" * 12_000, "sk-a\n" * 20_000,
+           "eyJ" + "a\n1" * 30_000, "eyJaaaaaaaa." * 8_000, "a_pass=" * 14_000, "900101 " * 14_000,
+           "주민번호 " * 20_000, "4111 " * 20_000, "4111.1111\n" * 10_000, "[[" + "Ab" * 50_000, "==" * 50_000,
+           "password= <" * 9_000, "token={{" * 12_000, "a.b." * 25_000, "비밀번호는 " * 15_000]
+
+
 class GuardTableTest(unittest.TestCase):
+    def test_hostile_input_is_fast(self):
+        for text in HOSTILE:
+            with self.subTest(text[:12]):
+                start = time.process_time()
+                guard.redact(text)
+                self.assertLess(time.process_time() - start, 2)
+
     def test_secrets(self):
         for text, payload in SECRETS:
             with self.subTest(text[:40]):
