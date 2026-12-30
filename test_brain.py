@@ -677,6 +677,28 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("hunter", str(refused))
 
 
+class StaleDownloadTest(unittest.TestCase):
+    def test_only_old_partial_files_of_this_model_are_removed_before_a_download(self):
+        with tempfile.TemporaryDirectory() as hub, patch("huggingface_hub.constants.HF_HUB_CACHE", hub):
+            model = f"models--{brain.MODEL.replace('/', '--')}"
+            old, new, blob, other = [Path(hub, *parts) for parts in (
+                (model, "blobs", "a.incomplete"), (model, "blobs", "b.incomplete"), (model, "blobs", "c"),
+                ("models--x--y", "blobs", "d.incomplete"))]
+            for path in (old, new, blob, other):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+                if path != new:
+                    os.utime(path, (time.time() - 90000,) * 2)
+            with patch.object(brain, "model_state", return_value="missing"), \
+                    patch.object(brain, "embedding_model") as load, \
+                    patch.dict(brain._download, thread=None, broken=False):
+                load.side_effect = lambda: self.assertFalse(old.exists())
+                brain.download_model()
+                brain._download["thread"].join()
+            load.assert_called_once()
+            self.assertEqual([p.exists() for p in (old, new, blob, other)], [False, True, True, True])
+
+
 class ModelTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

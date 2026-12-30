@@ -14,8 +14,8 @@ import tarfile
 import tomllib
 from pathlib import Path
 
-ALLOWED = re.compile(r"package\.json|README\.md|LICENSE|index\.html|pyproject\.toml|uv\.lock|[^/]+\.py|(bin|lib)/[^/]+\.js")
-REQUIRED = {"package.json", "README.md", "LICENSE", "index.html", "pyproject.toml", "uv.lock"}
+ALLOWED = re.compile(r"package\.json|README\.md|LICENSE|(index|explorer)\.html|pyproject\.toml|uv\.lock|[^/]+\.py|(bin|lib)/[^/]+\.js")
+REQUIRED = {"package.json", "README.md", "LICENSE", "index.html", "explorer.html", "pyproject.toml", "uv.lock"}
 DEV_ONLY = re.compile(r"(test_|check_)[^/]*\.py")
 # Documentation placeholders such as /Users/YOU are not machine paths.
 PRIVATE = {

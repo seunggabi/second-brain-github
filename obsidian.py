@@ -126,7 +126,8 @@ def matches(name, patterns):
     """A pattern without a slash names a file or folder at any depth. Callers pass every parent folder too."""
     for pattern in patterns:
         tried = name if "/" in pattern else name.rsplit("/", 1)[-1]
-        # Each **/ on its own stands for no folder or for some, so try every combination.
+        # Each **/ on its own stands for no folder or for some, so try every combination. Repeats add nothing.
+        pattern = re.sub(r"(?<![^/])(\*\*/){2,}", "**/", pattern)
         first, *rest = re.split(r"(?<![^/])\*\*/", pattern)
         forms = [first]
         for part in rest:
@@ -218,6 +219,15 @@ def build(vault, path, key, source, project):
     return dict(store.new_entry(text, project), id=key, created_at=changed, tags=front_tags(text), source=source)
 
 
+def recorded(record):
+    """Return False only when the repository surely holds no note from this import."""
+    try:
+        return portability.read_receipt(store.load(), record) is not None
+    except Exception:
+        # A commit may have landed before the connection was lost, so keep the file that rollback needs.
+        return True
+
+
 def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None):
     """Preview the notes a vault would add. Write them only when apply is set.
 
@@ -290,8 +300,10 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         try:
             # IDs come from file paths, so an existing one is the same file, imported from here or elsewhere.
             result = portability.import_notes(export, apply, progress, copy_conflicts=False)
-        except RuntimeError as error:
-            if undo:
+        except Exception as error:
+            if undo and not recorded(record):
+                export.unlink()
+            elif undo and isinstance(error, RuntimeError):
                 error.args = (f"{error} To undo what was added: {undo}",)
             raise
     refused += [dict(path=names[r["id"]], reason=r["reason"]) for r in result["refused"]]

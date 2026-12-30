@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import re
@@ -192,8 +193,10 @@ def wait_for_download():
             download.join()
         except KeyboardInterrupt:
             # A normal exit still waits for the downloader's worker threads. Every note write has finished by now.
-            sys.stdout.flush()
-            sys.stderr.flush()
+            for stream in (sys.stdout, sys.stderr):
+                # A closed pipe must not replace the exit code.
+                with contextlib.suppress(OSError, ValueError):
+                    stream.flush()
             os._exit(130)
     if help_text := brain.model_help():
         print(help_text, file=sys.stderr)
