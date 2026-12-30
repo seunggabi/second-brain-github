@@ -39,17 +39,17 @@ PATTERNS = {
     # The same, where the secret comes later in the sentence. Lower case and a digit keep names like SHA-256 out.
     "password after a rule": r"(?:비밀번호|비번|패스워드|암호|(?i:password|passwd))(?:\s{0,9}[:=]|은|는|이|가)\s{0,9}"
                              r"\d{1,4}\s?(?:일|년|월|개|자|회|번|시간|분|초|주|%)[^\n]{0,40}?(?<![!-~])(?!https?:)"
-                             r"(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}",
+                             r"(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}(?=[ \t]*(?:$|\n)|[ \t]?(?:입니다|이다))",
     "password option": r"(?<![\w-])--(?:password|passwd|token|secret|api-?key)[ \t]{1,9}"
                        r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|(?=[!-~]{0,99}[\d!@#$%^&*\\`])[!-~]{4,}"
-                       # A word of letters only is a value when the line or the next option follows it.
-                       r"|(?!(?:option|flag|argument|value|parameter|prompt|setting)\b)[A-Za-z]{6,}(?=[ \t]*(?:$|\n|-)))",
+                       # A word of letters only is a value when another option follows it.
+                       r"|[A-Za-z][A-Za-z-]{5,}(?=[ \t]{1,9}--?[A-Za-z]))",
     "password block": r"(?i:password|passwd|secret|token|api[_-]?key|비밀번호)[\"']?[ \t]{0,9}:[ \t]{0,9}[|>][-+]?\d?[ \t]*\n"
                       r"\s{0,9}(?P<v><[^<>\n]{1,60}>|\{\{[^}\n]{0,60}\}\}|\$\([^)\n]{0,60}\)|[!-~]{4,})[ \t]*(?=\n|$)",
     "password element": r"<[\w.:-]{0,40}?(?i:password|passwd|secret|token|api[_-]?key)(?:[ \t][^<>\n]{0,100})?>"
-                        r"(?P<v>[^<\n]{4,})</",
+                        r"(?P<v>(?=[^<\s]{0,99}[\d!@#$%^&*])[^<\s]{4,})</",
     "password after a space": r"(?:비밀번호|비번|패스워드)[ \t](?!https?:)(?=[!-~]{0,99}[a-z])(?=[!-~]{0,99}\d)[!-~]{8,}"
-                              r"(?=[ \t]*(?:$|\n)|[ \t]?(?:입니다|이야|야|임|이에요|예요|로(?![가-힣])))",
+                              r"(?=[ \t]*(?:$|\n)|[ \t]?(?:입니다|이야|야|임|이에요|예요))",
     "short password assignment": r"(?i:[a-z0-9]_(?:pass|pw))[\"']?\s{0,9}(?:=|:(?=\s{0,9}[\"']))\s{0,9}"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"']\S*)",
     "curl password": r"\bcurl\b(?:[^\n]|\\\n){0,200}?(?<=\s)(?:-u|--user)(?:\\\n|[\s=]){0,9}(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
@@ -141,7 +141,13 @@ def _cards(text):
 def _word_end(text, start):
     """Return where the shell word at start ends, past quotes, escapes, substitutions and continued lines."""
     closers, i = [], start
+    line = text.find("\n", start)
+    line = len(text) if line < 0 else line
+    # Only a near closer can carry the word over a line, which also keeps many open words from being slow.
+    limit = start + 500
     while i < len(text):
+        if i >= line and (i >= limit or closers and text.find(closers[-1], i, limit) < 0):
+            break
         char, top = text[i], closers[-1] if closers else ""
         if char == "\\" and top != "'":
             i += 2
@@ -159,7 +165,8 @@ def _word_end(text, start):
         elif not closers and (char.isspace() or char in ";|&"):
             break
         i += 1
-    return min(i, len(text))
+    # A quote or bracket that never closes hides no further than its own line.
+    return line if closers else min(i, len(text))
 
 
 def _spans(name, text):
@@ -197,14 +204,12 @@ def _spans(name, text):
             compared = COMPARED.match(text, value)
             end = max(end, compared.end() if compared else 0)
             quote = match.groupdict().get("q")
-            if quote:
-                closing = text.find(quote, value)
-                end = max(end, closing + 1)
             quoted = QUOTED.match(text, match.start("q") if quote else value)
             end = max(end, quoted.end() if quoted else 0)
-            # Hide the whole word, so no part of a value is left behind. A quoted curl user was handled above.
-            if not quote and name != "password element":
-                start = value + len(text[value:value + 10]) - len(text[value:value + 10].lstrip(" \t"))
+            # Hide the whole word, so no part of a value is left behind.
+            if name != "password element":
+                start = match.start("q") if quote else value
+                start += len(text[start:start + 10]) - len(text[start:start + 10].lstrip(" \t"))
                 end = max(end, _word_end(text, start))
             # Indentation is gone after tidying, so where a block ends is unknown.
             if name == "password block":
@@ -212,13 +217,12 @@ def _spans(name, text):
             if name not in WORD_KINDS and CODE.match(text, value):
                 line = text.find("\n", value)
                 line = len(text) if line < 0 else line
-                # Brackets inside quoted text do not close a call.
-                code = re.sub(r"\"[^\"]*\"|'[^']*'", "", text[value:line])
-                # Count what stays open, so a stray closer earlier on the line cannot offset a later opener.
-                opened = 0
-                for bracket in re.findall(r"[()\[\]{}]", code):
-                    opened = opened + 1 if bracket in "([{" else max(opened - 1, 0)
-                end = max(end, len(text) if opened else line)
+                # Every word on the line, so a call opened later on it is followed to where it closes.
+                word = value
+                while word < line:
+                    stop = _word_end(text, word)
+                    end = max(end, stop, line)
+                    word = max(stop, word) + 1
         covered = max(covered, end)
         yield match.start(), end
 

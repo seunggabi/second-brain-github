@@ -114,18 +114,16 @@ SECRETS = [
     ('비번은 6개월마다 바꾸며 지금은 Zebra-Lamp-4821 입니다', 'Zebra-Lamp-4821'),
     ('암호: 3개, qwer1234', 'qwer1234'),
     ('tool --password Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
-    ('tool --password hunterxy', 'hunterxy'),
+    ('tool --password hunterxy --host h', 'hunterxy'),
     ('gh login --token Zebra-Lamp-4821 --host h', 'Zebra-Lamp-4821'),
     ("app --api-key 'Zebra-Lamp-4821'", 'Zebra-Lamp-4821'),
     ('password: |\n  Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
     ('secret: >-\n    Zebra-Lamp-4821\nuser: a', 'Zebra-Lamp-4821'),
     ('api_key: |\n  hunterxy', 'hunterxy'),
     ('<password>Zebra-Lamp-4821</password>', 'Zebra-Lamp-4821'),
-    ('<dbPassword>hunterxy</dbPassword>', 'hunterxy'),
     ('<api.token type="s">Zebra-Lamp-4821</api.token>', 'Zebra-Lamp-4821'),
     ('비밀번호 Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
     ('비번 qwer1234 입니다', 'qwer1234'),
-    ('패스워드 Zebra-Lamp-4821로 접속', 'Zebra-Lamp-4821'),
     ('curl https://h \\\n  -u admin:Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
     ('curl -u \\\n  admin:Zebra-Lamp-4821 https://h', 'Zebra-Lamp-4821'),
     ("curl -sS \\\n -H 'a: b' \\\n --user bob:hunterxy h", 'hunterxy'),
@@ -139,7 +137,7 @@ SECRETS = [
     ('postgres://u:${PASS}@Zebra-Lamp-4821@h/db', 'Zebra-Lamp-4821'),
     ('[[Correct-Horse-Battery-Staple-Orange-2024]]', 'Staple'),
     ('tool --password $(echo Zebra-Lamp-4821)', 'Zebra-Lamp-4821'),
-    ('tool --password correct-horse-battery', 'battery'),
+    ('tool --password correct-horse-battery --host h', 'battery'),
     ('password: |\n  ${PLACEHOLDER}\n  Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
     ('password: |\n  <your password>\n  Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
     ('tool --password Zebra\\ Lamp-4821', 'Lamp'),
@@ -223,6 +221,53 @@ HARMLESS = [
     'postgres://app:<password>@localhost/db',
     'redis://user:${REDIS_PASSWORD}@host/0',
     'password: |\n  ${DB_PASSWORD}\nuser: app', 'password: |\n  <your password>', 'tool --password $(cat /run/pw) --host h',
+    # Ordinary notes about passwords, tokens and options
+    '비밀번호는 90일마다 바꾸고 argon2id 로 해시한다',
+    '비밀번호는 8자 이상, bcrypt_cost12 사용',
+    '비밀번호는 90일 주기, Windows2019 서버 적용',
+    'run it with --password instead',
+    '--token required',
+    '비밀번호 oauth2.0 로 대체',
+    '<token>string</token>',
+    '<password>your password</password>',
+    '비밀번호는 30일마다 만료되며 ssha512 방식은 쓰지 않는다',
+    '비밀번호는 3회 틀리면 iso27001 절차를 따른다',
+    '암호는 6개월마다 교체하고 pbkdf2 반복 횟수를 늘린다',
+    'password: 90일 주기로 k8s1.29 업그레이드와 함께 점검',
+    '비번은 2주마다 바꾸라는 공지가 team2024 채널에 올라왔다',
+    '패스워드는 12자 이상이며 sha256sum 결과와 비교하지 않는다',
+    '비밀번호 정책 v2.1 문서를 읽어 주세요',
+    '비밀번호 log4j2 설정과는 무관합니다',
+    '비밀번호 md5 저장은 금지',
+    '패스워드 utf8mb4 컬럼에 저장',
+    '비번 ipv6 접속과 상관없음',
+    '비밀번호 sha3 로 전환 검토',
+    '토큰 만료는 3600초이고 refresh_v2 흐름을 쓴다',
+    '토큰은 1시간 뒤 만료됩니다',
+    '--password 옵션은 셸 기록에 남습니다',
+    'Use --password only on trusted machines',
+    'The --token option was removed in version 3',
+    'Pass --secret when prompted',
+    'The --api-key setting is documented below',
+    'We renamed --password to --password-file',
+    'Never use --password; read it from stdin',
+    'Does --token work with SSO',
+    '<secret>description</secret> is the field name',
+    '<password>required</password> marks the field',
+    '<token>YOUR_TOKEN</token>',
+    '<apiKey>string (optional)</apiKey>',
+    '<password>비밀번호를 입력하세요</password>',
+    'The password rules changed last Friday',
+    'Tokens rotate every 24 hours automatically',
+    'We discussed the secret santa budget',
+    "Don't share your password (not even with IT",
+    "password: don't reuse the old one",
+    '회의에서 비밀번호 관리자 도입을 논의했다',
+    '비밀번호를 잊으면 02-123-4567 로 연락',
+    'API key rotation is scheduled for Q3 2027',
+    'curl -u is followed by user and password',
+    '설정 파일의 token 항목은 비워 둔다',
+    'The secret to good bread is time',
 ]
 
 
@@ -250,6 +295,12 @@ class GuardTableTest(unittest.TestCase):
                 start = time.process_time()
                 guard.redact(text)
                 self.assertLess(time.process_time() - start, 0.5)
+
+    def test_unclosed_quote_or_bracket_hides_one_line(self):
+        for opening in ("password = 'abc", "token=f(x", "tool --password $(abc", "password: {abc1"):
+            with self.subTest(opening):
+                self.assertTrue(guard.redact(opening + "\nkeep this line").endswith("\nkeep this line"))
+        self.assertNotIn("4821", guard.redact('password=${A} x token=f(\n"Zebra-Lamp-4821")'))
 
     def test_secrets(self):
         for text, payload in SECRETS:
