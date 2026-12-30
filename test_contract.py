@@ -349,8 +349,14 @@ class CurrentResultsTest(Contract):
             self.assertIn(found["semantic_model"], ("missing", "downloading", "failed"))
             await ok(server, dict(results=[]), "recall", query="renew", tag="other", as_of="2001", topK=1)
             await ok(server, dict(removed=1), "unlink", source_id=a, target_id=b)
-            # Without the model, semantic search silently matches words only and returns no similarity.
-            await ok(server, [], "search_memories", query="travel document", mode="semantic")
+            # Without the model only words are matched. Finding nothing that way is an error, not an empty list.
+            for mode in ("semantic", "hybrid"):
+                await ok(server, "The search model is not ready", "search_memories", query="travel document",
+                         mode=mode)
+                matched = await ok(server, [dict(id="id2")], "search_memories", query="office", mode=mode)
+                self.assertNotIn("similarity", matched[0])
+                await ok(server, [], "search_memories", query="office", project="empty", mode=mode)
+            await ok(server, [], "search_memories", query="travel document")
 
             await ok(server, [dict(project="home", memories=2)], "list_projects")
             await ok(server, dict(status="active", id="id2"), "forget", id=b)

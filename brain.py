@@ -13,7 +13,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
 import store
-from search_text import prepare
+from search_text import exact_match, prepare
 import explorer
 
 
@@ -156,6 +156,9 @@ def cached_model():
 
 
 _download = dict(thread=None, error=None)
+MODEL_NOT_READY = ("The search model is not ready, so only words were matched and nothing was found. Use mode=keyword, "
+                   "or retry after the model download finishes. The download needs a network connection: offline, "
+                   "waiting does not help.")
 
 
 def model_state():
@@ -187,16 +190,18 @@ def fold(text):
 
 def rank(records, query, project, mode):
     rows = [r for r in records if in_project(r, project)]
-    terms = fold(query).split()
-    if not terms or not rows:
+    if not query.split() or not rows:
         return rows
 
+    score = exact_match(fold(query))
+
     def matches(row):
-        haystack = fold(" ".join([row["text"], *row.get("tags", [])]))
-        return all(term in haystack for term in terms)
+        return score([fold(t) for t in [row["text"], *row.get("tags", [])]])
 
     if mode == "keyword":
-        return [r for r in rows if matches(r)]
+        # Sorting is stable, so notes stay newest first among those that match the same way.
+        found = [(matches(r), r) for r in rows]
+        return [r for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
 
@@ -208,7 +213,7 @@ def rank(records, query, project, mode):
     scores = vectors[1:] @ vectors[0]
     scored = [dict(r, similarity=round(float(score), 4)) for r, score in zip(rows, scores)]
     return sorted(scored, key=lambda r: (
-        mode == "hybrid" and matches(r), r["similarity"]
+        matches(r) if mode == "hybrid" else 0, r["similarity"]
     ), reverse=True)
 
 
@@ -250,11 +255,19 @@ def _save(text, project, **fields):
 @server.tool()
 def search_memories(query: str = "", project: str = "", limit: int = 10,
                     mode: Literal["keyword", "semantic", "hybrid"] = "keyword") -> list[dict]:
-    """Use keyword for all terms, semantic for vector similarity or hybrid for exact matches first."""
+    """Use keyword for all terms, semantic for vector similarity or hybrid for exact matches first.
+
+    Until the search model is downloaded, semantic and hybrid match words only, without similarity, and report
+    an error when nothing matches.
+    """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
-    rows = [r for r in live(store.load()) if r["status"] != "deprecated"]
-    return [view(r) for r in search(rows, query, project, mode)[0][:limit]]
+    rows = [r for r in live(store.load()) if r["status"] != "deprecated" and in_project(r, project)]
+    found, used = search(rows, query, project, mode)
+    # An empty list would read as "no such memory", although meaning was never compared.
+    if not found and rows and used != mode:
+        raise ValueError(MODEL_NOT_READY)
+    return [view(r) for r in found[:limit]]
 
 
 @server.tool()
