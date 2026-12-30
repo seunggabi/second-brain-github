@@ -25,10 +25,11 @@
 
 Saved extracts have the tag `auto-capture` and the status `draft`. Recall shows them after your own notes, marked as unreviewed drafts. Use `set_status` to keep one or `forget` to move it to the trash. **Git history keeps the text after you delete it.**
 
-Capture needs the current storage format. If your repository uses the original format, set `BRAIN_REPO` and run this in your `second-brain-github` folder first. It converts at once, without a preview.
+Capture needs the current storage format. If your repository uses the original format, set `BRAIN_REPO` and run this in your `second-brain-github` folder first. The first command only shows what would change.
 
 ```sh
-uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"
+node bin/second-brain-github.js migrate
+node bin/second-brain-github.js migrate --apply
 ```
 
 ## Leave projects out
