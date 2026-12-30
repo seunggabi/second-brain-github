@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import unicodedata
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -268,14 +269,20 @@ class LifecycleTest(RepositoryTest):
 
 class GuardTest(RepositoryTest):
     SECRETS = ["key sk-" + "a1" * 12, "DB_PASSWORD=hunter", "비밀번호는 abcd1234", "postgres://u:pw@h/db",
-               "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc"]
+               "card 4111 1111 1111 1111", "900101-1234567", "-----BEGIN PRIVATE KEY-----\nabc",
+               "db_password=hunter", '{"password": "correct horse"}', "AWS_SECRET_ACCESS_KEY=abc",
+               "redis://:hunter@h/0", "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY",
+               unicodedata.normalize("NFD", "비밀번호는 abcd1234"), "pass\u200bword: abcd1234", "ｐａｓｓｗｏｒｄ： abcd1234"]
     SAFE = ["비밀번호 변경 방법", "How to reset a password", "id 550e8400-e29b-41d4-a716-446655440000",
-            "order 1234567890123", "Password: required for login"]
+            "order 1234567890123", "Password: required for login",
+            "The token budget is 2000 per call", "commit " + "0123456789abcdef" * 2 + "01234567",
+            "src/components/settings/AccountPanel2/IndexFile.tsx", "Secret: the cafe behind the station"]
 
     def test_every_write_path(self):
         key = brain.save_memory("plain")["id"]
         for text in self.SECRETS:
             for call in (lambda: brain.save_memory(text), lambda: brain.remember("x", tags=[text]),
+                         lambda: brain.remember("x", source=text), lambda: brain.remember("x", project=text),
                          lambda: brain.append(key, text), lambda: brain.update(key, text),
                          lambda: brain.update_memory(key, text, "default", "plain", "default")):
                 with self.assertRaisesRegex(ValueError, "Not saved") as caught:
@@ -285,6 +292,14 @@ class GuardTest(RepositoryTest):
         self.assertEqual(self.github.commits, 1)
         for text in self.SAFE:
             self.assertEqual(guard.find(text), [])
+
+
+    def test_old_secret_can_still_be_removed(self):
+        rows = self.legacy("DB_PASSWORD=hunter")
+        store.migrate(apply=True)
+        brain.set_status(rows[0]["id"], "deprecated")
+        brain.forget(rows[0]["id"])
+        self.assertEqual(brain.list_recent(), [])
 
 
 class TransportTest(unittest.IsolatedAsyncioTestCase):
@@ -319,8 +334,6 @@ class RankingTest(unittest.TestCase):
             self.assertEqual(model.return_value.encode.call_count, 2)
 
     def test_decomposed_korean_matches(self):
-        import unicodedata
-
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]
         self.assertEqual(brain.rank(rows, "제주", "", "keyword"), rows)
 

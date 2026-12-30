@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import guard
+
 INDEX = "memories.json"
 BACKUP = "backup/memories.v1.json"
 V1_FIELDS = ("id", "project", "text", "created_at", "updated_at")
@@ -215,6 +217,13 @@ def serialize(snapshot, changed):
     return files
 
 
+def written_text(row, previous):
+    """Yield the text this write adds. Unchanged text stays editable even if an old note holds a secret."""
+    for name, value in row.items():
+        if name not in ("id", "history", "links") and value != previous.get(name):
+            yield from (str(v) for v in (value if isinstance(value, list) else [value]))
+
+
 def mutate(change, message="Update memories"):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict."""
     for attempt in range(RETRIES):
@@ -222,7 +231,9 @@ def mutate(change, message="Update memories"):
         result, changed = change(snapshot)
         if not changed:
             return result
-        for row in changed.values():
+        for key, row in changed.items():
+            if row:
+                guard.check(*written_text(row, snapshot.entries.get(key, {})))
             if row and len(row["text"].encode()) > NOTE_LIMIT:
                 raise ValueError("A memory can hold up to 100 KB.")
         try:

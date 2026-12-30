@@ -9,7 +9,6 @@ from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 
-import guard
 import store
 from search_text import prepare
 
@@ -174,7 +173,6 @@ def save_memory(text: str, project: str = "default") -> dict:
 
 
 def _save(text, project, **fields):
-    guard.check(text, project, *fields.get("tags", []))
 
     def change(snapshot):
         for row in live(snapshot):
@@ -199,7 +197,6 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
                   expected_project: str) -> bool:
     """Edit a memory only if the original text and project still match."""
     text, project = clean(text, project)
-    guard.check(text, project)
 
     def change(snapshot):
         row = pick(snapshot, memory_id)
@@ -246,7 +243,6 @@ def append(id: str, addition: str) -> dict:
     """Add a dated update to an existing memory without replacing it."""
     if not addition.strip():
         raise ValueError("Enter the text to add.")
-    guard.check(addition)
 
     def change(snapshot):
         row = pick(snapshot, id)
@@ -265,7 +261,6 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
     fields = {k: v for k, v in fields.items() if v is not None}
     if not fields:
         raise ValueError("Nothing to change.")
-    guard.check(fields.get("text"), fields.get("project"), *fields.get("tags", []))
 
     def change(snapshot):
         row = pick(snapshot, id)
