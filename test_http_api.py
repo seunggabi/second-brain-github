@@ -2,6 +2,7 @@ import asyncio
 import http.client
 import json
 import os
+import secrets
 import signal
 import socket
 import socketserver
@@ -357,13 +358,14 @@ class ProcessTest(unittest.TestCase):
             self.skipTest("This computer has no other network address.")
         listener = socket.create_server(("0.0.0.0", 0))
         port = listener.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(http_api.create_app(TOKEN, f"127.0.0.1:{port}"), log_config=None))
+        token = secrets.token_urlsafe(32)
+        server = uvicorn.Server(uvicorn.Config(http_api.create_app(token, f"127.0.0.1:{port}"), log_config=None))
         thread = threading.Thread(target=server.run, kwargs=dict(sockets=[listener]))
         thread.start()
         try:
             for address, status in ((outside, 403), ("127.0.0.1", 200)):
                 link = http.client.HTTPConnection(address, port, timeout=20)
-                link.request("GET", "/health", headers=dict(host=f"127.0.0.1:{port}", authorization="Bearer " + TOKEN))
+                link.request("GET", "/health", headers=dict(host=f"127.0.0.1:{port}", authorization="Bearer " + token))
                 self.assertEqual(link.getresponse().status, status)
                 link.close()
         finally:

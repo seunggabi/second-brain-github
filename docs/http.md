@@ -37,7 +37,7 @@ Any program running under your user account can read the token file, just as it 
 | --- | --- |
 | `GET /recall` | `recall` |
 | `GET /entry` | `get`; `revision` covers upstream `/entry/version` |
-| `GET /entry/history` | `history` |
+| `GET /entry/history` | `history`; not an upstream route |
 | `GET /projects` | `list_projects` |
 | `GET /connections` | `connections` |
 | `GET /brief` | `brief` |
@@ -60,7 +60,7 @@ Routes without an MCP tool:
 | `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
 | `GET /config` | Repository, search model state and limits. Read only. |
-| `GET /quota` | Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
+| `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
 
 ### Errors
 
@@ -88,4 +88,5 @@ Send an `Idempotency-Key` header with a `POST` to make a repeat harmless. The sa
 | `/migration/*`, `/vectorize-pending`, `/classify-pending` | Belong to Cloudflare storage and AI |
 | `PATCH /config`, `DELETE /config/*` | Settings come from environment variables |
 | `/export`, `/import` | Use `cli.py`, which writes private files |
-| `/count`, `/tags`, `/stats*`, `/graph`, `/loops`, `/due`, `/stale*`, `/patterns*`, `/insights/*`, `/extract/*`, `/decisions*`, `/resurface/*`, `/undo/group`, changes to `/projects` | Not available through MCP yet |
+| `/` | The dashboard is a separate program |
+| `/count`, `/tags`, `/stats*`, `/graph`, `/loops`, `/due`, `/stale*`, `/patterns*`, `/insights/*`, `/extract/*`, `/decisions*`, `/resurface/*`, `/chat`, `/digest`, `/standing*`, `/undo/group`, changes to `/projects` | Not available through MCP yet |
