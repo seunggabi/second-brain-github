@@ -152,9 +152,10 @@ class ReminderTest(RepositoryTest):
                     patch.dict(os.environ, BRAIN_CACHE_DIR="/a\n* * * * * id"), self.assertRaises(ValueError):
                 reminders.schedule()
 
-    def test_setup_makes_the_gh_folder_absolute(self):
-        with patch.dict(os.environ, GH_CONFIG_DIR="cfg"):
-            self.assertIn(os.path.abspath("cfg"), reminders.schedule())
+    def test_setup_makes_folders_absolute(self):
+        for name in ("GH_CONFIG_DIR", "BRAIN_CACHE_DIR"):
+            with patch.dict(os.environ, {name: "relative-dir"}):
+                self.assertIn(os.path.abspath("relative-dir"), reminders.schedule())
 
     def test_setup_only_prints(self):
         with patch.dict(os.environ, BRAIN_CACHE_DIR="/a b/100%"):

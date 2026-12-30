@@ -113,45 +113,58 @@ def edit(key, action, message, **fields):
 
 # ---- search ----
 
+MODEL_FILES = ["model.safetensors", "tokenizer.json", "config.json"]
+# broken: the files do not load. refetched: a fresh copy did not load either, so do not fetch it again.
+_download = dict(thread=None, error=None, broken=False, refetched=False)
+
+
 @lru_cache(maxsize=1)
 def embedding_model():
     from model2vec import StaticModel
 
     # A folder path keeps model2vec off the network. Given the model name, it asks Hugging Face on every load.
-    folder = cached_model()
-    if not folder:
+    folder, broken = cached_model(), _download["broken"]
+    if not folder or broken and not _download["refetched"]:
         from huggingface_hub import snapshot_download
 
-        folder = snapshot_download(MODEL, revision=MODEL_REVISION, allow_patterns=["*.json", "model.safetensors"])
-    return StaticModel.from_pretrained(folder)
+        # Without force_download the damaged file would be kept.
+        folder = snapshot_download(MODEL, revision=MODEL_REVISION, allow_patterns=MODEL_FILES, force_download=broken)
+    try:
+        model = StaticModel.from_pretrained(folder)
+    except Exception as error:
+        _download.update(error=type(error).__name__, broken=True, refetched=broken)
+        raise
+    _download.update(error=None, broken=False, refetched=False)
+    return model
 
 
 def cached_model():
     """Return the folder of the pinned revision when every file needed to load it is there."""
     from huggingface_hub import try_to_load_from_cache
 
-    paths = [try_to_load_from_cache(MODEL, name, revision=MODEL_REVISION)
-             for name in ("model.safetensors", "tokenizer.json", "config.json")]
+    paths = [try_to_load_from_cache(MODEL, name, revision=MODEL_REVISION) for name in MODEL_FILES]
     return os.path.dirname(paths[0]) if all(isinstance(p, str) for p in paths) else None
 
 
-_download = dict(thread=None, error=None)
 MODEL_NOT_READY = ("The search model is not ready, so only words were matched and nothing was found. Use mode=keyword, "
                    "or retry after the model download finishes. The download needs a network connection: offline, "
                    "waiting does not help.")
+MODEL_FAILED = ("The search model could not be downloaded or loaded ({}), so only words are matched. Connect to the "
+                "network and search again. If it keeps failing, restart this program.")
 
 
 def model_state():
     """Return ready, downloading, failed or missing without blocking on the network."""
-    if cached_model():
+    alive = _download["thread"] and _download["thread"].is_alive()
+    if cached_model() and not _download["broken"]:
         return "ready"
-    if _download["thread"] and _download["thread"].is_alive():
+    if alive:
         return "downloading"
     return "failed" if _download["error"] else "missing"
 
 
 def download_model():
-    if model_state() in ("ready", "downloading"):
+    if model_state() in ("ready", "downloading") or _download["refetched"] and cached_model():
         return
 
     def run():
@@ -160,7 +173,8 @@ def download_model():
         except Exception as error:
             _download["error"] = type(error).__name__
 
-    _download.update(error=None, thread=threading.Thread(target=run, daemon=True))
+    # The last error stays until a load succeeds, so a retry does not hide why search by meaning is off.
+    _download.update(thread=threading.Thread(target=run, daemon=True))
     _download["thread"].start()
 
 
@@ -197,6 +211,11 @@ def rank(records, query, project, mode):
 
 def search(records, query, project, mode):
     """Rank notes, using keywords while the embedding model is still being downloaded."""
+    if query.strip() and mode != "keyword" and records and model_state() == "ready":
+        try:
+            embedding_model()
+        except Exception:
+            pass  # model_state now says failed, and the fallback below applies.
     if query.strip() and mode != "keyword" and model_state() != "ready":
         download_model()
         return rank(records, query, project, "keyword"), "keyword"
@@ -399,7 +418,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         edge = [k for k in dict.fromkeys(edge) if k not in seen]
         seen.update(edge)
         results += [dict(view(allowed[k]), linked=True) for k in edge]
-    return dict(mode=used, semantic_model=model_state(), results=results)
+    found = dict(mode=used, semantic_model=model_state(), results=results)
+    if used != "hybrid" and _download["error"]:
+        found["semantic_help"] = MODEL_FAILED.format(_download["error"])
+    return found
 
 
 @server.tool()

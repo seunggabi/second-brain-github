@@ -185,6 +185,8 @@ def wait_for_download():
         # The download thread ends with this process, so leaving now would restart it on every search.
         print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
         download.join()
+    if brain._download["error"]:
+        print(brain.MODEL_FAILED.format(brain._download["error"]), file=sys.stderr)
 
 
 def main(argv=None):

@@ -483,6 +483,9 @@ class ModelTest(unittest.TestCase):
         self.hub = Path(folder.name)
         brain.embedding_model.cache_clear()
         self.addCleanup(brain.embedding_model.cache_clear)
+        state = patch.dict(brain._download, thread=None, error=None, broken=False, refetched=False)
+        state.start()
+        self.addCleanup(state.stop)
         for item in (patch("huggingface_hub.constants.HF_HUB_CACHE", folder.name),
                      patch("huggingface_hub.file_download.constants.HF_HUB_CACHE", folder.name)):
             item.start()
@@ -513,9 +516,44 @@ class ModelTest(unittest.TestCase):
         self.cache(brain.MODEL_REVISION, "tokenizer.json", "config.json")
         self.assertNotEqual(brain.model_state(), "ready")
         fetch, loader = self.load("downloaded")
-        fetch.assert_called_once_with(brain.MODEL, revision=brain.MODEL_REVISION,
-                                      allow_patterns=["*.json", "model.safetensors"])
+        fetch.assert_called_once_with(brain.MODEL, revision=brain.MODEL_REVISION, force_download=False,
+                                      allow_patterns=["model.safetensors", "tokenizer.json", "config.json"])
         loader.assert_called_once_with("downloaded")
+
+    def search(self):
+        found = brain.search([dict(text="car", project="a")], "car", "", "hybrid")
+        if brain._download["thread"]:
+            brain._download["thread"].join()
+        return found
+
+    def test_damaged_model_falls_back_and_is_fetched_fresh_once(self):
+        folder = self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
+        with patch("huggingface_hub.snapshot_download", return_value=folder) as fetch, \
+                patch("model2vec.StaticModel.from_pretrained", side_effect=ValueError("damaged")):
+            for _ in range(3):
+                rows, used = self.search()
+                self.assertEqual((len(rows), used, brain.model_state()), (1, "keyword", "failed"))
+        fetch.assert_called_once()
+        self.assertTrue(fetch.call_args.kwargs["force_download"])
+
+    def test_damaged_model_recovers_with_the_fresh_copy(self):
+        folder = self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
+        with patch("huggingface_hub.snapshot_download", side_effect=[ConnectionError(), folder]) as fetch, \
+                patch("model2vec.StaticModel.from_pretrained", side_effect=[ValueError(), "model"]):
+            self.assertEqual(self.search()[1], "keyword")
+            self.assertEqual(brain.model_state(), "failed")
+            self.assertEqual(self.search()[1], "keyword")
+        self.assertEqual((fetch.call_count, brain.model_state()), (2, "ready"))
+
+    def test_failed_download_says_what_to_do(self):
+        with patch("huggingface_hub.snapshot_download", side_effect=ConnectionError()), \
+                patch.object(brain.store, "load") as load:
+            load.return_value.entries = {}
+            self.search()
+            found = brain.recall("car")
+            brain._download["thread"].join()
+        self.assertIn("ConnectionError", found["semantic_help"])
+        self.assertIn("Connect to the network", found["semantic_help"])
 
 
 class RankingTest(unittest.TestCase):
