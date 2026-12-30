@@ -338,7 +338,7 @@ class ProcessTest(unittest.TestCase):
             client.post("/mcp", json=dict(CALL, method=MARK), headers={"accept": "application/json"})
             client.post("/mcp", json=dict(CALL, params=dict(name=MARK)), headers={"accept": "application/json"})
             # A reply in the wrong format makes the server fail inside.
-            self.github.files["entries/aa/" + "a" * 32 + ".json"] = MARK
+            self.github.files["memories.json"] = MARK
             self.github.commits += 1
             self.assertEqual(client.get("/list").status_code, 500)
         process.send_signal(signal.SIGTERM)

@@ -1,4 +1,5 @@
 import html
+import json
 import os
 import secrets
 import shutil
@@ -22,6 +23,10 @@ ADDRESS = f"{HOST}:{PORT}"
 PAGE = Path(__file__).parent / "index.html"
 MODES = ("hybrid", "semantic", "keyword")
 STATUSES = ("active", "canonical", "draft", "deprecated")
+# Any local account can reach the port and forge Host and Origin, so requests also carry this per-run secret.
+TOKEN = secrets.token_urlsafe(32)
+# The largest real request is an edit in the original format: a 950 KB note sent twice.
+BODY_LIMIT = 2 * 1024 * 1024
 
 
 async def index(request):
@@ -104,6 +109,15 @@ ACTIONS = dict(
 )
 
 
+def missing(data):
+    """Say where a note went when an action cannot find it, usually because another tab removed it."""
+    snapshot = store.load()
+    rows = [snapshot.entries.get(data.get(name)) for name in ("id", "target")]
+    if any(r and r.get("deleted_at") for r in rows):
+        return dict(error="This memory is in the trash. Restore it from the Trash view to change it.", kind="trashed")
+    return dict(error="This memory no longer exists.", kind="gone")
+
+
 def access_problem():
     """Name the cause of a failed GitHub call where this computer can tell."""
     if not shutil.which("gh"):
@@ -119,10 +133,26 @@ async def api(request):
     if (request.headers.get("origin") != f"http://{ADDRESS}"
             or request.headers.get("content-type") != "application/json"):
         return JSONResponse({}, 403)
+    if not secrets.compare_digest(request.headers.get("x-brain-token", "").encode(), TOKEN.encode()):
+        return JSONResponse(dict(error="This link is missing or old.", kind="token"), 401)
     try:
-        data = await request.json()
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > BODY_LIMIT:
+                return JSONResponse(dict(error="This is too large to send (over 2 MB). Shorten the text.",
+                                         kind="too_large"), 413)
+        data = json.loads(body)
+        # A tab that still shows one repository must not write into the one a restarted server uses.
+        if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
+            return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
         return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
     except Exception as error:
+        if type(error) is ValueError and str(error) == "Memory not found.":
+            try:
+                return JSONResponse(await run_in_threadpool(missing, data), 410)
+            except Exception:
+                pass
         return JSONResponse(*await run_in_threadpool(failure, error))
 
 
@@ -130,10 +160,15 @@ def failure(error):
     """Describe a failed action as (body, HTTP status) without details that were not written for users."""
     if isinstance(error, store.Conflict):
         return dict(error=str(error), kind="conflict"), 409
+    # Only a change ends like this. A read that got no answer is an ordinary connection problem.
+    if isinstance(error, store.Unconfirmed) and "may or may not" in str(error):
+        return dict(error=str(error), kind="unconfirmed"), 502
+    if isinstance(error, store.NotFound):
+        return dict(error=str(error), kind="invalid"), 400
     # Subclasses such as JSONDecodeError carry details that were not written for the page.
     if type(error) is ValueError:
         return dict(error=str(error), kind="invalid"), 400
-    if type(error) is RuntimeError:
+    if type(error) in (RuntimeError, store.Unconfirmed):
         return dict(error=str(error), kind=access_problem()), 502
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
@@ -158,4 +193,7 @@ async def protect(request, call_next):
 app.add_middleware(BaseHTTPMiddleware, dispatch=protect)
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=HOST, port=PORT)
+    # The link is printed and not opened, because a browser command line is visible to other accounts.
+    # The token sits in the fragment, which the browser never sends and the server never logs.
+    print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
