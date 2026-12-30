@@ -159,6 +159,20 @@ class ConversionTest(StoreTest):
         self.assertEqual(len(brain.list_recent()), 2)
         self.assertEqual(store.rollback(True)["status"], "already original")
 
+    def test_interrupted_rollback_cleanup_is_finished(self):
+        brain.remember("one")
+        real = self.github.api
+
+        def api(path, payload=None):
+            if payload and "Remove format 2" in str(payload["variables"]):
+                raise RuntimeError("Connection lost.")
+            return real(path, payload)
+        with patch.object(store, "api", api), self.assertRaisesRegex(RuntimeError, "lost"):
+            store.rollback(True)
+        self.assertTrue([p for p in self.github.files if p.startswith("entries/")])
+        self.assertEqual(store.rollback(True)["status"], "rolled back")
+        self.assertFalse([p for p in self.github.files if p.startswith("entries/")])
+
 
 if __name__ == "__main__":
     unittest.main()

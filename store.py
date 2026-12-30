@@ -452,8 +452,7 @@ def rollback(apply=False):
         require_complete(snapshot)
         if apply:
             in_batches(snapshot, leftovers, "Remove format 2 files")
-        return dict(status="rolled back" if apply else "dry run", memories=len(snapshot.entries),
-                    trashed_left_out=0, deprecated_active_again=0)
+        return dict(status="rolled back" if apply else "dry run", memories=len(snapshot.entries))
     require_complete(snapshot)
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
     rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in live.values()]
