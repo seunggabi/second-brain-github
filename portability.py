@@ -14,8 +14,8 @@ import store
 
 KIND = "second-brain-github-export"
 VERSION = 1
-# GitHub receives each commit as one base64 request that must finish within the 60 second timeout in store.api.
-BATCH_BYTES = 2_000_000
+# Format 1 already sends this much in one commit, and it must upload within the 60 second timeout in store.api.
+BATCH_BYTES = store.V1_LIMIT
 BATCH_NOTES = 200
 
 

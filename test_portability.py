@@ -290,6 +290,7 @@ class CommandLineTest(PortabilityTest):
         b = self.ok("save_memory", "[1]", "--project", "p")["id"]
         self.assertEqual(self.ok("get", a)["tags"], ["x", "y"])
         self.assertEqual(self.ok("get", b)["text"], "[1]")
+        self.assertNotIn("tags", self.ok("update", b, "--tags", ""))
         calls = dict(search_memories=["--limit", "5"], update_memory=[b, "two", "p", "[1]", "p"],
                      append=[a, "more"], update=[a, "--content", "-"], set_status=[a, "canonical"],
                      recall=["100%", "--topK", "3"], list_recent=["--no-in_trash"], history=[a], list_projects=[],

@@ -20,7 +20,7 @@ Each MCP tool is a command with the same name and the same parameter names. Requ
 
 Repeat a list option for each value. Use `--tags ""` to remove all tags.
 
-Pass `-` to read a value from standard input. This keeps the note out of your shell history.
+Pass `-` to read a value from standard input. This keeps the note out of your shell history and also works for text that starts with a dash.
 
 ```sh
 .venv/bin/python cli.py remember - --project home < note.txt
@@ -69,6 +69,6 @@ The first command only shows what would happen. The second one writes.
 
 - Links to refused notes are removed. `removed_links` counts them. Refused notes do not change the exit code, so scripts should check `refused`.
 - A damaged file, an unknown version or an invalid field stops the import before anything is written.
-- Importing the same file again changes nothing. If you edited a note after importing it, the next import adds the version from the file once, as a conflicting note.
+- Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing.
 - To import into a repository in the original format, run `npx second-brain-github migrate` first.
