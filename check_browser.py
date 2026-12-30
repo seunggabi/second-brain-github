@@ -481,7 +481,118 @@ def layout(page, shots=None):
             page.click("nav a[href='#library']")
 
 
-CHECKS = dict(capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+def focus(page):
+    """Redraws, dismissals and failures keep the focus on something useful."""
+    home = page.locator("#home .item").filter(has_text="Renew the library card")
+    in_list = article(page, "Renew the library card").locator(".item")
+    for item in (home, in_list):
+        item.focus()
+        page.evaluate("load()")
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(item).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.locator("#detail-title")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(item).to_be_focused()
+    # A linked note does not replace the first opener.
+    opener = article(page, "Use one commit").locator(".item")
+    opener.click()
+    page.locator("#sheet section .item").click()
+    expect(page.locator("#sheet .text")).to_contain_text("Morning walks")
+    page.keyboard.press("Escape")
+    expect(opener).to_be_focused()
+    save(page, "Say something")
+    page.locator("#toast").get_by_role("button", name="Dismiss").click()
+    expect(page.locator("#library h1")).to_be_focused()
+    world.offline = True
+    page.locator("#filters button").click()
+    again = page.locator("#problem button")
+    again.click()
+    expect(page.locator("#status")).to_have_text("Not updated.")
+    expect(again).to_be_focused()
+    opener.click()
+    expect(page.locator("#detail-title")).to_be_focused()
+    expect(page.locator("#detail-title")).to_contain_text("could not be opened")
+    page.keyboard.press("Escape")
+    world.offline = False
+    again.click()
+    expect(page.locator("#problem")).to_be_empty()
+    expect(page.locator("#library h1")).to_be_focused()
+
+
+def small_screen(page):
+    page.set_viewport_size(dict(width=320, height=256))
+    save(page, "A small screen note")
+    toast = page.locator("#toast")
+    expect(toast).to_contain_text("Saved.")
+    heights = toast.locator("button").evaluate_all("all => all.map(n => n.getBoundingClientRect().height)")
+    assert max(heights) < 60, heights
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        assert not page.evaluate("covered()"), page.evaluate("document.activeElement.outerHTML.slice(0, 100)")
+    page.keyboard.press("Escape")
+    expect(toast.locator("button")).to_have_count(0)
+    open_note(page, "A small screen note")
+    page.get_by_role("button", name="Move to trash").click()
+    expect(toast).to_contain_text("Git history also keeps it")
+    heights = toast.locator("button").evaluate_all("all => all.map(n => n.getBoundingClientRect().height)")
+    assert len(heights) == 2 and max(heights) < 60, heights
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("The earlier version is back")
+    open_note(page, "A small screen note")
+    page.get_by_label("Add an update").fill("more")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    # Escape first removes a message that hides the focused control, then closes the note.
+    page.evaluate("""() => { const n = document.querySelector('#sheet textarea'); n.focus()
+      document.querySelector('#detail').scrollTop += n.getBoundingClientRect().bottom - innerHeight + 4 }""")
+    assert page.evaluate("covered()")
+    page.keyboard.press("Escape")
+    expect(toast.locator("button")).to_have_count(0)
+    expect(page.locator("#detail")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+
+
+def names(page):
+    open_note(page, "Use one commit")
+    page.get_by_role("button", name="Undo last change").click()
+    page.get_by_text("History (").click()
+    expect(page.get_by_role("group", name="Text of version").first).to_be_visible()
+
+
+def access(page):
+    import dashboard
+    origin = page.url.split("#")[0]
+    assert "token" not in page.url, page.url
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    # A restarted server has a new token. The new link opened in this tab keeps the typed text.
+    with patch.object(dashboard, "TOKEN", "second-run"):
+        page.fill("#text", "typed before the restart")
+        page.click("#capture .primary")
+        expect(page.locator("#capture-error")).to_contain_text("needs the link from the terminal")
+        page.click("#filters button")
+        expect(page.locator("#problem")).to_contain_text("needs the link from the terminal")
+        page.goto(origin + "#token=second-run")
+        expect(page.locator("#problem")).to_be_empty()
+        expect(page.locator("#text")).to_have_value("typed before the restart")
+        assert "token" not in page.url, page.url
+        with patch.dict(os.environ, BRAIN_REPO="example/other"):
+            page.click("#capture .primary")
+            expect(page.locator("#capture-error")).to_contain_text("another repository")
+            expect(page.locator("#text")).to_have_value("typed before the restart")
+        page.fill("#text", "x" * 2_200_000)
+        page.click("#capture .primary")
+        expect(page.locator("#capture-error")).to_contain_text("too large")
+        page.fill("#text", "")
+    other = page.context.new_page()
+    other.goto(origin)
+    expect(other.locator("#problem")).to_contain_text("needs the link from the terminal")
+    other.close()
+
+
+CHECKS = dict(focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
@@ -517,7 +628,7 @@ def main():
                 page.on("console", lambda m: problems.append(m.text) if "Security Policy" in m.text else None)
                 page.on("request", lambda r: problems.append(r.url) if f"//127.0.0.1:{port}/" not in r.url else None)
                 try:
-                    page.goto(f"http://127.0.0.1:{port}")
+                    page.goto(f"http://127.0.0.1:{port}/#token={dashboard.TOKEN}")
                     expect(page.locator("#status")).to_have_text("42 memories")
                     CHECKS[name](page, args.shots) if name == "layout" else CHECKS[name](page)
                     if args.shots:

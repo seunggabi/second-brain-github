@@ -1,3 +1,4 @@
+import json
 import os
 import secrets
 import shutil
@@ -21,6 +22,10 @@ ADDRESS = f"{HOST}:{PORT}"
 PAGE = Path(__file__).parent / "index.html"
 MODES = ("hybrid", "semantic", "keyword")
 STATUSES = ("active", "canonical", "draft", "deprecated")
+# Any local account can reach the port and forge Host and Origin, so requests also carry this per-run secret.
+TOKEN = secrets.token_urlsafe(32)
+# The largest real request is an edit in the original format: a 950 KB note sent twice.
+BODY_LIMIT = 2 * 1024 * 1024
 
 
 async def index(request):
@@ -117,8 +122,19 @@ async def api(request):
     if (request.headers.get("origin") != f"http://{ADDRESS}"
             or request.headers.get("content-type") != "application/json"):
         return JSONResponse({}, 403)
+    if not secrets.compare_digest(request.headers.get("x-brain-token", "").encode(), TOKEN.encode()):
+        return JSONResponse(dict(error="This link is missing or old.", kind="token"), 401)
     try:
-        data = await request.json()
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > BODY_LIMIT:
+                return JSONResponse(dict(error="This is too large to send (over 2 MB). Shorten the text.",
+                                         kind="too_large"), 413)
+        data = json.loads(body)
+        # A tab that still shows one repository must not write into the one a restarted server uses.
+        if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
+            return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
         return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
     except store.Conflict as error:
         return JSONResponse(dict(error=str(error), kind="conflict"), 409)
@@ -151,4 +167,7 @@ async def protect(request, call_next):
 app.add_middleware(BaseHTTPMiddleware, dispatch=protect)
 
 if __name__ == "__main__":
+    # The link is printed and not opened, because a browser command line is visible to other accounts.
+    # The token sits in the fragment, which the browser never sends and the server never logs.
+    print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     uvicorn.run(app, host=HOST, port=PORT)

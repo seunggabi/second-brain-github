@@ -130,10 +130,10 @@ dialog[open]{animation:enter .22s ease-out}
 ol,ul{list-style:none;margin:0;padding:0}
 li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 
-#toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005}
+#toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
-#toast button{background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
+#toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
 @media(max-width:900px){
@@ -148,6 +148,8 @@ h1{margin-top:32px}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:auto}
 }
+/* Scrolling to a focused control stops above the message instead of under it. */
+@media(max-width:680px),(max-height:500px){html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation:none!important;transition:none!important}}
 </style>
 <header>
@@ -220,7 +222,18 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
-let data = null, open = null, turn = 0, writes = Promise.resolve(), waiting = 0
+let data = null, open = null, opener = null, turn = 0, writes = Promise.resolve(), waiting = 0
+
+let token = ''
+try { token = sessionStorage.token || '' } catch {}
+/* Take the access token out of the address bar. The tab keeps it, so that a reload works. */
+function takeToken() {
+  if (!location.hash.startsWith('#token=')) return false
+  token = location.hash.slice(7)
+  history.replaceState(null, '', location.pathname)
+  try { sessionStorage.token = token } catch {}
+  return true
+}
 
 // ---- building blocks: every string reaches the page as a text node ----
 
@@ -283,8 +296,8 @@ function labels(note, project = true) {
 async function request(action, fields) {
   let response, result
   try {
-    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action, ...fields})})
+    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
+      body:JSON.stringify({action, repo:data?.repo, ...fields})})
     result = await response.json()
   } catch {
     throw {kind:'stopped'}
@@ -298,7 +311,9 @@ function explain(error) {
   if (!navigator.onLine && ['stopped', 'github', 'signin'].includes(error.kind))
     return ['You are offline.', 'Reconnect to the internet, then try again.']
   return {
-    stopped:['The dashboard is not running.', 'Start it again in a terminal, then try again. Keep this page open so your text stays here.'],
+    stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
+    token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
+    repo:['The dashboard now uses another repository.', 'Nothing was changed. Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
     signin:['You are not signed in to GitHub.', 'Run gh auth login in a terminal, then try again.'],
     github:['GitHub could not be reached, or it refused the request.', 'Check your connection first. If it works, run gh auth status and check that your account can use this repository.'],
@@ -339,7 +354,19 @@ function say(text, undo) {
   toast.firstElementChild.textContent = text
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
-  toast.append(button('Dismiss', () => say('')))
+  toast.append(button('Dismiss', dismiss))
+}
+
+function dismiss() {
+  say('')
+  refocus()
+}
+
+/* True when the message hides part of the focused control. */
+function covered() {
+  if (!$('toast').firstElementChild.textContent || $('toast').contains(document.activeElement)) return false
+  const a = document.activeElement.getBoundingClientRect(), b = $('toast').getBoundingClientRect()
+  return a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right
 }
 
 /* Undo from the revision the reader saw, so that a newer change is never reversed by accident. */
@@ -366,7 +393,21 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
 function refocus() {
   const focused = document.activeElement
   if (focused !== document.body && focused !== $('detail') && !focused.disabled) return
-  ;($('detail').open ? $('detail-title') : [...document.querySelectorAll('h1')].find(n => n.offsetParent)).focus()
+  ;($('detail').open ? $('detail-title') : heading()).focus()
+}
+
+const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetParent)
+
+/* Redraw without losing the focus: find the same control again, or go to the heading. */
+function keep(redraw) {
+  const old = document.activeElement
+  const box = old.closest('#problem,#search-state,#home,#list,#board,#bin')
+  if (!box) return redraw()
+  const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
+  const same = old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
+    : id ? `[data-id="${id}"]` : 'button'
+  redraw()
+  if (!old.isConnected) (box.querySelector(same) || heading()).focus()
 }
 
 // ---- library, home strip, board and trash ----
@@ -382,13 +423,15 @@ async function load(message = '') {
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
     data = fresh
-    $('problem').replaceChildren()
-    render(query, mode, message)
+    keep(() => {
+      $('problem').replaceChildren()
+      render(query, mode, message)
+    })
   } catch (error) {
     if (mine !== turn) return
     const [title, help] = explain(error)
-    $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
-      data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load)))
+    keep(() => $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
+      data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load))))
     $('status').textContent = data ? 'Not updated.' : 'Your notes are not loaded yet.'
   } finally {
     if (mine === turn) $('list').ariaBusy = 'false'
@@ -453,7 +496,7 @@ async function watch(mine) {
     if (state === 'ready') return load('Search by meaning is ready.')
     if (state === 'failed') {
       data.model = state
-      return searchState($('query').value.trim(), $('mode').value)
+      return keep(() => searchState($('query').value.trim(), $('mode').value))
     }
     await new Promise(done => setTimeout(done, 2000))
     if (mine !== turn) return
@@ -529,7 +572,7 @@ function bin() {
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
-    button('Restore', event => undo(note, event.target))), 30)
+    el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore')), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
 }
@@ -539,6 +582,9 @@ function bin() {
 async function view(id) {
   const again = open?.note.id === id && $('detail').open
   if (!$('detail').open) {
+    // Following links inside the dialog keeps the first opener.
+    const node = document.activeElement
+    opener = {node, box:node.closest('#home,#list,#board')?.id, id:node.dataset.id}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
     $('detail').showModal()
@@ -554,6 +600,7 @@ async function view(id) {
     if (!$('detail').open) return
     $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, button('Try again', () => view(id), 'primary'), button('Close', close)))
+    $('detail-title').focus()
   }
 }
 
@@ -566,11 +613,19 @@ function close(event) {
   // Only a person can have typed text to lose. Calls from code pass no event.
   if (event && !settled()) return
   $('detail').close()
-  const id = open?.note.id
   open = null
   say('')
-  const shown = [...document.querySelectorAll(`.item[data-id="${id}"]`)].find(n => n.offsetParent)
-  ;(shown || [...document.querySelectorAll('h1')].find(n => n.offsetParent)).focus()
+  const {node, box, id} = opener
+  const back = node.isConnected && node !== document.body && node.offsetParent ? node
+    : box && document.querySelector(`#${box} [data-id="${id}"]`)
+  ;(back || heading()).focus()
+}
+
+/* Earlier text scrolls, so the keyboard can reach it and a screen reader can name it. */
+function oldText(text, label) {
+  const box = el('p', {className:'old', tabIndex:0, aria:{label}}, text)
+  box.setAttribute('role', 'group')
+  return box
 }
 
 function sheet() {
@@ -620,7 +675,7 @@ function editor() {
       expected = {revision:now.revision, text:now.text, project:now.project}
       form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to replace it with your version, or cancel to keep it.'),
-        el('p', {className:'old', tabIndex:0}, now.text), labels(now))
+        oldText(now.text, 'Version saved now'), labels(now))
     } catch (error) { form.querySelector('.error').textContent = 'Not saved. ' + sentence(error) }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text),
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
@@ -687,7 +742,7 @@ function past(note, history) {
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, new Date(h.at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
-    el('p', {className:'old', tabIndex:0}, h.text),
+    oldText(h.text, `Text of version ${h.revision}`),
     // Without a button the batch focus in grow would have no target.
     h.trashed ? button('Copy text', async () => {
         try { await navigator.clipboard.writeText(h.text); say('Copied.') }
@@ -742,17 +797,27 @@ $('filters').onsubmit = event => { event.preventDefault(); load() }
 $('in-project').onchange = $('in-tag').onchange = $('mode').onchange = load
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.
-  if (event.key === 'Escape') { event.preventDefault(); close(event) }
+  if (event.key === 'Escape') { event.preventDefault(); covered() ? dismiss() : close(event) }
 }
+addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('detail').open && $('toast').firstElementChild.textContent) dismiss()
+})
 $('detail').oncancel = event => { event.preventDefault(); close(event) }
 $('theme').value = document.documentElement.dataset.theme || 'system'
 $('theme').onchange = () => {
   document.documentElement.dataset.theme = $('theme').value
   try { localStorage.theme = $('theme').value } catch {}
 }
-addEventListener('hashchange', () => { route(); scrollTo(0, 0) })
+addEventListener('hashchange', () => {
+  // The new link opened in this tab changes only the fragment, so typed text stays.
+  const linked = takeToken()
+  route()
+  scrollTo(0, 0)
+  if (linked) load()
+})
 addEventListener('online', load)
 addEventListener('beforeunload', event => { if ($('text').value || dirty()) event.preventDefault() })
+takeToken()
 route()
 load()
 </script>
