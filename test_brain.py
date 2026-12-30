@@ -472,6 +472,35 @@ class RankingTest(unittest.TestCase):
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]
         self.assertEqual(brain.rank(rows, "제주", "", "keyword"), rows)
 
+    def test_korean_particles_and_spacing(self):
+        import numpy as np
+
+        for query, text, found in (
+                ("우산을", "파란 우산 샀음", True), ("도서관에서", "도서관 대출증", True), ("우산", "우산을 샀다", True),
+                ("자전거 열쇠는", "열쇠: 자전거용", True), ("전기요금이", "전기 요금 납부", True),
+                ("전기 요금", "전기요금 납부", True), ("kafka 설정을", "Kafka설정 메모", True),
+                ("우산을 빌린", "파란 우산 샀음", False),
+                # One letter is too little to search for, so it keeps its particle.
+                ("집을", "집중 근무", False), ("이", "우산", False),
+                # Spaces between other scripts, lines, and separate tags still end a word.
+                ("carpet", "car pet", False), ("notebook", "a note 책 book", False), ("전기요금", "전기\n요금", False),
+                ("car pet", "pet car", True)):
+            with self.subTest(query=query, text=text):
+                rows = [dict(text="zzz", project="a"), dict(text=text, project="a")]
+                self.assertEqual(brain.rank(rows, query, "", "keyword"), rows[1:] if found else [])
+                with patch.object(brain, "embedding_model") as model:
+                    model.return_value.encode.return_value = np.array([[1, 0], [1, 0], [0, 1]])
+                    self.assertEqual(brain.rank(rows, query, "", "hybrid")[0]["text"], text if found else "zzz")
+        rows = [dict(text="x", project="a", tags=["전기", "요금"])]
+        self.assertEqual(brain.rank(rows, "전기요금", "", "keyword"), [])
+        self.assertEqual(brain.rank(rows, "요금을", "", "keyword"), rows)
+
+    def test_long_blank_runs_are_fast(self):
+        rows = [dict(text="a" + " " * 99_000 + "b", project="a")]
+        start = time.perf_counter()
+        brain.rank(rows, "a", "", "keyword")
+        self.assertLess(time.perf_counter() - start, 1)
+
     @unittest.skipUnless(brain.model_state() == "ready", "embedding model is not cached")
     def test_korean_quality(self):
         rows = [dict(text=t, project="a") for t in (

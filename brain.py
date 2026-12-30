@@ -12,7 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
 import store
-from search_text import prepare
+from search_text import PARTICLE, join_korean, prepare
 
 
 class Server(FastMCP):
@@ -151,12 +151,12 @@ def fold(text):
 
 def rank(records, query, project, mode):
     rows = [r for r in records if in_project(r, project)]
-    terms = fold(query).split()
+    terms = [PARTICLE.sub("", word) for word in fold(query).split()]
     if not terms or not rows:
         return rows
 
     def matches(row):
-        haystack = fold(" ".join([row["text"], *row.get("tags", [])]))
+        haystack = " ".join(join_korean(fold(t)) for t in [row["text"], *row.get("tags", [])])
         return all(term in haystack for term in terms)
 
     if mode == "keyword":
