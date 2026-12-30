@@ -605,7 +605,9 @@ def note_with(text):
 
 
 def answered(page):
-    page.wait_for_function("waiting === 0")
+    # wait_for_function needs eval, which the page's policy forbids.
+    while page.evaluate("waiting"):
+        page.wait_for_timeout(50)
     page.wait_for_timeout(300)
 
 
@@ -635,6 +637,7 @@ def late(page):
     world.delay = 0.3
     page.get_by_role("button", name="Add update").click()
     page.keyboard.press("Escape")
+    expect(page.locator("#toast")).to_contain_text("Still saving")
     expect(page.locator("#detail")).to_be_visible()
     expect(page.locator("#toast")).to_contain_text("Added.")
     answered(page)
@@ -727,7 +730,7 @@ def leaving(page):
     open_note(page, "Morning walks")
     page.fill(UPDATE, "draft")
     page.go_back()
-    page.wait_for_function("location.hash !== '#tasks'")
+    page.wait_for_timeout(300)
     expect(page.locator(UPDATE)).to_have_value("draft")
     expect(page.locator("#library")).to_be_visible()
     assert asked, "Back did not ask"
