@@ -53,6 +53,25 @@ class ServerTest(RepositoryTest):
         return response.json()
 
 
+class DigestTest(ServerTest):
+    def test_lists_treat_digests_like_the_tools(self):
+        """The list leaves out proposals and marks a digest whose source is in the trash."""
+        source = brain.remember("zebra source", project="a")["id"]
+        found = brain.digest("a")
+        sources = [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+        key = brain.save_digest("a", "zebra summary", found["start"], found["end"], sources)["id"]
+        self.assertEqual([r["id"] for r in self.get("/list")["entries"]], [source])
+        brain.set_status(key, "canonical")
+        shown = {r["id"]: r for r in self.get("/list")["entries"]}
+        self.assertEqual(set(shown), {source, key})
+        self.assertNotIn("hidden_from_recall", shown[key])
+        brain.forget(source)
+        [row] = self.get("/list")["entries"]
+        self.assertEqual(row["id"], key)
+        self.assertIn("hidden_from_recall", row)
+        self.assertEqual([r["id"] for r in self.get("/trash")["entries"]], [source])
+
+
 class AttackTest(ServerTest):
     PATHS = ("GET", "/health"), ("GET", "/list"), ("POST", "/capture"), ("POST", "/mcp"), ("GET", "/nowhere")
 

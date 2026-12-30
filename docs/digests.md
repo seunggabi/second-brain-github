@@ -1,0 +1,42 @@
+# Digests, stale notes and link suggestions
+
+These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule.
+
+| Tool | Result |
+| --- | --- |
+| `digest(project, tag="", start="", end="")` | `project`, `tag`, `start`, `end`, `sources`, `omitted`, `saved` |
+| `save_digest(project, text, start, end, sources, tag="")` | `id`, `created`, `status`, `confirmed` |
+| `review_stale(project="", limit=20)` | `items`, `omitted` |
+| `keep(id, expected_revision)` | The kept memory |
+| `suggest_links(project, limit=10)` | `mode`, `compared`, `suggestions` |
+
+## Digests
+
+1. `digest` returns the notes last changed in the period, newest first. The end day is not included. The default is the last 7 days.
+2. The client summarizes them and calls `save_digest` with the `id` and `revision` of each note it used.
+3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections`, `brief` and link suggestions leave it out. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
+4. When the user approves, `set_status` with `active` confirms it. `forget` rejects it. To retire the previous version, link the new one to it with `supersedes`.
+
+A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project, and digests are never sources of other digests.
+
+`saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that an import left out. `review_stale` lists confirmed digests with such changes.
+
+While a source is in the trash or missing, a confirmed digest also leaves `recall`, `search_memories`, `brief`, `connections` and prompt capsules, `explore_memory` and reminders, so deleting a note does not leave its text there. `review_stale` lists it without its text. `get`, `history`, `list_recent` and the `list_page` command still show it with the reason in `hidden_from_recall`. Restoring the source brings it back. `keep` refuses such a digest, and `link` and `unlink` cannot change the sources of a digest.
+
+The original format cannot mark digests, so `store.rollback` leaves out every digest that is hidden from recall. The backup file keeps them.
+
+## Stale notes
+
+| Reason | Meaning |
+| --- | --- |
+| `expired` | Its `valid_until` date has passed |
+| `sources_changed` | It is a confirmed digest and a source changed |
+| `unconfirmed_draft` | A draft untouched for 30 days |
+| `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
+| `unchanged_for_a_year` | Untouched for 365 days |
+
+These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
+
+## Link suggestions
+
+`suggest_links` compares the newest 500 notes of a project and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Dismissed pairs are not remembered.

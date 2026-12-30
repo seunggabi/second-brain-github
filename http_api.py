@@ -138,9 +138,7 @@ def list_entries(in_trash, project="", tag="", limit="50", cursor=""):
 
     def position(row):
         return [row["created_at"], row["id"]]
-    rows = [r for r in store.load().entries.values() if bool(r.get("deleted_at")) == in_trash
-            and brain.in_project(r, project) and (not tag or tag in r["tags"])]
-    rows.sort(key=position, reverse=True)
+    rows = sorted(brain.listed(store.load(), project, tag, in_trash), key=position, reverse=True)
     if cursor:
         try:
             created, key = json.loads(base64.urlsafe_b64decode(cursor))
@@ -148,7 +146,7 @@ def list_entries(in_trash, project="", tag="", limit="50", cursor=""):
         except (ValueError, TypeError):
             raise ValueError("Unknown cursor.") from None
     page, more = rows[:int(limit)], len(rows) > int(limit)
-    return dict(entries=[brain.view(r) for r in page], next_cursor=base64.urlsafe_b64encode(
+    return dict(entries=page, next_cursor=base64.urlsafe_b64encode(
         json.dumps(position(page[-1])).encode()).decode() if more else None)
 
 

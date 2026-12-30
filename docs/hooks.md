@@ -1,0 +1,139 @@
+# Session hooks
+
+`hook.py` connects a session in Claude Code, Codex or Cursor to your memories. It has two parts. Both are off until you turn them on, and you can use either one alone.
+
+**Recall sends your notes to the AI provider of the client at the start of every session.** Leave a project out if its notes must not go there.
+
+| Part | Event | What it does |
+| --- | --- | --- |
+| Recall | `start` | Gives the model overdue items, items due within a week, open tasks and up to 5 notes for the current project. At most 6,000 characters. |
+| Capture | `end` | Saves a short extract of your last 3 messages as a draft. |
+| Capture | `stop` | Cursor only, and needed there. Remembers after each turn which project the conversation is in. Saves nothing. |
+
+## What capture saves
+
+- Only text you typed. Assistant replies, tool output, code blocks and text added by the client are left out.
+- A message that contains a tag such as `<button>` is left out as a whole, because clients add their own text in tags. This also keeps recalled notes from being saved again.
+- **Text you paste without a code block counts as typed text.**
+- Each message is cut to 500 characters. A message longer than 20,000 characters is left out, because it is nearly always a pasted file. A session with less than 100 characters is not saved.
+- A message in which a known secret format is found, such as a token, a private key or a card number, is left out as a whole.
+- **Unknown formats are not recognized**, for example a password without a digit. Do not rely on this check.
+- **Names, phone numbers, email addresses and other private facts are saved** if you typed them.
+- Each session is saved once. If you resume a saved session, later messages are not added.
+- If saving fails or is stopped halfway, the next end of the same session tries again. After a forced stop this works from 2 minutes later. A session that never ends again stays unsaved.
+- Codex also ends a session when you archive or delete a conversation. **A conversation you delete there can still be saved here.**
+
+Saved extracts have the tag `auto-capture` and the status `draft`. Recall shows them after your own notes, marked as unreviewed drafts. Use `set_status` to keep one or `forget` to move it to the trash. **Git history keeps the text after you delete it.**
+
+Capture needs the current storage format. If your repository uses the original format, set `BRAIN_REPO` and run this in your `second-brain-github` folder first. The first command only shows what would change.
+
+```sh
+node bin/second-brain-github.js migrate
+node bin/second-brain-github.js migrate --apply
+```
+
+## Leave projects out
+
+Create `~/.second-brain-github/hooks.json`. The list applies to recall and capture.
+
+```json
+{"exclude": ["project-name", "~/work/client", "/absolute/path"]}
+```
+
+- **A path** starts with `/` or `~`. It also covers every folder inside it.
+- **A name** has no slash. It covers the project with that name, its linked worktrees and the repositories nested inside it. For a worktree of a bare repository, use the name of the bare repository, with or without `.git`, or of the folder that holds it. The name of a symbolic link works only when the client reports the folder by that link. The full path always works.
+- **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
+- Upper and lower case are treated the same.
+
+The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+
+Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path that does not exist excludes nothing.** `hooks.log` names such paths at each `start` and `end`, so look there after you change the list. A name is not checked.
+
+If any folder of a Cursor workspace is excluded, the hooks do nothing there, and that conversation is never saved, even if it continues elsewhere. If capture meets an excluded folder while it looks for your last messages in Claude Code or Codex, it saves nothing.
+
+## Sessions that move between projects
+
+Capture saves a message only when it is proven to come from an allowed folder of the project the session ended in.
+
+| Client | How the folder of a message is known | When it is unknown |
+| --- | --- | --- |
+| Claude Code | Each message names its folder. | The message is left out. |
+| Codex | Records before and after the message name the folder. Both must be in the project. | The message is left out. |
+| Cursor | Messages name no folder, so the workspace and the number of messages after each turn decide. | Nothing is saved. |
+
+A folder that was deleted counts as unknown. If the last folder of the session was deleted, such as a removed worktree, nothing is saved.
+
+A Cursor conversation is saved only if `stop` ran after every message and every event was in the same single project. It is **never** saved after one of these:
+
+- An event in an excluded folder, in a workspace with more than one project, in another project or without a usable folder.
+- An event while `hooks.json` was not valid.
+- Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done.
+- An earlier message that was changed or removed, for example when you go back and edit it.
+- A transcript that is missing, damaged, larger than 4 MB or suddenly in another file.
+
+**These cases cannot be noticed from the records:**
+
+- **A folder that changes its meaning during a session.** If you point a symbolic link at another project, or create a worktree of another repository at the same path, older text from that path counts as text of the new project. Start a new session after such a change.
+- **A worktree of a repository made with `--separate-git-dir`, if its Git folder is called exactly `.git`.** Git then treats the folder around it as the main folder, so excluding the real one does not cover the worktree. Exclude the worktree too.
+- **A Cursor turn without `stop`, followed by a `stop` in the first project for which nobody typed anything.** The one new message then looks like the message of that turn.
+
+## Which project a folder belongs to
+
+The project name is the name of the Git repository folder, or of the current folder outside a repository. A linked worktree uses the name of its main repository. A worktree of a bare repository uses its own folder name, unless the bare repository is a folder called `.git`. A Cursor workspace uses its first folder. Your home folder uses the project `default`, and no other folder can use that name on its own. Recall finds only notes saved under exactly that name.
+
+Two unrelated folders can have the same name. The first folder that uses a name keeps it on this computer. The hooks remember the address of its `origin` remote without any password, or its path when it has no such remote. Other clones of the same remote share the project. Any other folder with that name gets no recall and is not captured, and `hooks.log` says so.
+
+To use such a folder, add it to `projects` in `~/.second-brain-github/hooks.json`. Give the path of the repository folder and the project name to use. The name can be new, or one that another folder already uses.
+
+```json
+{"exclude": ["~/work/client"], "projects": {"~/clients/acme": "client-acme"}}
+```
+
+**The first folder to use a name is trusted.** If you already have notes for a project, open your own folder for it before you open an unknown one with the same name. A repository also states its own `origin` address, so do not open a downloaded folder that contains a `.git` folder you do not trust.
+
+## Registration
+
+Setup registers the hooks in the files below and puts `BRAIN_REPO` and `BRAIN_GH_USER` in front of the command. To do it by hand, use this command with absolute paths. Keep `-I`: it stops Python from loading files that a project folder planted.
+
+```sh
+/path/to/second-brain-github/.venv/bin/python -I /path/to/second-brain-github/hook.py --client codex --event start
+```
+
+`BRAIN_REPO` and `BRAIN_GH_USER` must be in the hook's environment, and `gh` must be on its `PATH`. Apps started from the desktop often have a shorter `PATH` than your terminal.
+
+| Client | File | Event | Hook event | Timeout |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/settings.json` | `SessionStart` | `start` | 30 |
+| Claude Code | | `SessionEnd` | `end` | 30 |
+| Codex | `~/.codex/hooks.json` | `SessionStart` | `start` | 30 |
+| Codex | | `SessionEnd` | `end` | 3 |
+| Cursor | `~/.cursor/hooks.json` | `sessionStart` | `start` | 30 |
+| Cursor | | `stop` | `stop` | 30 |
+| Cursor | | `sessionEnd` | `end` | 30 |
+
+Timeouts are in seconds. `hook.py` stops earlier on its own: after 5 seconds for `start`, 2 for `stop` and 2.5 for `end`. Setup uses no matcher, because `hook.py` itself skips resumed sessions.
+
+- **Codex:** open `/hooks` and trust the new hooks. Codex skips them until you do, and skips a hook again after it changes, for example after an update, until you approve it there. Setup sets `"additionalContextLimit": 0` on the `SessionStart` hook. Without it, Codex may shorten long notes and write the full text to a temporary file. `hook.py` has its own limit.
+- **Cursor:** Cursor also runs hooks from Claude Code settings. `hook.py` ignores those calls, so register Cursor separately. If Cursor sends neither its version nor the workspace with such a call, recall can appear twice. Capture still saves once, because the Claude Code hook reads only Claude Code transcripts. Cursor does not wait for recall, so the first reply may come before the notes. It does not report resumed sessions either. The Agents Window reportedly drops the recalled notes ([forum report](https://forum.cursor.com/t/174143)), so recall may do nothing there. The terminal version of Cursor is not supported.
+- **Claude Code:** restart open sessions if the hooks do not run.
+
+Clients start hooks inside your project. `hook.py` leaves that folder first, and does not use a `gh` found inside the project or through a relative `PATH` entry.
+
+## Problems
+
+The hooks never stop your session and never print errors. Look in `~/.second-brain-github/hooks.log`. It has the time, client, event and reason of each failure, without note text, prompts or tokens.
+
+| Log entry | Meaning |
+| --- | --- |
+| `Deadline` | GitHub took too long. Recall stops after 5 seconds and saving after 60. |
+| `FileNotFoundError` or `GitHub CLI was not found` | `gh` is not on the `PATH` of the client, or the only copy is inside the project. |
+| `belongs to another folder` | Another folder used this project name first. See the section about projects. |
+| `hooks.json is not valid` | The settings file has a mistake. Nothing is recalled or saved until you correct it. |
+| `does not lead to its main repository` | The Git files of a folder are damaged, or a worktree was moved without `git worktree move`. `git worktree repair` fixes a moved one. It also appears for worktrees of a repository made with `--separate-git-dir`, because Git does not record where the main folder is. Such worktrees are not supported. |
+| `These excluded paths do not exist` | A path in `exclude` is misspelled or was removed. |
+| `No typed message with a folder` | The transcript has content, but no message could be read. Either nobody typed anything, or the client changed its format. |
+| `outside the client's transcript folder` | The transcript was not in the folder this client uses, so it was not read. |
+
+Transcripts are read only from `~/.claude/projects`, `~/.codex/sessions` and `~/.cursor/projects`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected. None of the three clients promises a stable transcript format. If the format changes, capture saves nothing and `hooks.log` says that no typed message was found.
+
+The 5 and 60 second limits do not apply on Windows, where the client's own timeout ends a slow recall.

@@ -865,7 +865,7 @@ class RankingTest(unittest.TestCase):
 class MigrateCommandTest(unittest.TestCase):
     ROOT = Path(__file__).parent
 
-    def test_shown_command_converts_a_repository(self):
+    def test_migrate_converts_a_repository_through_gh(self):
         note = dict(id="a" * 32, project="p", text="old note", created_at="2026-01-01T00:00:00+00:00")
         with tempfile.TemporaryDirectory() as folder:
             state, gh = Path(folder, "state.json"), Path(folder, "gh")
@@ -883,7 +883,8 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
             gh.chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k not in ("BRAIN_GH_USER", "GH_TOKEN", "GITHUB_TOKEN")}
             env.update(PATH=os.pathsep.join([folder, env["PATH"]]), BRAIN_REPO="me/notes", BRAIN_CACHE_DIR=folder)
-            result = subprocess.run(store.MIGRATE, shell=True, cwd=self.ROOT, env=env, capture_output=True, text=True)
+            result = subprocess.run([sys.executable, "-c", "import store; print(store.migrate(apply=True))"], cwd=self.ROOT, env=env,
+                                    capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("'memories': 1", result.stdout)
             files, _ = json.loads(state.read_text())
@@ -891,7 +892,8 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
         self.assertEqual(json.loads(files[store.entry_path(note["id"])])["text"], "old note")
 
     def test_no_text_names_the_unregistered_package(self):
-        paths = [*self.ROOT.glob("*.py"), *self.ROOT.glob("*.html"), self.ROOT / "docs" / "cli.md"]
+        paths = [p for pattern in ("*.py", "*.html", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)
+                 if p.name not in ("upstream-parity.md", "release.md")]  # design and maintainer texts
         unsafe = "npx second-brain" + "-github"
         self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])
         self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))

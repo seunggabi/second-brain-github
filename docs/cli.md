@@ -1,6 +1,20 @@
 # Command line
 
-Run every memory tool from a shell, save all notes to one file and load them into another repository. Install the project and set `BRAIN_REPO` as described in the [README](../README.md), then run these commands from the project directory.
+Run every memory tool from a shell, save all notes to one file and load them into another repository.
+
+Get the code and its packages, then name your data repository and account. Replace `YOUR_LOGIN`.
+
+```sh
+git clone https://github.com/seunggabi/second-brain-github.git
+cd second-brain-github
+uv sync --locked --no-dev
+export BRAIN_REPO="YOUR_LOGIN/second-brain-data"
+export BRAIN_GH_USER="YOUR_LOGIN"
+```
+
+Run the two `export` lines again in each new shell. **Without `BRAIN_GH_USER`, the active GitHub CLI account is used**, which may be your employer's. The data repository must exist and be private. [Setup](../README.md#install) can create it.
+
+Run the commands below in the `second-brain-github` folder.
 
 ```sh
 .venv/bin/python cli.py --help
@@ -57,14 +71,14 @@ Add `--json` to print JSON. Only the result goes to standard output. With `--jso
 | `usage`, `confirmation_required` | 2 |
 | `conflict` | 4 |
 
-Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import` and `rollback` report progress only when standard error is a terminal.
+Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import`, `rollback` and `obsidian` report progress only when standard error is a terminal.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export` or `import` finished, but `import` refuses some notes. They are listed under `refused`. |
+| 3 | `export`, `import` or `obsidian` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -105,10 +119,10 @@ The first command only shows what would happen. The second one writes.
 - There is no size limit. The whole file is read into memory.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
-- To import into a repository in the original format, convert it first. Run this from the project directory with `BRAIN_REPO` set. It converts at once, without a preview.
+- To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
 
   ```sh
-  uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"
+  node bin/second-brain-github.js migrate --apply
   ```
 
 ## Roll back an import
@@ -124,3 +138,20 @@ The first command lists the notes that importing this file added. The second one
 - A note is kept if it changed since the import, or if another note links to it. `kept` lists these.
 - If a rollback stops halfway, run it again.
 - To get a note back, run `undo` with its ID. Importing the same file again adds copies of the rolled back notes instead.
+
+## Obsidian
+
+```sh
+.venv/bin/python cli.py obsidian ~/Vault
+.venv/bin/python cli.py obsidian ~/Vault Projects ideas.md --exclude Private --apply
+```
+
+The first command only shows what would happen. Name files or folders inside the vault to limit the import. Each new Markdown file becomes a note in `--project` (`default` if not given). The note keeps the whole file, tags come from the front matter, and the source is `obsidian/` followed by the path in the vault. Attachments are not copied. macOS and Linux only.
+
+- `--exclude` ignores case and can be repeated: without a slash (`Private`, `'Private*'`) it matches a file or folder of that name at any depth, with a slash it matches the path from the top of the vault, where `**/` also matches no folder. A value that matches no Markdown file or its folder stops the command before anything is read.
+- Hidden files and folders and symbolic links are never read. Hard links are read like any file, even if the same file also exists outside the vault.
+- A file is refused if it looks like it contains a secret, if a part of its path does, or if it cannot be read. A long file name with mixed case and digits can look like a token.
+- Importing again only adds new files. A changed file is listed under `changed` and its note is not touched. A file that was both renamed and edited becomes a new note.
+- Notes whose file is no longer in the vault are listed under `missing`. Nothing is removed.
+- `--apply` saves the added notes to a file next to the local cache (`~/.cache/second-brain-github/obsidian/`) and reports the `rollback` command for it. The file holds note text and only your user account can read it. An import that stopped and was run again has one file per run. The rolled back notes are in the trash and stay in Git history; importing the vault again does not add them.
+- Vaults are told apart by their folder name. Two vaults with the same name share the notes for equal paths: give each its own `--project`.

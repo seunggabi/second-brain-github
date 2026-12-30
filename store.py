@@ -19,7 +19,9 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import digest
 import guard
+import memo
 
 INDEX = "memories.json"
 BACKUP = "backup/memories.v1.json"
@@ -30,9 +32,11 @@ NOTE_LIMIT = 100_000
 RETRIES = 8
 # GitHub stops requests after about 10 seconds. One commit with 3000 files did not finish.
 FILES_PER_COMMIT = 500
-# The only place that names the command. It is not an npx command because nobody owns that npm name yet.
-MIGRATE = 'uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"'
-MIGRATE_HINT = f"To convert it at once, without a preview, set BRAIN_REPO and run this in your second-brain-github folder: {MIGRATE}"
+# Setup links the gh it found into tools/. Desktop apps have a short PATH, and it may hold another gh.
+os.environ["PATH"] = os.pathsep.join([str(Path(__file__).parent / "tools"), os.environ.get("PATH") or os.defpath])
+# The same command as COMMAND in lib/cli.js. Change both once the npm package is published.
+MIGRATE = "node bin/second-brain-github.js migrate"
+MIGRATE_HINT = f"To preview the conversion, run this in your second-brain-github folder: {MIGRATE}"
 
 
 class Conflict(RuntimeError):
@@ -170,9 +174,13 @@ def write_cache(repo, head, blobs):
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, temporary = tempfile.mkstemp(dir=path.parent)
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
-        os.replace(temporary, path)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as file:
+                json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
+            os.replace(temporary, path)
+        finally:
+            # It holds note text, and a session hook can be stopped at any point here.
+            Path(temporary).unlink(missing_ok=True)
     except OSError as error:
         print(f"The local cache could not be written: {error.strerror}", file=sys.stderr)
 
@@ -248,6 +256,7 @@ def load():
     snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
     for path in snapshot.skipped:
         print(f"Skipped a broken note file: {path}", file=sys.stderr)
+    memo.keep(snapshot.entries.values())
     return snapshot
 
 
@@ -399,6 +408,7 @@ def mutate(change, message="Update memories"):
             guard.check(*written_text(row, previous))
         try:
             commit(snapshot, {**serialize(snapshot, changed), **(extra[0] if extra else {})}, message)
+            memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
             return result
         except Conflict:
             if attempt == RETRIES - 1:
@@ -527,7 +537,10 @@ def migrate(apply=False):
 
 
 def rollback(apply=False):
-    """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold."""
+    """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold.
+
+    Digests that stay out of recall are left out, because format 1 would turn them into ordinary notes.
+    """
     snapshot = load()
     if snapshot.format == 1:
         # An interrupted rollback switches the format first and leaves note files behind.
@@ -540,7 +553,8 @@ def rollback(apply=False):
         return dict(status="rolled back" if apply else "dry run", memories=len(snapshot.entries))
     require_complete(snapshot)
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
-    rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in live.values()]
+    kept = [r for r in live.values() if not digest.hidden_reason(snapshot, r)]
+    rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:
         raise ValueError("These memories no longer fit in the original format (950 KB).")
@@ -551,4 +565,5 @@ def rollback(apply=False):
         in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
     return dict(status="rolled back" if apply else "dry run", memories=len(rows),
                 trashed_left_out=len(snapshot.entries) - len(live),
-                deprecated_active_again=sum(r["status"] == "deprecated" for r in live.values()))
+                digests_left_out=len(live) - len(kept),
+                deprecated_active_again=sum(r["status"] == "deprecated" for r in kept))

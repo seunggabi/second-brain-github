@@ -125,6 +125,32 @@
    "type": "object"
   }
  },
+ "digest": {
+  "input": {
+   "properties": {
+    "end": {
+     "default": "",
+     "type": "string"
+    },
+    "project": {
+     "type": "string"
+    },
+    "start": {
+     "default": "",
+     "type": "string"
+    },
+    "tag": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "explore_memory": {
   "input": {
    "properties": {
@@ -234,6 +260,24 @@
    ],
    "type": "object"
   }
+ },
+ "keep": {
+  "input": {
+   "properties": {
+    "expected_revision": {
+     "type": "integer"
+    },
+    "id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "expected_revision"
+   ],
+   "type": "object"
+  },
+  "output": null
  },
  "link": {
   "input": {
@@ -561,6 +605,77 @@
   },
   "output": null
  },
+ "review_stale": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 20,
+     "type": "integer"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
+ },
+ "save_digest": {
+  "input": {
+   "$defs": {
+    "Source": {
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "revision": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "id",
+      "revision"
+     ],
+     "type": "object"
+    }
+   },
+   "properties": {
+    "end": {
+     "type": "string"
+    },
+    "project": {
+     "type": "string"
+    },
+    "sources": {
+     "items": {
+      "$ref": "#/$defs/Source"
+     },
+     "maxItems": 40,
+     "type": "array"
+    },
+    "start": {
+     "type": "string"
+    },
+    "tag": {
+     "default": "",
+     "type": "string"
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project",
+    "text",
+    "start",
+    "end",
+    "sources"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "save_memory": {
   "input": {
    "properties": {
@@ -681,6 +796,24 @@
     },
     "prompt": {
      "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "suggest_links": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 10,
+     "type": "integer"
+    },
+    "project": {
      "type": "string"
     }
    },
