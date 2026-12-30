@@ -55,7 +55,6 @@ class MemoTest(RepositoryTest):
         self.search()
         brain.forget(a)
         brain.delete_memory(b)
-        brain.list_recent()
         self.assertEqual(set(memo._vectors), {memo.key("gamma")})
 
     def test_a_narrow_search_keeps_other_notes(self):

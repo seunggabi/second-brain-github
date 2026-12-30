@@ -290,6 +290,7 @@ def mutate(change, message="Update memories"):
             guard.check(*written_text(row, previous))
         try:
             commit(snapshot, serialize(snapshot, changed), message)
+            memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
             return result
         except Conflict:
             if attempt == RETRIES - 1:
