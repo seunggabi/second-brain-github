@@ -30,6 +30,7 @@ def canonical(notes):
 def export_notes(path, overwrite=False):
     """Write all notes with their trash state, history and links. Only the owner can read the file."""
     snapshot = store.load()
+    store.require_complete(snapshot)
     if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
         raise ValueError("memories.json contains duplicate IDs. Fix them before exporting.")
     notes = sorted(snapshot.entries.values(), key=note_order)
