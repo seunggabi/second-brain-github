@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import brain
 import store
@@ -29,6 +29,18 @@ class CliTest(RepositoryTest):
         self.assertEqual(out, "")
         self.assertNotIn("hunter", err)
         return code, json.loads(err)["error"]["code"]
+
+    def test_download_is_joined_when_search_finds_nothing_without_the_model(self):
+        brain.save_memory("car")
+        with patch.dict(brain._download) as download:
+            download["thread"] = thread = Mock()
+            thread.is_alive.return_value = True
+            code, out, err = self.run_cli("search_memories", "--query", "automobile", "--mode", "semantic")
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("The search model is not ready", err)
+            thread.join.assert_called_once_with()
+            thread.join.side_effect = KeyboardInterrupt
+            self.assertEqual(self.run_cli("search_memories", "--query", "x", "--mode", "hybrid")[0], 130)
 
     def test_pages_stay_stable_while_notes_change(self):
         with patch.object(store, "now", return_value="2026-01-01T00:00:00+00:00"):

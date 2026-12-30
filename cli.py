@@ -170,6 +170,14 @@ def run(name, arguments, confirmed):
     return portability.import_notes(**arguments, progress=report_progress if watching else None)
 
 
+def wait_for_download():
+    download = brain._download["thread"]
+    if download and download.is_alive():
+        # The download thread ends with this process, so leaving now would restart it on every search.
+        print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
+        download.join()
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     parser = build_parser(asyncio.run(brain.server.list_tools()))
@@ -185,11 +193,7 @@ def main(argv=None):
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
         result = run(name, arguments, confirmed)
         print(json.dumps(result, ensure_ascii=False, indent=2) if as_json else render(result))
-        download = brain._download["thread"]
-        if download and download.is_alive():
-            # The download thread ends with this process, so leaving now would restart it on every search.
-            print("Downloading the search model. This happens once. Press Ctrl+C to skip.", file=sys.stderr)
-            download.join()
+        wait_for_download()
     except ConfirmationRequired as error:
         print_error("confirmation_required", str(error), as_json)
         return 2
@@ -199,6 +203,11 @@ def main(argv=None):
             print_error("conflict", str(error), as_json)
             return 4
         print_error("failed", str(error), as_json)
+        # A search that found nothing without the model still has its download running.
+        try:
+            wait_for_download()
+        except KeyboardInterrupt:
+            return 130
         return 1
     except KeyboardInterrupt:
         return 130
