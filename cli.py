@@ -115,24 +115,26 @@ def list_page(limit, cursor, project, tag, in_trash):
 
 def report_batches():
     """Print a line after each commit of an import."""
-    mutate, done = store.mutate, []
+    commit, done = store.commit, []
 
     def counted(*arguments):
-        result = mutate(*arguments)
+        result = commit(*arguments)
         done.append(1)
         print(f"Saved batch {len(done)}.", file=sys.stderr, flush=True)
         return result
-    store.mutate = counted
-    return lambda: setattr(store, "mutate", mutate)
+    store.commit = counted
+    return lambda: setattr(store, "commit", commit)
 
 
 def call(name, arguments):
     try:
         result = asyncio.run(brain.server.call_tool(name, arguments))
     except ToolError as error:
-        if isinstance(error.__cause__, store.Conflict):
-            raise error.__cause__ from None
-        raise ValueError(str(error.__cause__ or error)) from None
+        cause = error.__cause__
+        # Only messages written for the user are shown. Other errors may quote a note or a credential.
+        if isinstance(cause, store.Conflict) or cause and not isinstance(cause, (ValueError, RuntimeError, OSError)):
+            raise cause from None
+        raise ValueError(str(cause or error)) from None
     # FastMCP returns a pair for tools with an output schema, and otherwise only the JSON text.
     if isinstance(result, tuple):
         return result[1].get("result", result[1])

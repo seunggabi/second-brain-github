@@ -8,8 +8,11 @@ from unittest.mock import patch
 
 import brain
 import store
+import test_portability
 from test_brain import RepositoryTest
-from test_portability import SECRET, CommandLineTest
+
+
+SECRET = test_portability.SECRET
 
 
 class Terminal(io.StringIO):
@@ -18,8 +21,8 @@ class Terminal(io.StringIO):
 
 
 class CliTest(RepositoryTest):
-    run_cli = CommandLineTest.run_cli
-    ok = CommandLineTest.ok
+    run_cli = test_portability.CommandLineTest.run_cli
+    ok = test_portability.CommandLineTest.ok
 
     def error(self, *arguments):
         code, out, err = self.run_cli(*arguments, "--json")
@@ -51,6 +54,7 @@ class CliTest(RepositoryTest):
         self.assertEqual(self.error(SECRET), (2, "usage"))
         with patch.object(store, "load", side_effect=KeyError(SECRET)):
             self.assertEqual(self.error("list_page"), (1, "unexpected"))
+            self.assertEqual(self.error("list_recent"), (1, "unexpected"))
 
     def test_conflict_has_its_own_exit_code(self):
         with patch.object(store, "commit", side_effect=store.Conflict("changed")):
@@ -71,12 +75,13 @@ class CliTest(RepositoryTest):
             brain.forget(brain.list_recent()[0]["id"])
             self.github.files = {"README.md": "x"}
             self.github.commits += 1
-            mutate = store.mutate
+            commit = store.commit
             with patch.object(io, "StringIO", Terminal):
                 code, out, err = self.run_cli("import", path, "--apply", "--json")
             self.assertEqual((code, json.loads(out)["imported"]), (0, 1))
             self.assertIn("Saved batch 1.", err)
-            self.assertIs(store.mutate, mutate)
+            self.assertNotIn("Saved batch 2.", err)
+            self.assertIs(store.commit, commit)
 
     def test_reads_match_the_mcp_tools(self):
         a, b = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two"))
