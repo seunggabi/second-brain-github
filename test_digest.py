@@ -1,3 +1,6 @@
+import asyncio
+import contextlib
+import io
 import json
 import os
 import sys
@@ -10,9 +13,11 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import brain
+import cli
 import dashboard
 import digest
 import portability
+import reminders
 import store
 from test_brain import RepositoryTest
 
@@ -101,7 +106,7 @@ class DigestTest(DigestCase):
             return [any(r["id"] == key for r in rows) for rows in (
                 brain.recall("roof")["results"], brain.recall("fixed", hops=2)["results"],
                 brain.search_memories("roof"), brain.list_recent(), brain.connections(source),
-                [r for r in store.load().entries.values() if brain.is_current(r, brain.today(), store.load())])]
+                [r for r in brain.live(store.load()) if brain.is_current(r, brain.today())])]
         self.assertEqual(seen(), [False] * 6)
         self.assertEqual([s["id"] for s in brain.digest("a")["sources"]], [source])
         self.assertEqual(brain.suggest_links("a")["suggestions"], [])
@@ -187,10 +192,23 @@ class DigestTest(DigestCase):
         brain.undo(keys[1])
         self.assertEqual(places(), [True] * 7)
         self.assertNotIn("hidden_from_recall", brain.get(key))
-        # Unlinking first must not be a way around it.
-        brain.unlink(key, keys[1])
-        brain.forget(keys[1])
+        # An import that leaves a source out also drops its link.
+        self.edit(key, links=[e for e in store.load().entries[key]["links"] if e["target"] != keys[1]])
         self.assertEqual(places(), [False] * 7)
+
+    def test_sources_of_a_digest_cannot_be_exchanged(self):
+        one, two = self.save("one"), self.save("two")
+        key = self.propose(only=[one])
+        for status in ("draft", "active"):
+            brain.set_status(key, status)
+            brain.link(key, one, "relates_to")
+            for change in (lambda: brain.link(key, two, "drawn_from"), lambda: brain.unlink(key, one),
+                           lambda: brain.unlink(one, key, "drawn_from")):
+                with self.assertRaisesRegex(ValueError, "cannot be changed"):
+                    change()
+            self.assertEqual(brain.unlink(key, one, "relates_to"), dict(removed=1))
+        brain.link(two, one, "drawn_from")
+        self.assertEqual(brain.unlink(two, one), dict(removed=1))
 
     def test_rollback_leaves_hidden_digests_out(self):
         note, gone = self.save("fact"), self.save("private plan")
@@ -264,9 +282,62 @@ class DigestTest(DigestCase):
             brain.keep(f"{0:032x}", 1)
 
 
+class HiddenEverywhereTest(DigestCase):
+    """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
+
+    WRITES = {"save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+              "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep"}
+    FILES = {"export", "import"}  # A backup holds everything on purpose.
+    MARKED = {"get", "history", "list_recent", "list_page"}
+
+    def output(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as problems:
+            code = cli.main([*argv, "--json"])
+        self.assertTrue(code == 0 or argv[0] == "explore_memory" and "--id" in argv, problems.getvalue())
+        return out.getvalue() + problems.getvalue()
+
+    def test_every_command(self):
+        source = self.save("zebra source")
+        parser = cli.build_parser(asyncio.run(brain.server.list_tools()))
+        commands = set(parser._subparsers._group_actions[0].choices)
+        text = "zebra summary"
+        key = self.propose(text)
+        brain.update(key, tags=["capsule:core", "capsule-slot:identity"], when=brain.today())
+        reads = dict(
+            get=[[key], [key, "--revision", "1"]], history=[[key]], list_recent=[[]], list_page=[[]],
+            recall=[["zebra"], ["source", "--hops", "2"]], search_memories=[["--query", "zebra"], []],
+            explore_memory=[["--query", "zebra"], [], ["--id", key]], connections=[[source]], list_projects=[[]],
+            brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]])
+        self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
+
+        def shown():
+            found = {name for name, calls in reads.items() for argv in calls if text in self.output(name, *argv)}
+            on = brain.today()
+            rows = [*reminders.due_notes(), *dashboard.load(
+                dict(query="", mode="keyword", tag="", project=""))["agenda"]["upcoming"]]
+            return found | ({"reminders or agenda"} if any(r["due"] == on and r["id"] == key for r in rows) else set())
+
+        # digest is where a proposal is read, with confirmed false. list_recent and list_page leave it out.
+        self.assertEqual(shown(), {"get", "history", "digest"})
+        self.assertIn('"confirmed": false', self.output("digest", "a"))
+        brain.set_status(key, "canonical")
+        usual = shown()
+        self.assertLessEqual({"recall", "search_memories", "explore_memory", "brief", "get_prompt_capsule",
+                              "connections", "reminders or agenda"}, usual)
+        for name in self.MARKED:
+            self.assertNotIn("hidden_from_recall", self.output(name, *reads[name][0]))
+        brain.forget(source)
+        reads["connections"] = [[key]]
+        self.assertEqual(shown(), self.MARKED)
+        for name in self.MARKED:
+            for argv in reads[name]:
+                self.assertIn("hidden_from_recall", self.output(name, *argv))
+        self.assertIn("sources_changed", self.output("review_stale"))
+
+
 class StaleTest(DigestCase):
     def reasons(self, project="a"):
-        return {i["text"]: i["reasons"] for i in brain.review_stale(project)["items"]}
+        return {i.get("text"): i["reasons"] for i in brain.review_stale(project)["items"]}
 
     def test_reasons(self):
         past = (date.today() - timedelta(days=1)).isoformat()
@@ -315,7 +386,7 @@ class StaleTest(DigestCase):
         self.assertEqual({c["change"] for c in item["source_changes"]}, {"changed", "trashed", "moved"})
         with self.assertRaisesRegex(ValueError, "in the trash"):
             brain.keep(key, item["revision"])
-        self.assertEqual(self.reasons(), {item["text"]: ["sources_changed"]})
+        self.assertEqual(brain.review_stale("a")["items"][0]["reasons"], ["sources_changed"])
         brain.undo(keys[1])
         row = brain.keep(key, item["revision"])
         self.assertEqual({e["target"] for e in row["links"]}, set(keys))

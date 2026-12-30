@@ -129,7 +129,7 @@ def source_changes(snapshot, row):
     marks = MARK.fullmatch(row["source"])[4]
     known = {marks[i:i + MARK_CHARS] for i in range(0, len(marks), MARK_CHARS)}
     targets = drawn_from(row)
-    # An unlinked source, or one that an import left out, could be deleted unnoticed.
+    # An import can leave out a source and its link. Nobody can tell then whether that source was deleted.
     out = [dict(id="", change="missing")] * (len(marks) // MARK_CHARS - len(targets))
     for key in targets:
         source = snapshot.entries.get(key)

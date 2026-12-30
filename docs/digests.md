@@ -19,9 +19,9 @@ These MCP tools prepare material and record decisions. The server has no model p
 
 A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project, and digests are never sources of other digests.
 
-`saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that were unlinked. `review_stale` lists confirmed digests with such changes.
+`saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that an import left out. `review_stale` lists confirmed digests with such changes.
 
-While a source is in the trash or missing, a confirmed digest also leaves `recall`, `search_memories`, `brief`, `connections` and prompt capsules, so deleting a note does not leave its text there. `get` and `list_recent` still show it with the reason in `hidden_from_recall`. Restoring the source brings it back. `keep` refuses such a digest.
+While a source is in the trash or missing, a confirmed digest also leaves `recall`, `search_memories`, `brief`, `connections` and prompt capsules, `explore_memory` and reminders, so deleting a note does not leave its text there. `review_stale` lists it without its text. `get`, `history`, `list_recent` and the `list_page` command still show it with the reason in `hidden_from_recall`. Restoring the source brings it back. `keep` refuses such a digest, and `link` and `unlink` cannot change the sources of a digest.
 
 The original format cannot mark digests, so `store.rollback` leaves out every digest that is hidden from recall. The backup file keeps them.
 

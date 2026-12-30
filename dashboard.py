@@ -1,3 +1,4 @@
+import html
 import os
 import secrets
 import shutil
@@ -24,7 +25,8 @@ STATUSES = ("active", "canonical", "draft", "deprecated")
 
 
 async def index(request):
-    return HTMLResponse(PAGE.read_text("utf-8").replace("__NONCE__", request.state.nonce))
+    page = PAGE.read_text("utf-8").replace("__MIGRATE__", html.escape(store.MIGRATE))
+    return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
 def known(value, allowed):
@@ -37,7 +39,7 @@ def known(value, allowed):
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
-    notes = brain.live(snapshot)
+    notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
     wanted, broken = [r for r in notes if not tag or tag in r["tags"]], False
     try:
@@ -52,7 +54,7 @@ def load(data):
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         mode=used, model="failed" if broken else brain.model_state(), rows=[brain.view(r) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
-        agenda=brain.agenda([r for r in notes if brain.is_current(r, on, snapshot)], on),
+        agenda=brain.agenda([r for r in brain.live(snapshot) if brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 

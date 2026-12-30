@@ -363,7 +363,7 @@ def original(page):
         for i, t in enumerate(["First note", "두 번째 메모"])])}
     world.github.commits += 1
     page.reload()
-    expect(page.locator("#upgrade")).to_contain_text("npx second-brain-github migrate")
+    expect(page.locator("#upgrade")).to_contain_text(store.MIGRATE)
     expect(page.locator("#in-tag")).to_be_hidden()
     save(page, "Third note")
     expect(page.locator("#list article")).to_have_count(3)
