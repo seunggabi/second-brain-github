@@ -10,6 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import brain
+import dashboard
 import digest
 import portability
 import store
@@ -100,7 +101,7 @@ class DigestTest(DigestCase):
             return [any(r["id"] == key for r in rows) for rows in (
                 brain.recall("roof")["results"], brain.recall("fixed", hops=2)["results"],
                 brain.search_memories("roof"), brain.list_recent(), brain.connections(source),
-                [r for r in store.load().entries.values() if brain.is_current(r, brain.today())])]
+                [r for r in store.load().entries.values() if brain.is_current(r, brain.today(), store.load())])]
         self.assertEqual(seen(), [False] * 6)
         self.assertEqual([s["id"] for s in brain.digest("a")["sources"]], [source])
         self.assertEqual(brain.suggest_links("a")["suggestions"], [])
@@ -116,6 +117,94 @@ class DigestTest(DigestCase):
         self.assertEqual(seen(), [False] * 6)
         brain.forget(key)
         self.assertEqual(brain.digest("a")["saved"], [])
+
+    def test_saving_the_text_of_a_digest_makes_a_separate_note(self):
+        self.save("fact")
+        for status in ("draft", "active"):
+            key = self.propose(f"Roof is done {status}")
+            brain.set_status(key, status)
+            before = brain.get(key)
+            saved = brain.remember(before["text"], "a", source="chat", when="2030-01-01", task=True)
+            self.assertTrue(saved["created"])
+            self.assertEqual(brain.get(key), before)
+            self.assertIn(saved["id"], [r["id"] for r in brain.recall(before["text"])["results"]])
+            self.assertEqual(brain.get(saved["id"])["due"], "2030-01-01")
+
+    def test_a_digest_does_not_block_edits(self):
+        note, other = self.save("fact"), self.save("other")
+        self.propose("same text")
+        self.assertTrue(brain.update_memory(note, "same text", "a", "fact", "a"))
+        row = brain.get(other)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            brain.update_memory(other, "same text", "a", "other", "a")
+        brain.update(note, "fact")
+        dashboard.edit(dict(id=other, text="same text", project="a", tags=[], due="", status="active", task=None,
+                            expected=row))
+        self.assertEqual(brain.get(other)["text"], "same text")
+
+    def test_rejected_digest_stays_hidden(self):
+        source = self.save("fact")
+        key = self.propose()
+        brain.set_status(key, "deprecated")
+        self.assertEqual([r["id"] for r in brain.list_recent()], [source])
+        self.assertEqual(brain.connections(source), [])
+        found = brain.digest("a")
+        again = brain.save_digest("a", "Summary of the roof work", found["start"], found["end"],
+                                  [brain.Source(id=source, revision=1)])
+        self.assertEqual(again, dict(id=key, created=False, status="deprecated", confirmed=False))
+        # One that was in use and then retired is an ordinary outdated note.
+        brain.set_status(key, "active")
+        brain.set_status(key, "deprecated")
+        self.assertIn(key, [r["id"] for r in brain.list_recent()])
+
+    def test_unconfirmed_digest_cannot_replace_a_note(self):
+        note = self.save("fact")
+        key = self.propose()
+        with self.assertRaisesRegex(ValueError, "Confirm it first"):
+            brain.link(key, note, "supersedes")
+        self.assertEqual(brain.get(note)["status"], "active")
+        brain.set_status(key, "active")
+        self.assertTrue(brain.link(key, note, "supersedes")["created"])
+
+    def test_trashed_source_hides_a_confirmed_digest_until_undo(self):
+        keys = [self.save("roof one"), self.save("roof two")]
+        key = self.propose()
+        brain.set_status(key, "canonical")
+        brain.update(key, tags=["capsule:core", "capsule-slot:identity"], when=brain.today())
+
+        def places():
+            return [any(r["id"] == key for r in rows) for rows in (
+                brain.recall("roof")["results"], brain.recall("one", hops=2)["results"],
+                brain.search_memories("roof"), brain.brief()["upcoming"], brain.connections(keys[0]),
+                dashboard.load(dict(query="", mode="keyword", tag="", project=""))["agenda"]["upcoming"])] + [
+                "roof work" in brain.get_prompt_capsule("core")["text"]]
+        self.assertEqual(places(), [True] * 7)
+        brain.forget(keys[1])
+        self.assertEqual(places(), [False] * 7)
+        for row in (brain.get(key), next(r for r in brain.list_recent() if r["id"] == key)):
+            self.assertIn("trash", row["hidden_from_recall"])
+        self.assertNotIn("text", brain.digest("a")["saved"][0])
+        brain.undo(keys[1])
+        self.assertEqual(places(), [True] * 7)
+        self.assertNotIn("hidden_from_recall", brain.get(key))
+        # Unlinking first must not be a way around it.
+        brain.unlink(key, keys[1])
+        brain.forget(keys[1])
+        self.assertEqual(places(), [False] * 7)
+
+    def test_rollback_leaves_hidden_digests_out(self):
+        note, gone = self.save("fact"), self.save("private plan")
+        plain = self.propose("confirmed", only=[note])
+        brain.set_status(plain, "active")
+        brain.set_status(self.propose("about the private plan"), "active")
+        self.propose("proposal")
+        brain.set_status(self.propose("rejected"), "deprecated")
+        brain.forget(gone)
+        self.assertEqual(store.rollback()["digests_left_out"], 3)
+        result = store.rollback(apply=True)
+        self.assertEqual((result["memories"], result["deprecated_active_again"]), (2, 0))
+        self.assertEqual({r["text"] for r in brain.search_memories()}, {"fact", "confirmed"})
+        self.assertIn("proposal", self.github.files[store.ROLLBACK_BACKUP])
 
     def test_ordinary_drafts_stay_in_recall(self):
         brain.set_status(self.save("roof idea"), "draft")
@@ -220,11 +309,16 @@ class StaleTest(DigestCase):
             brain.keep(key, 1)
         brain.set_status(key, "active")
         brain.append(keys[0], "more")
+        brain.update(keys[2], project="b")
         brain.forget(keys[1])
         item = brain.review_stale("a")["items"][0]
-        self.assertEqual({c["change"] for c in item["source_changes"]}, {"changed", "trashed"})
+        self.assertEqual({c["change"] for c in item["source_changes"]}, {"changed", "trashed", "moved"})
+        with self.assertRaisesRegex(ValueError, "in the trash"):
+            brain.keep(key, item["revision"])
+        self.assertEqual(self.reasons(), {item["text"]: ["sources_changed"]})
+        brain.undo(keys[1])
         row = brain.keep(key, item["revision"])
-        self.assertEqual({e["target"] for e in row["links"]}, {keys[0], keys[2]})
+        self.assertEqual({e["target"] for e in row["links"]}, set(keys))
         self.assertEqual(self.reasons(), {})
         brain.append(keys[0], "again")
         self.assertEqual(brain.review_stale("a")["items"][0]["source_changes"], [dict(id=keys[0], change="changed")])

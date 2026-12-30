@@ -52,7 +52,7 @@ def load(data):
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         mode=used, model="failed" if broken else brain.model_state(), rows=[brain.view(r) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
-        agenda=brain.agenda([r for r in notes if brain.is_current(r, on)], on),
+        agenda=brain.agenda([r for r in notes if brain.is_current(r, on, snapshot)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
@@ -77,7 +77,8 @@ def edit(data):
         # The original format has no revisions, so the text and project are compared as well.
         if any(row[k] != data["expected"][k] for k in ("revision", "text", "project")):
             raise store.Conflict("This memory changed elsewhere.")
-        if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project) for r in brain.live(snapshot)):
+        if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
+               and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
             raise ValueError("This memory already exists.")
         if all(row.get(k) == v for k, v in fields.items()):
             return brain.view(row), {}

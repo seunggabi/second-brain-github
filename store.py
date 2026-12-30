@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import digest
 import guard
 
 INDEX = "memories.json"
@@ -330,12 +331,16 @@ def migrate(apply=False):
 
 
 def rollback(apply=False):
-    """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold."""
+    """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold.
+
+    Digests that stay out of recall are left out, because format 1 would turn them into ordinary notes.
+    """
     snapshot = load()
     if snapshot.format == 1:
         return dict(status="already original", memories=len(snapshot.entries))
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
-    rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in live.values()]
+    kept = [r for r in live.values() if not digest.hidden_reason(snapshot, r)]
+    rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:
         raise ValueError("These memories no longer fit in the original format (950 KB).")
@@ -345,4 +350,5 @@ def rollback(apply=False):
         in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
     return dict(status="rolled back" if apply else "dry run", memories=len(rows),
                 trashed_left_out=len(snapshot.entries) - len(live),
-                deprecated_active_again=sum(r["status"] == "deprecated" for r in live.values()))
+                digests_left_out=len(live) - len(kept),
+                deprecated_active_again=sum(r["status"] == "deprecated" for r in kept))

@@ -1,7 +1,7 @@
 """Rules for digests, stale notes and link suggestions. Works on one snapshot and never writes.
 
 A digest is a normal note, so the storage format stays the same. Its source field starts with "digest" and its
-drawn_from links name the notes it was written from. While its status is draft it is only a proposal.
+drawn_from links name the notes it was written from. Until the user confirms it, it is only a proposal.
 """
 import hashlib
 import re
@@ -28,8 +28,27 @@ def is_digest(row):
 
 
 def is_proposal(row):
-    """Tell whether this is a digest that the user has not confirmed. Setting any other status confirms it."""
-    return row["status"] == "draft" and is_digest(row)
+    """Tell whether this is a digest that the user has not confirmed. Active and canonical confirm it."""
+    if not is_digest(row) or row["status"] in ("active", "canonical"):
+        return False
+    # A retired digest counts as confirmed only if it was in use before.
+    past = [h["before"]["status"] for h in row["history"] if h["before"]["status"] != "deprecated"]
+    return row["status"] == "draft" or not past or past[-1] == "draft"
+
+
+def hidden_reason(snapshot, row):
+    """Say why a digest must stay out of recall. Decided on every read, so undoing a delete brings it back."""
+    if not is_digest(row):
+        return None
+    if is_proposal(row):
+        return "unconfirmed digest"
+    if sources_gone(source_changes(snapshot, row)):
+        return "digest with a source in the trash or missing"
+    return None
+
+
+def sources_gone(changes):
+    return any(c["change"] in ("trashed", "missing") for c in changes)
 
 
 def changed_on(row):
@@ -78,7 +97,7 @@ def fingerprint(row):
 
     Letters cannot look like a card number or token to guard. Links and task moves do not count as changes.
     """
-    kept = [row["text"], row["status"] == "deprecated", row.get("valid_from"), row.get("valid_until")]
+    kept = [row["project"], row["text"], row["status"] == "deprecated", row.get("valid_from"), row.get("valid_until")]
     number = int(hashlib.sha256(repr(kept).encode()).hexdigest(), 16)
     return "".join(chr(97 + number // 26 ** i % 26) for i in range(MARK_CHARS))
 
@@ -101,23 +120,29 @@ def draft(snapshot, project, tag, start, end, sources):
                 links=[dict(target=k, type="drawn_from") for k in wanted])
 
 
+def drawn_from(row):
+    return list(dict.fromkeys(e["target"] for e in row["links"] if e["type"] == "drawn_from"))
+
+
 def source_changes(snapshot, row):
     """List the sources of a digest that are no longer what it was written from."""
     marks = MARK.fullmatch(row["source"])[4]
     known = {marks[i:i + MARK_CHARS] for i in range(0, len(marks), MARK_CHARS)}
-    out = []
-    for key in dict.fromkeys(e["target"] for e in row["links"] if e["type"] == "drawn_from"):
+    targets = drawn_from(row)
+    # An unlinked source, or one that an import left out, could be deleted unnoticed.
+    out = [dict(id="", change="missing")] * (len(marks) // MARK_CHARS - len(targets))
+    for key in targets:
         source = snapshot.entries.get(key)
         change = ("missing" if not source else "trashed" if source.get("deleted_at")
-                  else "moved" if source["project"] != row["project"]
-                  else "changed" if fingerprint(source) not in known else None)
+                  else None if fingerprint(source) in known
+                  else "moved" if source["project"] != row["project"] else "changed")
         if change:
             out.append(dict(id=key, change=change))
     return out
 
 
 def saved(snapshot, project, tag, limit=5):
-    """List the digests of a project or of a tag in it, newest first, with the text of the newest."""
+    """List the digests of a project or of a tag in it, newest first, with the text of the newest usable one."""
     rows = [r for r in snapshot.entries.values() if is_digest(r) and not r.get("deleted_at")
             and r["project"] == project and r["status"] != "deprecated"
             and bool(MARK.fullmatch(r["source"])[1]) == bool(tag) and (not tag or tag in r["tags"])]
@@ -125,10 +150,11 @@ def saved(snapshot, project, tag, limit=5):
     out = []
     for row in rows[:limit]:
         _, start, end, _ = MARK.fullmatch(row["source"]).groups()
+        changes = source_changes(snapshot, row)
+        shown = not sources_gone(changes) and not any("text" in d for d in out)
         out.append(dict(id=row["id"], revision=row["revision"], start=start, end=end, confirmed=not is_proposal(row),
-                        sources=[e["target"] for e in row["links"] if e["type"] == "drawn_from"],
-                        source_changes=source_changes(snapshot, row),
-                        **(excerpt(row["text"], DIGEST_CHARS) if not out else {})))
+                        sources=drawn_from(row), source_changes=changes,
+                        **(excerpt(row["text"], DIGEST_CHARS) if shown else {})))
     return out
 
 
@@ -159,11 +185,11 @@ def keep_fields(snapshot, row, on):
     if (row.get("valid_until") or "9999") <= on:
         fields["valid_until"] = None
     if is_digest(row):
-        gone = {c["id"] for c in source_changes(snapshot, row) if c["change"] != "changed"}
-        links = [e for e in row["links"] if e["type"] != "drawn_from" or e["target"] not in gone]
-        left = dict.fromkeys(e["target"] for e in links if e["type"] == "drawn_from")
+        if sources_gone(source_changes(snapshot, row)):
+            raise ValueError("A source of this digest is in the trash or missing. Restore it with undo, "
+                             "or retire this digest and write a new one.")
         tagged, start, end, _ = MARK.fullmatch(row["source"]).groups()
-        fields.update(links=links, source=mark([snapshot.entries[k] for k in left], tagged, start, end))
+        fields["source"] = mark([snapshot.entries[k] for k in drawn_from(row)], tagged, start, end)
     return fields
 
 
