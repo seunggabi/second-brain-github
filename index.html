@@ -342,16 +342,31 @@ function say(text, undo) {
   toast.append(button('Dismiss', () => say('')))
 }
 
-async function undo(id, revision = 0) {
+/* Undo from the revision the reader saw, so that a newer change is never reversed by accident. */
+async function undo({id, revision:expected}, pressed, revision = 0) {
+  if ($('detail').open && !settled()) return
   say('Undoing…')
+  if (pressed) pressed.disabled = true
   try {
-    const note = await write('undo', {id, revision})
+    const note = await write('undo', {id, revision, expected})
     if ($('detail').open) note.deleted_at ? close() : await view(id)
     say(note.deleted_at ? 'Moved back to the trash.' : 'Done. The earlier version is back.')
   } catch (error) {
-    say('Not undone. ' + sentence(error), () => undo(id, revision))
+    if (pressed) pressed.disabled = false
+    // A refused undo stays refused, so show the newer version instead of offering a retry.
+    const refused = error.kind === 'invalid'
+    if (refused && $('detail').open) await view(id)
+    say('Not undone. ' + sentence(error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
   }
-  load()
+  await load()
+  refocus()
+}
+
+/* Move the focus to the heading when the control that had it is gone. */
+function refocus() {
+  const focused = document.activeElement
+  if (focused !== document.body && focused !== $('detail') && !focused.disabled) return
+  ;($('detail').open ? $('detail-title') : [...document.querySelectorAll('h1')].find(n => n.offsetParent)).focus()
 }
 
 // ---- library, home strip, board and trash ----
@@ -499,8 +514,8 @@ async function move(note, state, focus) {
   place(state)
   say(`Moving to ${STATES[state]}…`)
   try {
-    await write('move', {id:note.id, state})
-    say(`Moved to ${STATES[state]}.`, () => undo(note.id))
+    const moved = await write('move', {id:note.id, state})
+    say(`Moved to ${STATES[state]}.`, () => undo(moved))
     if (!waiting) await load()
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
@@ -514,7 +529,7 @@ function bin() {
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
-    button('Restore', () => undo(note.id))), 30)
+    button('Restore', event => undo(note, event.target))), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
 }
@@ -533,16 +548,18 @@ async function view(id) {
     if (!$('detail').open) return
     open = fresh
     sheet()
-    if (!again) $('detail-title').focus()
+    again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
     if (!$('detail').open) return
-    $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'This memory could not be opened'), el('p', {}, sentence(error)),
+    $('sheet').replaceChildren(el('h2', {id:'detail-title', tabIndex:-1}, 'This memory could not be opened'), el('p', {}, sentence(error)),
       el('div', {className:'row'}, button('Try again', () => view(id), 'primary'), button('Close', close)))
   }
 }
 
-const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => f.value !== f.defaultValue)
+// Browsers normalize line breaks in a field, so stored ones would look like typing.
+const same = f => f.value === f.defaultValue.replace(/\r\n?|\n/g, f.type === 'textarea' ? '\n' : '')
+const dirty = () => [...$('sheet').querySelectorAll('input:not([type=search]),textarea')].some(f => !same(f))
 const settled = () => !dirty() || confirm('Discard what you typed?')
 
 function close(event) {
@@ -565,7 +582,7 @@ function sheet() {
     el('div', {className:'row top'}, el('h2', {id:'detail-title', tabIndex:-1}, 'Memory'), button('Close', close)),
     el('p', {className:'text'}, note.text), labels(note), el('small', {}, facts),
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
-      history.length > 0 && button('Undo last change', () => settled() && undo(note.id)),
+      history.length > 0 && button('Undo last change', event => undo(note, event.target)),
       button(v2 ? 'Move to trash' : 'Delete', remove, 'danger')),
     addition(note), v2 && connections(note, links), v2 && past(note, history))
 }
@@ -583,16 +600,18 @@ function editor() {
   let expected = {revision:note.revision, text:note.text, project:note.project}
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    let conflict
+    let conflict, result
     const saved = await submit(form, async () => {
       try {
-        await write('edit', {id:note.id, text:text.value, project:project.value, tags:split(tags.value), due:due.value,
+        result = await write('edit', {id:note.id, text:same(text) ? note.text : text.value,
+          project:same(project) ? note.project : project.value, tags:split(tags.value), due:due.value,
           status:status.value, task:task.value || null, expected})
       } catch (error) { conflict = error.kind === 'conflict'; throw error }
     })
     if (saved) {
       await view(note.id)
-      say('Saved.', v2 && (() => undo(note.id)))
+      const changed = result.revision !== expected.revision
+      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && (() => undo(result)))
       return load()
     }
     if (!conflict) return
@@ -603,7 +622,7 @@ function editor() {
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to replace it with your version, or cancel to keep it.'),
         el('p', {className:'old', tabIndex:0}, now.text), labels(now))
     } catch (error) { form.querySelector('.error').textContent = 'Not saved. ' + sentence(error) }
-  }}, el('h2', {id:'detail-title'}, 'Edit memory'), el('label', {}, 'Memory', text),
+  }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text),
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
         el('label', {}, 'Status', status), el('label', {}, 'Task', task)]),
@@ -618,9 +637,10 @@ function addition(note) {
   const text = el('textarea', {rows:2, required:true})
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    if (!await submit(form, () => write('append', {id:note.id, text:text.value}))) return
+    let result
+    if (!await submit(form, async () => { result = await write('append', {id:note.id, text:text.value}) })) return
     await view(note.id)
-    say('Added.', upgraded() && (() => undo(note.id)))
+    say('Added.', upgraded() && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add update'))
@@ -669,8 +689,11 @@ function past(note, history) {
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
     el('p', {className:'old', tabIndex:0}, h.text),
     // Without a button the batch focus in grow would have no target.
-    h.trashed ? button('Copy text', () => navigator.clipboard.writeText(h.text), 'link')
-      : button('Restore this version', () => settled() && undo(note.id, h.revision), 'link')), 10)
+    h.trashed ? button('Copy text', async () => {
+        try { await navigator.clipboard.writeText(h.text); say('Copied.') }
+        catch { say('Not copied. Select the text and copy it yourself.') }
+      }, 'link')
+      : button('Restore this version', event => undo(note, event.target, h.revision), 'link')), 10)
   return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? list : el('small', {}, 'No changes yet.'))
 }
 
@@ -680,9 +703,9 @@ async function remove() {
   if (!v2 && !confirm('Delete this memory? This repository has no trash yet, so it cannot be restored here. Git history keeps the old version.')) return
   say('Deleting…')
   try {
-    await write('delete', {id:note.id})
+    const gone = await write(v2 ? 'forget' : 'delete', {id:note.id})
     close()
-    say(v2 ? 'Moved to trash. Git history also keeps it.' : 'Deleted. Git history keeps the old version.', v2 && (() => undo(note.id)))
+    say(v2 ? 'Moved to trash. Git history also keeps it.' : 'Deleted. Git history keeps the old version.', v2 && (() => undo(gone)))
     $('toast').querySelector('button').focus()
     load()
   } catch (error) { say('Not deleted. ' + sentence(error)) }

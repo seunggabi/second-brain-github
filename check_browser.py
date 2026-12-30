@@ -207,10 +207,65 @@ def undo(page):
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(page.locator("#toast")).to_contain_text("The earlier version is back")
     expect(page.locator("#sheet .text")).to_have_text("Morning walks help me think.")
+    expect(page.locator("#detail-title")).to_be_focused()
     page.get_by_text("History (2)").click()
     expect(page.locator("#sheet ol")).to_contain_text("Also after lunch.")
     page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
     expect(page.locator("#sheet .text")).to_contain_text("Also after lunch.")
+    expect(page.locator("#detail-title")).to_be_focused()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    # Saving without a change must not offer to undo the change before it.
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("nothing to change")
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+    page.get_by_label("Add an update").fill("Mine.")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator("#detail-title")).to_be_focused()
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.append(note["id"], "Theirs.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("changed elsewhere")
+    expect(page.locator("#sheet .text")).to_contain_text("Theirs.")
+    # The button stays off while its request runs.
+    expect(page.locator("#status")).to_have_text("42 memories")
+    world.delay = 0.3
+    last = page.get_by_role("button", name="Undo last change")
+    last.click()
+    expect(last).to_be_disabled()
+    world.delay = 0
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    expect(page.locator("#sheet .text")).not_to_contain_text("Theirs.")
+
+
+def line_breaks(page):
+    brain.remember("First line\r\nSecond line", "home", tags=["windows"])
+    page.reload()
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    open_note(page, "Second line")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("nothing to change")
+    page.get_by_role("button", name="Edit").click()
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    assert not asked, asked
+
+
+def copy(page):
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.forget(note["id"])
+    brain.undo(note["id"])
+    page.reload()
+    open_note(page, "Morning walks")
+    page.get_by_text("History (2)").click()
+    # The permission belongs to the browser, so both answers are staged here.
+    for reply, text in (("Promise.resolve()", "Copied."), ("Promise.reject()", "Not copied.")):
+        page.evaluate(f"void (navigator.clipboard.writeText = () => {reply})")
+        page.get_by_role("button", name="Copy text").click()
+        expect(page.locator("#toast")).to_contain_text(text)
 
 
 def trash(page):
@@ -225,6 +280,7 @@ def trash(page):
     expect(page.locator("#trash")).to_contain_text("keeps every version")
     page.locator("#bin article").filter(has_text="old grocery").get_by_role("button", name="Restore").click()
     expect(page.locator("#bin")).to_contain_text("The trash is empty")
+    expect(page.locator("#trash h1")).to_be_focused()
     page.click("nav a[href='#library']")
     expect(page.locator("#library")).to_be_visible()
     expect(article(page, "old grocery")).to_have_count(1)
@@ -417,7 +473,7 @@ def layout(page, shots=None):
             page.click("nav a[href='#library']")
 
 
-CHECKS = dict(capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, board=board,
+CHECKS = dict(capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

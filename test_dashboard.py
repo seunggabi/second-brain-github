@@ -97,7 +97,7 @@ class ActionTest(RepositoryTest):
         self.assertFalse({"due", "task", "tags"} & set(changed))
         self.assertEqual(self.edit(note, 409, text="three")["kind"], "conflict")
         self.assertEqual(self.call("detail", id=key)["history"][0]["text"], "one")
-        restored = self.call("undo", id=key)
+        restored = self.call("undo", id=key, expected=changed["revision"])
         self.assertEqual((restored["text"], restored["due"], restored["task"]), ("one", "2026-01-02", "todo"))
         self.edit(restored, 400, text="password: abcd1234")
         self.edit(restored, 400, task="later")
@@ -113,12 +113,42 @@ class ActionTest(RepositoryTest):
         self.call("link", id=one, target=two, type="follows")
         self.assertEqual(self.call("detail", id=two)["links"][0]["direction"], "incoming")
         self.assertEqual(self.call("unlink", id=two, target=one, type="follows"), dict(removed=1))
-        self.call("delete", id=one)
+        gone = self.call("forget", id=one)["revision"]
         self.call("detail", 400, id=one)
-        self.assertEqual(self.call("undo", id=one)["task"], "blocked")
+        restored = self.call("undo", id=one, expected=gone)
+        self.assertEqual(restored["task"], "blocked")
+        self.assertIn("changed elsewhere", self.call("undo", 400, id=one, expected=gone)["error"])
         self.assertEqual(self.load()["trash"], [])
         first = self.call("detail", id=one)["history"][-1]
-        self.assertEqual(self.call("undo", id=one, revision=first["revision"])["text"], "one")
+        self.assertEqual(self.call("undo", id=one, revision=first["revision"],
+                                   expected=restored["revision"])["text"], "one")
+
+    def test_undo_refuses_a_newer_change(self):
+        key = brain.save_memory("one")["id"]
+        seen = brain.append(key, "mine")["revision"]
+        self.github.before_commit = lambda: brain.append(key, "theirs")
+        with self.assertRaisesRegex(ValueError, "changed elsewhere"):
+            brain.undo(key, expected_revision=seen)
+        with self.assertRaisesRegex(ValueError, "changed elsewhere"):
+            brain.undo(key, expected_revision=seen)
+        self.assertNotIn("theirs", brain.undo(key)["text"])
+
+    def test_undo_expecting_a_revision_needs_the_new_format(self):
+        self.legacy("one")
+        with self.assertRaisesRegex(ValueError, "migrate"):
+            brain.undo(f"{0:032x}", expected_revision=1)
+
+    def test_old_secret_allows_other_edits_but_new_ones_are_refused(self):
+        with patch.object(store.guard, "check"):
+            key = self.save("password: abcd1234", tags=["x"])
+        note = self.call("detail", id=key)["note"]
+        note = self.edit(note, status="draft")
+        self.assertEqual(note["status"], "draft")
+        commits = self.github.commits
+        for field, value in (("text", "password: wxyz9876"), ("project", "password: wxyz9876"),
+                             ("tags", ["x", "password: wxyz9876"])):
+            self.assertIn("Not saved", self.edit(note, 400, **{field: value})["error"])
+        self.assertEqual(self.github.commits, commits)
 
     def test_original_format(self):
         self.legacy("one", "two")

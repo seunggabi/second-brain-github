@@ -13,7 +13,6 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 import brain
-import guard
 import store
 
 HOST = "127.0.0.1"
@@ -72,7 +71,6 @@ def edit(data):
     fields = dict(text=text, project=project, tags=brain.clean_tags(data["tags"]),
                   due=brain.day(data["due"], "Due date"), status=known(data["status"], STATUSES),
                   task=known(data["task"], (None, *brain.TASKS)))
-    guard.check(text, project, *fields["tags"])
 
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
@@ -97,7 +95,8 @@ ACTIONS = dict(
     append=lambda d: brain.append(d["id"], d["text"]),
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     delete=lambda d: brain.delete_memory(d["id"]),
-    undo=lambda d: brain.undo(d["id"], d.get("revision", 0)),
+    forget=lambda d: brain.forget(d["id"]),
+    undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
