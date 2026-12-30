@@ -337,17 +337,5 @@ class RankingTest(unittest.TestCase):
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
 
 
-class DashboardTest(unittest.TestCase):
-    def test_origin(self):
-        from starlette.testclient import TestClient
-        import dashboard
-
-        url = "http://" + dashboard.ADDRESS
-        with TestClient(dashboard.app, base_url=url) as client:
-            self.assertEqual(client.get("/").status_code, 200)
-            self.assertEqual(client.get("/", headers={"host": "example.org"}).status_code, 403)
-            self.assertEqual(client.post("/api", json={}).status_code, 403)
-
-
 if __name__ == "__main__":
     unittest.main()

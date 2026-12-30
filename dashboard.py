@@ -1,38 +1,117 @@
 import os
+import secrets
+import shutil
+import subprocess
 from pathlib import Path
+from typing import get_args
 
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 import brain
+import guard
+import store
 
-ADDRESS = "127.0.0.1:8765"
-ROOT = Path(__file__).parent
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("BRAIN_PORT") or 8765)
+ADDRESS = f"{HOST}:{PORT}"
+PAGE = Path(__file__).parent / "index.html"
+MODES = ("hybrid", "semantic", "keyword")
+STATUSES = ("active", "canonical", "draft", "deprecated")
 
 
 async def index(request):
-    return FileResponse(ROOT / "index.html")
+    return HTMLResponse(PAGE.read_text("utf-8").replace("__NONCE__", request.state.nonce))
 
 
-def execute(data):
-    action = data["action"]
-    if action == "save":
-        return brain.save_memory(data["text"], data["project"])
-    if action == "update":
-        return brain.update_memory(data["id"], data["text"], data["project"],
-                                   data["expected_text"], data["expected_project"])
-    if action == "delete":
-        return brain.delete_memory(data["id"])
-    if action == "search":
-        records = brain.load()[-1]
-        rows = brain.rank(records, data["query"], data["project"], data["mode"])
-        return dict(repo=os.environ["BRAIN_REPO"], total=len(records),
-                    projects=sorted({r["project"] for r in records}), rows=rows)
-    raise ValueError("Unsupported request.")
+def known(value, allowed):
+    # MCP checks these choices for its clients, but direct calls into brain.py skip that.
+    if value not in allowed:
+        raise ValueError("Unknown choice.")
+    return value
+
+
+def load(data):
+    """Return everything the page shows from one read of the repository."""
+    snapshot, on = store.load(), brain.today()
+    notes = brain.live(snapshot)
+    query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
+    wanted, broken = [r for r in notes if not tag or tag in r["tags"]], False
+    try:
+        rows, used = brain.search(wanted, query, data["project"], mode)
+    except Exception:
+        # A damaged or unloadable model must not take exact word search down with it.
+        rows, used = brain.search(wanted, query, data["project"], "keyword")
+        broken = True
+    trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
+    return dict(
+        repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
+        projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
+        mode=used, model="failed" if broken else brain.model_state(), rows=[brain.view(r) for r in rows],
+        tasks=[brain.view(r) for r in notes if r.get("task")],
+        agenda=brain.agenda([r for r in notes if brain.is_current(r, on)], on),
+        trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+
+
+def detail(key):
+    snapshot = store.load()
+    row = brain.pick(snapshot, key)
+    past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
+                 trashed=bool(h["before"].get("deleted_at"))) for h in reversed(row["history"])]
+    links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
+    return dict(note=brain.view(row), history=past, links=links)
+
+
+def edit(data):
+    """Save the whole edit form in one commit, so one undo reverses it."""
+    text, project = brain.clean(data["text"], data["project"])
+    fields = dict(text=text, project=project, tags=brain.clean_tags(data["tags"]),
+                  due=brain.day(data["due"], "Due date"), status=known(data["status"], STATUSES),
+                  task=known(data["task"], (None, *brain.TASKS)))
+    guard.check(text, project, *fields["tags"])
+
+    def change(snapshot):
+        row = brain.pick(snapshot, data["id"])
+        # The original format has no revisions, so the text and project are compared as well.
+        if any(row[k] != data["expected"][k] for k in ("revision", "text", "project")):
+            raise store.Conflict("This memory changed elsewhere.")
+        if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project) for r in brain.live(snapshot)):
+            raise ValueError("This memory already exists.")
+        if all(row.get(k) == v for k, v in fields.items()):
+            return brain.view(row), {}
+        row = store.revise(row, "update", **fields)
+        return brain.view(row), {row["id"]: row}
+    return store.mutate(change, "Update memory")
+
+
+ACTIONS = dict(
+    load=load,
+    model=lambda d: brain.model_state(),
+    detail=lambda d: detail(d["id"]),
+    save=lambda d: brain.remember(d["text"], d["project"], d["tags"], when=d["due"], task=d["task"]),
+    edit=edit,
+    append=lambda d: brain.append(d["id"], d["text"]),
+    move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
+    delete=lambda d: brain.delete_memory(d["id"]),
+    undo=lambda d: brain.undo(d["id"], d.get("revision", 0)),
+    link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
+    unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
+)
+
+
+def access_problem():
+    """Name the cause of a failed GitHub call where this computer can tell."""
+    if not shutil.which("gh"):
+        return "install"
+    # The token is only tested for presence. No timeout, because gh may be refreshing it.
+    user = os.environ.get("BRAIN_GH_USER")
+    found = subprocess.run(["gh", "auth", "token", "--hostname", "github.com", *(["--user", user] if user else [])],
+                           capture_output=True)
+    return "github" if found.returncode == 0 else "signin"
 
 
 async def api(request):
@@ -40,12 +119,17 @@ async def api(request):
             or request.headers.get("content-type") != "application/json"):
         return JSONResponse({}, 403)
     try:
-        result = await run_in_threadpool(execute, await request.json())
-        return JSONResponse(result)
-    except (ValueError, RuntimeError) as error:
-        return JSONResponse({"error": str(error)}, 400)
-    except Exception:
-        return JSONResponse({"error": "Check gh authentication, repository access and model installation."}, 500)
+        data = await request.json()
+        return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
+    except store.Conflict as error:
+        return JSONResponse(dict(error=str(error), kind="conflict"), 409)
+    except Exception as error:
+        # Subclasses such as JSONDecodeError carry details that were not written for the page.
+        if type(error) is ValueError:
+            return JSONResponse(dict(error=str(error), kind="invalid"), 400)
+        if type(error) is RuntimeError:
+            return JSONResponse(dict(error=str(error), kind=await run_in_threadpool(access_problem)), 502)
+        return JSONResponse(dict(error="Something went wrong in the dashboard. Try again.", kind="unknown"), 500)
 
 
 app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"])])
@@ -54,11 +138,13 @@ app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"])]
 async def protect(request, call_next):
     if request.headers.get("host") != ADDRESS:
         return JSONResponse({}, 403)
+    nonce = request.state.nonce = secrets.token_urlsafe(16)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"
     )
     return response
 
@@ -66,4 +152,4 @@ async def protect(request, call_next):
 app.add_middleware(BaseHTTPMiddleware, dispatch=protect)
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8765)
+    uvicorn.run(app, host=HOST, port=PORT)
