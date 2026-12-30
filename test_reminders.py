@@ -47,6 +47,12 @@ class ReminderTest(RepositoryTest):
         self.assertEqual(self.bodies(), ["2 notes are due or overdue."])
         self.assertNotIn("quoted", repr(self.run_mock.call_args) + self.state().read_text())
 
+    def test_one_date_per_run(self):
+        brain.remember("pay", when=day(0))
+        reminders.remind()
+        brain.today.side_effect = [day(0), day(1)]
+        self.assertEqual(reminders.remind(), 0)
+
     def test_nothing_due(self):
         brain.remember("later", when=day(3))
         self.assertEqual(reminders.remind(), 0)
