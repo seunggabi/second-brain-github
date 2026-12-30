@@ -1,4 +1,4 @@
-"""Export every note to one file and import such a file into a repository."""
+"""Export every note to one file, import such a file into a repository and undo an import."""
 import hashlib
 import json
 import os
@@ -28,7 +28,10 @@ def canonical(notes):
 
 
 def export_notes(path, overwrite=False):
-    """Write all notes with their trash state, history and links. Only the owner can read the file."""
+    """Write all notes with their trash state, history and links. Only the owner can read the file.
+
+    A path ending in .jsonl gets a header line and then one note per line.
+    """
     snapshot = store.load()
     if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
         raise ValueError("memories.json contains duplicate IDs. Fix them before exporting.")
@@ -39,7 +42,11 @@ def export_notes(path, overwrite=False):
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
-            file.write(store.dump(document))
+            if path.suffix.lower() == ".jsonl":
+                header = {k: v for k, v in document.items() if k != "notes"}
+                file.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in [header, *notes])
+            else:
+                file.write(store.dump(document))
         refused = read(temporary)[1]
         if not overwrite:
             # Claiming the name first also protects a file that appears while the notes are loading.
@@ -119,10 +126,23 @@ def note_problem(note, ids):
         return "invalid links, one points to itself or to a note that is not in this file"
 
 
+def parse(text):
+    """Read either layout. The content decides, so a renamed file still works."""
+    # Only "\n" ends a line. str.splitlines would also cut a note at U+2028, which JSON leaves unescaped.
+    first, *rest = text.split("\n")
+    try:
+        header = json.loads(first)
+    except ValueError:
+        header = None
+    if isinstance(header, dict) and header.get("format") == KIND and "notes" not in header:
+        return dict(header, notes=[json.loads(line) for line in rest if line])
+    return json.loads(text)
+
+
 def read(path):
     """Return the well-formed notes by ID, and why each note that cannot be imported is refused."""
     try:
-        document = json.loads(Path(path).read_text("utf-8"))
+        document = parse(Path(path).read_text("utf-8"))
     except (ValueError, RecursionError):
         raise ValueError("This file is not valid JSON.") from None
     if not isinstance(document, dict) or document.get("format") != KIND:
@@ -187,21 +207,29 @@ def matches(row, note, originals, refusals):
     return row == relink(note, {key: None for key in refusals if key not in kept})
 
 
-def import_notes(path, apply=False):
-    """Compare an export with the repository. Write the missing notes only when apply is set."""
+def plan_ids(path):
+    """Read a file and derive the ID each note gets if its own ID is taken."""
     notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
     copies = {key: hashlib.sha256(canonical([note])).hexdigest()[:32] for key, note in notes.items()}
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
-    originals = {copy: key for key, copy in copies.items()}
+    return notes, refusals, copies, {copy: key for key, copy in copies.items()}
+
+
+def import_notes(path, apply=False, progress=None):
+    """Compare an export with the repository. Write the missing notes only when apply is set.
+
+    progress(written, total) is called after each commit. rollback_import takes the returned restore_point.
+    """
+    notes, refusals, copies, originals = plan_ids(path)
     written = {}
 
     def plan(snapshot):
         if snapshot.format == 1:
             raise ValueError("This repository uses the original format. Run: npx second-brain-github migrate")
         found = dict(new=[], identical=[], conflicting=[], refused=[
-            dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
+            dict(id=k, reason=r) for k, r in refusals.items() if k not in notes], restore_point=snapshot.head)
         targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
         for key, note in notes.items():
             if key in written:
@@ -249,11 +277,85 @@ def import_notes(path, apply=False):
                 latest, batch = store.mutate(write, "Import memories")
                 found = found or latest
                 written.update(batch)
+                if progress and batch:
+                    progress(len(written), len(found["new"]) + len(found["conflicting"]))
         except (RuntimeError, ValueError) as error:
             if not written:
                 raise
             raise RuntimeError(f"{error} The import stopped after {len(written)} notes. "
-                               "Run the same import again to finish it.") from error
+                               "Run the same import again to finish it, or undo it with the restore point "
+                               f"{found['restore_point']}.") from error
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
     return dict(found, summary=summary, imported=len(written),
                 status="done" if apply else "preview, nothing was written. Pass --apply to import")
+
+
+# ---- rollback ----
+
+def paths_at(commit):
+    """Return the note files that existed in a commit."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("The restore point must be a full commit ID of 40 characters.")
+    repo = store.repository()
+    tree = store.api(f"repos/{repo}/git/trees/{commit}?recursive=1")
+    if tree.get("truncated"):
+        raise ValueError("The repository has too many files. Nothing was changed.")
+    files = {f["path"]: f for f in tree["tree"] if f["type"] == "blob"}
+    if index := files.get(store.INDEX):
+        text = store.fetch_blobs(repo, {index["sha"]: index.get("size", 0)})[index["sha"]]
+        # In the original format every note is in one file, so all of them would look new.
+        if isinstance(json.loads(text), list):
+            raise ValueError("The restore point uses the original format. Choose a later one.")
+    return set(files)
+
+
+def rollback_import(path, restore_point, apply=False):
+    """Remove the notes an import of this file added after restore_point. Writes only when apply is set.
+
+    A note is removed only if it is still as the file has it and no remaining note links to it.
+    """
+    notes, refusals, copies, originals = plan_ids(path)
+    removed = set()
+
+    def plan(snapshot):
+        if snapshot.format == 1:
+            raise ValueError("This repository uses the original format. Nothing was imported into it.")
+        doomed, kept = {}, {}
+        for key, note in notes.items():
+            for target in (key, copies[key]):
+                row = snapshot.entries.get(target)
+                if not row or store.entry_path(target) in before:
+                    continue
+                if matches(dict(row, id=key), note, originals, refusals):
+                    doomed[target] = row
+                else:
+                    kept[target] = "differs from the file, so it was edited or written by someone else"
+        while True:
+            linked = {e["target"] for key, row in snapshot.entries.items() if key not in doomed
+                      for state in states(row) for e in state["links"]}
+            if not (blocked := linked & set(doomed)):
+                break
+            for key in blocked:
+                del doomed[key]
+                kept[key] = "another note links to it"
+        return doomed, kept
+
+    def write(snapshot):
+        doomed, kept = plan(snapshot)
+        batch = dict.fromkeys(list(doomed)[:BATCH_NOTES])
+        return (doomed, kept, set(batch)), batch
+
+    before = paths_at(restore_point)
+    if not apply:
+        doomed, kept = plan(store.load())
+    else:
+        doomed, batch = {}, True
+        while batch:
+            latest, kept, batch = store.mutate(write, "Roll back an import")
+            doomed = {**latest, **doomed}
+            removed.update(batch)
+    return dict(remove=[dict(id=k, project=r["project"], text=" ".join(r["text"].split())[:80])
+                        for k, r in doomed.items()],
+                kept=[dict(id=k, reason=r) for k, r in kept.items()], removed=len(removed),
+                summary=f"{len(doomed)} to remove, {len(kept)} kept",
+                status="done" if apply else "preview, nothing was written. Pass --apply to remove")

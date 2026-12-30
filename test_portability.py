@@ -16,6 +16,10 @@ import store
 from test_brain import FakeGitHub, RepositoryTest
 
 SECRET = "DB_PASSWORD=hunter"
+# Written by format 1 as first released. It must stay importable, so do not regenerate it.
+RELEASED = r'''
+{"format": "second-brain-github-export", "version": 1, "count": 1, "sha256": "5a2b7d19b164ced8636e0de90743f8c7c2cb2a8e03629580f168430031e50d12", "notes": [{"id": "11111111111111111111111111111111", "revision": 2, "project": "home", "text": "second\u2028text", "tags": ["x"], "status": "active", "links": [], "history": [{"action": "update", "at": "2026-01-02T00:00:00+00:00", "before": {"revision": 1, "project": "home", "text": "first", "tags": [], "status": "active", "links": [], "created_at": "2026-01-01T00:00:00+00:00"}}], "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-02T00:00:00+00:00", "source": "chat"}]}
+'''.strip()
 
 
 class PortabilityTest(RepositoryTest):
@@ -336,6 +340,151 @@ class ImportTest(PortabilityTest):
             self.assertEqual(self.load()["imported"], 450 - partial)
         self.assertLess(max(sizes), portability.BATCH_BYTES * 1.4)
         self.assertEqual(self.export("again.json"), source)
+
+
+class BackupTest(PortabilityTest):
+    def test_released_file_still_imports(self):
+        self.file.write_text(RELEASED, "utf-8")
+        self.assertEqual(self.load()["imported"], 1)
+        self.assertEqual(store.load().entries["1" * 32]["text"], "second\u2028text")
+
+    def test_jsonl_round_trip(self):
+        a, *_ = self.seed()
+        brain.update(a, "line\u2028and\u0085more\r\nlast")
+        source = self.export()
+        result = portability.export_notes(self.folder / "notes.jsonl")
+        lines = (self.folder / "notes.jsonl").read_text("utf-8").split("\n")
+        self.assertEqual((len(lines), result["sha256"]), (5, source["sha256"]))
+        self.use(FakeGitHub(), "target")
+        self.file = (self.folder / "notes.jsonl").rename(self.folder / "renamed")
+        self.assertEqual(self.load()["imported"], 3)
+        self.assertEqual(self.export("again.json"), source)
+
+    def test_damaged_jsonl_writes_nothing(self):
+        self.seed()
+        portability.export_notes(self.folder / "notes.jsonl")
+        text = (self.folder / "notes.jsonl").read_text("utf-8")
+        lines = text.splitlines(keepends=True)
+        self.use(FakeGitHub(), "target")
+        for message, damaged in (("JSON", text[:-20]), ("count", "".join(lines[:-1])), ("count", lines[0]),
+                                 ("checksum", text.replace("two", "2wo"))):
+            self.file.write_text(damaged, "utf-8")
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                self.load()
+        self.assertEqual(self.github.commits, 0)
+
+    def test_repository_that_is_not_private(self):
+        self.seed()
+        self.export()
+        self.github.visibility = "PUBLIC"
+        commits = self.github.commits
+        for call in (lambda: portability.export_notes(self.folder / "public.json"), self.load):
+            with self.assertRaisesRegex(ValueError, "private"):
+                call()
+        self.assertEqual((self.github.commits, (self.folder / "public.json").exists()), (commits, False))
+
+    def test_progress(self):
+        self.seed()
+        self.export()
+        self.use(FakeGitHub(), "target")
+        seen = []
+        with patch.object(portability, "BATCH_NOTES", 2):
+            portability.import_notes(self.file, True, lambda *step: seen.append(step))
+        self.assertEqual(seen, [(2, 3), (3, 3)])
+
+
+class HistoryGitHub(FakeGitHub):
+    """Also serve the tree of an earlier commit."""
+
+    def __init__(self):
+        super().__init__()
+        self.trees = {}
+
+    @property
+    def head(self):
+        return f"{self.commits:040x}"
+
+    def api(self, path, payload=None):
+        self.trees.setdefault(self.head, dict(self.files))
+        if "/git/trees/" in path:
+            files = self.trees[path.split("/git/trees/")[1].split("?")[0]]
+            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob") for p, t in files.items()])
+        current = self.files
+        if 'oid:"' in payload["query"]:
+            # GitHub serves the blobs of earlier commits too.
+            self.files = dict(enumerate(t for tree in self.trees.values() for t in tree.values()))
+            result, self.files = super().api(path, payload), current
+            return result
+        result = super().api(path, payload)
+        self.trees[self.head] = dict(self.files)
+        return result
+
+
+class RollbackTest(PortabilityTest):
+    def prepare(self):
+        """Export three notes into a repository that already has one of them."""
+        a, b, c = self.seed()
+        brain.unlink(a, b)
+        brain.unlink(b, a)
+        document = self.export()
+        self.use(HistoryGitHub(), "target")
+        row = next(n for n in document["notes"] if n["id"] == c)
+        store.mutate(lambda _: (None, {c: row}))
+        # a links to c in its history only.
+        return a, b, c
+
+    def undo(self, point, apply=True):
+        return portability.rollback_import(self.file, point, apply)
+
+    def test_only_added_notes_are_removed(self):
+        a, b, c = self.prepare()
+        point = self.load()["restore_point"]
+        commits = self.github.commits
+        self.assertEqual({r["id"] for r in self.undo(point, apply=False)["remove"]}, {a, b})
+        self.assertEqual(self.github.commits, commits)
+        with patch.object(portability, "BATCH_NOTES", 1):
+            self.assertEqual(self.undo(point)["removed"], 2)
+        self.assertEqual(set(store.load().entries), {c})
+        self.assertEqual(self.undo(point)["removed"], 0)
+
+    def test_edited_and_linked_notes_are_kept(self):
+        a, b, c = self.prepare()
+        point = self.load()["restore_point"]
+        mine = brain.remember("mine")["id"]
+        brain.link(mine, b)
+        brain.update(a, "edited")
+        report = self.undo(point)
+        self.assertEqual((report["removed"], {r["id"] for r in report["kept"]}), (0, {a, b}))
+        self.assertEqual(set(store.load().entries), {a, b, c, mine})
+
+    def test_interrupted_import(self):
+        a, b, c = self.prepare()
+        real, calls = store.mutate, []
+
+        def mutate(change, message):
+            calls.append(message)
+            if len(calls) == 2:
+                raise RuntimeError("Connection lost.")
+            return real(change, message)
+        with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate), \
+                self.assertRaisesRegex(RuntimeError, "restore point [0-9a-f]{40}") as caught:
+            self.load()
+        self.assertEqual(self.undo(str(caught.exception)[-41:-1])["removed"], 1)
+        self.assertEqual(set(store.load().entries), {c})
+
+    def test_bad_restore_point(self):
+        self.prepare()
+        for point in ("main", "../x", "0" * 39):
+            with self.assertRaisesRegex(ValueError, "40 characters"):
+                self.undo(point)
+        self.github.files = {store.INDEX: "[]"}
+        self.github.commits += 1
+        old = self.github.head
+        self.github.api("graphql", dict(query="visibility", variables={}))
+        self.github.files = {store.INDEX: store.dump(dict(format=2))}
+        self.github.commits += 1
+        with self.assertRaisesRegex(ValueError, "original format"):
+            self.undo(old)
 
 
 class CommandLineTest(PortabilityTest):
