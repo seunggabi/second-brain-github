@@ -89,9 +89,9 @@ def api(path, payload=None):
     if payload is not None:
         args += ["--method", "POST", "--input", "-"]
     env = dict(os.environ)
-    if env.get("BRAIN_GH_USER"):
-        env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
     try:
+        if env.get("BRAIN_GH_USER"):
+            env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
         result = subprocess.run(args, input=None if payload is None else json.dumps(payload).encode(),
                                 capture_output=True, timeout=60, env=env)
     except FileNotFoundError:
