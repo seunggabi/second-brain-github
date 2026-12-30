@@ -16,9 +16,45 @@ import store
 from test_brain import FakeGitHub, RepositoryTest
 
 SECRET = "DB_PASSWORD=hunter"
-# Written by format 1 as first released. It must stay importable, so do not regenerate it.
-RELEASED = r'''
-{"format": "second-brain-github-export", "version": 1, "count": 1, "sha256": "5a2b7d19b164ced8636e0de90743f8c7c2cb2a8e03629580f168430031e50d12", "notes": [{"id": "11111111111111111111111111111111", "revision": 2, "project": "home", "text": "second\u2028text", "tags": ["x"], "status": "active", "links": [], "history": [{"action": "update", "at": "2026-01-02T00:00:00+00:00", "before": {"revision": 1, "project": "home", "text": "first", "tags": [], "status": "active", "links": [], "created_at": "2026-01-01T00:00:00+00:00"}}], "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-02T00:00:00+00:00", "source": "chat"}]}
+# The layout format 1 was released with. It must stay importable, so do not regenerate it with newer code.
+RELEASED = '''
+{
+  "format": "second-brain-github-export",
+  "version": 1,
+  "count": 1,
+  "sha256": "388a4ff12d9b43cfd5d22ba92aa4cf5f7297b8c9ded312aa1f1864fc4ffb98b8",
+  "notes": [
+    {
+      "id": "11111111111111111111111111111111",
+      "revision": 2,
+      "project": "home",
+      "text": "second\u2028둘째",
+      "tags": [
+        "x"
+      ],
+      "status": "active",
+      "links": [],
+      "history": [
+        {
+          "action": "update",
+          "at": "2026-01-02T00:00:00+00:00",
+          "before": {
+            "revision": 1,
+            "project": "home",
+            "text": "first",
+            "tags": [],
+            "status": "active",
+            "links": [],
+            "created_at": "2026-01-01T00:00:00+00:00"
+          }
+        }
+      ],
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "updated_at": "2026-01-02T00:00:00+00:00",
+      "source": "chat"
+    }
+  ]
+}
 '''.strip()
 
 
@@ -346,7 +382,7 @@ class BackupTest(PortabilityTest):
     def test_released_file_still_imports(self):
         self.file.write_text(RELEASED, "utf-8")
         self.assertEqual(self.load()["imported"], 1)
-        self.assertEqual(store.load().entries["1" * 32]["text"], "second\u2028text")
+        self.assertEqual(store.load().entries["1" * 32]["text"], "second\u2028둘째")
 
     def test_jsonl_round_trip(self):
         a, *_ = self.seed()
@@ -378,7 +414,8 @@ class BackupTest(PortabilityTest):
         self.export()
         self.github.visibility = "PUBLIC"
         commits = self.github.commits
-        for call in (lambda: portability.export_notes(self.folder / "public.json"), self.load):
+        for call in (lambda: portability.export_notes(self.folder / "public.json"), self.load,
+                     lambda: portability.rollback_import(self.file, "0" * 40, True)):
             with self.assertRaisesRegex(ValueError, "private"):
                 call()
         self.assertEqual((self.github.commits, (self.folder / "public.json").exists()), (commits, False))
@@ -469,8 +506,30 @@ class RollbackTest(PortabilityTest):
         with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate), \
                 self.assertRaisesRegex(RuntimeError, "restore point [0-9a-f]{40}") as caught:
             self.load()
-        self.assertEqual(self.undo(str(caught.exception)[-41:-1])["removed"], 1)
+        point = str(caught.exception)[-41:-1]
+        self.assertEqual(self.undo(point)["removed"], 1)
         self.assertEqual(set(store.load().entries), {c})
+        # The first restore point still covers everything after the import is resumed.
+        with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate):
+            calls.clear()
+            with self.assertRaisesRegex(RuntimeError, "restore point"):
+                self.load()
+        self.assertEqual(self.load()["imported"], 1)
+        self.assertEqual(self.undo(point)["removed"], 2)
+        self.assertEqual(set(store.load().entries), {c})
+
+    def test_copies_and_refused_links(self):
+        a, b, c = self.seed()
+        document = self.export()
+        next(n for n in document["notes"] if n["id"] == c)["text"] = SECRET
+        self.write(document)
+        self.use(HistoryGitHub(), "target")
+        mine = dict(store.new_entry("someone else's", "p"), id=b)
+        store.mutate(lambda _: (None, {b: mine}))
+        report = self.load()
+        self.assertEqual(self.counts(report), [1, 0, 1, 1])
+        self.assertEqual(self.undo(report["restore_point"])["removed"], 2)
+        self.assertEqual(store.load().entries, {b: mine})
 
     def test_bad_restore_point(self):
         self.prepare()
