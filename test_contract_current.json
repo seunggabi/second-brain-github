@@ -1,4 +1,36 @@
 {
+ "add_standing_instruction": {
+  "input": {
+   "properties": {
+    "instruction": {
+     "type": "string"
+    },
+    "project": {
+     "type": "string"
+    },
+    "triggers": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "instruction",
+    "project"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "append": {
   "input": {
    "properties": {
@@ -18,6 +50,18 @@
   "output": null
  },
  "brief": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
+ },
+ "calibration": {
   "input": {
    "properties": {
     "project": {
@@ -80,6 +124,34 @@
    ],
    "type": "object"
   }
+ },
+ "explore_memory": {
+  "input": {
+   "properties": {
+    "id": {
+     "default": "",
+     "type": "string"
+    },
+    "page": {
+     "default": 1,
+     "type": "integer"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "query": {
+     "default": "",
+     "type": "string"
+    },
+    "tag": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
  },
  "forget": {
   "input": {
@@ -192,6 +264,41 @@
    "type": "object"
   },
   "output": null
+ },
+ "list_decisions": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "state": {
+     "default": "open",
+     "enum": [
+      "open",
+      "resolved",
+      "all"
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
  },
  "list_projects": {
   "input": {
@@ -311,6 +418,40 @@
   },
   "output": null
  },
+ "record_decision": {
+  "input": {
+   "properties": {
+    "confidence": {
+     "type": "integer"
+    },
+    "confidence_source": {
+     "default": "stated",
+     "enum": [
+      "stated",
+      "inferred"
+     ],
+     "type": "string"
+    },
+    "prediction": {
+     "type": "string"
+    },
+    "project": {
+     "default": "default",
+     "type": "string"
+    },
+    "review_on": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "prediction",
+    "confidence",
+    "review_on"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "remember": {
   "input": {
    "properties": {
@@ -392,6 +533,34 @@
   },
   "output": null
  },
+ "resolve_decision": {
+  "input": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "notes": {
+     "default": "",
+     "type": "string"
+    },
+    "outcome": {
+     "enum": [
+      "right",
+      "wrong",
+      "mixed",
+      "unknown"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "outcome"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "save_memory": {
   "input": {
    "properties": {
@@ -453,6 +622,33 @@
    "type": "object"
   }
  },
+ "set_standing_instruction": {
+  "input": {
+   "properties": {
+    "action": {
+     "enum": [
+      "stop",
+      "snooze",
+      "resume"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "until": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "action"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "set_status": {
   "input": {
    "properties": {
@@ -472,6 +668,24 @@
    "required": [
     "id",
     "status"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "standing_instructions": {
+  "input": {
+   "properties": {
+    "project": {
+     "type": "string"
+    },
+    "prompt": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "project"
    ],
    "type": "object"
   },

@@ -6,8 +6,6 @@ confidence was stated or inferred, and the tags `confidence:N` and `outcome:X` h
 A standing instruction is a note tagged `standing` in one project, with optional `trigger:phrase` tags.
 Tags alone do not switch it on: `approved` must hold the hash that add or resume wrote for its current content.
 """
-import hashlib
-import json
 import re
 from typing import Literal
 
@@ -29,11 +27,16 @@ def tag(row, name):
     return found[0] if len(found) == 1 else None
 
 
-def add(text, project, check=None, **fields):
+def add(text, project, check=None, adopt=None, **fields):
     def change(snapshot):
         rows = brain.live(snapshot)
-        if any((r["text"], r["project"]) == (text, project) and r["status"] != "deprecated" for r in rows):
-            raise ValueError("This memory already exists.")
+        found = next((r for r in rows
+                      if (r["text"], r["project"]) == (text, project) and r["status"] != "deprecated"), None)
+        if found:
+            if not adopt:
+                raise ValueError("This memory already exists.")
+            row = adopt(found, rows)
+            return brain.view(row), {row["id"]: row}
         if check:
             check(rows)
         row = {**store.new_entry(text, project), **fields}
@@ -123,17 +126,10 @@ def calibration(project: str = "") -> dict:
 
 # ---- standing instructions ----
 
-def approval(row):
-    """Changing the project, the text or a trigger changes this hash, which switches the instruction off."""
-    triggers = sorted(t for t in row["tags"] if t.startswith("trigger:"))
-    return hashlib.sha256(json.dumps([row["project"], row["text"], triggers]).encode()).hexdigest()
-
-
 def is_active(row, project):
-    on = brain.today()
     # Exact project match: an empty filter must never mean every project here.
-    return ("standing" in row["tags"] and row["project"] == project and row["status"] in ("active", "canonical")
-            and row.get("approved") == approval(row) and brain.is_current(row, on) and (row.get("snoozed_until") or "") <= on)
+    return (row["project"] == project and store.in_force(row)
+            and (row.get("snoozed_until") or "") <= brain.today())
 
 
 def check_room(rows, project):
@@ -141,9 +137,25 @@ def check_room(rows, project):
         raise ValueError(f"A project can have {ACTIVE_LIMIT} active standing instructions. Stop one first.")
 
 
+def approve(row, rows, **fields):
+    """The only way, besides adding a new note, to switch an instruction on."""
+    wanted = {**row, **fields}
+    if len(wanted["text"]) > INSTRUCTION_LIMIT:
+        raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
+    on = brain.today()
+    if not (wanted.get("valid_from") or "") <= on < (wanted.get("valid_until") or "9999"):
+        raise ValueError("Today is outside valid_from and valid_until. Change the dates with update first.")
+    if not is_active(row, row["project"]):
+        check_room(rows, row["project"])
+    return store.revise(row, "resume", **fields, status="active", snoozed_until=None,
+                        approved=store.approval(wanted))
+
+
 @brain.server.tool()
 def add_standing_instruction(instruction: str, project: str, triggers: list[str] | None = None) -> dict:
     """Save a reminder for one project, only when the user asks for it.
+
+    A memory of that project with the same text becomes the instruction.
 
     triggers: words or phrases in a request that bring it up. Without triggers it applies to every request.
     """
@@ -152,8 +164,13 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
         raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
     phrases = [f"trigger:{t.strip()}" for t in triggers or [] if t.strip()]
     tags = brain.clean_tags(["standing", *phrases])
-    return add(text, project, lambda rows: check_room(rows, project), tags=tags,
-               approved=approval(dict(project=project, text=text, tags=tags)))
+    def adopt(row, rows):
+        if is_active(row, project):
+            raise ValueError("This standing instruction already exists.")
+        kept = [t for t in row["tags"] if not t.startswith("trigger:")]
+        return approve(row, rows, tags=brain.clean_tags([*kept, *tags]))
+    return add(text, project, lambda rows: check_room(rows, project), adopt, tags=tags,
+               approved=store.approval(dict(project=project, text=text, tags=tags)))
 
 
 @brain.server.tool()
@@ -199,15 +216,12 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
         if "standing" not in row["tags"]:
             raise ValueError("This memory is not a standing instruction.")
         if action == "stop":
-            fields = dict(status="deprecated", approved=None)
+            fields = dict(status="deprecated")
         elif action == "snooze":
             fields = dict(snoozed_until=value)
         elif action == "resume":
-            if len(row["text"]) > INSTRUCTION_LIMIT:
-                raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
-            if not is_active(row, row["project"]):
-                check_room(brain.live(snapshot), row["project"])
-            fields = dict(status="active", snoozed_until=None, approved=approval(row))
+            row = approve(row, brain.live(snapshot))
+            return brain.view(row), {id: row}
         else:
             raise ValueError("Unknown action.")
         row = store.revise(row, action, **fields)

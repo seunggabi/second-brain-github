@@ -2,6 +2,8 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import date, timedelta
+from random import Random
 from unittest.mock import patch
 
 import brain
@@ -114,6 +116,69 @@ class StandingTest(RepositoryTest):
         brain.remember("Write tests", "a", ["standing"])
         brain.set_status(key, "active")
         self.assertEqual(self.texts(), [])
+
+    def test_add_takes_over_a_note_with_the_same_text(self):
+        key = brain.remember("Write tests", "a", ["mine"])["id"]
+        item = decisions.add_standing_instruction("Write tests", "a", ["test"])
+        self.assertEqual((item["id"], item["tags"]), (key, ["mine", "standing", "trigger:test"]))
+        self.assertEqual(self.texts("test"), ["Write tests"])
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            decisions.add_standing_instruction("Write tests", "a")
+
+    def test_nothing_but_add_and_resume_switches_an_instruction_on(self):
+        clock = [date(2030, 1, 1)]
+        now = lambda: clock[0].isoformat()
+        for item in (patch.object(brain, "today", now), patch.object(store, "today", now)):
+            item.start()
+            self.addCleanup(item.stop)
+
+        def day(shift):
+            return (clock[0] + timedelta(days=shift)).isoformat()
+
+        def active(key):
+            row = store.load().entries.get(key)
+            return bool(row) and any(decisions.is_active(row, p) for p in "ab") and not row.get("deleted_at")
+
+        for seed in range(150):
+            random = Random(seed)
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            key = decisions.add_standing_instruction("Write tests", "a")["id"]
+            other = brain.save_memory("newer rule", "a")["id"]
+            actions = dict(
+                status=lambda: brain.set_status(key, random.choice(["active", "canonical", "draft", "deprecated"])),
+                text=lambda: brain.update(key, content=random.choice(["Write tests", "Other text"])),
+                tags=lambda: brain.update(key, tags=random.choice([[], ["standing"], ["standing", "trigger:x"]])),
+                project=lambda: brain.update(key, project=random.choice("ab")),
+                until=lambda: brain.update(key, valid_until=day(random.choice([-5, 1, 30]))),
+                since=lambda: brain.update(key, valid_from=day(random.choice([-30, -5, 5]))),
+                link=lambda: brain.link(other, key, "supersedes"),
+                unlink=lambda: brain.unlink(other, key),
+                forget=lambda: brain.forget(key),
+                undo=lambda: brain.undo(key),
+                revision=lambda: brain.undo(key, random.randint(1, 6)),
+                append=lambda: brain.append(key, "more"),
+                remember=lambda: brain.remember("Write tests", "a", ["standing"]),
+                resolve=lambda: brain.resolve(key, random.choice(["reopen", "clear_date", "done", "not_a_task"])),
+                snooze=lambda: decisions.set_standing_instruction(key, "snooze", day(random.randint(1, 9))),
+                stop=lambda: decisions.set_standing_instruction(key, "stop"),
+                wait=lambda: clock.__setitem__(0, clock[0] + timedelta(days=random.randint(1, 10))),
+                resume=lambda: decisions.set_standing_instruction(key, "resume"),
+                add=lambda: decisions.add_standing_instruction("Write tests", "a"))
+            done = []
+            for _ in range(12):
+                name = random.choice(list(actions))
+                was, row = active(key), store.load().entries[key]
+                snoozed = row.get("snoozed_until", "") > now()
+                try:
+                    actions[name]()
+                except ValueError:
+                    pass
+                done.append(name)
+                if name not in ("add", "resume") and not was and active(key):
+                    self.assertTrue(name == "wait" and snoozed, f"seed {seed}: {done}")
+                for item in store.load().entries[key]["history"]:
+                    self.assertNotIn("approved", item["before"])
 
     def test_task_actions_keep_the_snooze(self):
         key = decisions.add_standing_instruction("Later", "a")["id"]

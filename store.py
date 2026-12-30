@@ -295,11 +295,32 @@ def mutate(change, message="Update memories"):
             time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
 
 
+def today():
+    return datetime.now().astimezone().date().isoformat()
+
+
+def approval(row):
+    """The hash of what the user approved. Another project, text or trigger no longer matches it."""
+    triggers = sorted(t for t in row["tags"] if t.startswith("trigger:"))
+    return hashlib.sha256(json.dumps([row["project"], row["text"], triggers]).encode()).hexdigest()
+
+
+def in_force(row):
+    """A standing instruction that applies, unless it is snoozed."""
+    return ("standing" in row["tags"] and row.get("approved") == approval(row) and not row.get("deleted_at")
+            and row["status"] in ("active", "canonical")
+            and (row.get("valid_from") or "") <= today() < (row.get("valid_until") or "9999"))
+
+
 def revise(entry, action, **fields):
     """Return a new revision of the entry that keeps the previous state in its history."""
-    before = {k: v for k, v in entry.items() if k not in ("history", "id")}
+    # The approval stays out of history, so no undo in any version can bring it back.
+    before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
+    # Once off, or about to be, it stays off until add or resume approves it again.
+    if action != "resume" and not (in_force(entry) and in_force(row)):
+        row.pop("approved", None)
     row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-50:]
     return row
 
