@@ -325,8 +325,9 @@ function explain(error) {
 }
 const sentence = error => explain(error).join(' ').trim()
 /* The change may be in GitHub although no answer says so. */
-const lost = error => ['stopped', 'github', 'unknown'].includes(error.kind)
-const failed = (prefix, error) => (lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
+const lost = error => ['stopped', 'github', 'unknown', 'unconfirmed'].includes(error.kind)
+// The text of an unconfirmed save says by itself that it may be stored.
+const failed = (prefix, error) => (error.kind === 'unconfirmed' ? '' : lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
 
 /* Writes run one after another, because each one is a commit on the same branch. */
 function write(action, fields) {
@@ -603,6 +604,8 @@ async function view(id, from = document.activeElement) {
     const fresh = await request('detail', {id})
     // Only the latest request may draw, and only while the dialog is open.
     if (mine !== views || !$('detail').open) return
+    // A running save draws the note itself. A new form with the same text would invite a second save.
+    if (again && saving()) return
     const draft = again && $('sheet').querySelector('textarea[data-draft]')?.value
     open = fresh
     sheet()

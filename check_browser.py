@@ -628,8 +628,22 @@ def late(page):
     page.fill(UPDATE, "typed meanwhile")
     expect(page.locator("#toast")).to_contain_text("Link removed.")
     expect(page.locator(UPDATE)).to_have_value("typed meanwhile")
-    world.delay = 0
+    answered(page)
     page.fill(UPDATE, "")
+    # An update sent while a link change is running is saved once and leaves an empty field.
+    world.delay = 0
+    page.get_by_role("button", name="Undo last change").click()
+    expect(page.get_by_role("button", name="Remove link")).to_have_count(1)
+    answered(page)
+    world.delay = 0.5
+    page.get_by_role("button", name="Remove link").click()
+    page.fill(UPDATE, "sent meanwhile")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.", timeout=10000)
+    answered(page)
+    expect(page.locator(UPDATE)).to_have_value("")
+    expect(page.locator("#sheet .text")).to_contain_text("sent meanwhile")
+    world.delay = 0
     page.keyboard.press("Escape")
     # A running save holds the window.
     open_note(page, "Morning walks")
@@ -700,6 +714,21 @@ def lost(page):
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#toast")).to_contain_text("Added.")
     assert note_with("Morning walks")["text"].count("TWICE") == 1
+    # The server itself may not know whether GitHub stored the change.
+    unknown = "GitHub did not confirm this change, so it may or may not have been saved."
+
+    def unconfirmed(route):
+        if route.request.post_data_json["action"] == "append":
+            route.fetch()
+        route.fulfill(status=502, json=dict(error=unknown, kind="unconfirmed"))
+    page.route("**/api", unconfirmed)
+    page.fill(UPDATE, "THRICE")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_have_text(unknown)
+    page.unroute("**/api")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    assert note_with("Morning walks")["text"].count("THRICE") == 1
 
 
 def elsewhere(page):
