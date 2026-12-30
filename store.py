@@ -20,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import guard
+import memo
 
 INDEX = "memories.json"
 BACKUP = "backup/memories.v1.json"
@@ -198,7 +199,9 @@ def load():
         known.update(fetch_blobs(repo, {sha: sizes[sha] for sha in wanted.values() if sha not in known}))
         blobs = {path: [sha, known[sha]] for path, sha in wanted.items()}
         write_cache(repo, head, blobs)
-    return parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
+    snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
+    memo.keep(snapshot.entries.values())
+    return snapshot
 
 
 def parse(repo, branch, head, files):
