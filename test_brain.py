@@ -203,6 +203,9 @@ class StorageTest(RepositoryTest):
         self.github.before_commit = lambda: brain.update(key, "theirs")
         self.assertRaisesRegex(ValueError, "elsewhere", brain.update, key, "mine")
         self.assertEqual(brain.get(key)["text"], "theirs")
+        self.github.before_commit = lambda: brain.update(key, "theirs again")
+        self.assertRaisesRegex(ValueError, "elsewhere", brain.undo, key)
+        self.assertEqual(brain.get(key)["text"], "theirs again")
 
     def test_original_format_refuses_unsafe_writes(self):
         rows = self.legacy("one", "two")
@@ -359,6 +362,8 @@ class RepeatedSaveTest(RepositoryTest):
     def test_unlink_restores_a_superseded_memory(self):
         new, old = brain.save_memory("new")["id"], brain.save_memory("old")["id"]
         brain.link(new, old, "supersedes")
+        brain.link(new, old, "relates_to")
+        brain.unlink(new, old, "relates_to")
         self.assertEqual(brain.connections(new)[0]["status"], "deprecated")
         brain.unlink(new, old)
         self.assertEqual(brain.get(old)["status"], "active")

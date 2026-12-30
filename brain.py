@@ -316,8 +316,14 @@ def forget(id: str) -> dict:
 @server.tool()
 def undo(id: str, to_revision: int = 0) -> dict:
     """Reverse the latest change to a memory, restore it from the trash or return to an earlier revision."""
+    seen = []
+
     def change(snapshot):
         row = pick(snapshot, id, trashed=True)
+        # A retry after a conflict must not undo an edit that arrived in between.
+        seen.append(row["revision"])
+        if seen[-1] != seen[0]:
+            raise ValueError("This memory changed elsewhere. Read it again before undoing.")
         past = [h["before"] for h in row["history"]]
         if to_revision:
             past = [b for b in past if b["revision"] == to_revision]
@@ -437,7 +443,8 @@ def unlink(source_id: str, target_id: str, type: LINKS | None = None) -> dict:
                 removed += len(row["links"]) - len(kept)
                 changed[key] = store.revise(changed.get(key, row), "unlink", links=kept)
                 target = changed.get(other) or pick(snapshot, other)
-                if (dict(target=other, type="supersedes") in row["links"] and target["history"]
+                supersedes = dict(target=other, type="supersedes")
+                if (supersedes in row["links"] and supersedes not in kept and target["history"]
                         and target["history"][-1]["action"] == "superseded"):
                     changed[other] = store.revise(target, "restored", status=target["history"][-1]["before"]["status"])
         return dict(removed=removed), changed
