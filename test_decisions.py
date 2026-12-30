@@ -1,7 +1,12 @@
+import json
+import os
+import tempfile
 import unittest
 
 import brain
 import decisions
+import portability
+import store
 from test_brain import RepositoryTest
 
 
@@ -77,13 +82,75 @@ class StandingTest(RepositoryTest):
         decisions.add_standing_instruction("one more", "a")
         with self.assertRaises(ValueError):
             decisions.set_standing_instruction(ids[0], "resume")
-        brain.remember("through another tool", "a", ["standing"])
-        self.assertEqual((len(self.texts()), decisions.standing_instructions("a")["omitted"]), (10, 1))
         for i in range(5):
             decisions.add_standing_instruction(str(i) * 1000, "c")
         self.assertEqual((len(self.texts(project="c")), decisions.standing_instructions("c")["omitted"]), (4, 1))
         with self.assertRaises(ValueError):
             decisions.add_standing_instruction("x" * 1001, "d")
+
+    def test_a_tag_alone_never_switches_an_instruction_on(self):
+        note = brain.remember("captured", "a", ["standing"])["id"]
+        brain.update(brain.save_memory("tagged later", "a")["id"], tags=["standing"])
+        self.assertEqual(self.texts(), [])
+        decisions.set_standing_instruction(note, "resume")
+        self.assertEqual(self.texts(), ["captured"])
+
+    def test_changed_content_needs_a_new_approval(self):
+        for change in (lambda i: brain.append(i, "and more"), lambda i: brain.update(i, content="other"),
+                       lambda i: brain.update(i, project="b"),
+                       lambda i: brain.update(i, tags=["standing", "trigger:x"])):
+            key = decisions.add_standing_instruction(f"rule {self.github.commits}", "a")["id"]
+            change(key)
+            for project in "ab":
+                self.assertEqual(self.texts("x", project), [])
+            decisions.set_standing_instruction(key, "resume")
+            self.assertEqual(len(self.texts("x", brain.get(key)["project"])), 1)
+            decisions.set_standing_instruction(key, "stop")
+
+    def test_a_stopped_instruction_stays_stopped(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        decisions.set_standing_instruction(key, "stop")
+        brain.remember("Write tests", "a", ["standing"])
+        brain.set_status(key, "active")
+        self.assertEqual(self.texts(), [])
+
+    def test_task_actions_keep_the_snooze(self):
+        key = decisions.add_standing_instruction("Later", "a")["id"]
+        decisions.set_standing_instruction(key, "snooze", "2999")
+        for action in ("reopen", "clear_date"):
+            with self.assertRaisesRegex(ValueError, "standing instruction"):
+                brain.resolve(key, action)
+        self.assertEqual(self.texts(), [])
+
+    def test_only_delivered_instructions_fill_the_limit(self):
+        hidden = [decisions.add_standing_instruction(f"deploy {i}", "a", ["deploy"])["id"] for i in range(10)]
+        for key in hidden:
+            decisions.set_standing_instruction(key, "snooze", "2999")
+        for i in range(10):
+            brain.remember(f"unapproved {i}", "a", ["standing"])
+        decisions.add_standing_instruction("always", "a")
+        for key in hidden:
+            brain.undo(key)
+        self.assertEqual(self.texts(), ["always"])
+        self.assertEqual(decisions.standing_instructions("a")["omitted"], 0)
+
+    def test_export_keeps_approval_and_import_drops_it(self):
+        key = decisions.add_standing_instruction("Write tests", "a")["id"]
+        brain.append(key, "more")
+        decisions.set_standing_instruction(key, "resume")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "notes.json")
+            self.assertEqual(portability.export_notes(path)["refused"], [])
+            again = portability.import_notes(path)
+            self.assertEqual((len(again["identical"]), again["conflicting"], again["new"]), (1, [], []))
+            self.github.files = {"README.md": "x"}
+            self.github.commits += 1
+            self.assertEqual(portability.import_notes(path, apply=True)["imported"], 1)
+        self.assertEqual(self.texts(), [])
+        self.assertNotIn("approved", json.dumps(store.load().entries))
+        store.rollback(apply=True)
+        store.migrate(apply=True)
+        self.assertEqual(self.texts(), [])
 
 
 if __name__ == "__main__":

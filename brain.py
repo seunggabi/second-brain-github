@@ -101,9 +101,12 @@ def view(row):
     return out
 
 
-def edit(key, action, message, **fields):
+def edit(key, action, message, check=None, **fields):
     def change(snapshot):
-        row = store.revise(pick(snapshot, key), action, **fields)
+        row = pick(snapshot, key)
+        if check:
+            check(row)
+        row = store.revise(row, action, **fields)
         return view(row), {key: row}
     return store.mutate(change, message)
 
@@ -499,7 +502,11 @@ def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "
         return edit(id, "snooze", "Snooze item", snoozed_until=value)
     fields = dict(done=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
                   not_a_task=dict(task=None), clear_date=dict(due=None, snoozed_until=None))[action]
-    return edit(id, action, "Resolve item", **fields)
+
+    def keep_snooze(row):
+        if "snoozed_until" in fields and "approved" in row:
+            raise ValueError("This is a standing instruction. Use set_standing_instruction.")
+    return edit(id, action, "Resolve item", keep_snooze, **fields)
 
 
 @server.tool()

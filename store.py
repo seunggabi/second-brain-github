@@ -261,7 +261,7 @@ def serialize(snapshot, changed):
 def written_text(row, previous):
     """Yield the text this write adds. Unchanged text stays editable even if an old note holds a secret."""
     for name, value in row.items():
-        if name not in ("id", "history", "links") and value != previous.get(name):
+        if name not in ("id", "history", "links", "approved") and value != previous.get(name):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 
 
