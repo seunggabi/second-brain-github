@@ -102,7 +102,7 @@ The first command only shows what would happen. The second one writes.
 - A damaged file or an unknown version stops the import before anything is written.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
-- To import into a repository in the original format, convert it first. Run this from the project directory with `BRAIN_REPO` set.
+- To import into a repository in the original format, convert it first. Run this from the project directory with `BRAIN_REPO` set. It converts at once, without a preview.
 
   ```sh
   uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"

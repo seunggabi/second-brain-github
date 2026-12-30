@@ -32,7 +32,7 @@ RETRIES = 8
 FILES_PER_COMMIT = 500
 # The only place that names the command. It is not an npx command because nobody owns that npm name yet.
 MIGRATE = 'uv run --locked --no-dev python -c "import store; print(store.migrate(apply=True))"'
-MIGRATE_HINT = f"To convert it, set BRAIN_REPO and run this in your second-brain-github folder: {MIGRATE}"
+MIGRATE_HINT = f"To convert it at once, without a preview, set BRAIN_REPO and run this in your second-brain-github folder: {MIGRATE}"
 
 
 class Conflict(RuntimeError):
