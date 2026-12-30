@@ -1,4 +1,4 @@
-"""Command line access to every memory tool, plus export and import."""
+"""Command line access to every memory tool, plus export, import and rollback."""
 import argparse
 import asyncio
 import base64
@@ -85,6 +85,9 @@ def build_parser(tools):
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
+    sub.add_argument("path", help="the imported file")
+    sub.add_argument("--apply", action="store_true", help="move the listed notes")
     return parser
 
 
@@ -113,17 +116,8 @@ def list_page(limit, cursor, project, tag, in_trash):
     return dict(results=[brain.view(r) for r in rows[:limit]], next_cursor=following)
 
 
-def report_batches():
-    """Print a line after each commit of an import."""
-    commit, done = store.commit, []
-
-    def counted(*arguments):
-        result = commit(*arguments)
-        done.append(1)
-        print(f"Saved batch {len(done)}.", file=sys.stderr, flush=True)
-        return result
-    store.commit = counted
-    return lambda: setattr(store, "commit", commit)
+def report_progress(done, total):
+    print(f"Saved {done} of {total} notes.", file=sys.stderr, flush=True)
 
 
 def call(name, arguments):
@@ -164,19 +158,16 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "import"):
+    if name not in ("export", "import", "rollback"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
     if name == "export":
         return portability.export_notes(**arguments)
-    restore = report_batches() if watching else None
-    try:
-        return portability.import_notes(**arguments)
-    finally:
-        if restore:
-            restore()
+    if name == "rollback":
+        return portability.rollback_import(**arguments)
+    return portability.import_notes(**arguments, progress=report_progress if watching else None)
 
 
 def main(argv=None):
@@ -189,7 +180,7 @@ def main(argv=None):
     try:
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
-        if arguments.get("path") == "-" and name in ("export", "import"):
+        if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
             raise ValueError("Enter a file path. Standard input and output are not supported here.")
         arguments = {k: sys.stdin.read().removesuffix("\n") if v == "-" else v for k, v in arguments.items()}
         result = run(name, arguments, confirmed)

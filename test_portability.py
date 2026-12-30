@@ -395,6 +395,17 @@ class BackupTest(PortabilityTest):
         self.file = (self.folder / "notes.jsonl").rename(self.folder / "renamed")
         self.assertEqual(self.load()["imported"], 3)
         self.assertEqual(self.export("again.json"), source)
+        self.file.write_text("\ufeff" + self.file.read_text("utf-8") + "\n  \n", "utf-8")
+        self.assertEqual(self.counts(self.load()), [0, 3, 0, 0])
+
+    def test_timestamps_cannot_carry_other_digits(self):
+        self.seed()
+        document = self.export()
+        note = next(n for n in document["notes"] if n["history"])
+        note["history"][0]["at"] = "2026-01-01T00:00:00.4111111111111111+00:00"
+        self.write(document)
+        self.use(FakeGitHub(), "target")
+        self.assertRegex(self.load(apply=False)["refused"][0]["reason"], "history")
 
     def test_damaged_jsonl_writes_nothing(self):
         self.seed()
@@ -415,7 +426,7 @@ class BackupTest(PortabilityTest):
         self.github.visibility = "PUBLIC"
         commits = self.github.commits
         for call in (lambda: portability.export_notes(self.folder / "public.json"), self.load,
-                     lambda: portability.rollback_import(self.file, "0" * 40, True)):
+                     lambda: portability.rollback_import(self.file, True)):
             with self.assertRaisesRegex(ValueError, "private"):
                 call()
         self.assertEqual((self.github.commits, (self.folder / "public.json").exists()), (commits, False))
@@ -430,33 +441,6 @@ class BackupTest(PortabilityTest):
         self.assertEqual(seen, [(2, 3), (3, 3)])
 
 
-class HistoryGitHub(FakeGitHub):
-    """Also serve the tree of an earlier commit."""
-
-    def __init__(self):
-        super().__init__()
-        self.trees = {}
-
-    @property
-    def head(self):
-        return f"{self.commits:040x}"
-
-    def api(self, path, payload=None):
-        self.trees.setdefault(self.head, dict(self.files))
-        if "/git/trees/" in path:
-            files = self.trees[path.split("/git/trees/")[1].split("?")[0]]
-            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob") for p, t in files.items()])
-        current = self.files
-        if 'oid:"' in payload["query"]:
-            # GitHub serves the blobs of earlier commits too.
-            self.files = dict(enumerate(t for tree in self.trees.values() for t in tree.values()))
-            result, self.files = super().api(path, payload), current
-            return result
-        result = super().api(path, payload)
-        self.trees[self.head] = dict(self.files)
-        return result
-
-
 class RollbackTest(PortabilityTest):
     def prepare(self):
         """Export three notes into a repository that already has one of them."""
@@ -464,37 +448,55 @@ class RollbackTest(PortabilityTest):
         brain.unlink(a, b)
         brain.unlink(b, a)
         document = self.export()
-        self.use(HistoryGitHub(), "target")
+        self.use(FakeGitHub(), "target")
         row = next(n for n in document["notes"] if n["id"] == c)
         store.mutate(lambda _: (None, {c: row}))
-        # a links to c in its history only.
+        # a links to c.
         return a, b, c
 
-    def undo(self, point, apply=True):
-        return portability.rollback_import(self.file, point, apply)
+    def undo(self, apply=True):
+        return portability.rollback_import(self.file, apply)
 
-    def test_only_added_notes_are_removed(self):
+    def live(self):
+        return {k for k, r in store.load().entries.items() if not r.get("deleted_at")}
+
+    def test_only_added_notes_go_to_the_trash(self):
         a, b, c = self.prepare()
-        point = self.load()["restore_point"]
+        self.load()
+        mine = brain.remember("written after the import")["id"]
         commits = self.github.commits
-        self.assertEqual({r["id"] for r in self.undo(point, apply=False)["remove"]}, {a, b})
+        self.assertEqual({r["id"] for r in self.undo(apply=False)["remove"]}, {a, b})
         self.assertEqual(self.github.commits, commits)
         with patch.object(portability, "BATCH_NOTES", 1):
-            self.assertEqual(self.undo(point)["removed"], 2)
-        self.assertEqual(set(store.load().entries), {c})
-        self.assertEqual(self.undo(point)["removed"], 0)
+            self.assertEqual(self.undo()["removed"], 2)
+        self.assertEqual(self.live(), {mine})
+        self.assertEqual(set(store.load().entries), {a, b, c, mine})
+        brain.undo(a)
+        self.assertEqual(self.undo()["removed"], 0)
+        self.assertEqual(self.live(), {mine, a})
+
+    def test_without_a_record_nothing_is_touched(self):
+        self.seed()
+        self.export()
+        commits = self.github.commits
+        # The file came from this repository, so every note matches but none was imported.
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, "no record"):
+                self.undo()
+            self.load()
+        self.assertEqual(self.github.commits, commits)
 
     def test_edited_and_linked_notes_are_kept(self):
         a, b, c = self.prepare()
-        point = self.load()["restore_point"]
+        self.load()
         mine = brain.remember("mine")["id"]
         brain.link(mine, b)
         brain.update(a, "edited")
-        report = self.undo(point)
+        report = self.undo()
         self.assertEqual((report["removed"], {r["id"] for r in report["kept"]}), (0, {a, b}))
-        self.assertEqual(set(store.load().entries), {a, b, c, mine})
+        self.assertEqual(self.live(), {a, b, mine})
 
-    def test_interrupted_import(self):
+    def test_interrupted_and_resumed_import(self):
         a, b, c = self.prepare()
         real, calls = store.mutate, []
 
@@ -504,46 +506,25 @@ class RollbackTest(PortabilityTest):
                 raise RuntimeError("Connection lost.")
             return real(change, message)
         with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate), \
-                self.assertRaisesRegex(RuntimeError, "restore point [0-9a-f]{40}") as caught:
+                self.assertRaisesRegex(RuntimeError, "roll it back"):
             self.load()
-        point = str(caught.exception)[-41:-1]
-        self.assertEqual(self.undo(point)["removed"], 1)
-        self.assertEqual(set(store.load().entries), {c})
-        # The first restore point still covers everything after the import is resumed.
-        with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate):
-            calls.clear()
-            with self.assertRaisesRegex(RuntimeError, "restore point"):
-                self.load()
+        self.assertEqual(len(self.undo(apply=False)["remove"]), 1)
         self.assertEqual(self.load()["imported"], 1)
-        self.assertEqual(self.undo(point)["removed"], 2)
-        self.assertEqual(set(store.load().entries), {c})
+        self.assertEqual(self.undo()["removed"], 2)
+        self.assertEqual(self.live(), set())
 
     def test_copies_and_refused_links(self):
         a, b, c = self.seed()
         document = self.export()
         next(n for n in document["notes"] if n["id"] == c)["text"] = SECRET
         self.write(document)
-        self.use(HistoryGitHub(), "target")
+        self.use(FakeGitHub(), "target")
         mine = dict(store.new_entry("someone else's", "p"), id=b)
         store.mutate(lambda _: (None, {b: mine}))
-        report = self.load()
-        self.assertEqual(self.counts(report), [1, 0, 1, 1])
-        self.assertEqual(self.undo(report["restore_point"])["removed"], 2)
-        self.assertEqual(store.load().entries, {b: mine})
-
-    def test_bad_restore_point(self):
-        self.prepare()
-        for point in ("main", "../x", "0" * 39):
-            with self.assertRaisesRegex(ValueError, "40 characters"):
-                self.undo(point)
-        self.github.files = {store.INDEX: "[]"}
-        self.github.commits += 1
-        old = self.github.head
-        self.github.api("graphql", dict(query="visibility", variables={}))
-        self.github.files = {store.INDEX: store.dump(dict(format=2))}
-        self.github.commits += 1
-        with self.assertRaisesRegex(ValueError, "original format"):
-            self.undo(old)
+        self.assertEqual(self.counts(self.load()), [1, 0, 1, 1])
+        self.assertEqual(self.undo()["removed"], 2)
+        self.assertEqual(self.live(), {b})
+        self.assertEqual(store.load().entries[b], mine)
 
 
 class CommandLineTest(PortabilityTest):

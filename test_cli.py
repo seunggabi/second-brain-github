@@ -75,13 +75,14 @@ class CliTest(RepositoryTest):
             brain.forget(brain.list_recent()[0]["id"])
             self.github.files = {"README.md": "x"}
             self.github.commits += 1
-            commit = store.commit
             with patch.object(io, "StringIO", Terminal):
                 code, out, err = self.run_cli("import", path, "--apply", "--json")
             self.assertEqual((code, json.loads(out)["imported"]), (0, 1))
-            self.assertIn("Saved batch 1.", err)
-            self.assertNotIn("Saved batch 2.", err)
-            self.assertIs(store.commit, commit)
+            self.assertIn("Saved 1 of 1 notes.", err)
+            code, out, err = self.run_cli("rollback", path, "--json")
+            self.assertEqual((code, len(json.loads(out)["remove"]), err), (0, 1, ""))
+            self.assertEqual(self.ok("rollback", path, "--apply")["removed"], 1)
+            self.assertEqual(self.ok("list_recent"), [])
 
     def test_reads_match_the_mcp_tools(self):
         a, b = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two"))

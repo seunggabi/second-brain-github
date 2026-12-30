@@ -266,10 +266,13 @@ def written_text(row, previous):
 
 
 def mutate(change, message="Update memories"):
-    """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict."""
+    """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
+
+    A third value, {path: text}, is written in the same commit.
+    """
     for attempt in range(RETRIES):
         snapshot = load()
-        result, changed = change(snapshot)
+        result, changed, *extra = change(snapshot)
         if not changed:
             return result
         for key, row in changed.items():
@@ -283,7 +286,7 @@ def mutate(change, message="Update memories"):
                 raise ValueError("Project and source can hold up to 200 characters.")
             guard.check(*written_text(row, previous))
         try:
-            commit(snapshot, serialize(snapshot, changed), message)
+            commit(snapshot, {**serialize(snapshot, changed), **(extra[0] if extra else {})}, message)
             return result
         except Conflict:
             if attempt == RETRIES - 1:
