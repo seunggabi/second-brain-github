@@ -93,9 +93,14 @@ def receipt(key):
     snapshot = store.load()
     row = brain.pick(snapshot, key)
     out = dict(note=brain.view(row), dates=named_dates(snapshot, row))
-    for pair in brain.digests.suggest(snapshot, row["project"], 1, near=key)[0]:
-        other = snapshot.entries[pair["source" if pair["target"]["id"] == key else "target"]["id"]]
-        out["similar"] = dict(id=other["id"], text=other["text"][:300])
+    near = [snapshot.entries[pair["source" if pair["target"]["id"] == key else "target"]["id"]]
+            for pair in brain.digests.suggest(snapshot, row["project"], 5, near=key)[0]]
+    try:
+        near = list(filter(overview.may_show(snapshot), near))
+    except ValueError:  # Settings of the hooks that cannot be read do not say what to leave out.
+        near = []
+    if near:
+        out["similar"] = dict(id=near[0]["id"], text=near[0]["text"][:300])
     return out
 
 

@@ -12,9 +12,9 @@ Times and memory are only printed, because they depend on the computer and its l
 
 | Notes | Open | Search | Scroll to the end | Memory of the page | Most elements |
 | --- | --- | --- | --- | --- | --- |
-| 200 | 0.06 s | 0.19 s | 32 ms | 6 MB | 2796 |
-| 1000 | 0.20 s | 0.20 s | 25 ms | 10 MB | 3723 |
-| 5000 | 0.71 s | 0.80 s | 24 ms | 21 MB | 3726 |
+| 200 | 0.07 s | 0.06 s | 31 ms | 6 MB | 2814 |
+| 1000 | 0.16 s | 0.10 s | 48 ms | 10 MB | 3741 |
+| 5000 | 0.74 s | 0.81 s | 24 ms | 21 MB | 3744 |
 
 Measured once on 2026-12-31 on a busy Mac with Chromium, a fake GitHub and a stand-in for the search model. A real first load also downloads the notes, and a real model needs time for each new note.
 
