@@ -374,6 +374,11 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
     move_project. aliases replaces the whole list. Reads accept an alias or the ID as the project, but saving does not.
     An archived project keeps everything, but is only searched when it is named. Show the preview to the user first.
     """
+    return setting_project(project, description, aliases, archived, apply)[0]
+
+
+def setting_project(project, description="", aliases=None, archived=None, apply=False):
+    """Return the result of set_project, and for overview.undo_changes the notes that it wrote."""
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
 
     def plan(snapshot):
@@ -413,12 +418,14 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
                     after=view), changed, row["id"]
 
     if not apply:
-        return plan(store.load())[0]
+        return plan(store.load())[0], []
 
     def change(snapshot):
         shown, changed, key = plan(snapshot)
         shown["after"]["id"] = key
-        return dict(shown, applied=True), changed
+        undo = [dict(id=k, revision=r["revision"], to=snapshot.entries[k]["revision"] if k in snapshot.entries else 0)
+                for k, r in changed.items()]
+        return (dict(shown, applied=True), undo), changed
     return store.mutate(change, "Set up project")
 
 

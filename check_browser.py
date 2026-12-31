@@ -2514,7 +2514,7 @@ def week_proposals(page):
         expect(box).to_contain_text("home: 7 memories changed in the last 30 days, no digest yet.")
         expect(box).to_contain_text("Write a digest of the project home from 2026-12-01 to 2026-12-31.")
         expect(box).to_contain_text("home · Written by someone else")
-        expect(box).to_contain_text("Checked on Dec 30, 2026, in all projects: 3 new proposals, at least 12 waiting.")
+        expect(box).to_contain_text("daily check on Dec 30, 2026, in all projects, also what you dismissed here: dates: 5, links: 7+. New that day: 3.")
         assert not page.evaluate("window.hacked")
         page.set_viewport_size(dict(width=375, height=900))
         fits(page)
@@ -2706,8 +2706,13 @@ def ai_changes(page):
     page.keyboard.press("Escape")
     page.click("nav a[href='#overview']")
     # One note alone, with the keyboard. The focus stays on the page part.
+    answered(page)
     third = as_ai(brain.remember, "Only this one", "home")["id"]
+    # A save does not read the changes again, because that is slow in a large library.
     page.evaluate("load()")
+    answered(page)
+    expect(group.get_by_role("button", name="Undo: Only this one")).to_have_count(0)
+    page.get_by_role("button", name="Refresh").click()
     group.get_by_role("button", name="Undo: Only this one").focus()
     page.keyboard.press("Enter")
     expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
@@ -2827,6 +2832,19 @@ def saved_receipt(page):
     assert not page.evaluate("window.hacked")
 
 
+def most_recalled(page):
+    """The notes that recall returned most often, and a sentence when counting is off."""
+    brain.recall("tires")
+    brain.recall("tires")
+    page.click("nav a[href='#overview']")
+    box = page.locator("#recalled")
+    expect(box.locator("li").filter(has_text="tires")).to_contain_text("home · 2 times")
+    fits(page)
+    with patch.object(brain, "most_recalled", lambda **_: dict(counting=False, notes=[])):
+        page.get_by_role("button", name="Refresh").click()
+        expect(box).to_contain_text("Counting is turned off")
+
+
 def refresh(page):
     """Notes of an AI client appear after a click or on coming back, and typed text stays."""
     page.fill("#text", "half typed")
@@ -2935,7 +2953,8 @@ def change_projects(page):
     expect(page.locator("#toast")).to_contain_text("Changed the project travel.")
     expect(page.locator("#in-project option[value=travel]")).to_have_text("travel (archived)")
     page.locator("#toast").get_by_role("button", name="Undo").click()
-    expect(page.locator("#toast")).to_contain_text("Changed back.")
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
+    assert note_with("Trips")["deleted_at"]
     expect(page.locator("#in-project option[value=travel]")).to_have_text("travel")
     page.click("#projectbook summary")
     box.locator("select").select_option("journal")
@@ -2973,8 +2992,31 @@ def backup_file(page):
     box.get_by_role("button", name="Import 43 memories").click()
     expect(page.locator("#toast")).to_contain_text("43 memories imported.")
     expect(page.locator("#numbers .figures")).to_contain_text("43")
-    page.locator("#toast").get_by_role("button", name="Undo").click()
-    expect(page.locator("#toast")).to_contain_text("moved to the trash.")
+    expect(box).to_contain_text("Undo moves only these to the trash.")
+    back = box.get_by_role("button", name="Undo this import (43 memories)")
+    expect(back).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(box).to_contain_text("moved to the trash.")
+    assert [r["text"] for r in store.load().entries.values() if not r.get("deleted_at")] == ["Only here"]
+    # An import that is cut off goes on, and both parts go back together.
+    import portability
+    real, calls = store.commit, []
+
+    def commit(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise RuntimeError("GitHub request failed.")
+        return real(*args)
+    choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
+    with patch.object(store, "commit", commit), patch.object(portability, "BATCH_NOTES", 20):
+        box.get_by_role("button", name=re.compile("Import 4. memories")).click()
+        expect(box.locator(".error")).to_contain_text("The import stopped after 20 notes")
+        expect(box.get_by_role("button", name="Undo this import (20 memories)")).to_be_visible()
+        box.get_by_role("button", name="Continue the import").click()
+        expect(box).to_contain_text("20 of them before it stopped")
+    box.get_by_role("button", name="Undo this import").click()
+    expect(box).to_contain_text("moved to the trash.")
+    assert [r["text"] for r in store.load().entries.values() if not r.get("deleted_at")] == ["Only here"]
     choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=b"x" * 2_000_000)])
     expect(box).to_contain_text("too large for the page")
     choose.set_input_files(files=[dict(name="bad.json", mimeType="application/json", buffer=b"{")])
@@ -3042,7 +3084,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

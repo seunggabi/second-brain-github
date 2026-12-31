@@ -365,6 +365,13 @@ def accept(data):
     return brain.edit(data["id"], "status", "Set memory status", lambda row: seen(row, data["expected"]), status="active")
 
 
+def set_project(data):
+    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes."""
+    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], data["archived"] is True,
+                                           data.get("apply") is True)
+    return dict(found, undo=undo)
+
+
 def finished(action):
     """Run a change of several commits. When it stops halfway, the page must show how far it came."""
     try:
@@ -395,17 +402,26 @@ IMPORT_SHOWN = 20
 
 
 def import_file(data):
-    """Compare a backup with the library, or import it with apply. Both are cli.py import."""
+    """Compare a backup with the library, or import it with apply. Both are cli.py import.
+
+    added: the notes that this run wrote, for take_back_import. A run that stopped halfway has them too.
+    """
+    wrote = set()
     with uploaded(data["text"]) as path:
-        found = finished(lambda: portability.import_notes(path, data.get("apply") is True))
+        try:
+            found = portability.import_notes(path, data.get("apply") is True, wrote=wrote)
+        except RuntimeError as error:
+            if not wrote:
+                raise
+            return dict(stopped=str(error), added=sorted(wrote))
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
-                imported=found["imported"])
+                added=sorted(wrote))
 
 
 def take_back_import(data):
     with uploaded(data["text"]) as path:
-        found = finished(lambda: portability.rollback_import(path, True))
+        found = finished(lambda: portability.rollback_import(path, True, set(data["ids"])))
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
 
@@ -444,9 +460,10 @@ ACTIONS = dict(
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
-    set_project=lambda d: organize.set_project(d["project"], d["description"], d["aliases"], d["archived"] is True, d.get("apply") is True),
+    set_project=set_project,
     move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
     export=export,
+    most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: overview.changes(store.load(), d["project"]),

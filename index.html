@@ -360,6 +360,9 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <p class="hint">Writes of the last 30 days that came from this computer. Other computers keep their own list.</p>
 <div id="ai-changes"></div></section>
 <section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
+<section aria-labelledby="recalled-title" data-v2><h2 id="recalled-title">Most recalled</h2>
+<p class="hint">What recall gave your AI clients most often on this computer. Search in this page does not count.</p>
+<div id="recalled"></div></section>
 <section aria-labelledby="map-title" data-v2><h2 id="map-title">Map</h2>
 <p class="hint">Linked memories as dots and lines. Those that hang together stand together.</p>
 <details id="map"><summary>Show the map</summary><div id="map-body"></div></details></section>
@@ -1120,7 +1123,7 @@ function render(query, mode, message) {
   board()
   decided()
   fill($('overview-project'), 'All projects', data.projects)
-  overview()
+  overview(false)
   bin()
 }
 
@@ -1401,11 +1404,7 @@ function projectbook(chosen) {
     projectPlan(plan, 'set_project', sent, () => plan.isConnected && JSON.stringify(values()) === JSON.stringify(sent),
       r => Object.keys(LABELS).filter(k => shown(r.before[k]) !== shown(r.after[k])).map(k => k === 'archived' ? r.after.archived ? 'It is archived: its notes show and are searched only when you choose the project.' : 'It is no longer archived.'
         : `${LABELS[k]}: ${shown(r.before[k])} → ${shown(r.after[k])}`),
-      made => { $('projectbook').open = false; say(`Changed the project ${name}.`, async () => {
-        const {description = '', aliases = [], archived = false} = made.before
-        try { await write('set_project', {project:name, description, aliases, archived, apply:true}); say('Changed back.') } catch (error) { say(failed('changed', error)) }
-        load()
-      }) })
+      made => { $('projectbook').open = false; say(`Changed the project ${name}.`, () => revert(made.undo)) })
   }}, el('label', {}, 'Description', words), el('label', {}, 'Other names, separated by commas', aliases),
     el('label', {className:'check'}, archived, 'Archived: keep everything, but show it only when chosen'), el('button', {}, 'Preview changes'), plan)
   const rename = el('form', {oninput:() => move.replaceChildren(), onsubmit:event => {
@@ -1562,11 +1561,12 @@ async function week() {
   if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
 }
 
-/* What the daily check counted, for all projects. A list with a limit can hide more. */
+/* What the daily check counted for all projects. + stands for a list that was full, so there can be more. */
 function night(found) {
   if (!found) return 'The daily check has not run. See docs/reminders.md.'
-  const sum = counts => Object.values(counts).reduce((a, b) => a + b, 0), fresh = sum(found.new)
-  return `Checked on ${show(found.day)}, in all projects: ${fresh} new ${fresh === 1 ? 'proposal' : 'proposals'}, ${found.limited?.length ? 'at least ' : ''}${sum(found.waiting)} waiting.`
+  const sum = counts => Object.values(counts).reduce((a, b) => a + b, 0), names = {dates:'dates', digests:'digests to write', held:'held notes', links:'links', patterns:'patterns', stale:'old notes', summaries:'summaries'}
+  const kinds = Object.keys(found.waiting).filter(k => found.waiting[k]).map(k => `${names[k] || k}: ${found.waiting[k]}${found.limited?.includes(k) ? '+' : ''}`)
+  return `Found by the daily check on ${show(found.day)}, in all projects, also what you dismissed here: ${kinds.join(', ') || 'nothing'}. New that day: ${sum(found.new)}.`
 }
 $('week').ontoggle = () => week()
 
@@ -1682,7 +1682,9 @@ addEventListener('visibilitychange', () => {
 $('refresh').onclick = async () => {
   say('Refreshing…')
   // The page says by itself what went wrong.
-  say(await load() ? 'Up to date.' : '')
+  const read = await load()
+  overview()
+  say(read ? 'Up to date.' : '')
 }
 
 /* The tasks that the filters of the board let through. Every word must be in the text or a tag. */
@@ -1839,15 +1841,17 @@ async function part(name, action, fields, render) {
 }
 
 /* The parts are read only while the page shows them. */
-function overview() {
+function overview(opened = true) {
   if ($('overview').hidden || !data) return
   $('overview-old').hidden = upgraded()
   if (!upgraded()) return
-  part('ai-changes', 'ai_changes', {}, aiChanges)
+  // Reading every change is slow in a large library, so a save does not repeat it.
+  if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
   part('numbers', 'statistics', {period}, numbers)
+  part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
 }
-$('map').ontoggle = overview
+$('map').ontoggle = () => overview(false)
 $('overview-project').onchange = overview
 
 const minute = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})
@@ -1870,6 +1874,7 @@ async function revert(items, pressed) {
     say(failed('changed', error))
   }
   await load()
+  overview()
   refocus()
 }
 
@@ -1981,8 +1986,10 @@ function backup() {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
     out.replaceChildren(el('p', {}, 'Checking the file…'))
+    // What this run has saved so far, also when it was cut off and continued.
+    const wrote = []
     const text = await chosen.text(), here = () => file.files[0] === chosen
-    if (new Blob([JSON.stringify(text)]).size > 1.9e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 2 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
+    if (new Blob([JSON.stringify(text)]).size > 1.7e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 1.7 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
     try {
       const plan = await request('import', {text})
       if (!here()) return
@@ -1991,23 +1998,38 @@ function backup() {
         apply.disabled = file.disabled = true
         say('Importing…')
         try {
-          const made = await write('import', {text, apply:true})
-          file.value = ''
-          out.replaceChildren(el('p', {}, `${notes(made.imported)} imported.`))
-          say(`${notes(made.imported)} imported.`, made.imported && (async () => {
-            say('Undoing…')
-            try { const back = await write('take_back_import', {text}); say(`${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')) } catch (error) { say(sentence(error)) }
-            load()
-          }))
-        } catch (error) {
-          apply.disabled = false
-          // A part of a long import may be saved already. The text of the error says so.
-          say(sentence(error))
-        }
-        file.disabled = false
+          const made = await write('import', {text, apply:true}), before = wrote.length
+          wrote.push(...made.added)
+          const back = wrote.length > 0 && button(`Undo this import (${notes(wrote.length)})`, takeBack)
+          say(made.stopped ? 'The import stopped.' : `${notes(wrote.length)} imported.`)
+          if (!made.stopped) file.value = ''
+          else apply.textContent = 'Continue the import'
+          out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
+            : el('p', {}, `${notes(wrote.length)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
+            back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
+            el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
+          ;(made.stopped ? apply : back || file).focus()
+        } catch (error) { say(sentence(error)) }
+        apply.disabled = file.disabled = false
         await load()
         refocus()
       }, 'primary')
+      const takeBack = async event => {
+        event.target.disabled = true
+        say('Undoing…')
+        try {
+          const back = await write('take_back_import', {text, ids:wrote})
+          wrote.length = 0
+          file.value = ''
+          out.replaceChildren(el('p', {}, `${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')))
+          say('Import undone.')
+          file.focus()
+        } catch (error) {
+          event.target.disabled = false
+          say(failed('changed', error))
+        }
+        load()
+      }
       out.replaceChildren(...[el('p', {}, 'Nothing is saved yet. This file holds:'), el('ul', {}, [list('New', plan.new, plan.counts.new), list('Already here', plan.identical, plan.counts.identical),
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
@@ -2020,11 +2042,15 @@ function backup() {
 }
 backup()
 
+const recalled = ({counting, notes: rows}) => [!counting ? el('p', {}, 'Counting is turned off on this computer.') : rows.length
+  ? el('ul', {}, rows.map(n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, `${n.project} · ${n.recalls === 1 ? 'once' : n.recalls + ' times'}${n.from_others ? ' · Written by someone else' : ''}`))))
+  : el('p', {}, 'Nothing has been recalled yet.')]
+
 let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
 function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
-  const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview() }}, options(PERIODS, period))
+  const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
   const day = b => period === 'months' ? new Date(b.start + 'T00:00').toLocaleDateString('en-US', {year:'numeric', month:'short'}) : (period === 'weeks' ? 'Week of ' : '') + show(b.start)
   const said = b => `${day(b)}: ${notes(sum(b.counts))}` + (sum(b.counts) ? ` (${b.counts.map((n, i) => n && `${sources[i]}: ${n}`).filter(Boolean).join(', ')})` : '')
@@ -2113,7 +2139,7 @@ $('instructions').querySelector('form').onsubmit = async event => {
     const rows = await request('instructions', sent)
     if (box.mine !== mine) return
     const line = r => el('li', {}, el('strong', {}, r.reason ? 'Left out: ' : 'Brought up: '), r.id ? shorten(r.text) : `New: ${shorten(r.text)}`,
-      el('small', {}, ' ' + [r.by_meaning ? 'The request means something similar' : r.phrases.length ? `${r.hits.length} of ${r.phrases.length} phrases match${r.hits.length ? ': ' + r.hits.join(', ') : ''}` : 'Applies to every request',
+      el('small', {}, ' ' + [r.phrases.length ? `${r.hits.length} of ${r.phrases.length} phrases match${r.hits.length ? ': ' + r.hits.join(', ') : ''}` : 'Applies to every request',
         r.reason && `Reason: ${r.reason === 'snoozed' ? 'it is snoozed until ' + show(r.snoozed_until) : LEFT_OUT[r.reason]}`].filter(Boolean).join('. ')))
     box.replaceChildren(rows.length ? el('ul', {}, rows.map(line)) : el('p', {}, `No standing instructions in the project ${sent.project.trim()}. Other projects are not looked at.`))
   } catch (error) { if (box.mine === mine) box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
