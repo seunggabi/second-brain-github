@@ -4,74 +4,76 @@ Compare [upstream 51af78b](https://github.com/rahilp/second-brain-cloudflare/tre
 
 ## Status
 
-Checked against the code of `main` at c84608e on 2026-12-31. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
+Checked against the code of `main` at 577de79 on 2026-12-31, by somebody who did not write it. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
 
 - **implemented**: the code does what the item names.
-- **partial**: some of it is missing. An item with several parts is partial when one part is missing. A route is partial when only an MCP tool or a command exists.
+- **partial**: some of it is missing. An item with several parts is partial when one part is missing.
 - **missing**: no code for it.
-- **replaced**: upstream needs this part for its platform, and it works another way here.
+- **replaced**: it works another way here, for example with a tool or a page instead of a route.
 
-MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Behavior was not compared side by side.
+MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. Behavior was not compared side by side.
+
+Of the 155 items that make sense for a local program with one user, **72.6 of 100** are covered: implemented and replaced count 1, partial counts 0.5. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 3 | 25 | 2 | 0 | 30 |
-| MCP tools | 4 | 15 | 2 | 0 | 21 |
-| src/routes/admin.ts | 2 | 15 | 16 | 0 | 33 |
-| src/routes/brief.ts | 0 | 1 | 1 | 0 | 2 |
-| src/routes/capture.ts | 0 | 4 | 0 | 0 | 4 |
+| Plan items | 6 | 21 | 2 | 1 | 30 |
+| MCP tools | 8 | 11 | 2 | 0 | 21 |
+| src/routes/admin.ts | 3 | 5 | 15 | 10 | 33 |
+| src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
+| src/routes/capture.ts | 1 | 3 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 1 | 1 | 0 | 2 |
-| src/routes/entries.ts | 1 | 11 | 1 | 0 | 13 |
+| src/routes/entries.ts | 4 | 2 | 1 | 6 | 13 |
 | src/routes/graph.ts | 0 | 4 | 0 | 0 | 4 |
 | src/routes/index.ts | 0 | 0 | 1 | 0 | 1 |
 | src/routes/integrations.ts | 0 | 0 | 2 | 0 | 2 |
-| src/routes/ledger.ts | 0 | 3 | 0 | 0 | 3 |
+| src/routes/ledger.ts | 0 | 0 | 0 | 3 | 3 |
 | src/routes/migration.ts | 0 | 0 | 4 | 0 | 4 |
 | src/routes/oauth-revoke.ts | 0 | 0 | 1 | 0 | 1 |
-| src/routes/projects.ts | 0 | 2 | 1 | 0 | 3 |
+| src/routes/projects.ts | 0 | 1 | 0 | 2 | 3 |
 | src/routes/prompt-capsule.ts | 0 | 3 | 0 | 0 | 3 |
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
-| src/routes/recall.ts | 0 | 3 | 1 | 0 | 4 |
-| src/routes/standing.ts | 0 | 2 | 0 | 0 | 2 |
-| public/js | 5 | 22 | 17 | 1 | 45 |
-| integrations | 4 | 5 | 1 | 0 | 10 |
-| src | 1 | 23 | 7 | 3 | 34 |
+| src/routes/recall.ts | 1 | 2 | 1 | 0 | 4 |
+| src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
+| public/js | 17 | 13 | 12 | 3 | 45 |
+| integrations | 6 | 3 | 1 | 0 | 10 |
+| src | 7 | 19 | 5 | 3 | 34 |
 | installer/src | 0 | 0 | 15 | 0 | 15 |
-| **All** | 20 | 139 | 78 | 4 | 241 |
+| **All** | 53 | 89 | 68 | 31 | 241 |
 
 ### Plan items
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `--dry-run` and `uninstall`. Missing: npm release, repair command, measured install times |
+| Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `repair`, `diagnostics`, `profile`, `--dry-run` and `uninstall`. Missing: npm release, measured install times |
 | Client detection | partial | `lib/clients.js` for Claude Code, Codex, Cursor and, on macOS, Claude Desktop. Missing: Claude Desktop on other systems |
 | Session hooks | implemented | `hook.py`. With `review` on, a draft waits for your decision before it is saved |
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |
 | Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache. Missing: SQLite, full-text index, offline changes, diff for stale edits |
-| Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes` (JSON and JSONL), `portability.import_notes`, `portability.rollback_import`. Missing: estimate, replay of later changes before a rollback |
+| Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. Missing: estimate, replay of later changes before a rollback |
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
-| Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. Missing: actor and reason in history |
-| Forget, undo and restore | partial | `brain.forget`, `brain.undo`. Missing: undo of grouped actions |
-| Projects, tags and sources | partial | `brain.list_projects` counts notes, `brain.move_project` renames and merges. `organize.set_project` adds descriptions, aliases and archive, and `organize.bulk_edit` several projects per note |
-| Capture pipeline | partial | `guard.check` refuses secrets, `brain.duplicate` finds exact copies. Missing: classification, merge suggestions, review queue |
-| Recall | partial | `brain.rank` combines exact words, Korean particles and local vectors, `memo.embed` caches vectors in memory. Missing: full-text index, chunks, rank fusion, match reasons, stored index |
+| Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. The dashboard names the kind of program for changes from this computer. Missing: who made a change in `history`, and why |
+| Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools. Missing: a retention period, permanent delete, a group in the `undo` tool |
+| Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
+| Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
+| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Missing: chunks, stored index, filter by kind |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
-| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Dashboard: changes of the week and dates in the text. Missing: insights |
-| Task board | partial | `brain.move_task` and the dashboard board. Filters and new tasks per column. Missing: agent log exclusion |
-| Decision ledger | implemented | `decisions.record_decision`, `decisions.resolve_decision`, `decisions.list_decisions`, `decisions.calibration`. Tools only, no dashboard view |
-| Standing instructions | partial | `decisions.standing_instructions` matches words and phrases, with stop and snooze. Missing: similarity threshold, resurfacing |
-| Nightly maintenance and weekly review | partial | `maintenance.run` counts proposals once a day and what is new, and changes no note. The user schedules it with `reminders.py --maintain`. `weekly.week` proposes patterns, links, dates and projects that need a digest. `reminders.py --weekly` announces the review. `jobs.py` keeps job keys, leases, retries and the last success, so a missed job runs once. Missing: classification, which needs a model, and digests and links written without the user |
-| Reminders | partial | `reminders.remind` shows local notifications. The user schedules it. Missing: push notifications |
-| Dashboard | partial | `index.html`: library, today, tasks, decisions, trash, history, links, undo, theme, AI changes, statistics, map, projects, backup. Missing: digests, chat, settings, localization |
-| explore_memory | partial | `explorer.register` with panel, filters, pages and text fallback. Missing: workspace filter |
+| Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
+| Task board | implemented | `brain.move_task` and `board` in `index.html`, with filters by words, project and tag, and a new task in a column |
+| Decision ledger | implemented | `decisions.py` with reviews, and the Decisions view of the dashboard |
+| Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. Missing: match by meaning, and `recall` does not bring one up |
+| Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
+| Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
+| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme. Missing: written answers, settings, localization |
+| explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
-| Browser, phone and other client capture | partial | `hook.py` for three clients. A bookmark and `webpage.save_page` for a selected part of a page. `phone.py` for issues written on a phone. Missing: extension, shortcuts, other clients |
+| Browser, phone and other client capture | partial | `hook.py`: capture for three clients, recall for seven. `webpage.py` saves a copied part of a page. `phone.py` saves issues written on a phone. Missing: capture in one step from the browser, other clients |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -137,51 +139,51 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `list_teams` | missing | - |
-| `list_projects` | partial | `brain.list_projects`. No workspace, team, archive |
-| `brief` | partial | `brain.brief`. No workspace, team |
-| `resolve` | partial | `brain.resolve`. Decisions, stale notes and standing instructions have their own tools. No insights |
-| `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. Always needs a project. No workspace, team |
+| `list_projects` | implemented | `brain.list_projects` with description, aliases and `archived`. Archived projects are always listed. No workspace, team |
+| `brief` | partial | `brain.brief`: due notes, tasks, what is owed, stale notes, drafts and how many notes AI tools changed. No insights, no list or group key of these changes, no older note |
+| `resolve` | partial | `brain.resolve` with `received`. Decisions, stale notes and standing instructions have their own tools. No insights |
+| `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. No automatic summary, always needs a project |
 | `history` | implemented | `brain.history` |
-| `remember` | partial | `brain.remember`. No date kind, workspace, team. Volatility is only given, never classified |
-| `append` | partial | `brain.append`. No date kind |
-| `update` | partial | `brain.update`. Volatility is only given, never classified |
+| `remember` | partial | `brain.remember` with `volatility`, `owed_by` and `owed_to`. No kind of date (`when_kind`). Decisions and standing instructions have their own tools |
+| `append` | partial | `brain.append` with `when` and `volatility`. No kind of date (`when_kind`) |
+| `update` | partial | `brain.update` with `volatility`. It cannot clear `valid_until` |
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
-| `get_prompt_capsule` | partial | `brain.get_prompt_capsule`. No workspace, team |
-| `recall` | partial | `brain.recall`. No kind, explanation, workspace, team |
-| `list_recent` | partial | `brain.list_recent`. No actor, workspace, team |
-| `explore_memory` | implemented | `explorer.register`. Panel features were not compared |
-| `get` | partial | `brain.get`. The argument is `revision`, not `version` |
+| `get_prompt_capsule` | implemented | `brain.get_prompt_capsule` with `duplicate_slots`, `too_long` and `invalid_entries`. The argument is `project`, not `project_id` |
+| `recall` | partial | `brain.recall` with `after` and `before`. Each result has a reason. No kind |
+| `list_recent` | implemented | `brain.list_recent` with `after` and `before` |
+| `explore_memory` | implemented | `explorer.register` |
+| `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
 | `forget` | implemented | `brain.forget` |
-| `undo` | partial | `brain.undo`. No groups, `to_revision` instead of `to_version` |
+| `undo` | partial | `brain.undo`, `organize.undo_bulk` for one bulk change. A group that an AI tool changed is undone in the dashboard only. `to_revision` instead of `to_version` |
 | `link` | partial | `brain.link`. No person or project links |
 | `unlink` | partial | `brain.unlink`. No person or project links |
-| `connections` | partial | `brain.connections`. No links to persons or projects |
+| `connections` | partial | `brain.connections` with a filter by type. No person or project links, no date or origin of a link |
 
 ### src/routes/admin.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/classify-pending` | missing | - |
-| `/due` | partial | `brain.brief`. No REST route of its own, use `GET /brief` |
-| `/due/clear` | partial | `brain.resolve` through `POST /loops/resolve` |
-| `/due/snooze` | partial | `brain.resolve` through `POST /loops/resolve` |
-| `/extract/dry-run` | partial | `weekly.dated` lists the newest 500 notes that name a later day, in the `week` action of the dashboard |
+| `/due` | replaced | `brain.agenda` through `GET /brief`, the Today view of the dashboard |
+| `/due/clear` | replaced | `brain.resolve` with `clear_date`, through `POST /loops/resolve` |
+| `/due/snooze` | replaced | `brain.resolve` with `snooze`, through `POST /loops/resolve` |
+| `/extract/dry-run` | replaced | `weekly.dated` looks through the newest 500 notes. **Notes that name a date** in **This week** shows up to 20 with their dates, and changes nothing until you pick one. By rules, without a kind of date |
 | `/health` | partial | `GET /health` says only that the server runs |
-| `/insights/accrue` | partial | `maintenance.run` records when a pattern first came up. No model writes a text |
-| `/insights/dry-run` | partial | `weekly.related` groups notes by meaning and writes nothing |
-| `/loops` | partial | `brain.brief`. No REST route of its own, use `GET /brief` |
+| `/insights/accrue` | missing | - |
+| `/insights/dry-run` | partial | `weekly.patterns` and `weekly.related` preview groups by shared words or meaning. No reasoning |
+| `/loops` | replaced | `brain.agenda` through `GET /brief`, the board and the Today view |
 | `/loops/move` | implemented | `POST /loops/move` |
-| `/loops/resolve` | partial | `POST /loops/resolve`. Same limits as `resolve` |
-| `/patterns` | partial | `weekly.proposed`, in the `week` action of the dashboard |
-| `/patterns/resolve` | missing | - |
-| `/stale` | partial | `brain.review_stale`. No REST route |
-| `/stale/keep` | partial | `brain.keep`. No REST route |
-| `/stats` | partial | `overview.statistics` in the dashboard. No REST route |
-| `/stats/activity` | partial | New notes by day, week or month in the dashboard. No REST route |
-| `/stats/graph` | partial | Links by type and most linked notes in the dashboard. No REST route |
-| `/stats/night` | missing | - |
-| `/stats/recalled` | implemented | `GET /stats/recalled` |
+| `/loops/resolve` | implemented | `POST /loops/resolve` |
+| `/patterns` | partial | `weekly.related` groups notes of 90 days by meaning with the local model, else `weekly.patterns` by words of one week. No written insight |
+| `/patterns/resolve` | replaced | `weekly.keep_pattern` saves one. Dismissing is remembered in the browser |
+| `/stale` | replaced | `brain.review_stale`, and **Needs a look** in the dashboard |
+| `/stale/keep` | replaced | `brain.keep`, and **Keep** in the dashboard |
+| `/stats` | partial | `overview.statistics`: notes, projects, open tasks and links. No importance, no REST route. `organize.list_tags` counts tags |
+| `/stats/activity` | replaced | `overview.statistics`: new notes by source for 30 days, 12 weeks or 12 months, in the Overview |
+| `/stats/graph` | replaced | `overview.statistics` counts links by type and notes without a link. `organize.check_links` lists broken links |
+| `/stats/night` | partial | `maintenance.py` counts once a day what waits and what is new, if you schedule it. **This week** shows the result. It writes no links, digests or insights |
+| `/stats/recalled` | implemented | `GET /stats/recalled`, `recalled` in `cli.py`, and **Most recalled** in the Overview. Counted on this computer only |
 | `/team/activity` | missing | - |
 | `/team/me` | missing | - |
 | `/team/me/default-share` | missing | - |
@@ -201,14 +203,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/brief` | partial | `GET /brief`. Same limits as `brief` |
-| `/resurface/dismiss` | missing | - |
+| `/resurface/dismiss` | replaced | `weekly.older` chooses one note a week. **An older note** in **This week** shows it, and **Dismiss** is remembered in the browser |
 
 ### src/routes/capture.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/` | partial | Listed upstream without a method. Capture is `POST /capture` |
-| `/append` | partial | `POST /append`. Same limits as `append` |
+| `/append` | implemented | `POST /append` with `volatility` and `when` |
 | `/capture` | partial | `POST /capture`. Same limits as `remember` |
 | `/update` | partial | `POST /update`. Same limits as `update` |
 
@@ -216,33 +218,33 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/config` | partial | `GET /config` shows limits and the repository. Settings cannot be changed |
+| `/config` | partial | `GET /config` shows limits and the repository. Only capture settings can be changed, in the dashboard |
 | `/config/` | missing | - |
 
 ### src/routes/entries.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/count` | partial | The dashboard shows a total. No REST route |
-| `/entry` | partial | `GET /entry`. Same limits as `get` |
-| `/entry/version` | partial | `GET /entry` with `revision` |
-| `/export` | partial | `portability.export_notes` in `cli.py`. No REST route |
+| `/count` | replaced | `dashboard.load` returns `total`, shown above the list (`index.html:1050`) |
+| `/entry` | implemented | `GET /entry` |
+| `/entry/version` | implemented | `GET /entry` with `revision` |
+| `/export` | replaced | `portability.export_notes` in `cli.py`, with a checksum |
 | `/forget` | partial | `POST /forget`. No permanent delete |
-| `/import` | partial | `portability.import_notes` in `cli.py`. No REST route |
-| `/restore` | partial | `POST /undo` restores from the trash |
+| `/import` | replaced | `portability.import_notes` in `cli.py`, with a preview and `rollback` |
+| `/restore` | replaced | `POST /undo` restores from the trash |
 | `/share` | missing | - |
 | `/status` | implemented | `POST /status` |
-| `/tags` | partial | The dashboard lists tags. No REST route |
+| `/tags` | replaced | `organize.list_tags`, and the tag filter of the dashboard |
 | `/trash` | partial | `GET /trash` with pages. No retention period |
-| `/undo` | partial | `POST /undo`. Same limits as `undo` |
-| `/undo/group` | partial | `overview.undo_changes` in the dashboard, from the log of this computer. No REST route |
+| `/undo` | implemented | `POST /undo`. The argument is `to_revision`, not `to_version` |
+| `/undo/group` | replaced | `overview.undo_changes`, **Preview undo** in the Overview for one group of changes by AI tools, and `organize.undo_bulk` |
 
 ### src/routes/graph.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/connections` | partial | `GET /connections`. Same limits as `connections` |
-| `/graph` | partial | `overview.library_map` in the dashboard. No REST route |
+| `/connections` | partial | `GET /connections` with `type`. Same limits as `connections` |
+| `/graph` | partial | `overview.library_map` shows the library, up to 150 linked notes, and `dashboard.graph` up to 40 around one note. Upstream shows up to 1,500 |
 | `/link` | partial | `POST /link`. Same limits as `link` |
 | `/unlink` | partial | `POST /unlink`. Same limits as `unlink` |
 
@@ -263,9 +265,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/decisions` | partial | `decisions.list_decisions`. No REST route |
-| `/decisions/calibration` | partial | `decisions.calibration`. No REST route |
-| `/decisions/outcome` | partial | `decisions.resolve_decision`. No REST route |
+| `/decisions` | replaced | `decisions.list_decisions`, and the Decisions view |
+| `/decisions/calibration` | replaced | `decisions.calibration`, and the Decisions view |
+| `/decisions/outcome` | replaced | `decisions.resolve_decision`, and the Decisions view |
 
 ### src/routes/migration.ts
 
@@ -287,16 +289,16 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/` | partial | Listed upstream without a method. Projects are `GET /projects` |
-| `/projects` | partial | `GET /projects`. Projects cannot be created or described |
-| `/projects/<name>` | missing | - |
+| `/projects` | replaced | `GET /projects`. `organize.set_project` describes a project, and saving a note creates one |
+| `/projects/<name>` | replaced | `organize.set_project` and `brain.move_project` |
 
 ### src/routes/prompt-capsule.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/` | partial | Listed upstream without a method. Capsules are the two routes below |
-| `/prompt-capsules/core` | partial | `GET /prompt-capsules/core`. Same limits as `get_prompt_capsule` |
-| `/prompt-capsules/projects/` | partial | `GET /prompt-capsules/project` with `project` |
+| `/prompt-capsules/core` | partial | `GET /prompt-capsules/core`. A checksum in the answer, no `ETag` header and no 304 |
+| `/prompt-capsules/projects/` | partial | `GET /prompt-capsules/project` with `project`. A checksum in the answer, no `ETag` header and no 304 |
 
 ### src/routes/push.ts
 
@@ -312,65 +314,65 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/chat` | missing | - |
-| `/digest` | partial | `http_api.py`, `GET /digest`: `brain.digest`. It returns the sources, and the client writes the summary |
-| `/list` | partial | `GET /list` with pages. Same limits as `list_recent` |
+| `/chat` | missing | The AI client writes answers from `recall`. The dashboard does not |
+| `/digest` | partial | `GET /digest` returns sources and saved digests. No summary written by the program |
+| `/list` | implemented | `GET /list` with pages, `after` and `before` |
 | `/recall` | partial | `GET /recall`. Same limits as `recall` |
 
 ### src/routes/standing.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/standing` | partial | `decisions.standing_instructions`. No REST route |
-| `/standing/stop` | partial | `decisions.set_standing_instruction`. No REST route |
+| `/standing` | replaced | `decisions.standing_instructions`, and **Try standing instructions** |
+| `/standing/stop` | replaced | `decisions.set_standing_instruction` |
 
 ### public/js
 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | Changes of 30 days with undo, from this computer only |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client, no release of a held note there, and only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start. No localization |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | partial | Home panels. No statistics |
-| `brief.js` | partial | Due notes and open tasks only |
-| `chart.js` | implemented | Stacked bars with a table |
-| `clickable-links.js` | missing | - |
-| `coach.js` | partial | Three hints that can be closed. No guided steps |
-| `confirm-sheet.js` | partial | Browser dialog |
+| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics and the most recalled notes. No panels for the capsule, top tags or connected sources |
+| `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
+| `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
+| `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`) |
+| `coach.js` | implemented | Hints in the page that stay closed, and `walkthrough.py` |
+| `confirm-sheet.js` | replaced | Browser dialog (`confirm`, for example `index.html:717`) |
 | `daily-limit-banner.js` | missing | - |
 | `download-app.js` | missing | - |
-| `due.js` | partial | List of due notes. No notifications |
-| `graph-canvas.js` | partial | A still map with a list. No zoom or dragging |
-| `history-view.js` | partial | Earlier versions, and the program for changes from this computer. No reason |
-| `home.js` | partial | Separate capture and search forms |
+| `due.js` | implemented | The Today view (`plan`) with done, snooze and edit |
+| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 150 notes, and `graph` one note. No zoom |
+| `history-view.js` | partial | Earlier versions with a comparison, the kind of change, and the kind of program for changes from this computer. No name of the AI client |
+| `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
 | `i18n.js` | missing | - |
 | `install-guide.js` | missing | - |
 | `integrations.js` | missing | - |
-| `kanban.js` | partial | Task board with filters and new tasks. No agent log exclusion |
-| `ledger.js` | missing | - |
-| `loops.js` | partial | Open tasks. Owed items only in `brief` |
-| `memory-crud.js` | partial | Add, edit, append, delete. No review queue |
-| `nav.js` | partial | Project and tag filters. No tag management |
+| `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
+| `ledger.js` | implemented | `decided`, `calibration` and `outcomeForm` in `index.html` |
+| `loops.js` | partial | Open tasks, each with who owes it to whom. No separate lists for what you owe and what others owe you |
+| `memory-crud.js` | implemented | Add, edit, append, delete, compare after a conflict, held notes |
+| `nav.js` | implemented | Project and tag filters, `tagbook` renames and merges tags |
 | `notifications.js` | missing | - |
-| `patterns.js` | missing | - |
+| `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | partial | Describe, archive, rename and merge. No empty projects |
+| `projects.js` | partial | `aboutProjects` and `projectbook` describe, archive, rename and merge projects. No capsule or digest of a project, no new empty project, no delete |
 | `recall.js` | partial | Search. No written answers |
-| `recent.js` | partial | Newest first. No bulk selection |
-| `refresh.js` | implemented | Refresh button, and reloads after changes, when online again and on coming back |
-| `remember.js` | partial | Capture form, and after saving the place, dates and a similar note. Tags only from #words |
+| `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
+| `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |
+| `remember.js` | implemented | `receipt` in `index.html`: project, tags, task and due date, a similar note, dates in the text |
 | `settings-panel.js` | missing | - |
-| `settings.js` | partial | Export and import only |
-| `stale.js` | missing | - |
+| `settings.js` | partial | Theme, capture settings, and export and import under **Backup**, up to 1.7 MB. No digest or classification from the page |
+| `stale.js` | implemented | `needs` in `index.html`, from `dashboard.review` |
 | `state.js` | implemented | Page script |
 | `team.js` | missing | - |
-| `theme.js` | implemented | Theme choice |
-| `toast.js` | implemented | Short messages with undo |
+| `theme.js` | implemented | Theme choice (`index.html:2447`) |
+| `toast.js` | implemented | `say` in `index.html`, short messages with undo |
 | `trash.js` | partial | List and restore. No permanent delete or retention |
-| `ui-chat.js` | missing | - |
-| `undo.js` | partial | One change at a time |
+| `ui-chat.js` | partial | `markdown` and `inline` in `index.html` show a formatted note. No written answers to show |
+| `undo.js` | implemented | `undo` and `takeBack` in `index.html` |
 | `update-banner.js` | missing | - |
 | `whats-new.js` | missing | - |
 
@@ -379,54 +381,54 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `agent-hooks-core` | implemented | `hook.py` |
-| `bookmarklet.js` | partial | A bookmark in `docs/cli.md` that copies the selection. `webpage.save_page` previews and saves it |
+| `bookmarklet.js` | partial | A bookmark copies the page, then `cli.py save_page` saves it. Two steps and a terminal, one click upstream |
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | partial | `hook.py`, recall only. The format of the transcript is not documented |
-| `gemini-cli-hooks` | partial | `hook.py`, recall only |
+| `devin-hooks` | partial | `hook.py`, recall only. Upstream also captures |
+| `gemini-cli-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 | `ios-shortcuts` | missing | - |
-| `opencode-plugin` | partial | `lib/opencode-plugin.js`, recall only |
-| `vscode-copilot-hooks` | partial | `hook.py`, recall only |
+| `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode`, recall only. Upstream also captures, and recalls again after a compaction |
+| `vscode-copilot-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 
 ### src
 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `ARCHITECTURE.md` | missing | - |
-| `brief` | partial | `brain.agenda` |
-| `capture` | partial | `brain.remember` |
-| `commitments` | missing | - |
+| `brief` | partial | `brain.agenda`, `brain.brief`, `weekly.older`. No insights or list of changes |
+| `capture` | partial | `brain.remember`, `brain.suggest_merges`. No classification |
+| `commitments` | implemented | `owed_by` and `owed_to` in `brain.remember`, `owed_to_you` and `you_owe` in `brain.brief`, `received` in `brain.resolve` |
 | `compression` | partial | `digest.py`. The AI client writes the summary, on request |
-| `config.ts` | missing | - |
+| `config.ts` | missing | Limits are constants in each module |
 | `constants.ts` | partial | Constants in each module |
 | `db` | replaced | GitHub files and a local cache in `store.py` |
 | `decisions` | implemented | `decisions.py` |
-| `entries` | partial | `store.py`, `brain.py`. No sharing or grouped undo |
+| `entries` | implemented | `portability.import_notes`, in `cli.py` and under **Backup** in the dashboard |
 | `env.ts` | replaced | Environment variables |
-| `graph` | partial | `brain.link`, `brain.neighbors` |
+| `graph` | partial | `brain.link`, `brain.neighbors`, `dashboard.graph`. No links made by the program |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
-| `insight` | partial | `weekly.related`. The AI client writes the text on request |
+| `insight` | partial | `weekly.related` and `weekly.patterns`, by meaning or shared words. No reasoning |
 | `integrations` | partial | `obsidian.py` only |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
-| `memory` | partial | Status, trash and history |
+| `memory` | partial | Status, trash, history, validity, volatility and an undo of groups. No kind or retention |
 | `migration` | partial | `store.migrate`. No stored embeddings to rebuild |
 | `oauth` | missing | - |
-| `projects` | partial | `brain.list_projects` |
-| `prompt-capsule` | partial | `brain.get_prompt_capsule`. Same limits as the tool |
+| `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
+| `prompt-capsule` | partial | `brain.get_prompt_capsule`. No `ETag` for a conditional read |
 | `push` | missing | - |
-| `quarantine` | missing | `guard.check` refuses secrets but holds nothing for review |
-| `recall` | partial | `brain.recall`, `brain.rank` |
+| `quarantine` | implemented | `digest.hold_reason`, `brain.review_held`, `brain.settle_held`, and **Held for review** in the dashboard |
+| `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`. No filter by date or kind, no source trust in the order |
 | `routes` | partial | `http_api.py` |
 | `runtime` | missing | - |
-| `staleness` | partial | `digest.stale`. Rules only, on request |
-| `standing` | partial | `decisions.standing_instructions` |
-| `tags` | partial | `brain.clean_tags` |
-| `text` | partial | `search_text.py`. No chunks or date detection |
-| `ui` | partial | `explorer.html` |
+| `staleness` | partial | `digest.stale` with the volatility that you set. Volatility is not guessed, and recall does not warn |
+| `standing` | partial | `decisions.judge` matches words, not meaning. `recall` does not bring one up |
+| `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
+| `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. No chunks |
+| `ui` | implemented | `explorer.html` |
 | `vectorize` | partial | `memo.embed`, in memory only |
-| `when` | partial | `brain.day` reads explicit dates. `dates.proposed` finds dates in a text, `weekly.dated` in the newest notes |
+| `when` | partial | `dates.proposed` offers dates in a saved or open note, `brain.day` reads explicit ones. No kind of date, nothing set by itself |
 
 ### installer/src
 

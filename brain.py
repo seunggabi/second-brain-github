@@ -615,7 +615,9 @@ def _save(text, project, screen="", **fields):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
                 # Saving the same text again must not turn the words of someone else into the user's own.
                 added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
-                         and not (k == "source" and store.from_others(row))}
+                         and not (k == "source" and store.from_others(row))
+                         # Without a chosen state, only a finished task opens again. One in work keeps its state.
+                         and not (k == "task" and v == "todo" and row.get("task") not in (None, "done"))}
                 if "valid_from" in added or "valid_until" in added:
                     check_period({**row, **added})
                 tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
@@ -711,7 +713,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     volatility: how long it holds: durable (a birthday), state (a phone plan) or volatile (a price). review_stale asks
     again after that. Leave it out if the user did not make it clear.
     owed_by: the person who owes this to the user. owed_to: the person the user owes it to. Both make it a task. Saving
-    the same text again with another person or volatility replaces the earlier one.
+    the same text again with another person or volatility replaces the earlier one, and opens a finished task again.
     """
     text, project = clean(content, project)
     owed = owing(owed_by, owed_to)
