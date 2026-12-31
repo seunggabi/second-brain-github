@@ -935,7 +935,7 @@ async function proposed(given) {
       proposed()
     }
   }
-  const remade = now => `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
+  const remade = now => !now.closed ? 'Nothing changed: this proposal still fits your notes.' : `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
   box.replaceChildren(items.length ? el('section', {className:'notice'}, el('h2', {}, `Waiting for your review (${items.length})`),
       el('p', {}, 'AI clients proposed these changes. Merge one on GitHub to apply it, or close it to discard it. No search or recall uses them before that.'),
       el('ul', {}, items.map(p => el('li', {}, el('a', {href:p.url, target:'_blank', rel:'noreferrer'}, `#${p.number} ${p.title}`),

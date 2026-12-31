@@ -295,6 +295,16 @@ class RefusalTest(ProposalTest):
         self.assertNotIn("abcd1234", self.github.pulls[0]["body"])
         self.assertIn("[redacted]", self.github.pulls[0]["body"])
 
+    def test_an_old_secret_in_a_tag_is_not_copied_either(self):
+        keys = self.notes("one", "two")
+        for key in keys:
+            path = store.entry_path(key)
+            self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "tags": [SECRET]})
+        self.github.commits += 1
+        self.ai("bulk_edit", ids=keys, remove_tags=[SECRET], apply=True)
+        self.assertIn("tags: - ", self.github.pulls[0]["body"])
+        self.assertNotIn("abcd1234", self.github.pulls[0]["body"])
+
     def test_a_public_repository_and_missing_rights(self):
         keys = self.notes("one", "two")
         self.github.permission = "READ"
@@ -451,6 +461,17 @@ class ConflictTest(ProposalTest):
         self.assertEqual(organize.undo_bulk(group, True)["count"], 2)
         self.assertEqual((self.row(keys[0])["text"], self.row(keys[0])["tags"]), ("one, edited by me", []))
 
+    def test_again_leaves_a_proposal_open_that_still_fits(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        self.ai("save_digest", project="a", text="The summary", sources=[dict(id=k, revision=1) for k in keys],
+                start=str(date.today() - timedelta(days=7)), end=str(date.today() + timedelta(days=1)))
+        for number in (1, 2):
+            found = proposals.again(number)
+            self.assertEqual((found["proposal"]["number"], found["closed"], found["left_out"]), (number, None, []))
+            self.assertIn(number, [p["number"] for p in proposals.show()])
+        self.assertEqual((len(self.github.refs), len(self.github.pulls)), (2, 2))
+
     def test_what_changed_in_the_same_place_or_went_to_the_trash_is_left_out(self):
         keys = self.notes("one", "two", "three")
         self.ai("move_project", source="a", target="b", apply=True)
@@ -502,6 +523,47 @@ class ConflictTest(ProposalTest):
         self.assertEqual([self.row(k)["tags"] for k in keys], [["first"], ["first", "second"], ["second"]])
 
 
+class MergeTest(ProposalTest):
+    def push(self, files):
+        """Add a commit to the branch of the first proposal, as somebody with access to the repository can."""
+        name = self.github.pulls[0]["headRefName"]
+        self.github.trees["pushed"] = {**self.github.trees[self.github.refs[name]], **files}
+        self.github.refs[name] = "pushed"
+
+    def test_what_somebody_pushed_later_is_not_merged(self):
+        keys = self.notes("one", "two", "three")
+        self.tag(keys[:2])
+        before, name = dict(self.github.files), self.github.pulls[0]["headRefName"]
+        first = self.github.refs[name]
+        for key in (keys[2], keys[0]):
+            self.github.refs[name] = first
+            self.push({store.entry_path(key): store.dump(dict(self.row(key), text="slipped in"))})
+            with self.subTest(key), self.assertRaisesRegex(ValueError, "https://github.com/user/notes/pull/1"):
+                proposals.merge(1)
+            self.assertEqual((self.github.files, self.github.pulls[0]["state"]), (before, "OPEN"))
+
+    def test_a_lost_answer_to_a_merge_can_be_asked_for_again(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        self.github.lose = {"mergePullRequest"}
+        with self.assertRaisesRegex(store.Unconfirmed, "may be merged already"):
+            proposals.merge(1)
+        self.assertEqual(proposals.merge(1), dict(number=1, merged=True))
+        self.assertEqual(([self.row(k)["tags"] for k in keys], self.github.refs), ([["new"], ["new"]], {}))
+        self.assertEqual([a for a, _ in self.github.sent].count("mergePullRequest"), 1)
+        with self.assertRaisesRegex(ValueError, "no open proposal 7"):
+            proposals.merge(7)
+
+    def test_a_pull_request_from_a_fork_is_no_proposal(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        self.github.pulls[0]["isCrossRepository"] = True
+        self.assertEqual(proposals.show(), [])
+        with self.assertRaisesRegex(ValueError, "no open proposal 1"):
+            proposals.merge(1)
+        self.assertEqual(self.row(keys[0])["tags"], [])
+
+
 class PartTest(ProposalTest):
     def test_chosen_notes_are_shown_first_and_then_saved(self):
         keys = self.notes("one", "two", "three")
@@ -549,6 +611,12 @@ class PageTest(ProposalTest):
         with patch.object(store, "api") as api:
             self.assertEqual(act("proposals")["items"], [])
         api.assert_not_called()
+
+    def test_a_switch_that_is_on_shows_as_on_for_a_public_repository(self):
+        self.github.visibility = "PUBLIC"
+        found = proposals.page()
+        self.assertEqual((found["on"], found["items"]), (True, []))
+        self.assertIn("Only private repositories", found["problem"])
 
 
 if __name__ == "__main__":

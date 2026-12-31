@@ -86,7 +86,13 @@ class FakeGitHub:
             def clash(p):
                 base, tip = self.trees[p["base"]], self.trees[self.refs[p["headRefName"]]]
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
-            nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=False,
+            state = values.get("state", "OPEN")
+            if state != "OPEN":
+                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=False, headRef=(
+                    dict(id=p["headRefName"]) if p["headRefName"] in self.refs else None)) for p in self.pulls if p["state"] == state]
+                return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
+                                            pullRequests=dict(nodes=nodes)))
+            nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
                           headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt="2026-01-01T00:00:00Z",
                           changedFiles=sum(self.trees[p["base"]].get(f) != t for f, t in self.trees[self.refs[p["headRefName"]]].items()),
                           commits=dict(nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]))
