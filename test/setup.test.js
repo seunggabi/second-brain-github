@@ -294,6 +294,61 @@ test("doctor names the failed step of a client and what to do", (t) => {
   assert(!box.output.join("").includes("SENTINEL"));
 });
 
+test("duplicates: find aliases and shadowed settings and remove only the chosen ones", (t) => {
+  const box = sandbox(t);
+  // The settings are reached through a linked home, and the work profile has its own files.
+  const real = box.home, link = path.join(box.base, "linked home"), project = path.join(box.base, "project");
+  fs.symlinkSync(real, link);
+  box.env.HOME = link;
+  box.env.CODEX_HOME = path.join(link, ".codex");
+  fs.mkdirSync(path.join(project, ".cursor"), { recursive: true });
+  fs.mkdirSync(path.join(project, ".codex"));
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+  const work = box.file("work"), untouched = JSON.stringify({ mcpServers: { brain: { command: "y", env: { BRAIN_REPO: DATA } } } });
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, ".claude.json"), untouched);
+  box.ok(["--yes"]);
+  assert.match(box.ok(["duplicates"]), /at most one registration/);
+
+  const claude = json(box.file(".claude.json")), main = claude.mcpServers["second-brain"];
+  const stale = { ...main, command: "/old/python", env: { ...main.env, API_TOKEN: "SENTINEL" } };
+  claude.projects = { [project]: { mcpServers: { "second-brain": stale, linter: { command: "z" } } }, "/gone": {} };
+  claude.mcpServers.home = { ...main, env: { ...main.env, BRAIN_REPO: "octo/other" } };
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify(claude));
+  const cursor = json(box.file(".cursor", "mcp.json"));
+  // The same program by its real path is still the same server.
+  cursor.mcpServers.memory = { command: main.command.replace(link, real), args: main.args, env: main.env };
+  fs.writeFileSync(box.file(".cursor", "mcp.json"), JSON.stringify(cursor));
+  const shared = JSON.stringify({ mcpServers: { "second-brain": main } });
+  fs.writeFileSync(path.join(project, ".mcp.json"), shared);
+  fs.writeFileSync(path.join(project, ".codex", "config.toml"), '[mcp_servers.second-brain]\ncommand = "x"\n');
+
+  const before = snapshot(box.base);
+  const plan = box.ok(["duplicates", "--dry-run"]);
+  assert.deepEqual(snapshot(box.base), before);
+  assert.equal(plan.match(/Suggested: remove/g).length, 2, plan);
+  assert.equal(plan.match(/Suggested: keep/g).length, 2, plan);
+  assert.match(plan, /used instead of the entry from setup/);
+  assert.match(plan, /every tool appears twice/);
+  assert.match(plan, /another repository or account/);
+  assert.match(plan, /delete \[mcp_servers\.second-brain\] from that file yourself/);
+  assert.match(box.ok(["doctor"]), /note {2}5 other registrations/);
+
+  // The questions come in this order: the other notes, the project entry, the alias and the shared file.
+  box.ok(["duplicates"], "\nn\ny\n\n");
+  let now = json(box.file(".claude.json"));
+  assert.deepEqual(Object.keys(now.mcpServers), ["other", "second-brain", "home"]);
+  assert(now.projects[project].mcpServers["second-brain"], "an entry stays without a yes");
+  assert.deepEqual(Object.keys(servers(box)), ["second-brain"]);
+  assert.match(box.ok(["duplicates", "--yes"]), /1 removed/);
+  now = json(box.file(".claude.json"));
+  assert.deepEqual(now.projects[project].mcpServers, { linter: { command: "z" } });
+  assert.equal(read(path.join(project, ".mcp.json")), shared);
+  assert.equal(read(path.join(work, ".claude.json")), untouched);
+  box.ok(["doctor"]);
+  assert(!box.output.join("").includes("SENTINEL"));
+});
+
 test("a different second-brain entry is shown and kept unless accepted", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   const text = '{"mcpServers":{"second-brain":{"command":"mine"}}}';

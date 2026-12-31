@@ -37,6 +37,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | Command | What it does |
 | --- | --- |
 | `node bin/second-brain-github.js` | Install, update or change your choices. Safe to run again. |
+| `node bin/second-brain-github.js duplicates` | Find other registrations of the server, also in project folders, and choose which to remove. Other servers stay. |
 | `node bin/second-brain-github.js doctor` | Check the tools and the repository, and start the server of each client as the client would. A failure names the step and what to do. |
 | `node bin/second-brain-github.js dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
 | `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
