@@ -350,7 +350,7 @@ def fuse(exact, similarity, letters, drop_weak):
         return 1 / (60 + places)
 
     exact = np.asarray(exact)
-    fused = reciprocal(similarity) + np.where(letters > 0, reciprocal(letters), 0)
+    fused = reciprocal(similarity) + np.where(letters >= MIN_SHARED, reciprocal(letters), 0)
     weak = (exact == 0) & (similarity < MIN_SIMILARITY) & (letters < MIN_SHARED)
     # Shared letters alone never put a note ahead of one whose meaning is close enough.
     unproven = (exact == 0) & (similarity < MIN_SIMILARITY)

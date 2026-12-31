@@ -118,6 +118,14 @@ long|공기청정기 필터 교체|L1
 long|data center emergency contact|L2
 long|배포 자동화 일정|L1
 long|who waters the plants|L2
+english|when is the electricity bill paid|k6
+english|which day do I pay the rent|k15
+english|when does my gym membership end|k19
+english|what should I do before renewing my passport|k20
+english|where are the winter tires stored|k22
+english|how often should I see the dentist|k14
+english|when do I water the flower pots|k21
+english|what gift did I pick for my parents|k17
 none|블록체인 채굴 수익|
 none|피아노 조율 비용|
 none|quantum chromodynamics lecture|
@@ -130,7 +138,8 @@ none|양자 컴퓨터 논문|
 
 
 # The only answers that the search before rank fusion does not put in its top 5.
-MISSED_BEFORE = {"새 직원 준비물": {"e17"}, '"성산일출봉"': {"k11"}, "deployment on friday": {"m2"}}
+MISSED_BEFORE = {"새 직원 준비물": {"e17"}, '"성산일출봉"': {"k11"}, "deployment on friday": {"m2"},
+                 "what should I do before renewing my passport": {"k20"}, "how often should I see the dentist": {"k14"}}
 
 
 def rows():
