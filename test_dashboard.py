@@ -108,6 +108,19 @@ class ActionTest(RepositoryTest):
         self.assertEqual((self.load()["projects"], self.load()["tags"]), (["x"], []))
         self.call("bulk", 400, **dict(fields, ids=[]))
 
+    def test_age_and_links_do_not_change_the_order(self):
+        good, weak, other = self.save("paint the garden fence"), self.save("paint the wall"), self.save("something else")
+        found = lambda: [(r["id"], r["why"]) for r in self.call("load", query="paint fence", project="", tag="", mode="keyword", explain=True)["rows"]]
+        before = found()
+        self.assertEqual(before[0][0], good)
+        for kind in ("relates_to", "caused_by"):
+            brain.link(weak, other, kind)
+            brain.link(other, weak, kind)
+        path = store.entry_path(good)
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": "2001-01-01T00:00:00+00:00"})
+        self.github.commits += 1
+        self.assertEqual(found(), before)
+
     def test_the_order_is_explained_without_other_notes(self):
         import numpy as np
 
