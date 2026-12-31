@@ -118,11 +118,11 @@ NOT_AFTER = re.compile(r"(?:\b(?:before|since|until|till|by|from|after|(?:as|wee
                        r"|not|except|excluding|without|besides|starting|within|past|beyond|ahead\ of)(?:\ (?:the|for))?|\d"
                        r"|작년|재작년|지난해|내년|올해|매년|매달|다음)\s*$", re.IGNORECASE)
 NOT_BEFORE = re.compile(rf"\s*[-–—~/:]\s*\d|[.,]?\d|%|\ \d|\ (?:and|or|to|through|until|till)\ (?:\d|later\b|earlier\b|{MONTH}\ )|\ (?:onwards?|excluded|excepted|aside)\b|\ (?:of\ )?(?:last|next|every|this)\ year"
-                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니"
+                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준(?:으?로|일|에|은|의)?(?!\w)|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니(?:[고라면며었야예지다네거]|에요|(?!\w))"
                         r"|(?:(?:하루|이틀|사흘|나흘|며칠|일주일|\d+\ ?(?:일|주|달))\s*)?(?:전|후|뒤)(?:에\w{0,2}|엔|의|까지|부터|으?로)?(?!\w))", re.IGNORECASE)
 # More than one of something, as in "call Jun 5 times" and "March 2000 steps".
 COUNTED = re.compile(r"\s+(?:(?!(?:notes|memories|tasks|meetings|events|plans|decisions|changes|was|is|has|this)\b)[a-z]+(?<![su])s|people|men|women|children)\b", re.IGNORECASE)
-LEAD = re.compile(r"(?:\b(?P<around>around)|\bon|\bin|\bduring|(?P<last>\blast|지난))\ $", re.IGNORECASE)
+LEAD = re.compile(r"(?:\b(?P<around>around(?:\ the)?)|\bon|\bin|\bduring|(?P<last>\blast|지난))\ $", re.IGNORECASE)
 KOREAN_END = re.compile(r"(?P<around>\ ?(?:쯤|경|무렵|즈음|전후))?(?:에는|에도|에|엔|의|은|는|도|자|날)?(?!\w)")
 AROUND = timedelta(days=3)
 ENGLISH = {"어제": "yesterday", "오늘": "today", "지난": "last", "저번": "last", "이번": "this", "주": "week", "달": "month", "일": "day"}
@@ -149,10 +149,12 @@ def written(question, on):
     ordinal = re.search(r"\d(?:st|nd|rd|th)", m[0], re.IGNORECASE)
     verb = word.lower().rstrip(".") in ("may", "mar", "march")
     unsure = (verb and not (given.get("name") and ordinal) and " of " not in m[0].lower()) or given.get("dayfirst") and not ordinal
-    if unsure and not year and not lead and re.match(r"\s+\w", after):
+    # "Around the 5 June bugs" is no date either.
+    direct = lead and not lead[0].lower().endswith("the ")
+    if unsure and not year and not direct and re.match(r"\s+\w", after):
         return None
     # "What may 2026 bring" has a small letter and goes on.
-    if not lead and not ordinal and not (day and year) and word and (
+    if not direct and not ordinal and not (day and year) and word and (
             COUNTED.match(after) or not day and verb and word[0].islower() and re.match(r"\s+\w", after)):
         return None
 

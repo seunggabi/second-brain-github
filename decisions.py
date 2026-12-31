@@ -25,7 +25,11 @@ EVERYWHERE = "default"
 # With search_text.FILLER, words that nearly every question holds. A Korean one also counts inside a word.
 COMMON = FILLER | set("i me my we you your it its this that these those there and or but not no yes on at by from as be are was were am do does did "
                       "have has had can will would should what when where which who why if so all any some "
-                      "이 그 저 은 는 가 을 를 의 에 도 로 와 과 나 내 수 등 및 좀 더 안 왜 뭐 다 지 요 해 하 있 고 이거 그거 무엇 어떻게 어디 언제 누구 에서 까지 부터".split())
+                      "이 그 저 은 는 가 을 를 의 에 도 로 와 과 나 내 수 등 및 좀 더 안 왜 뭐 다 지 요 해 하 있 고 이거 그거 무엇 어떻게 어디 언제 누구 에서 까지 부터 "
+                      # Endings that nearly every request has.
+                      "니다 습니다 입니다 합니다 는데 은데 인데 한데 해줘 해줘요 해주세요 줘 줘요 주세요 세요 하세요 해요 알려줘 알려줘요 알려주세요 보여줘 찾아줘 말해줘 까요 나요 가요 네요 지요 죠".split())
+# Two common words that mean one thing together.
+MEANT = {"to do"}
 # How close a trigger must be to the question, and each word of a longer trigger to one word of it. "English mail" is close to
 # "English course" as a whole. Chosen on the first half of benchmarks/standing.txt for the pinned model, so that few fit wrongly.
 TRIGGER_SIMILARITY, WORD_SIMILARITY = 0.4, 0.3
@@ -273,10 +277,24 @@ def check_room(rows, project):
         raise ValueError(f"A project can have {ACTIVE_LIMIT} active standing instructions. Stop one first.")
 
 
+def is_acronym(phrase):
+    """Tell whether a trigger such as IT is a common word in small letters, so that only capitals mean it."""
+    return len(phrase) > 1 and phrase.isascii() and phrase.isupper() and brain.fold(phrase) in COMMON
+
+
+def says(prompt, phrase):
+    """Tell whether a request holds a trigger phrase."""
+    if not is_acronym(phrase):
+        prompt, phrase = brain.fold(prompt), brain.fold(phrase)
+    # Only Latin letters and digits need a boundary. Korean particles follow a word without a space.
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(phrase)}(?![A-Za-z0-9])", prompt)
+
+
 def refuse_common(project, tags):
     """Refuse a trigger that would bring an instruction up in nearly every recall without a project."""
     for phrase in (t[8:] for t in tags if t.startswith("trigger:")) if project == EVERYWHERE else ():
-        if all(word in COMMON for word in re.findall(r"\w+", brain.fold(phrase))):
+        words = re.findall(r"\w+", brain.fold(phrase))
+        if all(word in COMMON for word in words) and " ".join(words) not in MEANT and not is_acronym(phrase):
             raise ValueError(f"The trigger {phrase!r} is in nearly every question, and an instruction of the project {EVERYWHERE!r} comes "
                              "up in every recall without a project. Use a word that only the requests you mean hold.")
 
@@ -343,12 +361,11 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
 
 def judge(rows, project, prompt):
     """Yield (row, trigger phrases, the ones in the request, why it is left out or None) for one project."""
-    said, on, count, used = brain.fold(prompt), brain.today(), 0, 0
+    on, count, used = brain.today(), 0, 0
     for row in sorted((r for r in rows if r["project"] == project and "standing" in r["tags"]),
                       key=lambda r: (r["created_at"], r["id"])):
         phrases = [t[8:] for t in row["tags"] if t.startswith("trigger:")]
-        # Only Latin letters and digits need a boundary. Korean particles follow a word without a space.
-        hits = [p for p in phrases if re.search(rf"(?<![a-z0-9]){re.escape(brain.fold(p))}(?![a-z0-9])", said)]
+        hits = [p for p in phrases if says(prompt, p)]
         size, reason = len(row["text"]), None
         if row["status"] not in ("active", "canonical"):
             reason = "stopped"
@@ -391,7 +408,8 @@ def fitting(rows, project, query, embed=None):
     judged = [item for item in judge(rows, project, query) if not store.from_others(item[0])]
     found, how = [(len(hits), row) for row, _, hits, reason in judged if hits and reason is None], {}
     if not found and embed:
-        near = [(row, phrases) for row, phrases, _, reason in judged if reason == "no_match" and len(row["text"]) <= INSTRUCTION_LIMIT]
+        near = [(row, words) for row, phrases, _, reason in judged if reason == "no_match" and len(row["text"]) <= INSTRUCTION_LIMIT
+                and (words := [p for p in phrases if not is_acronym(p)])]
         try:
             scores = closeness(query, [p for _, phrases in near for p in phrases], embed) if near else {}
         except Exception:

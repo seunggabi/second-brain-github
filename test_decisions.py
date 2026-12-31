@@ -195,11 +195,16 @@ class DecisionTest(RepositoryTest):
         self.assertEqual((found["results"], "standing_instruction" in found), ([], False))
 
     def test_a_trigger_for_every_recall_must_not_be_a_common_word(self):
-        for trigger in ("the", "Is", "이", "how to", "?", "그 것"):
+        for trigger in ("the", "Is", "이", "how to", "?", "그 것", "니다", "는데", "해줘", "알려줘", "I", "what is"):
             with self.subTest(trigger):
                 self.assertRaisesRegex(ValueError, "nearly every question", decisions.add_standing_instruction, "Be kind", "default", ["flight", trigger])
         decisions.add_standing_instruction("Be kind", "default", ["the flight"])
         decisions.add_standing_instruction("Be kind", "a", ["the"])
+        # Capitals and a fixed phrase mean something, and only as they are written.
+        for trigger, asked, other in (("IT", "Ask the IT team", "Is it done"), ("to do", "What is on my to do list", "What did I do")):
+            made = decisions.add_standing_instruction(f"About {trigger}", "default", [trigger])["id"]
+            self.assertEqual(brain.recall(asked)["standing_instruction"]["id"], made)
+            self.assertNotIn("standing_instruction", brain.recall(other))
         # One that was stored before keeps working, also after a snooze. A client cannot bring one in by its tags.
         with patch.object(decisions, "refuse_common"):
             old = decisions.add_standing_instruction("Be short", "default", ["the"])["id"]

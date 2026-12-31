@@ -64,6 +64,8 @@ class DatesTest(unittest.TestCase):
                 ("what did we decide on June 5?", "on June 5", june, "what did we decide?"), ("June 5 meeting", "June 5", june, "meeting"), ("June 5 notes", "June 5", june, "notes"), ("June 5 bus ticket", "June 5", june, "bus ticket"),
                 ("the meeting of June 5", "June 5", june, "the meeting of"), ("roof, the 5th of June", "5th of June", june, "roof, the"),
                 ("who came on 5 June to dinner", "on 5 June", june, "who came to dinner"), ("last June 5 trip", "last June 5", june, "trip"),
+                ("budget around the 5th of June", "around the 5th of June", ("2026-06-02", "2026-06-09"), "budget"),
+                ("6월 5일 기준금리", "6월 5일", ("2026-06-05", "2026-06-06"), "기준금리"), ("6월 5일 아니메", "6월 5일", ("2026-06-05", "2026-06-06"), "아니메"),
                 ("budget around June 5", "around June 5", ("2026-06-02", "2026-06-09"), "budget"),
                 ("roof 5 June 2024", "5 June 2024", ("2024-06-05", "2024-06-06"), "roof"), ("June 5th, 2024 roof", "June 5th, 2024", ("2024-06-05", "2024-06-06"), "roof"),
                 ("budget June 2026", "June 2026", ("2026-06-01", "2026-07-01"), "budget"),
@@ -101,7 +103,7 @@ class DatesTest(unittest.TestCase):
                      "June 5 or later costs", "June 5% growth", "June 31 roof", '"June 5" song', "June 5",
                      "6월 5일부터 한 일", "6월 5일 이후 변경", "6월 5일까지 할 일", "6월 5일 전 변경", "6월 5일~7일 여행", "6월 5일생 친구",
                      "작년 6월 5일 회의", "16월 5일 표", "2026년 13월 표", "2026년 6월호 잡지", "0000년 6월 표",
-                     "call Jun 5 times", "April 3 kids", "what may 2026 bring", "march 2000 steps", "2024 June 5 roof",
+                     "call Jun 5 times", "April 3 kids", "what may 2026 bring", "march 2000 steps", "around the 5 June bugs", "2024 June 5 roof",
                      "roof not June 5", "all except June 5", "all except on June 5", "trips excluding June 5", "June 5 onwards costs",
                      *(f"{day} {words} 적은 것" for day in ("6월 5일", "2026년 6월") for words in (
                          "전에", "전의", "전에는", "후에", "후로", "뒤에", "이전에", "이후로", "이후의", "까지의", "부터", "이틀 전", "3일 뒤에",
