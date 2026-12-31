@@ -1179,7 +1179,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         if operation := operations.CURRENT.get():
             operation.resumes = True
-            if not changed:
+            if not changed and operation.tries is None:
                 operation.refuse_repeat(snapshot)
         return (report(snapshot), len(changed), total - len(changed)), changed
 

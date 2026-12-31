@@ -1,3 +1,4 @@
+import contextvars
 import json
 import os
 import subprocess
@@ -87,37 +88,80 @@ class ActionTest(RepositoryTest):
                     expected={k: note[k] for k in ("revision", "text", "project")})
         return self.call("edit", expect, **{**data, **fields})
 
+    def said(self, key, name, text="ok", was="walk"):
+        """Ask as the page does after a lost answer: whether the try was saved, and whether Undo would take back this one."""
+        found = self.call("landed", id=key, **{"try": name}, was=was, text=text)
+        self.assertEqual(found["note"] is not None, found["saved"] is True)
+        return found["saved"], found["latest"]
+
     def test_a_try_is_told_from_the_same_change_of_another_device(self):
         key = brain.remember("walk", "p")["id"]
-        said = lambda name, text="ok": self.call("landed", id=key, **{"try": name}, was="walk", text=text)
-        self.assertEqual(said("never"), dict(note=None, latest=False))
         # The other device added the same text, and this try was not saved.
         with patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it.")):
             self.call("append", 502, id=key, text="ok", operation="a")
         brain.append(key, "ok")
-        self.assertIsNone(said("a")["note"])
+        self.assertEqual(self.said(key, "a"), (False, False))
         # This one was saved, while the other device took out the older one with the same text.
         self.call("append", id=key, text="ok", operation="b")
-        self.assertEqual((said("b")["note"]["revision"], said("b")["latest"]), (3, True))
+        self.assertEqual(self.said(key, "b"), (True, True))
         brain.update(key, content=f"walk\n\n[{brain.today()}] ok")
-        found = said("b")
-        self.assertEqual((found["note"]["text"].count("ok"), found["latest"]), (1, False))
-        # The same whole edit.
-        note = brain.get(key)
-        given = dict(id=key, text="run", project="p", tags=[], due="", status="active", task=None,
-                     expected={k: note[k] for k in ("revision", "text", "project")})
-        brain.update(key, content="run")
-        self.assertEqual(self.call("edit", 409, **given, operation="c")["kind"], "conflict")
-        self.assertIsNone(said("c")["note"])
+        self.assertEqual(self.said(key, "b"), (True, False))
         self.assertNotIn("walk", operations.path().read_text())
+
+    def test_a_try_that_nobody_can_know_about_is_not_called_unsaved(self):
+        key = brain.remember("walk", "p")["id"]
+        self.assertEqual(self.said(key, "never arrived"), (None, False))
+        # GitHub can still finish this one, because the branch is as it was.
+        with patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it.")):
+            self.call("append", 502, id=key, text="ok", operation="a")
+        self.assertEqual(self.said(key, "a"), (None, False))
+        real, asked = store.commit, []
+
+        def slow(*args):
+            # While the first try runs, another device is faster, and the page asks and sends it again.
+            if not asked:
+                with patch.object(store, "commit", real):
+                    contextvars.Context().run(brain.append, key, "from another device")
+            asked.append((self.said(key, "b"), self.call("append", 502, id=key, text="ok", operation="b")["kind"]))
+            return real(*args)
+        with patch.object(store, "commit", slow):
+            self.call("append", id=key, text="ok", operation="b")
+        self.assertEqual(asked, [((None, False), "unconfirmed")] * 2)
+        self.assertEqual(self.said(key, "b"), (True, True))
+        records = json.loads(operations.path().read_text())
+        for row in records.values():
+            row["at"] = "2020-01-01T00:00:00+00:00"
+        operations.path().write_text(json.dumps(records))
+        self.assertEqual(self.said(key, "b"), (None, False))
+
+    def test_a_key_is_for_one_text_and_stores_it_once(self):
+        key = brain.remember("walk", "p")["id"]
+        real = store.commit
+        self.call("append", id=key, text="ok", operation="a")
+        self.assertIn("another request", self.call("append", 400, id=key, text="other", operation="a")["error"])
+        self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a")["kind"], "unconfirmed")
+        with patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it.")):
+            self.call("append", 502, id=key, text="twice", operation="b")
+        first = json.loads(operations.path().read_text())[operations.Operation("b").key]
+
+        def arrives(*args):
+            # GitHub finishes the first try after the second one has read the notes.
+            snapshot = store.load()
+            row = store.revise(snapshot.entries[key], "append", text=f"{snapshot.entries[key]['text']}\n\n[{brain.today()}] twice")
+            row["updated_at"] = first["tries"][key][0][1]
+            real(snapshot, store.serialize(snapshot, {key: row}), "Append to memory")
+            return real(*args)
+        with patch.object(store, "commit", arrives):
+            self.call("append", 502, id=key, text="twice", operation="b")
+        self.assertEqual(brain.get(key)["text"].count("twice"), 1)
+        self.assertEqual(self.said(key, "b"), (True, True))
 
     def test_a_try_in_the_original_format_is_found_below_the_text_before_it(self):
         key = self.legacy("walk")[0]["id"]
         self.call("append", id=key, text="ok", operation="a")
         brain.append(key, "more")
-        said = lambda name, text, was="walk": self.call("landed", id=key, **{"try": name}, was=was, text=text)["note"]
-        self.assertIsNotNone(said("a", "ok"))
-        self.assertIsNone(said("b", "other"))
+        self.assertEqual(self.said(key, "a"), (True, False))
+        self.assertEqual(self.said(key, "b", "other"), (None, False))
 
     def test_load(self):
         late = (date.today() - timedelta(days=1)).isoformat()

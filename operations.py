@@ -4,6 +4,7 @@ The ID comes beside the arguments, from the MCP request or an HTTP header. The r
 the local copy of the notes, and are for one repository.
 """
 import contextvars
+import functools
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -43,6 +44,7 @@ def versions(row, format):
 class Operation:
     # Set by a change that finds itself what is left to write. A repeat runs it again, and only it can say that nothing is left.
     resumes = False
+    tries = head = None
 
     def __init__(self, key, *request):
         if not isinstance(key, str) or not 1 <= len(key) <= 200:
@@ -50,16 +52,29 @@ class Operation:
         self.key = hashlib.sha256(key.encode()).hexdigest()
         self.request = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
 
+    @functools.cached_property
+    def known(self):
+        """The record of an earlier run. Read before this run writes its own."""
+        return read().get(self.key)
+
+    @property
+    def tried(self):
+        """Return {note ID: each version that an earlier run was about to write}."""
+        return (self.known or {}).get("tries", {})
+
     def landed(self, snapshot):
-        """Return {note ID: whether nothing changed the note since} for what this operation saved."""
-        known = read().get(self.key) or dict(notes={})
-        rows = {k: snapshot.entries.get(k) for k in known["notes"]}
-        return {k: saved == version(rows[k], snapshot.format) for k, saved in known["notes"].items()
-                if saved in versions(rows[k], snapshot.format)}
+        """Return {note ID: whether nothing changed the note since} for what an earlier run saved."""
+        rows = {k: snapshot.entries.get(k) for k in self.tried}
+        return {k: version(rows[k], snapshot.format) in tries for k, tries in self.tried.items()
+                if any(v in tries for v in versions(rows[k], snapshot.format))}
+
+    def failed(self, snapshot):
+        """Tell whether an earlier run cannot have saved anything. A commit fits only on the state that it was made for."""
+        return bool(self.known and self.known.get("head") not in (None, snapshot.head) and not self.landed(snapshot))
 
     def earlier(self):
         """Return the result of the first run, or None if nothing was written. Asks GitHub for access first."""
-        known = read().get(self.key)
+        known = self.known
         if not known:
             return None
         if known["request"] != self.request:
@@ -72,18 +87,21 @@ class Operation:
         return None
 
     def refuse_repeat(self, snapshot):
-        # Notes that this run wrote itself are no repeat.
-        if not hasattr(self, "notes") and (landed := list(self.landed(snapshot))):
+        if landed := list(self.landed(snapshot)):
             raise Repeated(f"This request was saved already. Read the memories instead of sending it again: {', '.join(landed[:10])}")
 
-    def begin(self, rows, format):
-        """Remember what is about to be written."""
-        self.notes = {k: version(r, format) for k, r in list(rows.items())[:10]}
+    def begin(self, rows, snapshot):
+        """Remember what is about to be written, unless an earlier run was saved only now."""
+        if not self.resumes:
+            self.refuse_repeat(snapshot)
+        self.head = snapshot.head
+        # An earlier run can still be saved while this one is on its way.
+        self.tries = {k: [*self.tried.get(k, []), version(r, snapshot.format)] for k, r in list(rows.items())[:10]}
         self.write(None)
 
     def finish(self, result):
         # A call that wrote nothing can run again.
-        if hasattr(self, "notes"):
+        if self.tries is not None:
             self.write(result)
 
     def write(self, result):
@@ -91,6 +109,6 @@ class Operation:
 
         with store.locked(path()):
             records = {k: v for k, v in read().items() if k != self.key}
-            records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, notes=self.notes, result=result,
-                                     resumes=self.resumes)
+            records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, tries=self.tries, result=result,
+                                     resumes=self.resumes, head=self.head)
             hook.replace(path(), json.dumps(dict(list(records.items())[-KEPT:])))

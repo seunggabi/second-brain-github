@@ -6,6 +6,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections import Counter
 from pathlib import Path
 from typing import get_args
@@ -42,6 +43,8 @@ STATUSES = brain.digests.STATUSES
 TOKEN = secrets.token_urlsafe(32)
 # The largest real request is an edit in the original format: a 950 KB note sent twice.
 BODY_LIMIT = 2 * 1024 * 1024
+# The keys of changes that are being written now.
+RUNNING, LOCK = set(), threading.Lock()
 
 
 async def index(request):
@@ -291,24 +294,46 @@ def resolve(data):
 
 
 def perform(data):
-    """Run an action. operation: a name that the page gives to one try of a change, so that `landed` can tell it from any other."""
-    if data.get("operation"):
+    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it."""
+    if not data.get("operation"):
+        return ACTIONS[data["action"]](data)
+    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k != "operation"})
+    with LOCK:
+        if operation.key in RUNNING:
+            raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")
+        RUNNING.add(operation.key)
+    try:
+        operation.earlier()
         # The thread has its own copy of the context, so this ends with the request.
-        operations.CURRENT.set(operations.Operation(data["operation"], data["action"]))
-    return ACTIONS[data["action"]](data)
+        operations.CURRENT.set(operation)
+        return ACTIONS[data["action"]](data)
+    except operations.Repeated as error:
+        # The page then asks `landed`, which also tells whether something followed.
+        raise store.Unconfirmed("An earlier try may or may not have been saved. Read the note before you try again.") from error
+    finally:
+        with LOCK:
+            RUNNING.discard(operation.key)
 
 
 def landed(data):
-    """Return the note if a try whose answer was lost was saved, else None, and whether this is still its latest change.
+    """Tell whether a try whose answer was lost was saved: True with the note, False, or None when nobody can know.
 
-    was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
+    None stands for a try that may still arrive, still runs, or is older than the records. latest: whether the try is
+    still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
     """
+    operation = operations.Operation(data["try"])
+    # Asked first, because a run that ends in between has written what is read next.
+    with LOCK:
+        running = operation.key in RUNNING
     snapshot = store.load()
     row = brain.pick(snapshot, data["id"])
-    found = operations.Operation(data["try"], "landed").landed(snapshot)
+    found = operation.landed(snapshot)
     saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
         f"] {data['text']}" in row["text"][len(data["was"]):])
-    return dict(note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
+    # A running one tries again when another device was faster.
+    failed = not running and operation.failed(snapshot)
+    return dict(saved=True if saved else False if failed else None,
+                note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
 
 
 def annotate(data):

@@ -2660,14 +2660,13 @@ function editor() {
     && (saved.due || '') === sent.due && saved.status === sent.status && (saved.task || null) === sent.task
   const form = el('form', {data:{editing:''}, oninput:remember, onsubmit:async event => {
     event.preventDefault()
-    let conflict, result, own = true
-    const operation = crypto.randomUUID()
+    let conflict, result
     const saved = await submit(form, async () => {
       const sent = {id:note.id, text:same(text) ? base.text : text.value,
         project:same(project) ? base.project : project.value, tags:split(tags.value), due:due.value,
         status:status.value, task:task.value || null, expected}
       try {
-        result = await write('edit', {...sent, operation})
+        result = await write('edit', sent)
       } catch (error) {
         conflict = error.kind === 'conflict'
         if (error.error?.startsWith('Not saved: this looks like')) {
@@ -2679,15 +2678,13 @@ function editor() {
         if (['trashed', 'gone'].includes(error.kind)) offerCopy()
         if (!now || error.unsaved) throw error
         result = now
-        // Another device may have saved the same, and that is not for this page to undo.
-        own = (await request('landed', {id:note.id, try:operation}).catch(() => ({}))).latest
       }
     })
     if (saved) {
       unkeep(DRAFT + note.id)
       if (form.isConnected && $('detail').open) await view(note.id)
       const changed = result.revision !== expected.revision
-      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && own && (() => undo(result)))
+      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && (() => undo(result)))
       return load()
     }
     if (!conflict) return
@@ -2746,11 +2743,11 @@ function editor() {
 
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
-  // The saved note, if an earlier attempt added this text although its answer was lost.
+  // The saved note if an earlier attempt was saved although its answer was lost, false if it was not, null if unknown.
   const landed = async tried => {
     const found = await request('landed', {id:note.id, try:tried.operation, was:tried.was, text:text.value.trim()})
     tried.latest = found.latest
-    return found.note || false
+    return found.saved ? found.note : found.saved
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
@@ -2760,7 +2757,7 @@ function addition(note) {
     const saved = await submit(form, async () => {
       try {
         if (tried && (result = await landed(tried))) return
-        result = await write('append', {id:note.id, text:text.value, operation})
+        result = await write('append', {id:note.id, text:sent, operation})
         tried = null
       } catch (error) {
         error.unsure = !!tried

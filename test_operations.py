@@ -165,7 +165,7 @@ class OperationTest(RepositoryTest):
 
         def write(key):
             operation = operations.Operation(key, "append")
-            operation.notes = {}
+            operation.tries = {}
             operation.write(None)
         with patch.object(operations, "read", read):
             threads = [threading.Thread(target=write, args=(key,)) for key in "ab"]

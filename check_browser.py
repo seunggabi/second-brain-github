@@ -841,13 +841,13 @@ def undo_elsewhere(page):
 
 
 def refused(page):
-    """When the note shows that nothing was stored, the page says so."""
+    """When the note shows that an edit was not stored, the page says so. An update that never arrived may still be on its way."""
     open_note(page, "Morning walks")
     page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] in ("append", "edit")
                else r.continue_())
     page.fill("#sheet textarea[data-draft=add]", "never sent")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
+    expect(page.locator("#sheet .error")).to_contain_text("It may have been saved.")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("never sent either")
@@ -1362,7 +1362,7 @@ def same_update_elsewhere(page):
     toast, error, add = page.locator("#toast"), page.locator("#sheet .error"), page.get_by_role("button", name="Add update")
 
     def other_first(route):
-        """This try never arrives, and another device adds the same words."""
+        """This try never arrives, and another device adds the same words. Nobody can know that it will not arrive later."""
         if route.request.post_data_json["action"] == "append":
             brain.append(key, "SAME")
             route.abort()
@@ -1372,8 +1372,24 @@ def same_update_elsewhere(page):
     page.route("**/api", other_first)
     page.fill(UPDATE, "SAME")
     add.click()
+    expect(error).to_contain_text("It may have been saved.")
+    page.unroute("**/api")
+
+    def not_saved(route):
+        """GitHub gives this try no answer and does not save it, and another device adds the same words."""
+        if route.request.post_data_json["action"] == "append":
+            with patch.object(store, "commit", side_effect=store.Unconfirmed("no answer")):
+                route.fetch()
+            brain.append(key, "OTHER")
+            route.abort()
+        else:
+            route.continue_()
+    page.route("**/api", not_saved)
+    page.fill(UPDATE, "OTHER")
+    add.click()
     expect(error).to_contain_text("This try saved nothing.")
     page.unroute("**/api")
+    page.fill(UPDATE, "SAME")
 
     def other_removes(route):
         """This try is saved, its answer is lost, and another device takes out the older one."""
@@ -1389,17 +1405,6 @@ def same_update_elsewhere(page):
     expect(toast.get_by_role("button", name="Undo")).to_have_count(0)
     page.unroute("**/api")
     assert text().count("SAME") == 1, text()
-
-    def same_edit(route):
-        if route.request.post_data_json["action"] == "edit":
-            brain.update(key, content="Morning walks, edited")
-        route.continue_()
-    page.route("**/api", same_edit)
-    page.get_by_role("button", name="Edit", exact=True).click()
-    page.locator("#sheet textarea").fill("Morning walks, edited")
-    page.get_by_role("button", name="Save changes").click()
-    expect(toast).to_contain_text("Saved.")
-    expect(toast.get_by_role("button", name="Undo")).to_have_count(0)
 
 
 def update_after_outcome(page):
