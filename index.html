@@ -284,6 +284,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <div id="captured"></div>
+<div id="proposals"></div>
 <section id="library">
 <div id="home" hidden></div>
 <section id="held" aria-labelledby="held-title" hidden></section>
@@ -904,6 +905,37 @@ async function captured(given) {
         el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out')))))
 }
 
+/* Large changes by AI clients that wait on GitHub as pull requests, and the switch for them. */
+async function proposed(given) {
+  const box = $('proposals')
+  let found
+  try { found = given || await request('proposals') } catch { return }
+  const {on, items, problem} = found, open = box.querySelector('details')?.open
+  const change = (action, fields, message) => async event => {
+    event.target.disabled = true
+    try {
+      const now = await write(action, fields)
+      await proposed(now)
+      heading().focus()
+      say(typeof message === 'function' ? message(now) : message)
+    } catch (error) {
+      say(failed('changed', error))
+      proposed()
+    }
+  }
+  const remade = now => `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
+  box.replaceChildren(items.length ? el('section', {className:'notice'}, el('h2', {}, `Waiting for your review (${items.length})`),
+      el('p', {}, 'AI clients proposed these changes. Merge one on GitHub to apply it, or close it to discard it. No search or recall uses them before that.'),
+      el('ul', {}, items.map(p => el('li', {}, el('a', {href:p.url, target:'_blank', rel:'noreferrer'}, `#${p.number} ${p.title}`),
+        p.state === 'conflict' && el('p', {}, 'A note changed after this proposal, so GitHub cannot merge it. ',
+          button('Make it again', change('propose_again', {number:p.number}, remade))),
+        p.state === 'checking' && el('p', {}, 'GitHub is still checking whether it can be merged.'))))) : '',
+    el('details', {open:!!open}, el('summary', {}, 'Large changes by AI clients'), problem && el('p', {className:'error'}, problem),
+      el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
+        change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
+        'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
+}
+
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
@@ -1099,6 +1131,7 @@ function render(query, mode, message) {
   receipt()
   queue()
   captured()
+  proposed()
   chips()
   bulk()
   searches()

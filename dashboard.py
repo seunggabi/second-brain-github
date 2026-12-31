@@ -24,6 +24,7 @@ import hook
 import organize
 import overview
 import portability
+import proposals
 import store
 import tasks
 import weekly
@@ -425,6 +426,9 @@ ACTIONS = dict(
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
     settle_capture=settle_capture,
+    proposals=lambda d: proposals.page(),
+    review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
+    propose_again=lambda d: dict(proposals.again(d["number"]), **proposals.page()),
     annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),

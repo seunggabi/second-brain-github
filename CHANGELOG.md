@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
 - A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.
 - Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.

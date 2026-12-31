@@ -103,6 +103,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `set_project` | [Describe a project](docs/cli.md#describe-share-and-archive-projects), give it other names or archive it, after a preview. |
 | `review_held` | List automatic notes that look like orders to an AI or came in a burst. Only you can [release or reject](docs/cli.md#review-held-notes) them. |
+| `bulk_edit`, `rename_tag`, `move_project`, `link`, `save_digest` | With [review](docs/cli.md#review-large-changes-as-pull-requests) on, their large changes wait for you as a pull request. |
 | `identity` | Name the repository, GitHub account and profile that saves go to. |
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |

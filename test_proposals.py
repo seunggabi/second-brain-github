@@ -432,5 +432,24 @@ class PartTest(ProposalTest):
             proposals.pick(1, ["0" * 32])
 
 
+class PageTest(ProposalTest):
+    def test_the_page_lists_proposals_and_makes_one_again(self):
+        import dashboard
+
+        act = lambda name, **data: dashboard.ACTIONS[name](data)
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        self.assertEqual([(p["number"], p["state"], p["url"]) for p in act("proposals")["items"]],
+                         [(1, "ready", "https://github.com/user/notes/pull/1")])
+        brain.update(keys[0], content="one, edited")
+        self.assertEqual(act("proposals")["items"][0]["state"], "conflict")
+        found = act("propose_again", number=1)
+        self.assertEqual((found["proposal"]["number"], [p["number"] for p in found["items"]]), (2, [2]))
+        self.assertEqual(act("review_proposals", on=False), dict(on=False, items=[], problem=""))
+        with patch.object(store, "api") as api:
+            self.assertEqual(act("proposals")["items"], [])
+        api.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

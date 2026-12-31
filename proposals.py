@@ -42,7 +42,9 @@ CLOSE = "mutation($input:ClosePullRequestInput!){closePullRequest(input:$input){
 # ---- the switch ----
 
 def settings_file():
-    return profiles.home() / "review.json"
+    import hook
+
+    return hook.home() / "review.json"
 
 
 def on():
@@ -104,6 +106,14 @@ def show():
                               f"notes as they are now: cli.py proposals again {p['number']}")
                     if p["mergeable"] == "CONFLICTING" else {}))
             for p in opened(repo)[1]]
+
+
+def page():
+    """Return what the dashboard shows. While the review is off, GitHub is not asked."""
+    try:
+        return dict(on=on(), items=show() if on() else [], problem="")
+    except ValueError as error:
+        return dict(on=False, items=[], problem=str(error))
 
 
 def tree(repo, commit):
