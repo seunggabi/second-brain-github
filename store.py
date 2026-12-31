@@ -118,6 +118,8 @@ def account_token(user):
 
 
 def api(path, payload=None):
+    if profiles.removed():
+        raise ValueError(profiles.REMOVED)
     args = ["gh", "api", "--hostname", "github.com", path, "--include"]
     if payload is not None:
         args += ["--method", "POST", "--input", "-"]
@@ -194,6 +196,8 @@ def graphql(query, **variables):
 
 
 def repository():
+    if profiles.removed():
+        raise ValueError(profiles.REMOVED)
     if profiles.PROBLEM:
         raise ValueError(profiles.PROBLEM)
     repo = os.environ.get("BRAIN_REPO", "")
@@ -219,6 +223,8 @@ def read_cache(repo):
 
 def write_cache(repo, head, blobs):
     path = cache_path(repo)
+    if profiles.removed():
+        return
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, temporary = tempfile.mkstemp(dir=path.parent)
@@ -226,6 +232,9 @@ def write_cache(repo, head, blobs):
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
             os.replace(temporary, path)
+            if profiles.removed():
+                # Uninstall ran while this file was written, so it may have missed it.
+                path.unlink(missing_ok=True)
         finally:
             # It holds note text, and a session hook can be stopped at any point here.
             Path(temporary).unlink(missing_ok=True)

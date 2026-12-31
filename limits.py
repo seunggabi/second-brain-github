@@ -11,6 +11,8 @@ from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
 
+import profiles
+
 # A request waits this long at most, in total. A longer pause is reported instead, so nobody waits without knowing.
 MAX_WAIT = 20
 TRIES = 3
@@ -51,6 +53,8 @@ def paused_until(who):
 
 def pause(who, until):
     _until[who] = until
+    if profiles.removed():
+        return
     # Without the file, only this process knows about the pause.
     with contextlib.suppress(OSError):
         path = state_path(who)

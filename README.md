@@ -63,6 +63,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 - The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
+- A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
 - After it adds the server to a client, setup starts the server and reads your project list. If that fails, it restores the server settings. This does not test hooks.
 - An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.

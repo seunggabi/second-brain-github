@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import profiles
+
 KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
@@ -62,6 +64,8 @@ def replace(path, rows):
 
 
 def add(path, operation, result, ids):
+    if profiles.removed():
+        return
     program = Path(sys.argv[0]).stem
     row = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                actor=program if program in PROGRAMS else "other",
