@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import contextvars
 import io
@@ -23,6 +24,17 @@ import operations
 import store
 import tasks
 from test_brain import RepositoryTest
+
+
+# How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
+NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client changed", "The folder {}", "{} already exists", "{} is not a list", "Give entries to add",
+           "The branch of proposal", "A note changed after proposal", "After this merge", "Choose notes of this proposal", "Note {} cannot be",
+           "The reason can hold", "invalid JSON at line", "row {}")
+
+
+def shapes(nodes):
+    """Return the texts with values among these nodes, with {} for each value."""
+    return {"".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values) for n in nodes if isinstance(n, ast.JoinedStr)}
 
 
 class DashboardTest(unittest.TestCase):
@@ -558,7 +570,9 @@ class ActionTest(RepositoryTest):
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
         dated = {"valid from", "valid until", "snoozed until", "deleted at"}
-        self.assertEqual([k for k in words["server"] if k not in dated and k not in python], [])
+        with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py") if not path.name.startswith("test_")
+                       for shape in shapes(ast.walk(ast.parse(path.read_text("utf-8"))))}
+        self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values], [])
         # Without its words the page is English, so that Settings can still be opened.
         self.client.cookies.set("brain_lang", "ko")
         good, wrong = json.dumps(words), dict(words, page={"English": 1})
@@ -572,6 +586,21 @@ class ActionTest(RepositoryTest):
         # The page tells some errors apart by their first words, which stay English.
         first = re.compile(r"startsWith\(([^)]*)\)")
         self.assertEqual(first.findall(dashboard.in_korean(source)), first.findall(source))
+
+    def test_every_error_with_a_value_has_korean_words(self):
+        words = json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))["server"]
+        missing = {}
+        for name in ("brain", "dashboard", "decisions", "digest", "guard", "organize", "overview", "portability", "preferences", "proposals",
+                     "sources", "store", "tasks", "trash", "weekly"):
+            tree = ast.parse(dashboard.PAGE.with_name(f"{name}.py").read_text("utf-8"))
+            raised = [n.exc for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)]
+            found = shapes(c.args[0] for c in raised if getattr(c.func, "id", "") == "ValueError" and c.args)
+            if left := {s for s in found if s not in words and not s.startswith(NO_PAGE)}:
+                missing[name] = left
+        self.assertEqual(missing, {})
+        # A value that the Korean text leaves out would be lost.
+        for english, korean in words.items():
+            self.assertEqual(sorted(set(re.findall(r"\{(\d)", korean))), [str(n + 1) for n in range(english.count("{}"))], english)
 
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]

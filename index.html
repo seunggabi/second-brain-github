@@ -497,7 +497,21 @@ const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
 // Fixed sentences of the server in the language of the page. A text that is not listed stays as it is.
 const SAID = {}
-const worded = text => Object.hasOwn(SAID, text) ? SAID[text] : text
+// {} in a listed text stands for a value. The one with the most words of its own is tried first.
+const SHAPES = Object.keys(SAID).filter(k => k.includes('{}')).sort((a, b) => b.length - a.length)
+  .map(k => [new RegExp('^' + k.split('{}').map(t => t.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('([^]+?)') + '$'), SAID[k]])
+/* {1} takes the first value as it is. {1*} takes one that the server chose from its own words, in the language of the page. */
+function worded(text) {
+  if (Object.hasOwn(SAID, text)) return SAID[text]
+  for (const [shape, said] of SHAPES) {
+    const values = text?.match(shape)
+    if (values) return said.replace(/\{(\d)(\*?)\}/g, (_, n, own) => {
+      const value = values[n], whole = own ? worded(value) : value
+      return own && whole === value ? value.split(', ').map(worded).join(', ') : whole
+    })
+  }
+  return text
+}
 // A program, with the name that an AI client gave itself in quotes.
 const who = by => by.replace(/^[^"]*[^" ]/, worded)
 

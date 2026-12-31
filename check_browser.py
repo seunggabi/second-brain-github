@@ -2938,8 +2938,18 @@ def korean(page):
     # An error of the server that names a secret is still recognised.
     page.fill("#text", "password = hunter2hunter2")
     page.get_by_role("button", name="기억 저장").click()
-    expect(page.locator("#capture-error")).to_contain_text("Not saved")
+    expect(page.locator("#capture-error")).to_have_text(re.compile(r"^저장하지 않았습니다\. 비밀 정보\(비밀번호, 비밀 값 대입\)가 .* 영구히 남습니다\.$"))
     expect(page.locator("#capture-error")).not_to_contain_text("이번 시도에서는")
+    # So is every error with a value in it. The value stays as it is, also when it is a word of the program.
+    page.click("nav a[href='#settings']")
+    page.locator("#new-project input[name=project]").fill("집")
+    page.locator("#new-project button").click()
+    expect(page.locator("#new-project .error")).to_contain_text("집 프로젝트가 이미 있습니다.")
+    page.locator("#new-project input[name=project]").fill("")
+    said = lambda text: page.evaluate("text => worded(text)", text)
+    assert said("There is a project tags already.") == "tags 프로젝트가 이미 있습니다."
+    assert said("The original format has no trash. " + store.MIGRATE_HINT).startswith("기존 형식에는 휴지통이 없습니다. 변환을 미리 보려면"), said("The original format has no trash. " + store.MIGRATE_HINT)
+    assert said("A text that nobody listed: 7.") == "A text that nobody listed: 7."
     # Who stays on the page to keep a text also keeps its language in the field.
     page.click("nav a[href='#settings']")
     page.once("dialog", lambda d: d.dismiss())
