@@ -169,6 +169,23 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+## Markdown vault
+
+```sh
+.venv/bin/python cli.py vault ~/notes-vault
+.venv/bin/python cli.py obsidian ~/notes-vault
+.venv/bin/python cli.py obsidian ~/notes-vault --apply
+```
+
+The first command writes each current note to `PROJECT/TITLE.md` in a new or empty folder, for reading and editing offline. It never writes to a folder that holds something. The files are not encrypted.
+
+- The front matter holds the ID, project, tags, status, dates and task fields. Links to other notes are at the end of the file as relative links.
+- The trash, unconfirmed or outdated digests and projects that `hooks.json` excludes are left out.
+- File names work on macOS, Linux and Windows. Characters that they do not allow become spaces, and equal names get a number.
+- `export.json` lists each file with its ID and checksum. `lost` names what the file cannot hold: earlier versions, the approval of a standing instruction, links to notes outside the export, other line ends or space around the text. For a complete backup, use `export`.
+- `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
+- A file that you edited is listed under `changed` and is not written back. Copy the edit with `update`.
+
 ## Check links
 
 ```sh

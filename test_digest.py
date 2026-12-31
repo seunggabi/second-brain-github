@@ -379,7 +379,7 @@ class HiddenEverywhereTest(DigestCase):
     WRITES = {"set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
-    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian"}  # A backup holds everything on purpose.
+    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault"}  # A backup holds everything on purpose.
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
