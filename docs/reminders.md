@@ -97,7 +97,8 @@ GitHub Actions can run the same jobs in your private notes repository. It is off
 - If you close an issue yourself, the note stays due and the issue is not opened again.
 - The log of a run shows only job names, results and counts. An error shows only its kind.
 - The workflow may write to this repository and its issues, and to nothing else. `contents: write` is needed for the list of jobs and for new notes from a phone. GitHub cannot limit it further, so it would also allow changing other notes. No job does that.
-- Only issues of the owner of the repository become notes there. The logins that you allowed with `phone_import --allow` count only on your computer, so if an organization owns the repository, import there.
+- Only issues of the owner of the repository become notes there. The logins that you allowed with `phone_import --allow` count only on your computer, so if an organization or another account owns the repository, import your own issues there.
+- **The file names the GitHub login of the account that ran `on`**, because the workflow itself runs as an app. Everybody who can read the repository can read it. Only issues of that login count as your own text. What another owner wrote is text by others. Run `on` again after you change your login.
 - The program comes from the public repository at one fixed commit, which the file names. It does not update by itself. Run `actions.py on` again to move to the newest commit of the main branch, and look at the file before you type `yes`.
 
 ### One list for both

@@ -4,6 +4,7 @@
 what the workflow calls. The log of a run holds only job names, results and counts.
 """
 import argparse
+import os
 import re
 import sys
 from datetime import date
@@ -49,6 +50,8 @@ jobs:
           BRAIN_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           TZ: %(zone)s
+          # Whose notes from a phone count as the user's own text. The workflow itself runs as an app.
+          BRAIN_LOGIN: "%(login)s"
 """
 ISSUES = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){id visibility
 owner{... on User{id}} issues(first:100,after:$after){nodes{id state body} pageInfo{endCursor hasNextPage}}}}"""
@@ -114,14 +117,20 @@ def count():
     return True, sum(maintenance.summary()["waiting"].values())
 
 
+def checked(login):
+    if not re.fullmatch(r"[\w-]{1,50}", login, re.ASCII):
+        raise ValueError("The GitHub login of the user is missing or not usable. Sign in as a person and run: actions.py on")
+    return login
+
+
 def import_phone():
-    """Save the notes that the owner sent from a phone, and return only how many."""
+    """Save the notes that the owner sent from a phone. Return only how many, and whether the import stopped early."""
     # Such a repository cannot take them. An error would make every hourly run fail, and GitHub mails each failure.
     if store.load().format == 1:
-        return "needs the current storage format"
-    found = phone.import_notes()
+        return "needs the current storage format", False
+    found = phone.import_notes(me=checked(os.environ.get("BRAIN_LOGIN", "")))
     return (f"{len(found['saved'])} saved, {len(found['refused'])} refused, {len(found['unfinished'])} unfinished, "
-            f"{found['left_alone']} left alone")
+            f"{found['left_alone']} left alone" + ", stopped early" * bool(found["stopped"]), bool(found["stopped"]))
 
 
 def close_resolved():
@@ -147,7 +156,8 @@ def run():
     for name in ("phone", *steps, "close"):
         try:
             if name == "phone":
-                print(f"phone: {import_phone()}")
+                said, failed = import_phone()
+                print(f"phone: {said}")
             elif name == "close":
                 store.repository_info(store.repository())
                 close_resolved()
@@ -194,8 +204,8 @@ def turn_on():
     snapshot, zone = store.load(), jobs.zone_name()
     if "/" not in zone and zone != "UTC":
         raise ValueError("This computer does not tell the name of its time zone. Set it, for example TZ=Europe/Berlin, and run this again.")
-    old = branch()
-    text = WORKFLOW % dict(branch=jobs.BRANCH, source=SOURCE, commit=pinned(), zone=zone)
+    login, old = checked(store.graphql("query{viewer{login}}")["viewer"]["login"]), branch()
+    text = WORKFLOW % dict(branch=jobs.BRANCH, source=SOURCE, commit=pinned(), zone=zone, login=login)
     print(f"This file will be written to {PATH} in {snapshot.repo}:\n\n{text}")
     print("It may write to this repository and its issues, and to nothing else. GitHub mails the text of an issue to you.")
     try:

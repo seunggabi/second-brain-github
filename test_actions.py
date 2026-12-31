@@ -11,6 +11,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import yaml
+
 import actions
 import brain
 import jobs
@@ -30,7 +32,7 @@ class Cloud(FakeGitHub):
     def __init__(self):
         super().__init__()
         self.text, self.version, self.issues, self.denied, self.lost, self.after_read = None, 0, [], set(), set(), None
-        self.published = True
+        self.published, self.login = True, "user"
 
     def api(self, path, payload=None):
         if path.startswith(f"repos/{actions.SOURCE}/"):
@@ -47,8 +49,11 @@ class Cloud(FakeGitHub):
             self.text = self.tree
             return {}
         query, values = (payload or {}).get("query", ""), (payload or {}).get("variables", {})
+        viewer = dict(login="github-actions[bot]" if jobs.RUNNER == "actions" else self.login)
+        if query == "query{viewer{login}}":
+            return dict(data=dict(viewer=viewer))
         if "labels:[$label]" in query:
-            return dict(data=dict(repository=dict(issues=dict(pageInfo=dict(hasNextPage=False, endCursor=None), nodes=[
+            return dict(data=dict(viewer=viewer, repository=dict(issues=dict(pageInfo=dict(hasNextPage=False, endCursor=None), nodes=[
                 dict(id=i["id"], author=i["author"]) for i in self.issues if "author" in i and i["state"] == "OPEN"]))))
         if "on Issue{number" in query:
             return dict(data=dict(node=copy.deepcopy(next(i for i in self.issues if i["id"] == values["id"]))))
@@ -127,8 +132,10 @@ class ActionsTest(RepositoryTest):
             return self.call(actions.main, ["on"])
 
     def cloud(self):
-        """A run on another machine: its own folder."""
-        with patch.dict(os.environ, BRAIN_CACHE_DIR=self.other), patch.object(jobs, "RUNNER", "actions"):
+        """A run on another machine: its own folder, and the login from the workflow file."""
+        file = yaml.safe_load(self.github.files.get(actions.PATH, ""))
+        login = file["jobs"]["run"]["steps"][-1]["env"]["BRAIN_LOGIN"] if file else ""
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=self.other, BRAIN_LOGIN=login), patch.object(jobs, "RUNNER", "actions"):
             return self.call(actions.main, ["run"])
 
     def here(self, *flags):
@@ -386,6 +393,46 @@ class ActionsTest(RepositoryTest):
         self.assertEqual(out.splitlines()[0], "phone: 1 saved, 1 refused, 1 unfinished, 1 left alone")
         self.assertNotRegex(out, "(?i)secret|ghp_|note |issue|looks like")
 
+    def test_the_text_of_another_owner_is_text_by_others(self):
+        with patch.dict(os.environ, BRAIN_REPO="boss/notes"):
+            self.github.login = "Me"
+            self.on()
+            self.assertIn('BRAIN_LOGIN: "Me"\n', self.github.files[actions.PATH])
+            self.github.send("from the owner", by="boss"), self.github.send("from me", by="me")
+            code, out = self.cloud()
+            [row] = store.load().entries.values()
+            self.assertEqual((code, row["text"], store.from_others(row)), (0, "from the owner", True), out)
+            self.assertIn("phone: 1 saved, 0 refused, 0 unfinished, 1 left alone\n", out)
+
+    def test_a_login_that_is_not_one_of_a_person(self):
+        for login in ("", "app[bot]", 'x"\n          EVIL: "1', "${{ github.actor }}", "a" * 51):
+            self.github.login = login
+            self.assertIn("GitHub login", self.on()[1])
+            self.assertEqual((self.github.commits, self.github.text), (0, None))
+        self.github.login = "1e5"
+        self.on()
+        self.github.send()
+        self.github.files[actions.PATH] = self.github.files[actions.PATH].replace("1e5", "")
+        code, out = self.cloud()
+        self.assertEqual((code, len(store.load().entries)), (1, 0), "nothing is saved as text by others by mistake")
+        self.assertIn("phone: failed (ValueError)", out)
+
+    def test_an_import_that_stops_early_is_a_failure(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        self.github.send("one"), self.github.send("two")
+        real = store.graphql
+
+        def away(query, **values):
+            if values.get("id") == "i1":
+                raise RuntimeError("secret plan")
+            return real(query, **values)
+        with patch.object(store, "graphql", away):
+            code, out = self.cloud()
+        self.assertEqual((code, out.splitlines()[0]), (1, "phone: 1 saved, 0 refused, 0 unfinished, 0 left alone, stopped early"))
+        self.assertIn("reminders: ran", out)
+        self.assertNotIn("secret", out)
+
     def test_a_failed_import_does_not_stop_the_reminders(self):
         self.on()
         brain.remember("pay", when=brain.today())
@@ -407,7 +454,7 @@ class ActionsTest(RepositoryTest):
         home = os.environ["BRAIN_CACHE_DIR"]
 
         def here():
-            with patch.dict(os.environ, BRAIN_CACHE_DIR=home):
+            with patch.dict(os.environ, BRAIN_CACHE_DIR=home), patch.object(jobs, "RUNNER", "computer"):
                 phone.import_notes()
         # Each has its own folder, so no lock is shared. The second one runs between the read and the commit of the first.
         for first, second in ((here, self.cloud), (self.cloud, here)):
@@ -418,6 +465,7 @@ class ActionsTest(RepositoryTest):
                 first()
                 [key] = set(store.load().entries) - before
                 self.assertEqual(ran, [{key}], "the second one saved it first")
+                self.assertFalse(store.from_others(store.load().entries[key]))
                 self.assertEqual((issue["state"], {c["body"] for c in issue["comments"]["nodes"]}), ("CLOSED", {f"Saved as note {key}."}))
                 self.assertEqual(sum(key in i["body"] for i in self.github.issues), 1, "one reminder")
                 self.at += timedelta(hours=1)
