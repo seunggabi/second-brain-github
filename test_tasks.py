@@ -446,6 +446,17 @@ class DueTimeTest(TaskCase):
         for due, stored in (("2026-06-15", "14:00 asia/seoul"), ("9999-06-01", "14:00 Asia/Seoul")):
             row = dict(due=due, due_time=stored)
             self.assertEqual(tasks.due_of(f"{due}T{stored}", row), row)
+        # As an older version or an import left it.
+        for due, zoned in (("9999-06-01", "09:00 UTC"), ("0001-06-01", "09:00 Asia/Seoul")):
+            key = brain.remember(f"far {due}", when="2026-06-01T09:00 UTC")["id"]
+            self.github.files[store.entry_path(key)] = store.dump(dict(self.row(key), due=due, due_time=zoned))
+            self.github.commits += 1
+            for change in (lambda: brain.update(key, content=f"later {due}", when=f"{due}T{zoned}"), lambda: brain.update(key, tags=["x"], when=f"{due}T09:00"),
+                           lambda: brain.append(key, "more", when=f"{due}T{zoned}")):
+                change()
+                self.assertEqual(self.due(key), (due, zoned))
+            with self.assertRaisesRegex(ValueError, "from the year 2 to 9998"):
+                brain.update(key, when=f"{due}T10:00 {zoned[6:]}")
         self.assertEqual(tasks.due_of("2026-06-16T14:00 asia/seoul", dict(due="2026-06-15", due_time="14:00 asia/seoul"))["due"], "2026-06-16")
         with self.assertRaisesRegex(ValueError, "Unknown time zone"):
             tasks.due_of("2026-06-15T14:00 asia/seoul")

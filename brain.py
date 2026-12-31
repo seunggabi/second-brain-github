@@ -161,7 +161,7 @@ def tagging(volatility, owed=(), due=None):
 def dates_of(when, kind, valid_until=""):
     """Return the due date and the end date that a call sets. An event has a due date too, with a tag for its kind."""
     # Any zone will do to see whether there is a date. The one that counts can be that of the note.
-    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due="2000-01-01", due_time="00:00 UTC"))["due"]
+    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due="2000-01-01", due_time="00:00 UTC"), any_year=True)["due"]
     until = day(valid_until, "valid_until")
     if kind and not found:
         raise ValueError("when_kind needs when.")
