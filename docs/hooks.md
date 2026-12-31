@@ -51,6 +51,23 @@ Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } 
 
 If any folder of a Cursor workspace is excluded, the hooks do nothing there, and that conversation is never saved, even if it continues elsewhere. If capture meets an excluded folder while it looks for your last messages in Claude Code or Codex, it saves nothing.
 
+## Allow only some sources
+
+Capture and imports can be limited to the sources and projects that you list. Without the file `~/.second-brain-github/sources.json`, every source is allowed.
+
+```sh
+.venv/bin/python cli.py sources --allow claude:home --allow "import:*"
+.venv/bin/python cli.py sources --allow claude:home --allow "import:*" --apply
+```
+
+The first command only shows which sources would open or close for your projects. The sources are `claude`, `codex`, `cursor`, `import` and `obsidian`. `*` means every project. The list replaces the earlier one, and what is not in it is refused.
+
+- **Leaving a project out in `hooks.json`, or turning capture off, always wins.** A rule here never opens such a project to the session hooks. An import is a command of your own, so `hooks.json` does not stop it.
+- An unknown source or a damaged file allows nothing until you fix it.
+- An import reads the rules before every commit and stops if they changed. Run it again to continue under the new rules.
+- `remember` and the other tools that you or your AI client call are not limited.
+- Every computer has its own file. A profile without one uses this file. To remove the rules, delete the file.
+
 ## Sessions that move between projects
 
 Capture saves a message only when it is proven to come from an allowed folder of the project the session ended in.

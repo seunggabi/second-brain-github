@@ -10,6 +10,7 @@ from typing import get_args
 
 import brain
 import guard
+import sources
 import store
 
 KIND = "second-brain-github-export"
@@ -262,7 +263,7 @@ def first_batch(rows, most=None):
     return batch
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import"):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
@@ -275,7 +276,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
     originals = {copy: key for key, copy in copies.items()}
-    written, receipt = {}, receipt_path(notes)
+    written, receipt, given = {}, receipt_path(notes), sources.rules()
 
     def screened(note, targets, key):
         """Return a note as it is written. Text from a file that reads like orders to an AI waits for review."""
@@ -290,6 +291,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     def plan(snapshot):
         if snapshot.format == 1:
             raise ValueError(f"This repository uses the original format. {store.MIGRATE_HINT}")
+        if sources.rules() != given:
+            raise ValueError("The rules in sources.json changed during this import.")
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
@@ -313,6 +316,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
             elif (note["project"], note["text"]) in texts:
                 targets[key] = None
                 found["identical"].append(item)
+            elif not sources.allowed(provider, note["project"], given):
+                targets[key] = None
+                found["refused"].append(dict(id=key, reason=sources.NOT_ALLOWED))
             elif key in refusals:
                 targets[key] = None
                 found["refused"].append(dict(id=key, reason=refusals[key]))
