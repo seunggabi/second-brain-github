@@ -2202,7 +2202,7 @@ def graph(page):
 
 
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
-ELEMENTS = 3500
+ELEMENTS = 4000
 
 
 def fill_library(size):
@@ -2253,6 +2253,8 @@ def large_library(page):
         scrolled = time.perf_counter() - began
         for view in ("tasks", "decisions", "overview", "trash"):
             page.click(f"nav a[href='#{view}']")
+            if view == "overview":
+                expect(page.locator("#numbers .figures")).to_be_visible(timeout=60000)
             counts[size].append(count())
         page.click("nav a[href='#library']")
         heap = next(m["value"] for m in probe.send("Performance.getMetrics")["metrics"] if m["name"] == "JSHeapUsedSize")
@@ -2748,6 +2750,57 @@ def saved_receipt(page):
     assert not page.evaluate("window.hacked")
 
 
+def refresh(page):
+    """Notes of an AI client appear after a click or on coming back, and typed text stays."""
+    page.fill("#text", "half typed")
+    brain.remember("Saved while you were away", "home")
+    page.get_by_role("button", name="Refresh").click()
+    expect(page.locator("#toast")).to_contain_text("Up to date.")
+    expect(article(page, "Saved while you were away")).to_be_visible()
+    back = "document.dispatchEvent(new Event('visibilitychange', {bubbles: true}))"
+    brain.remember("Saved a moment later", "home")
+    # A page that was read a moment ago is not read again.
+    page.evaluate(back)
+    answered(page)
+    expect(article(page, "Saved a moment later")).to_have_count(0)
+    page.evaluate("loaded -= 60000")
+    page.evaluate(back)
+    expect(article(page, "Saved a moment later")).to_be_visible()
+    expect(page.locator("#text")).to_have_value("half typed")
+    # Words of a search that was not sent, and an open form, stay as well.
+    open_note(page, "Saved a moment later")
+    page.get_by_label("Add an update").fill("also half typed")
+    page.evaluate("loaded -= 60000")
+    page.evaluate(back)
+    answered(page)
+    expect(page.get_by_label("Add an update")).to_have_value("also half typed")
+    page.once("dialog", lambda d: d.accept())
+    page.keyboard.press("Escape")
+    world.offline = True
+    page.get_by_role("button", name="Refresh").click()
+    expect(page.locator("#problem")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#toast")).not_to_contain_text("Up to date.")
+
+
+def hints(page):
+    """Each hint goes away for good after one click, with the focus on the control it was about."""
+    hint = page.locator("[data-hint]")
+    expect(hint).to_have_count(3)
+    page.locator("[data-hint=capture] button").click()
+    expect(page.locator("#capture summary")).to_be_focused()
+    page.click("nav a[href='#tasks']")
+    expect(page.locator("#tasks")).to_be_visible()
+    page.locator("[data-hint=tasks] button").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#task-words")).to_be_focused()
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    expect(hint).to_have_count(1)
+    page.evaluate("localStorage.hints = '{\"a\":1}'")
+    page.reload()
+    expect(hint).to_have_count(3)
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2809,7 +2862,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

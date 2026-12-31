@@ -183,6 +183,8 @@ dialog[open]{animation:enter .22s ease-out}
 .graph .here circle{stroke-width:5}
 .graph text{font-size:18px;text-anchor:middle}
 .graph .node:not(.here){cursor:pointer}
+[data-hint]{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;margin:10px 0;padding:2px 6px 2px 14px;border-left:3px solid var(--green);font-size:15px;color:var(--ink)}
+[data-hint] button{flex:none}
 .report>.fields,.report section .fields{max-width:340px;margin-top:14px}
 .report>section{margin-top:36px}
 .report>section>*+*,.report details>*+*{margin-top:10px}
@@ -227,7 +229,7 @@ dialog #toast{left:auto;right:16px;transform:none}
 }
 @media(max-width:680px){
 nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;overflow-wrap:normal}
-#theme{margin-left:auto}#repo{order:2;width:100%}
+#refresh{margin-left:auto}#repo{order:2;width:100%}
 h1{margin-top:32px}
 nav{display:grid;grid-template-columns:repeat(3,1fr)}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
@@ -243,6 +245,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
 <nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#trash">Trash</a></nav>
+<button id="refresh" type="button">Refresh</button>
 <select id="theme" aria-label="Theme">
 <option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option>
 </select>
@@ -254,6 +257,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div id="offered-tags" class="row" role="status"></div>
 <p class="error" id="capture-error" role="alert"></p>
 <div id="capture-later"></div>
+<div data-hint="capture">One thought per note works best. Your AI clients find it in later chats, in other tools too.</div>
 <div class="row">
 <details><summary>Project, tags and dates</summary><div class="fields">
 <label>Project<input id="project" list="projects" placeholder="default"></label>
@@ -292,6 +296,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 </select>
 <button>Search</button>
 </form>
+<div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
@@ -311,6 +316,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <section id="tasks" hidden>
 <h1 tabindex="-1">Tasks</h1>
 <p class="hint">Drag a card to another column, or use its Move button.</p>
+<div data-hint="tasks">A task is a note with a place on this board. Add one below a column, or tick “Track as a task” when you save a note.</div>
 <div id="board-filters" class="fields" role="search" aria-label="Filter tasks" data-v2>
 <label>Words<input id="task-words" type="search"></label>
 <label>Project<select id="task-project"><option value="">All projects</option></select></label>
@@ -378,7 +384,7 @@ const REASONS = {expired:'Its end date has passed', sources_changed:'A note it w
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
 // Notes that an action is taking out of the home view, and the snooze menus that are open with their dates.
 const going = new Set(), snoozing = new Map()
-let data = null, open = null, opener = null, turn = 0, views = 0, writes = Promise.resolve(), waiting = 0
+let loaded = 0, data = null, open = null, opener = null, turn = 0, views = 0, writes = Promise.resolve(), waiting = 0
 
 let token = ''
 try { token = sessionStorage.token || '' } catch {}
@@ -1040,11 +1046,14 @@ async function load(message = '') {
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
     data = {...fresh, project}
+    loaded = Date.now()
+    $('refresh').title = 'Last read at ' + new Date().toLocaleTimeString('en-US', {timeStyle:'short'})
     going.clear()
     keep(() => {
       $('problem').replaceChildren()
       render(query, mode, message)
     })
+    return true
   } catch (error) {
     if (mine !== turn) return
     const [title, help] = explain(error)
@@ -1557,8 +1566,16 @@ function plan() {
     ...part('Later or without a date', rest.filter(n => !due.includes(n)), n => row(n, profile() && add(n))),
     ...(open.length ? [] : [el('div', {className:'empty'}, el('h2', {}, 'Nothing to do'), el('p', {}, 'Notes with a due date and open tasks appear here.'))]))
 }
-// The page can stay open over the start of a day.
-addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay(keptPlan().start) !== planned_for) load() })
+// AI tools write while the page is out of sight, and it can stay open over the start of a day.
+const STALE = 15000
+addEventListener('visibilitychange', () => {
+  if (!document.hidden && data && (Date.now() - loaded > STALE || planned_for && planDay(keptPlan().start) !== planned_for)) load()
+})
+$('refresh').onclick = async () => {
+  say('Refreshing…')
+  // The page says by itself what went wrong.
+  say(await load() ? 'Up to date.' : '')
+}
 
 /* The tasks that the filters of the board let through. Every word must be in the text or a tag. */
 function filteredTasks() {
@@ -2662,6 +2679,20 @@ async function remove(event) {
     if (unchanged()) await view(note.id)
     load()
   }
+}
+
+// ---- first hints ----
+
+/* One line below a control until the reader closes it. The browser remembers that for every repository. */
+const seenHints = () => { const all = kept('hints'); return Array.isArray(all) ? all.filter(isText) : [] }
+for (const box of document.querySelectorAll('[data-hint]')) {
+  const name = box.dataset.hint, next = box.nextElementSibling
+  if (seenHints().includes(name)) { box.remove(); continue }
+  box.append(el('button', {type:'button', className:'link', aria:{label:'Close this hint'}, onclick:() => {
+    keepIn('hints', [...new Set([...seenHints(), name])])
+    box.remove()
+    ;(next.matches('button,input') ? next : next.querySelector('input,select,textarea,summary') || heading()).focus()
+  }}, 'Got it'))
 }
 
 // ---- wiring ----
