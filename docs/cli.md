@@ -111,6 +111,19 @@ Standard error can also hold progress and model download messages, even when the
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
+## Activity log
+
+Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows are kept 90 days, at most 2,000 of them, and `uninstall` removes the log.
+
+```sh
+.venv/bin/python cli.py activity
+.venv/bin/python cli.py activity --result denied --since 2026-01-31
+.venv/bin/python cli.py activity --redact --json
+.venv/bin/python cli.py activity --keep_days 7
+```
+
+`--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
+
 ## Export
 
 ```sh

@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import activity
 import digest
 import guard
 import memo
@@ -478,20 +479,27 @@ def mutate(change, message="Update memories"):
 
     A third value, {path: text}, is written in the same commit.
     """
-    for attempt in range(RETRIES):
-        snapshot = load()
-        result, changed, *extra = change(snapshot)
-        if not changed:
-            return result
-        files = prepared(snapshot, changed)
-        try:
-            commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
-            memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
-            return result
-        except Conflict:
-            if attempt == RETRIES - 1:
-                raise
-            time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
+    with activity.recorded(activity_path(), message) as entry:
+        for attempt in range(RETRIES):
+            snapshot = load()
+            result, changed, *extra = change(snapshot)
+            if not changed:
+                return result
+            entry["ids"] = list(changed)
+            files = prepared(snapshot, changed)
+            try:
+                commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
+                entry["wrote"] = True
+                memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
+                return result
+            except Conflict:
+                if attempt == RETRIES - 1:
+                    raise
+                time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
+
+
+def activity_path():
+    return cache_path(repository()).with_suffix(".activity.jsonl")
 
 
 def today():
@@ -582,6 +590,15 @@ def migration_problem(key, row):
 
 
 def migrate(apply=False):
+    if not apply:
+        return convert(apply)
+    with activity.recorded(activity_path(), "Migrate") as entry:
+        result = convert(apply)
+        entry["wrote"] = result["status"] == "migrated"
+    return result
+
+
+def convert(apply):
     """Convert format 1 to format 2, keeping IDs, timestamps and a backup file.
 
     Notes are copied first while memories.json stays in charge. Only the last commit switches the format, so an
@@ -615,6 +632,15 @@ def migrate(apply=False):
 
 
 def rollback(apply=False):
+    if not apply:
+        return restore(apply)
+    with activity.recorded(activity_path(), "Roll back format") as entry:
+        result = restore(apply)
+        entry["wrote"] = result["status"] == "rolled back"
+    return result
+
+
+def restore(apply):
     """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold.
 
     Digests that stay out of recall are left out, because format 1 would turn them into ordinary notes.
