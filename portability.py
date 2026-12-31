@@ -242,6 +242,15 @@ def receipt_path(notes):
 
 def read_receipt(snapshot, path):
     """Return {id: fingerprint} of the notes an import added, or None if there is no record."""
+    return (read_record(snapshot, path) or {}).get("added")
+
+
+# How many of the last imports of one file can each be taken back alone.
+RUNS_KEPT = 20
+
+
+def read_record(snapshot, path):
+    """Return dict(added={id: fingerprint}, runs=[dict(run=its key, ids=what only this import added)]), or None if there is no record."""
     tree = store.api(f"repos/{snapshot.repo}/git/trees/{snapshot.head}?recursive=1")
     if tree.get("truncated"):
         raise ValueError("The repository has too many files. Nothing was changed.")
@@ -250,13 +259,30 @@ def read_receipt(snapshot, path):
             sha = file["sha"]
             text = store.fetch_blobs(snapshot.repo, {sha: file.get("size", 0)})[sha]
             try:
-                added = json.loads(text)["added"]
-                if not isinstance(added, dict):
+                record = json.loads(text)
+                if not isinstance(record["added"], dict):
                     raise ValueError
             except (ValueError, KeyError, TypeError, RecursionError):
                 raise ValueError(f"The import record {path} is broken. Repair or delete it in the repository, then "
                                  "try again. Without it, that import cannot be rolled back.") from None
-            return added
+            # Older versions write the record again without the runs. Then nobody can tell which import added what.
+            runs = record.get("runs")
+            whole = isinstance(runs, list) and all(isinstance(r, dict) and isinstance(r.get("run"), str) and isinstance(r.get("ids"), list)
+                                                   and all(isinstance(i, str) for i in r["ids"]) for r in runs)
+            return dict(added=record["added"], runs=runs if whole else [])
+
+
+def new_record(record, added, gone=(), run=""):
+    """Return a record as a file, with these notes added by this run, and without those that are gone."""
+    kept = record or dict(added={}, runs=[])
+    # A note that was deleted for good can come again, and then belongs only to the import that brought it last.
+    runs = [dict(r, ids=[i for i in r["ids"] if i not in added and i not in gone]) for r in kept["runs"]]
+    if run and added:
+        own = next((r for r in runs if r["run"] == run), None) or dict(run=run, ids=[])
+        own["ids"] += added
+        runs = [*(r for r in runs if r is not own), own]
+    runs = [r for r in runs if r["ids"]][-RUNS_KEPT:]
+    return store.dump(dict(added={k: v for k, v in {**kept["added"], **added}.items() if k not in gone}, **(dict(runs=runs) if runs else {})))
 
 
 def first_batch(rows, most=None):
@@ -274,12 +300,13 @@ def start_of(note, snapshot):
     return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run=""):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
     Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
     it during this import. wrote: a set that gets the ID of each note after its commit, also when the import stops.
+    run: a key under which the record names what this import adds, so that rollback_import can take back only that.
     """
     notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
@@ -355,7 +382,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         found, rows = plan(snapshot)
         batch = first_batch(rows)
         added = {row["id"]: fingerprint(row) for row in batch.values()}
-        record = {receipt: store.dump(dict(added={**(read_receipt(snapshot, receipt) or {}), **added}))} if batch else {}
+        record = {receipt: new_record(read_record(snapshot, receipt), added, run=run)} if batch else {}
         return (found, batch), {row["id"]: row for row in batch.values()}, record
 
     if not apply:
@@ -396,38 +423,50 @@ def receipts_of(path):
     return {receipt_path(read(path, compose)[0]) for compose in (True, False)}
 
 
-def rollback_import(path, apply=False, only=None):
+LINKED = "another note links to it"
+
+
+def needed(snapshot, doomed):
+    """Return which of these notes must not go to the trash, because a note that stays links to them."""
+    found = set()
+    while more := {e["target"] for key, row in snapshot.entries.items()
+                   if (key not in doomed or key in found) and not row.get("deleted_at") for e in row["links"]} & (set(doomed) - found):
+        found |= more
+    return found
+
+
+def rollback_import(path, apply=False, run=""):
     """Move the notes that importing this file added to the trash. Writes only when apply is set.
 
     Only notes in the import's record are touched, and only if unchanged and no remaining note links to them.
-    The record adds up every import of the file. only: the IDs that one of them wrote.
+    The record adds up every import of the file. run: the key of the only one to take back.
     path: the file, or what receipts_of returned for it.
     """
     receipts, moved, texts = path if isinstance(path, set) else receipts_of(path), set(), {}
 
     def plan(snapshot):
         records = {} if snapshot.format == 1 else {
-            name: added for name in receipts if (added := read_receipt(snapshot, name)) is not None}
+            name: added for name in receipts if (added := read_record(snapshot, name)) is not None}
         if not records:
             raise ValueError("There is no record that importing this file added notes here. Nothing was changed.")
+        only = {i for record in records.values() for r in record["runs"] if r["run"] == run for i in r["ids"]}
+        # After the last commit of this call nothing is left of the run either.
+        if run and not only and not moved:
+            raise ValueError("The record of this import no longer says which notes it added. It was taken back already, or an older version "
+                             "of this program wrote the record since then. Nothing was changed.")
         doomed, kept = {}, {}
-        for key, mark in (item for added in records.values() for item in added.items()):
+        for key, mark in (item for record in records.values() for item in record["added"].items()):
             row = snapshot.entries.get(key)
-            if not row or row.get("deleted_at") or only is not None and key not in only:
+            if not row or row.get("deleted_at") or run and key not in only:
                 continue
             # The stored file can still have the old spelling that the record was made from.
             if mark in (fingerprint(row), fingerprint(json.loads(snapshot.files[store.entry_path(key)]))):
                 doomed[key] = row
             else:
                 kept[key] = "changed since the import"
-        while True:
-            linked = {e["target"] for key, row in snapshot.entries.items()
-                      if key not in doomed and not row.get("deleted_at") for e in row["links"]}
-            if not (blocked := linked & set(doomed)):
-                break
-            for key in blocked:
-                del doomed[key]
-                kept[key] = "another note links to it"
+        for key in needed(snapshot, doomed):
+            del doomed[key]
+            kept[key] = LINKED
         # Read here, because the rollback itself can move a source to the trash.
         for key, row in doomed.items():
             texts.setdefault(key, start_of(row, snapshot))
@@ -436,8 +475,7 @@ def rollback_import(path, apply=False, only=None):
     def write(snapshot):
         records, doomed, kept = plan(snapshot)
         rows = first_batch({k: store.revise(r, "rollback", deleted_at=store.now()) for k, r in doomed.items()})
-        record = {name: store.dump(dict(added={k: v for k, v in added.items() if k not in rows}))
-                  for name, added in records.items()}
+        record = {name: new_record(found, {}, gone=rows) for name, found in records.items()}
         return (doomed, kept, set(rows)), rows, record
 
     if not apply:

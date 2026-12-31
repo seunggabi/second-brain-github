@@ -133,9 +133,9 @@ The dashboard speaks English. Choose Korean under **Settings**, and this browser
 - which notes your AI clients [recalled most often](docs/cli.md#most-recalled-notes) on this computer
 - how many notes you save, as a chart and a table, and how they are linked, as a map and a list
 
-**Settings** in the dashboard has the theme, unsaved changes, the capture of sessions, projects and **Backup**: download all notes as one file, and bring them back from it after a preview. **Undo this import** takes back only what that import saved. The file is [not encrypted](docs/cli.md#export).
+**Settings** in the dashboard has the theme, unsaved changes, the capture of sessions, projects and **Backup**: download all notes as one file, and bring them back from it after a preview. **Undo this import** takes back only what that import saved. Imports, renames, merges and deletes of projects can also be [undone later](docs/cli.md#large-changes-in-the-dashboard), after a preview. The file is [not encrypted](docs/cli.md#export).
 
-In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code, and links that begin with http or https. HTML in a note stays text, and pictures are named and not loaded.
+In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code, and links that begin with http or https. HTML in a note stays text, and pictures are named and not loaded. An address ends before punctuation, a full-width mark or a Korean particle behind it. Write `<address>` when one of these belongs to it.
 
 More ways to use your notes:
 

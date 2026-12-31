@@ -550,6 +550,64 @@ class RollbackTest(PortabilityTest):
         self.assertEqual(self.undo()["removed"], 1)
         self.assertEqual(store.load().entries[mine], row)
 
+    def test_one_import_of_a_file_goes_back_alone(self):
+        a, b, c = self.prepare()
+        there = store.load().entries[c]
+        with patch.object(portability, "BATCH_NOTES", 1):
+            portability.import_notes(self.file, True, run="one")
+        brain.forget(a)
+        portability.import_notes(self.file, True, run="two")
+        copy = next(iter(self.live() - {b}))
+        back = lambda run, apply=True: portability.rollback_import(self.file, apply, run=run)
+        self.assertEqual([r["id"] for r in back("one", False)["remove"]], [b])
+        with patch.object(portability, "BATCH_NOTES", 1):
+            self.assertEqual((back("two")["removed"], self.live()), (1, {b}))
+        with self.assertRaisesRegex(ValueError, "taken back already"):
+            back("two")
+        self.assertEqual((back("one")["removed"], self.live(), store.load().entries[c]), (1, set(), there))
+        self.assertIn(copy, store.load().entries)
+
+    def test_what_somebody_used_since_the_import_stays(self):
+        keys = [brain.remember(t, "p")["id"] for t in ("one", "two", "three", "four", "five")]
+        self.export()
+        self.use(FakeGitHub(), "target")
+        portability.import_notes(self.file, True, run="one")
+        brain.append(keys[0], "more")
+        brain.link(brain.remember("mine", "p")["id"], keys[1], "relates_to")
+        brain.set_status(keys[2], "canonical")
+        found = brain.digest("p")
+        brain.save_digest("p", "a summary", found["start"], found["end"], [brain.Source(id=keys[3], revision=1)])
+        done = portability.rollback_import(self.file, True, run="one")
+        self.assertEqual((done["removed"], {k["id"]: k["reason"] for k in done["kept"]}), (1, {
+            keys[0]: "changed since the import", keys[1]: "another note links to it", keys[2]: "changed since the import", keys[3]: "another note links to it"}))
+        self.assertTrue(store.load().entries[keys[4]]["deleted_at"])
+
+    def test_the_runs_in_a_record_are_few_and_never_guessed(self):
+        self.prepare()
+        portability.import_notes(self.file, True, run="one")
+        record = next(p for p in self.github.files if p.startswith("imports/"))
+        whole = json.loads(self.github.files[record])
+        self.assertEqual({i for r in whole["runs"] for i in r["ids"]}, set(whole["added"]))
+        text = None
+        for n in range(portability.RUNS_KEPT + 5):
+            text = portability.new_record(json.loads(text) if text else dict(added={}, runs=[]), {f"{n:032x}": "x"}, run=str(n))
+        many = json.loads(text)
+        self.assertEqual((len(many["added"]), [r["run"] for r in many["runs"]]), (portability.RUNS_KEPT + 5, [str(n) for n in range(5, portability.RUNS_KEPT + 5)]))
+        # As a version that does not know the runs writes it, or damaged.
+        live = self.live()
+        for runs in ({}, dict(runs=None), dict(runs=[dict(run="one")]), dict(runs=[dict(run="one", ids=[1])])):
+            self.github.files[record] = store.dump(dict(added=whole["added"], **runs))
+            self.github.commits += 1
+            with self.subTest(runs), self.assertRaisesRegex(ValueError, "no longer says which notes it added"):
+                portability.rollback_import(self.file, True, run="one")
+            self.assertEqual(self.live(), live)
+        # An ID in the runs alone was never added by an import.
+        mine = brain.remember("mine")["id"]
+        self.github.files[record] = store.dump(dict(added=whole["added"], runs=[dict(run="one", ids=[mine])]))
+        self.github.commits += 1
+        self.assertEqual(portability.rollback_import(self.file, True, run="one")["removed"], 0)
+        self.assertEqual(self.undo()["removed"], 2)
+
     def test_without_a_record_nothing_is_touched(self):
         self.seed()
         self.export()

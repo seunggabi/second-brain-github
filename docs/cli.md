@@ -90,7 +90,8 @@ The first command only reports the number of notes, whether the new name is alre
 
 Check these yourself:
 
-- **There is no single undo.** `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
+- **This command has no single undo.** A rename or merge that you make in the dashboard [has one](#large-changes-in-the-dashboard). `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
+- **A merge can hide the target.** If `hooks.json` excludes another name of the old project, that name goes along, and the notes that the target had are left out too. The report and the result say so under `exclusion_spreads`, also when a folder in the file cannot be read and nobody can tell.
 - After a merge, a project can have more than 10 standing instructions, or two notes for one capsule slot. The extra instructions and that slot are then left out.
 - A note in another project can be tagged `capsule:project:old name`. It is not changed. The report counts such notes as `capsule_notes_in_other_projects`.
 - **Notes that the session hooks leave out stay out.** If `~/.second-brain-github/hooks.json` excludes the old project and does not list the new name, the report says so under `exclusion` and names the entry to add. `--apply` is refused until you add it, and also while that file cannot be read. The new name must be an entry of its own, because the path of a folder does not cover another folder with the same name. A name that cannot be an entry, such as `a/b`, needs the path of its folder, and the report says that other folders are not covered. The old project counts as excluded by its name, by the path of its folder, or through `projects`. An excluded folder such as `~/work` also covers the projects directly inside it, and repositories at any depth. Hidden folders, links, deeper folders that are no repository, repositories inside a repository, folders further down that cannot be read or not in time and what is beyond 20,000 folders are not searched: the report then says so under `exclusion_limit`, and you have to check that yourself. If a folder that this file names cannot be read, or not in time, the move is refused until this program may read it, or until `projects` names a folder of the old project that it can read.
@@ -127,11 +128,27 @@ Without `--apply` each command only shows what it would change.
   - A digest that was outdated before stays outdated, also when its source comes into the same project. A merge follows the same rule.
   - A note that is saved into the project while the delete runs moves too. When another computer moves notes away meanwhile, the page says where they went. A later save with the old name or an old alias makes a new project.
   - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`. The preview lists the notes that stop it.
-  - **Undo** takes everything back, also standing instructions and digests. It lasts until you close or reload the page. If a delete stops on the way, delete the project again to go on.
+  - **Undo** takes everything back, also standing instructions and digests, and it [stays possible later](#large-changes-in-the-dashboard). If a delete stops on the way, delete the project again to go on.
   - Only `hooks.json` of this computer is checked. Change it on your other computers first.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
+
+
+### Large changes in the dashboard
+
+**Overview** lists under **Large changes made here** each import of a backup and each project that you renamed, merged or deleted in the dashboard. **Preview undo** shows what goes back and what stays, with the reason. It also works after you reload the page or restart the dashboard.
+
+- Each undo takes back only its own change. Another import of the same file, and a later rename or merge, stay. When a later change moved the same notes on, undo that one first. After a move to another project and back, only the last move can be undone: for the first one the notes have moved again.
+- A note that somebody moved to another project since then stays where it is, and an imported note that changed since then stays too. After a rename, merge or delete, a note goes back with the edits that were made in it since then.
+- When the project comes back out of one that the session hooks leave out, the undo is refused until `hooks.json` leaves out the old name too. This does not apply if the notes were open to the hooks before the change.
+- A project that was archived is archived again. If its description cannot come back, the undo is refused, because its notes would then show in every search. When notes leave an archived project, the preview and the answer say so. This also counts for an undo that stops halfway: until you go on, searches can find the notes that are not archived again yet.
+- An undo can be taken back too, from its own entry in the list.
+- As in the rest of the overview, a project that the session hooks leave out is not named, and an archived one only when you choose it.
+- An instruction that comes back to `default` is off when it changed since then, because in `default` it would reach every project.
+- Which notes one change moved is in the folder `undo` beside the local copy of the notes, for this computer, account and repository only: the times, the project names, IDs and revisions, and the tags that a move changed on notes in the trash and on notes that were only added to the project. It holds no text of a note, and what goes back is read from the history of each note. The last 20 changes stay, for up to 30 days. When the folder cannot be written, the change is still made, and only the page that made it can take a delete or an import back.
+- Which notes an import added is in the repository, in its record under `imports/`, for the last 20 imports of one file. When an older version of this program writes that record again, it leaves this out. The undo then says that it is no longer possible, and `rollback` still works.
+- Changes by commands and AI clients are not listed. For those use `undo`, `undo_bulk` and `rollback`.
 
 ## Correct the past
 
@@ -163,7 +180,9 @@ A sync with a service is checked for `instructions` only. You start it after a p
 
 `remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. What you type in the dashboard, on the command line or in the walkthrough and the original format are never held. A new version of a synced note or a GitHub thread waits whenever it reads like orders, unless you released exactly that text. `undo` checks a version that it brings back in the same way, unless you released that note.
 
-AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update`, `undo` and every other tool refuse it and name `remember`. **They also cannot change the text of a note that you released with orders in it**, not even with `append`. Two changes are possible: a text without any order, and going back to exactly a text that you released. You can change it freely, in the dashboard or on the command line. Tags, dates, links and the state of a task stay free.
+AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update`, `undo` and every other tool refuse it and name `remember`. **They also cannot change the text of a note that you released with orders in it**, not even with `append`. If the orders stand in its source, a tag or the note of a repeat, the text, the source and all tags stay as they were together in the version that you released or in a later one, and the error names the note. The queue shows only the lines with orders of an earlier version, so a client cannot bring one of those back into use. An `undo` to it, also yours, puts the note back into the queue for a new review. The project, the status, the dates and the state of a task stay free. For orders in the text two changes are possible: a text without any order, and going back to exactly a text that you released. You can change it freely, in the dashboard or on the command line. Tags, dates, links and the state of a task stay free then.
+
+An AI client cannot write a line break or another control character into a tag, a source or a project name. A sync refuses an item with one in its ID or scope. The dashboard, the command line and an import keep it, and a note that has one can still be read and changed.
 
 The search for orders also reads full-width letters, separate Korean letters and words split or joined by invisible characters. It is a filter and no proof: letters of other alphabets that look the same, orders split over several notes, fields or updates, and other wording pass.
 
@@ -209,7 +228,7 @@ The pull request names the client, the reason it gave and the number of notes, a
 - The next list, also the one in the dashboard, deletes the branch of a proposal that you merged on GitHub. A branch that got more commits after the merge stays.
 - `proposals merge` stops when somebody added commits to the branch of a proposal. Look at those on GitHub.
 - `merge`, `pick` and `again` refuse a proposal whose branch was changed so that its history names you, or holds a secret or orders to an AI. The merge button on GitHub does not check this. `pick` shows who asked for each change and why.
-- If a note with the same text was saved after the proposal, `proposals merge` refuses and names both. `again` makes the proposal without that note. The merge button on GitHub cannot check this, because GitHub compares files only, so a merge there can leave two equal notes. `suggest_merges` finds them.
+- If a note with the same text was saved after the proposal, `proposals merge` refuses and names both. `again` makes the proposal without that note. The merge button on GitHub cannot check this, because GitHub compares files only, so a merge there can leave two equal notes. An import can too. The next list names them under `same_text`, also in the dashboard. Keep one of each pair. Equal notes that a project move brought together are not named.
 - Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.
 - The text of notes that are held, in the trash or in a project that `hooks.json` excludes is not shown in the pull request. Such notes can be in a project move.
 - Up to 500 notes, or about 950 KB, fit in one proposal. The original format cannot be reviewed like this, so convert it first.
@@ -230,6 +249,7 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - `conflicts` lists notes whose text is already in the new project. Leave them out.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, cannot be changed here.
 - `cannot_move` lists standing instructions in use and digests, because their move could not be undone. Their tags can change. To rename a whole project, use `move_project`.
+- `cannot_change` lists up to 50 notes that `refused` is about, such as a released note with orders in a tag when an AI client asks. Leave them out.
 - `capsule_tag_stays` lists moved notes whose `capsule:project:...` tag still names the old project. Change that tag with `update` if the note should follow.
 - A digest whose source note moves is out of recall until the note is back. `digests_hidden` counts those that this change hides.
 - Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
@@ -269,7 +289,7 @@ The first command shows every setting of this computer with its range and defaul
 - `search_least_meaning` (10 to 60, default 20) is how close in meaning a note without the words of the query must be, in percent. A long note needs 10 more. `search_least_letters` (20 to 100, default 34) is the part of the letters that it must share instead, which also finds other spellings. `recall` leaves out notes below both, and the other searches list them last. Higher numbers give fewer results. If `recall` then finds nothing, `settings_help` names the higher setting. A change counts from the next search and needs no `--apply`. The defaults are [measured](search.md).
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
-- `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if nothing in the text speaks against it. No day is set when the text says that something was cancelled, moved or postponed, when its line says "not", "maybe" or "if" or names what somebody said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
+- `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if the line says that there is something to do and nothing in the text speaks against it. Something to do is a day to be ready by ("by June 5", `6월 5일까지`), an order such as "call Kim on June 5" or an appointment such as "dentist June 5". No day is set when the text says that something was cancelled, moved or postponed, when its line asks, says "not", "maybe", "if" or "would", or tells what somebody else does or said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
 
 ## Empty the trash
@@ -393,7 +413,7 @@ The first command only lists what would happen, the text that would be saved and
 - An event of several days that began before the window and still runs is included, with the day it began.
 - An event with a broken line is left out and listed under `unsupported`, with the line number. Its title is shown only with `--include-private`, because the broken line may be the one that marks it private. A file that is no calendar, or whose `BEGIN` and `END` do not match, is refused.
 - A repeating event is one note on its next date in the window, with its rule shown as text. It does not repeat as a task. Run the command again to move it on. Rules that cannot be worked out exactly, such as `BYSETPOS` or `RDATE`, are listed under `unsupported`, and so are unknown time zones.
-- The same file again changes nothing. A changed event updates its note, and a cancelled one moves it to the trash. A note whose text or date you changed is left alone (`conflicts`). An event that is deleted from the calendar or has left the window keeps its note (`not_in_selection`).
+- The same file again changes nothing. A changed event updates its note, and a cancelled one moves it to the trash. If that event is in a later file again, its note comes back, but not one that you put into the trash. A note whose text or date you changed is left alone (`conflicts`). An event that is deleted from the calendar or has left the window keeps its note (`not_in_selection`).
 - Saved are the title, date, time, place and description. Attendees, the organizer, alarms, attachments, links, e-mail addresses and phone numbers are left out, and so is each line of a place or description that holds a link, a number to call or an access code. Labels of access codes are known in English and Korean, so look through the preview for other ones. Names that are written in a title or description stay, so read the preview.
 - Events marked private or confidential are left out unless you pass `--include-private`.
 - Capture source rules apply as to any import (`import:PROJECT`).
@@ -478,7 +498,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 
 - `behind` means that GitHub has newer notes. The next read gets them, so this is not damage.
 - Every read already compares each text in the copy with its checksum and fetches a changed one again. A read that was interrupted goes on with the files that it already has.
-- Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE.vectors` next to it, one file for each account. A damaged, older or foreign file of vectors is made again by the next search by meaning.
+- Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE-CODE.vectors` next to it, one file for each account and each version of the packages that make them. Programs that save at the same time keep the results of all. Windows has no lock for this, so there the later one can win, and what is lost is computed again. A file that no program used for 30 days is deleted. A file `OWNER__REPO.CODE.vectors` of an earlier version is read and stays, because that version may still use it. A damaged, older or foreign file of vectors is made again by the next search by meaning.
 - Without an answer from GitHub nothing is read from the copy. The error says when your notes were last read.
 
 ## Space on this computer
@@ -493,7 +513,7 @@ The first command shows the bytes used by the local copy of each repository, the
 
 - `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
-- Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
+- Undo files of Obsidian imports and of large changes in the dashboard, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
 
 ## Profiles for several accounts
@@ -834,7 +854,7 @@ The first command only shows what would happen. The second one writes.
 - Refused notes do not stop the others. The exit code is then 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.

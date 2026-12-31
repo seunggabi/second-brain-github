@@ -1,6 +1,11 @@
 import os
+import subprocess
+import sys
+import textwrap
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -123,7 +128,7 @@ class FileTest(MemoTest):
     def setUp(self):
         super().setUp()
         self.model.rule = "one"
-        self.path = memo.file()[1]
+        self.path = memo.file("one")[1]
 
     def restart(self, rule="one"):
         self.model = StubModel()
@@ -144,7 +149,7 @@ class FileTest(MemoTest):
         self.assertEqual(self.path.stat().st_mode & 0o077, 0)
 
     def stored(self):
-        return set(memo.read(memo.file())[1])
+        return set(memo.read(memo.file("one"))[1])
 
     def test_vectors_of_old_and_deleted_text_leave_the_file(self):
         a, b = (brain.save_memory(t)["id"] for t in ("alpha", "beta"))
@@ -179,8 +184,8 @@ class FileTest(MemoTest):
         self.restart()
         with patch.dict(os.environ, BRAIN_GH_USER="someone"):
             again(2)
-            self.assertEqual(len(memo.files("user/notes")), 2)
-            # Both files lose the text of a deleted note, whoever deletes it.
+            self.assertEqual(len(memo.files("user/notes")), 3)
+            # All files lose the text of a deleted note, whoever deletes it.
             brain.forget(brain.list_recent()[0]["id"])
         self.assertEqual(memo.files("user/notes"), [])
 
@@ -192,17 +197,17 @@ class FileTest(MemoTest):
         data = self.path.read_bytes()
         self.path.write_bytes(data.replace(b'"count": 2, "width": 12', b'"count": 1, "width": 56'))
         self.assertNotEqual(self.path.read_bytes(), data)
-        self.assertEqual(memo.read(memo.file()), ("", {}))
+        self.assertEqual(memo.read(memo.file("one")), ("", {}))
         self.restart()
         self.assertEqual(self.search(), first)
 
     def test_vectors_of_another_length_are_computed_again(self):
         brain.save_memory("alpha")
         first = self.search()
-        memo.write(memo.file(), "one", {memo.key("alpha"): b"\0" * 20, memo.key("old"): b"\0" * 20})
+        memo.write(memo.file("one"), "one", {memo.key("alpha"): b"\0" * 20, memo.key("old"): b"\0" * 20})
         self.restart()
         self.assertEqual(self.search(), first)
-        self.assertEqual({len(row) for row in memo.read(memo.file())[1].values()}, {12})
+        self.assertEqual({len(row) for row in memo.read(memo.file("one"))[1].values()}, {12})
 
     def test_the_rule_names_all_that_makes_a_vector(self):
         rule = brain.vector_rule()
@@ -222,7 +227,7 @@ class FileTest(MemoTest):
         maintenance.check_index()
         self.assertEqual(self.stored(), {memo.key("alpha")})
         # One that was put there before it was held.
-        memo.write(memo.file(), "one", {memo.key(t): b"\0" * 12 for t in ("alpha", text)})
+        memo.write(memo.file("one"), "one", {memo.key(t): b"\0" * 12 for t in ("alpha", text)})
         store.load()
         self.assertEqual(self.stored(), {memo.key("alpha")})
 
@@ -252,6 +257,99 @@ class FileTest(MemoTest):
             self.restart()
             brain.search_memories("q", project=project, mode="semantic")
         self.assertEqual(self.stored(), {memo.key("alpha"), memo.key("beta")})
+
+    def test_two_programs_that_save_at_once_keep_both(self):
+        write, second = memo.write, []
+
+        def slow(place, rule, rows):
+            # While this program is between reading and writing, another one with its own memory saves too.
+            if not second:
+                second.append(subprocess.Popen([sys.executable, "-c", textwrap.dedent("""
+                    import numpy as np
+                    import memo
+                    class Model:
+                        rule = "one"
+                    print("ready", flush=True)
+                    memo.embed(Model(), "q", ["theirs"], lambda texts: np.ones((len(texts), 3), np.float32))
+                    """)], cwd=Path(memo.__file__).parent, stdout=subprocess.PIPE, text=True))
+                self.addCleanup(second[0].stdout.close)
+                self.addCleanup(second[0].wait)
+                self.assertEqual(second[0].stdout.readline(), "ready\n")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    second[0].wait(0.5)
+            write(place, rule, rows)
+        with patch.object(memo, "write", slow):
+            memo.embed(self.model, "q", ["ours"], self.model.encode)
+        self.assertEqual(second[0].wait(20), 0)
+        self.assertEqual(self.stored(), {memo.key("ours"), memo.key("theirs")})
+
+    def test_two_versions_keep_their_own_vectors(self):
+        for text in ("alpha", "beta"):
+            brain.save_memory(text)
+        for rule in ("one", "two"):
+            self.restart(rule)
+            self.search()
+        for rule in ("one", "two"):
+            self.restart(rule)
+            self.search()
+            self.assertEqual(self.model.seen, ["q"])
+        # One file of an earlier version, which has no rule in its name.
+        earlier = self.path.with_name(self.path.name.split("-")[0] + ".vectors")
+        memo.write(("user/notes", earlier), "one", {memo.key(t): b"\0" * 12 for t in ("alpha", "beta")})
+        self.assertEqual(len(memo.files("user/notes")), 3)
+        brain.forget(next(r["id"] for r in brain.list_recent() if r["text"] == "alpha"))
+        for path in memo.files("user/notes"):
+            self.assertEqual(set(memo.read(("user/notes", path))[1]), {memo.key("beta")})
+
+    def test_the_file_of_an_earlier_version_is_used_and_stays(self):
+        brain.save_memory("alpha")
+        self.restart("one")
+        self.search()
+        earlier = self.path.with_name(self.path.name.split("-")[0] + ".vectors")
+        self.path.rename(earlier)
+        long_ago = time.time() - 40 * 86_400
+        os.utime(earlier, (long_ago, long_ago))
+        self.restart("one")
+        self.search()
+        self.assertEqual(self.model.seen, ["q"])
+        brain.save_memory("beta")
+        self.search()
+        self.assertEqual(self.stored(), {memo.key("alpha"), memo.key("beta")})
+        self.assertTrue(earlier.exists())
+        # Another rule makes its own.
+        self.restart("two")
+        self.search()
+        self.assertEqual(set(self.model.seen), {"q", "alpha", "beta"})
+
+    def test_a_file_that_nobody_used_for_long_goes(self):
+        brain.save_memory("alpha")
+        self.restart("two")
+        self.search()
+        [old] = memo.files("user/notes")
+        long_ago = time.time() - 40 * 86_400
+        os.utime(old, (long_ago, long_ago))
+        # Taking out the text of a deleted note is no use.
+        brain.save_memory("beta")
+        brain.forget(brain.save_memory("gamma")["id"])
+        self.assertLess(old.stat().st_mtime, time.time() - 30 * 86_400)
+        self.restart("one")
+        self.search()
+        self.assertEqual(memo.files("user/notes"), [self.path])
+        os.utime(self.path, (long_ago, long_ago))
+        self.restart("one")
+        self.search()
+        # Reading counts as use.
+        self.assertGreater(self.path.stat().st_mtime, time.time() - 86_400)
+
+    def test_saving_does_not_wait_for_the_locks_of_other_files(self):
+        with store.locked(store.recalls_path()), patch.object(store, "locked", side_effect=store.locked) as locked:
+            memo.embed(self.model, "q", ["alpha"], self.model.encode)
+        self.assertEqual(locked.call_count, 1)
+
+    def test_a_folder_that_cannot_be_locked_stops_no_search(self):
+        brain.save_memory("alpha")
+        with patch.object(store, "locked", side_effect=PermissionError):
+            self.assertEqual([r["text"] for r in self.search()], ["alpha"])
 
     def test_without_the_model_words_are_searched_and_the_file_stays(self):
         brain.save_memory("alpha")

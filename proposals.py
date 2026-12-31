@@ -115,12 +115,30 @@ def show():
             for p in items]
 
 
+def equal_notes():
+    """Return each pair of notes in one project that have the same text, unless a project move brought one of them, which may do that.
+
+    Every change here refuses the second one. The merge button of GitHub compares files only, and an import adds a copy, so both can leave two.
+    """
+    import brain
+
+    groups, found = {}, []
+    for row in store.load().entries.values():
+        groups.setdefault((row["project"], row["text"]), []).append(row)
+    # The checks of a note are slow, and few texts are there twice.
+    for rows in (rows for rows in groups.values() if len(rows) > 1):
+        first, *others = [r for r in rows if brain.in_use(r) and (brain.arrived(r) or {}).get("action") != "move"] or [None]
+        found += [dict(ids=[first["id"], r["id"]], title=brain.organize.title(r)) for r in others]
+    return found
+
+
 def page():
     """Return what the dashboard shows. While the review is off, GitHub is not asked."""
     found = dict(on=False, items=[], problem="")
     try:
         found["on"] = on()
         found["items"] = show() if found["on"] else []
+        found.update(dict(same_text=same) if found["on"] and (same := equal_notes()) else {})
     except ValueError as error:
         found["problem"] = str(error)
     return found
@@ -559,7 +577,13 @@ def command(action, number=None, ids=None, apply=False):
     if action in ("on", "off"):
         return switch(action == "on")
     if action == "list":
-        return dict(on=on(), proposals=show())
+        found = dict(on=on(), proposals=show())
+        try:
+            same = equal_notes()
+        except ValueError as error:
+            # The list needs no note, so a broken file does not stop it.
+            return dict(found, problem=str(error))
+        return dict(found, same_text=[p["ids"] for p in same]) if same else found
     if number is None:
         raise ValueError("Enter the number of the proposal.")
     return pick(number, ids, apply) if action == "pick" else dict(merge=merge, close=close, again=again)[action](number)

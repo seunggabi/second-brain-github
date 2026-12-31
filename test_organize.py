@@ -191,6 +191,34 @@ class ProjectTest(BulkCase):
     def listed(self):
         return {p["project"]: p for p in brain.list_projects()}
 
+    def test_a_merge_says_that_an_excluded_alias_hides_the_target_too(self):
+        for project in ("acme", "garden", "other"):
+            brain.remember(f"note {project}", project)
+        organize.set_project("acme", aliases=["client"], apply=True)
+        seen = lambda: {r["project"] for r in organize.permitted(store.load()).values()}
+        self.assertNotIn("exclusion_spreads", brain.move_project("acme", "garden"))
+        self.exclude("client")
+        self.assertEqual(seen(), {"garden", "other"})
+        # A new name hides nothing that was seen before, and a merge that hides nothing more says nothing.
+        self.assertNotIn("exclusion_spreads", brain.move_project("acme", "fresh"))
+        self.assertNotIn("exclusion_spreads", brain.move_project("other", "garden"))
+        shown = brain.move_project("acme", "garden")
+        self.assertIn("left out too", shown["exclusion_spreads"])
+        with patch.object(organize, "excluded", side_effect=ValueError("A folder cannot be read")):
+            self.assertIn("unknown whether", brain.move_project("acme", "garden")["exclusion_spreads"])
+            self.assertNotIn("exclusion_spreads", brain.move_project("acme", "fresh"))
+        # Notes in the trash are hidden anyway.
+        gone = brain.remember("old plan", "shed")["id"]
+        self.assertIn("exclusion_spreads", brain.move_project("acme", "shed"))
+        brain.forget(gone)
+        self.assertNotIn("exclusion_spreads", brain.move_project("acme", "shed"))
+        # An AI client reads this, so it does not learn the name.
+        self.assertNotIn("client", shown["exclusion_spreads"])
+        self.assertFalse({"exclusion", "refused"} & set(shown))
+        done = brain.move_project("acme", "garden", apply=True)
+        self.assertEqual((done["applied"], done["exclusion_spreads"], seen()), (True, shown["exclusion_spreads"], {"other"}))
+        self.assertNotIn("exclusion_spreads", brain.move_project("other", "garden"))
+
     def test_the_id_and_every_old_name_survive_a_rename_and_a_merge(self):
         brain.remember("rent is due", project="home", tags=["capsule:project:home", "capsule-slot:decisions"])
         note = brain.list_recent(project="home")[0]["id"]

@@ -367,10 +367,10 @@ def board(page):
     expect(page.locator("#tasks h1")).to_be_visible()
     column = lambda state: page.locator(f"[data-state={state}]")
     for state in ("in_progress", "in_review", "blocked", "done", "todo"):
-        summary = page.locator(".card").filter(has_text="회의록").locator("summary")
+        summary = page.locator(".card").filter(has_text="회의록").locator("summary").first
         summary.focus()
         page.keyboard.press("Enter")
-        choices = page.locator(".card").filter(has_text="회의록").locator("details button")
+        choices = page.locator(".card").filter(has_text="회의록").locator("details").first.locator("button")
         expect(choices.first).to_be_visible()
         names = choices.all_inner_texts()
         target = page.locator(f"[data-state={state}] h2").evaluate("n => n.firstChild.data")
@@ -379,13 +379,165 @@ def board(page):
         page.keyboard.press("Enter")
         expect(page.locator("#toast")).to_contain_text(f"Moved to {target}")
         expect(column(state)).to_contain_text("회의록")
-        expect(page.locator(".card").filter(has_text="회의록").locator("summary")).to_be_focused()
+        expect(page.locator(".card").filter(has_text="회의록").locator("summary").first).to_be_focused()
     page.locator(".card").filter(has_text="회의록").drag_to(column("done"))
     expect(page.locator("#toast")).to_contain_text("Moved to Done")
     expect(column("done")).to_contain_text("회의록")
     assert any(r["text"].startswith("회의록") and r["task"] == "done" for r in store.load().entries.values())
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(column("todo")).to_contain_text("회의록")
+
+
+def own_edit(page):
+    """An edit in this page is no change by another device, also before the list was read again."""
+    rows = page.locator("#list article")
+    rows.filter(has_text="Renew the library card").locator(".item").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.locator("#sheet").get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet textarea").first.fill("Renew the library card soon")
+    world.delay = 0.4
+    page.locator("#sheet form").get_by_role("button", name="Save").first.click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    page.keyboard.press("Escape")
+    rows.filter(has_text="Renew the library card").get_by_role("button", name="Done").first.click()
+    expect(page.locator("#toast")).to_contain_text("Marked done.")
+    world.delay = 0
+    answered(page)
+    row = note_with("library card soon")
+    assert row["task"] == "done", row["task"]
+
+
+def snoozed_card(page):
+    """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
+    page.click("nav a[href='#tasks']")
+    card, toast = page.locator(".card").filter(has_text="회의록"), page.locator("#toast")
+    day = lambda n: (date.today() + timedelta(days=n)).isoformat()
+    opened = card.locator("summary", has_text="Snooze")
+    # A hidden page takes no focus.
+    expect(card).to_be_visible()
+    # No card draws its menu before somebody opens it.
+    expect(page.locator(".card [data-press=tomorrow]")).to_have_count(0)
+    opened.focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press(TAB)
+    expect(card.get_by_role("button", name="Tomorrow")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(toast).to_contain_text("Snoozed until")
+    expect(card).to_contain_text("Snoozed until")
+    expect(card.locator(".item")).to_be_focused()
+    assert note_with("회의록")["snoozed_until"] == day(1)
+    toast.get_by_role("button", name="Undo").click()
+    expect(card).not_to_contain_text("Snoozed until")
+    opened.click()
+    card.get_by_role("button", name="Next week").click()
+    expect(card).to_contain_text("Snoozed until")
+    answered(page)
+    assert note_with("회의록")["snoozed_until"] == day(7)
+    # A refresh keeps the menu and the date that is being chosen.
+    opened.click()
+    card.get_by_label("Snooze until").fill(day(20))
+    page.evaluate("load()")
+    answered(page)
+    expect(card.get_by_label("Snooze until")).to_have_value(day(20))
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    assert not (faults := page.evaluate(SCAN)), faults
+    page.set_viewport_size(dict(width=1280, height=900))
+    # Another device changed the text. Neither way to change the task writes over a version that nobody saw here.
+    key = note_with("회의록")["id"]
+    brain.append(key, "from the phone")
+    card.get_by_role("button", name="Snooze", exact=True).click()
+    expect(toast).to_contain_text("This try changed nothing. This memory changed somewhere else.")
+    assert note_with("회의록")["snoozed_until"] == day(7)
+    expect(card.get_by_label("Snooze until")).to_have_value(day(20))
+    answered(page)
+    card.get_by_role("button", name="Snooze", exact=True).click()
+    expect(toast).to_contain_text("Snoozed until")
+    answered(page)
+    assert note_with("회의록")["snoozed_until"] == day(20)
+    for choice in ("Done", "Blocked"):
+        brain.append(key, "from the phone again")
+        page.evaluate("([key, choice]) => move(data.tasks.find(t => t.id === key), choice)", [key, dict(Done="done", Blocked="blocked")[choice]])
+        expect(toast).to_contain_text("This memory changed somewhere else.")
+        assert note_with("회의록")["task"] == "todo"
+        answered(page)
+    # In the open note, which then shows the newer version.
+    page.evaluate("key => view(key)", key)
+    expect(page.locator("#sheet .text")).to_contain_text("from the phone")
+    brain.append(key, "one more line")
+    page.locator("#sheet").get_by_role("button", name="Done: ").click()
+    expect(toast).to_contain_text("This memory changed somewhere else.")
+    expect(page.locator("#sheet .text")).to_contain_text("one more line")
+    assert note_with("회의록")["task"] == "todo"
+    page.keyboard.press("Escape")
+    # Two moves in a row by this page are no conflict, also before it has read the note again.
+    page.evaluate("key => { const note = data.tasks.find(t => t.id === key); return Promise.all([move(note, 'blocked'), move({...note, task:'blocked'}, 'in_review')]) }", key)
+    expect(toast).to_contain_text("Moved to In review")
+    assert note_with("회의록")["task"] == "in_review"
+
+
+def decision_today(page):
+    """A decision for today says that its review is due, or once its time has passed that it is overdue, and never both."""
+    import decisions
+    today = date.today().isoformat()
+    decisions.record_decision("Paint the fence", 70, today, "home")
+    passed = decisions.record_decision("Sell the boat", 70, today, "home")["id"]
+    brain.update(passed, when=f"{today}T00:00")
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    row = lambda text: page.locator("#decided article").filter(has_text=text)
+    expect(row("Paint the fence")).to_contain_text("Review is due today.")
+    expect(row("Paint the fence")).not_to_contain_text("Overdue")
+    expect(row("Sell the boat")).to_contain_text("Overdue")
+    expect(row("Sell the boat")).not_to_contain_text("Review is due today.")
+
+
+def proposals_offline(page):
+    """Without GitHub at the first load, the settings for proposals say why they are empty, and a click tries again."""
+    import proposals
+    world.offline = True
+    page.reload()
+    page.click("nav a[href='#settings']")
+    box = page.locator("#proposal-settings")
+    # While the review is off, nothing of it needs GitHub.
+    expect(page.get_by_label("Review bulk edits, merges")).not_to_be_checked()
+    proposals.switch(True)
+    page.reload()
+    expect(box.get_by_role("alert")).to_contain_text("GitHub could not be reached")
+    box.get_by_role("button", name="Try again").focus()
+    page.keyboard.press("Enter")
+    answered(page)
+    expect(box.get_by_role("alert")).to_contain_text("GitHub could not be reached")
+    expect(box.get_by_role("button", name="Try again")).to_be_focused()
+    world.offline = False
+    page.keyboard.press("Enter")
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_focused()
+    expect(box.get_by_role("alert")).to_have_count(0)
+    # What was read once stays when a later answer fails.
+    world.offline = True
+    page.evaluate("proposed()")
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_visible()
+
+
+def strict_search(page):
+    """An empty answer names the search settings that are above their default."""
+    import search_text
+    page.click("nav a[href='#ask']")
+    page.select_option("#ask-project", "home")
+    box, told = page.locator("#evidence"), page.locator("#ask-state")
+    page.fill("#ask-words", "submarine")
+    with patch.object(brain, "search", return_value=([], "hybrid")):
+        page.keyboard.press("Enter")
+        expect(told).to_contain_text("No evidence.")
+        expect(told).not_to_contain_text("settings")
+        with patch.object(search_text, "needed", return_value=dict(meaning=55, letters=34)):
+            page.keyboard.press("Enter")
+            expect(told).to_contain_text("Search settings above their default may be the reason.")
+    expect(box.locator("li")).to_have_text(["Least closeness in meaning for a search, in percent (10 to 60): 55, by default 20"])
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    box.get_by_role("link", name="Change the settings").click()
+    expect(page.locator("#settings h1")).to_be_visible()
 
 
 def script(page):
@@ -1285,6 +1437,32 @@ def ledger(page):
             expect(open_decision).to_be_focused()
     page.get_by_label("Project of decisions").select_option("reading")
     expect(page.locator("#decided")).to_contain_text("No resolved decisions yet")
+    # With enough of them, the whole and the tags that stand out.
+    expect(panel.get_by_role("list", name="Tags that stand out")).to_have_count(0)
+    odd = "<b>" + "x" * 90
+    made = [dict(store.new_entry(f"Trip {i}", "trips"), source="stated", task="done", tags=["decision", "confidence:90", f"outcome:{o}", *tags])
+            for i, (o, tags) in enumerate([("wrong", ["travel", odd])] * 6 + [("right", ["home"])] * 6)]
+    store.mutate(lambda s: (None, {r["id"]: r for r in made}))
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    page.get_by_label("Show").select_option("resolved")
+    page.get_by_label("Project of decisions").select_option("trips")
+    expect(panel).to_contain_text("You were right less often than you expected: 90% sure on average and right 50% of the time, in 12 decisions so far.")
+    expect(panel).to_contain_text("Brier score 0.41.")
+    tags = panel.get_by_role("list", name="Tags that stand out").get_by_role("listitem")
+    expect(tags).to_have_text([f"#{t} Right less often than you expected: 90% sure on average, right 0% of the time, in 6 decisions." for t in (odd, "travel")])
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    page.click("nav a[href='#settings']")
+    page.locator("#language").select_option("ko")
+    expect(page.locator("#settings h1")).to_have_text("설정")
+    page.click("nav a[href='#decisions']")
+    page.locator("#decision-state").select_option("resolved")
+    page.locator("#decision-project").select_option("trips")
+    expect(page.locator("#decided")).to_contain_text("예상보다 덜 맞았습니다. 지금까지 결정 12건에서 평균 확신은 90%, 실제로 맞은 비율은 50%입니다.")
+    words = page.locator("#decided section").inner_text().replace(odd, "").replace("travel", "")
+    assert not re.search("[A-Za-z]", words), words
+    fits(page)
 
 
 def undone_outcome(page):
@@ -1750,7 +1928,7 @@ def not_written(page):
     expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.click("nav a[href='#tasks']")
     card = page.locator(".card").filter(has_text="Renew")
-    card.locator("summary").click()
+    card.get_by_text("Move", exact=True).click()
     card.get_by_role("button", name="Blocked").click()
     expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.click("nav a[href='#library']")
@@ -2028,9 +2206,28 @@ def saved_searches(page):
             brain.forget(note["id"])
     page.get_by_role("button", name="House <b>", exact=True).click()
     expect(page.locator("#list")).to_contain_text('No note is in the project "home" now.')
+    expect(page.locator("#toast")).to_contain_text('No note is in the project "home" now. It was renamed, merged or deleted')
+    # A project that was set up still leads to its new name, also when the words name it.
+    import organize
+    brain.remember("Old barn", "barn")
+    organize.set_project("barn", description="The barn", apply=True)
+    page.click("#refresh")
+    expect(page.locator("#in-project option", has_text="barn")).to_have_count(1)
+    page.select_option("#in-project", "barn")
+    keep_as("Barn")
+    brain.move_project("barn", "stable", apply=True)
+    page.reload()
+    page.get_by_role("button", name="Barn", exact=True).click()
+    expect(page.locator("#toast")).to_contain_text('The project "barn" is now called "stable".')
+    page.locator("#list").get_by_role("button", name="Search in stable").click()
+    expect(page.locator("#list")).to_contain_text("Old barn")
+    page.select_option("#in-project", "")
+    page.fill("#query", "project:gone")
+    page.press("#query", "Enter")
+    expect(page.locator("#list")).to_contain_text('No note is in the project "gone" now.')
     with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
         page.reload()
-        expect(page.locator("#status")).to_have_text("39 memories")
+        expect(page.locator("#status")).to_have_text("41 memories")
         assert names() == []
 
 
@@ -2249,6 +2446,28 @@ def formatted(page):
                           ("https://example.org/a?b=1", "https://example.org/a?b=1"),
                           ("[https://evil.example/\u202emoc.elpmaxe.knab](https://evil.example/)", "https://evil.example/\u202emoc.elpmaxe.knab (evil.example)")):
         assert page.evaluate("t => [...formatted(t).querySelectorAll('a')].map(a => a.textContent)", source) == [words], source
+    # An address ends where its sentence goes on, and nothing of the text is lost.
+    wiki = "https://en.wikipedia.org/wiki/Foo_(bar)"
+    for source, found in (
+            *((f"See https://example.org/a{end}", ["https://example.org/a"]) for end in (
+                ",", ".", "?", "!", "...", ").", "'.", '" x', "。", "、b", "，然后", "？", "）", "」", "”", "를 보세요", "에서는", "입니다.", "', b")),
+            ("https://example.org를 열고 https://example.org/로 가기", ["https://example.org", "https://example.org/"]),
+            ("'https://example.org/a'을", ["https://example.org/a"]), ("https://example.org/a(참고)를", ["https://example.org/a"]),
+            *((f"{a}{wiki}{b}", [wiki]) for a, b in (("", ""), ("(see ", ")"), ("", "."), ("", "는 옛 이름"), ("<", ">"), ("[x](", ")"), ("**", "**"))),
+            ("https://ko.wikipedia.org/wiki/서울_(영화), https://ko.wikipedia.org/wiki/서울", ["https://ko.wikipedia.org/wiki/서울_(영화)", "https://ko.wikipedia.org/wiki/서울"]),
+            ("https://example.org/entry/React에서-상태관리 끝", ["https://example.org/entry/React에서-상태관리"]),
+            *((f"{a} x", [a]) for a in ("https://namu.wiki/w/은", "https://ko.wikipedia.org/wiki/이", "https://example.org/path/하고", "https://example.org/page#가",
+                                         'https://example.org/?q="foo"', 'https://example.org/?q=a+"b,c"&d=e')),
+            ('{"a":"https://example.org/a","b":"https://example.org/b"}', ["https://example.org/a", "https://example.org/b"]),
+            ('"https://example.org/a"를 "b"', ["https://example.org/a"]), ("https://example.org/?q=\"b", ["https://example.org/?q="]),
+            ("https://example.org/It's?a=1,2&b=c.d#e", ["https://example.org/It's?a=1,2&b=c.d#e"]), ("<https://example.org/a.>", ["https://example.org/a."]),
+            ("https://example.org/a)[x](https://example.org/b)", ["https://example.org/a", "https://example.org/b"]),
+            ("https://example.org/a,**b**", ["https://example.org/a,**b**"]), ("https://... https://(a) https://", []),
+            ("[a](javascript:alert(1)) javascript:alert(1), data:text/html,(x)", []), ("https://example.org/<img/src=x>", ["https://example.org/"])):
+        shown = page.evaluate("t => { const d = formatted(t); return [[...d.querySelectorAll('a')].map(a => a.getAttribute('href')), d.querySelectorAll('img').length, d.textContent] }", source)
+        assert shown[:2] == [found, 0], (source, shown)
+        if not {"[", "<", "*"} & set(source) or "<img" in source:
+            assert shown[2] == source, (source, shown)
     # Text cannot turn the letters of that site around: its first letter stays left of its last one.
     for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)",
                    "\u202e https://evil.example/", "\u202e [https://evil.example/](https://evil.example/)"):
@@ -2268,7 +2487,8 @@ def formatted(page):
     run = "x " + "`" * 40 + "a" + "`" * 40
     assert page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('code').length, d.textContent] }", run) == [0, run]
     # Hostile text must not hold up the page.
-    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
+    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000,
+                "https://a" + "." * 90000, "https://a(" * 9000, "https://a" + "_(b)" * 20000, "[a](b(" * 15000, "https://a" + "(" * 90000, "https://a.를" * 10000, 'https://a=' + '"b"=' * 20000, 'https://a="' * 9000):
         assert page.evaluate("t => (formatted(t), true)", bad)
     page.get_by_role("button", name="Show as written").click()
     assert page.locator("#sheet p.text").inner_text() == raw
@@ -2424,7 +2644,7 @@ def repeating_task(page):
         expect(page.locator("#sheet")).to_contain_text("Repeating changed")
         page.keyboard.press("Escape")
         page.click("nav a[href='#tasks']")
-        page.locator(f"[data-card='{key}'] summary").click()
+        page.locator(f"[data-card='{key}']").get_by_text("Move", exact=True).click()
         page.locator(f"[data-card='{key}']").get_by_role("button", name="Done for").click()
         expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(1)
         answered(page)
@@ -3694,6 +3914,19 @@ def delete_project(page):
         box.get_by_role("button", name="Preview the delete").click()
     page.reload()
     page.click("nav a[href='#settings']")
+    # The answer for the project that was chosen before is not shown.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "delete_project" else r.continue_())
+    plan("home")
+    expect(box).to_contain_text("Checking…")
+    box.get_by_label("Delete the project and move its notes to").select_option("work")
+    page.wait_for_timeout(200)
+    held[0].continue_()
+    answered(page)
+    assert box.get_by_role("button", name="Delete the project").count() == 0
+    page.unroute("**/api")
+    box.locator("select").first.select_option("barn")
+    page.locator("#projectbook > summary").click()
     plan("home")
     expect(box).to_contain_text("Moves 3 memories to home.")
     expect(box).to_contain_text("The description goes to the trash: The old barn <script>")
@@ -3702,7 +3935,7 @@ def delete_project(page):
     expect(box).to_contain_text("Notes that link to the description: 1.")
     expect(box).to_contain_text("are not saved yet and name the project: 1.")
     expect(box).to_contain_text("or with one of its other names, makes a new project")
-    expect(box).to_contain_text("Undo works only until you reload this page")
+    expect(box).to_contain_text("You can undo this later too")
     assert state() == before
     fits(page)
     # Another place needs another preview.
@@ -3710,6 +3943,7 @@ def delete_project(page):
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     box.get_by_label("Delete the project and move its notes to").select_option("home")
     box.get_by_role("button", name="Preview the delete").click()
+    expect(box.get_by_role("button", name="Delete the project")).to_be_visible()
     late = brain.remember("Came later", "barn")["id"]
     box.get_by_role("button", name="Delete the project").click()
     expect(toast).to_contain_text("Nothing was changed, because the project has other notes now.")
@@ -3854,6 +4088,18 @@ def ai_changes(page):
     page.evaluate("data.held.push({id:'other', revision:1}); overview(false)")
     answered(page)
     expect(group).to_contain_text("goes to the trash")
+    # A new list keeps the undo open too, and the focus in it, and reads it again.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "undo_changes" else r.continue_())
+    group.get_by_role("button", name="Undo in 3 memories").focus()
+    # As if "Show more" was pressed.
+    page.evaluate("document.querySelector('#ai-changes [data-shown]').dataset.shown = 20")
+    page.evaluate("overview()")
+    expect(group).to_contain_text("Checking…")
+    held[0].continue_()
+    page.unroute("**/api")
+    expect(group.get_by_role("button", name="Undo in 3 memories")).to_be_focused()
+    assert page.locator("#ai-changes [data-shown]").first.get_attribute("data-shown") == "20"
     brain.append(second, "mine")
     group.get_by_role("button", name="Undo in 3 memories").click()
     expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
@@ -4425,6 +4671,196 @@ def change_projects(page):
     box.get_by_role("button", name="Apply").click()
     expect(page.locator("#toast")).to_contain_text("1 memory moved to home.")
     assert note_with("Morning walks")["project"] == "home"
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
+    assert note_with("Morning walks")["project"] == "journal"
+    # Another name of the project is excluded, and a merge takes that name along.
+    import hook
+    import organize
+    brain.remember("Prune the pear tree", "orchard")
+    organize.set_project("orchard", aliases=["client"], apply=True)
+    (hook.home() / "hooks.json").write_text('{"exclude": ["client"]}')
+    page.reload()
+    page.click("#projectbook summary")
+    box.locator("select").first.select_option("orchard")
+    for target, times in (("grove", 0), ("home", 1)):
+        box.get_by_label("New name").fill(target)
+        box.get_by_role("button", name="Preview the move").click()
+        expect(box).to_contain_text(f"from orchard to {target}.")
+        expect(box.get_by_text("so the notes that the target has already are left out too")).to_have_count(times)
+    expect(box.get_by_role("button", name="Apply")).to_be_enabled()
+
+
+def large_changes(page):
+    """An import, a merge and a delete made here can be taken back after a reload, each alone and after a preview."""
+    import dashboard
+    import organize
+    import portability
+    import projects
+    box, toast = page.locator("#large-changes"), page.locator("#toast")
+    change = lambda text: box.locator("li", has=page.locator("p", has_text=text)).first
+    state = lambda: {k: (r["project"], sorted(r["tags"]), r["text"], bool(r.get("deleted_at"))) for k, r in store.load().entries.items()}
+    with tempfile.TemporaryDirectory() as folder:
+        portability.export_notes(Path(folder, "notes.json"))
+        data = Path(folder, "notes.json").read_bytes()
+    world.github = FakeGitHub()
+    brain.remember("Only here", "home")
+    # Of the checks before this one.
+    for record in projects.records():
+        projects.dropped(record["key"])
+    page.reload()
+    page.click("nav a[href='#overview']")
+    expect(box).to_contain_text("Nothing here can be undone.")
+    page.click("nav a[href='#settings']")
+    page.locator("#backup").get_by_label("Bring back notes").set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=data)])
+    page.locator("#backup").get_by_role("button", name="Import 43 memories").click()
+    expect(toast).to_contain_text("43 memories imported.")
+    brain.remember("Broken gate " + SCRIPT, "journal")
+    imported = state()
+    # Restarted: only what is on the disk is left.
+    projects.rename("journal", "home", True)
+    projects.delete("travel", "home", True, projects.delete("travel", "home")["seen"])
+    dashboard.RUNS.clear()
+    page.reload()
+    page.click("nav a[href='#overview']")
+    expect(box.locator(".changed > li")).to_have_count(3)
+    assert "Deleted the project travel. Its notes went to home" in box.locator(".changed > li").first.inner_text()
+    # One that somebody moved on stays, and the preview says so.
+    away = next(k for k, r in imported.items() if r[0] == "journal" and "Broken" not in r[2])
+    brain.update(away, project="work")
+    merge = change("Merged the project journal into home")
+    merge.get_by_role("button", name="Preview undo").focus()
+    page.keyboard.press("Enter")
+    expect(merge).to_contain_text("would go back to journal.")
+    expect(merge).to_contain_text("It moved again since then.")
+    expect(merge).to_contain_text("Broken gate <script>")
+    for width in (320, 1280):
+        page.set_viewport_size(dict(width=width, height=900))
+        fits(page)
+    merge.get_by_role("button", name="Cancel").click()
+    expect(merge.get_by_role("button", name="Preview undo")).to_be_focused()
+    page.keyboard.press("Enter")
+    merge.get_by_role("button", name="Undo in").click()
+    expect(toast).to_contain_text("changed back. 1 memory stayed: It moved again since then.")
+    expect(merge).to_have_count(0)
+    expect(change("Undid a change: notes went from home to journal")).to_be_visible()
+    assert page.evaluate("document.activeElement.textContent") == "Overview"
+    back = {k for k, r in imported.items() if r[0] == "journal"} - {away}
+    assert {k for k, r in state().items() if r[0] == "journal"} == back
+    # The undo has an Undo of its own, and that one too.
+    for there in (set(), back):
+        toast.get_by_role("button", name="Undo").click()
+        expect(toast).to_contain_text("changed back.")
+        assert {k for k, r in state().items() if r[0] == "journal"} == there
+    # The new list comes after the message. A preview that is open by then stays with its change, and says what is true now.
+    answered(page)
+    held, holding = [], ["large_changes"]
+    asks = lambda r: r.request.post_data_json["action"] in holding and not r.request.post_data_json.get("apply")
+    page.route("**/api", lambda r: held.append(r) if asks(r) else r.continue_())
+    def late():
+        for _ in range(200):
+            if held:
+                return held.pop(0)
+            page.wait_for_timeout(50)
+        raise AssertionError("The page did not ask again.")
+    travel, whole = change("Deleted the project travel"), change("Import of 43 memories")
+    whole.get_by_role("button", name="Preview undo").click()
+    apply = whole.get_by_role("button", name="Undo in")
+    expect(apply).to_have_text("Undo in 40 memories")
+    travel.get_by_role("button", name="Preview undo").click()
+    travel.get_by_role("button", name="Undo in").click()
+    expect(toast).to_contain_text("changed back.")
+    answer = late()
+    apply.focus()
+    card = note_with("library card")["id"]
+    brain.forget(card)
+    answer.continue_()
+    expect(travel).to_have_count(0)
+    expect(apply).to_have_text("Undo in 39 memories")
+    expect(apply).to_be_focused()
+    brain.undo(card, apply=True)
+    # One that is still being read is read again, and its first answer is not used. One of a change that is gone goes with it.
+    gone = change("Undid a change: notes went from home to travel")
+    gone.get_by_role("button", name="Preview undo").click()
+    expect(gone).to_contain_text("would go back to home.")
+    whole.get_by_role("button", name="Cancel").click()
+    toast.get_by_role("button", name="Undo").click()
+    answer = late()
+    holding.append("take_back")
+    whole.get_by_role("button", name="Preview undo").focus()
+    page.keyboard.press("Enter")
+    first = late()
+    answer.continue_()
+    second = late()
+    expect(gone).to_have_count(0)
+    expect(whole).to_contain_text("Checking…")
+    expect(whole.get_by_role("button", name="Preview undo")).to_be_focused()
+    first.fulfill(json=dict(first.fetch().json(), count=99))
+    second.continue_()
+    # The note that was in the trash meanwhile changed since the import, so it stays.
+    expect(apply).to_have_text("Undo in 39 memories")
+    # The reader is on the preview of the change that goes.
+    holding.clear()
+    gone = change("Undid a change: notes went from travel to home")
+    gone.get_by_role("button", name="Preview undo").click()
+    gone.get_by_role("button", name="Cancel").focus()
+    toast.get_by_role("button", name="Undo").evaluate("n => n.click()")
+    expect(gone).to_have_count(0)
+    assert page.evaluate("document.activeElement.textContent") == "Overview"
+    page.unroute("**/api")
+    whole.get_by_role("button", name="Cancel").click()
+    # Also one below "Show more".
+    many = [dict(key=f"k{i}", kind="import", at="2026-01-01T00:00:00+00:00", count=i) for i in range(1, 26)]
+    fake = dict(large_changes=dict(changes=many, not_shown=0), take_back=dict(count=1, notes=[], kept=[], kept_count=0))
+    page.route("**/api", lambda r: r.fulfill(json=fake[r.request.post_data_json["action"]]) if r.request.post_data_json["action"] in fake else r.continue_())
+    page.get_by_role("button", name="Refresh").click()
+    box.get_by_role("button", name="Show more").click()
+    change("Import of 25 memories").get_by_role("button", name="Preview undo").click()
+    apply = change("Import of 25 memories").get_by_role("button", name="Undo in")
+    apply.focus()
+    fake["take_back"]["count"] = 2
+    page.evaluate("overview()")
+    expect(apply).to_have_text("Undo in 2 memories")
+    expect(apply).to_be_focused()
+    # An undo that runs now is not offered a second time.
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json.get("apply") else r.fallback())
+    apply.click()
+    running = late()
+    many.pop(0)
+    page.evaluate("overview()")
+    expect(box.locator(".changed > li")).to_have_count(24)
+    page.wait_for_timeout(300)
+    expect(apply).to_have_count(0)
+    running.fulfill(status=502, json=dict(error="GitHub request failed.", kind="github"))
+    answered(page)
+    page.unroute("**/api")
+    page.get_by_role("button", name="Refresh").click()
+    expect(whole).to_be_visible()
+    assert {k: r for k, r in state().items() if k != away} == {k: r for k, r in imported.items() if k != away}
+    change("Import of 43 memories").get_by_role("button", name="Preview undo").click()
+    expect(box).to_contain_text("would go to the trash.")
+    expect(box).to_contain_text("changed since the import")
+    # The connection breaks, and Undo in the message tries again.
+    world.offline = True
+    box.get_by_role("button", name="Undo in").click()
+    expect(toast).to_contain_text("GitHub")
+    world.offline = False
+    toast.get_by_role("button").first.click()
+    expect(toast).to_contain_text("moved to the trash.")
+    kept = {r[2] for r in state().values() if not r[3]}
+    assert "Only here" in kept and len(kept) < 8, kept
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("changed back.")
+    assert len({r[2] for r in state().values() if not r[3]}) > 30
+    # A project in the archive is not named until it is chosen.
+    organize.set_project("home", description="x", archived=True, apply=True)
+    page.reload()
+    page.click("nav a[href='#overview']")
+    expect(box).to_contain_text("Not named here, because a project of it is archived")
+    expect(box).not_to_contain_text("to home")
+    page.locator("#overview-project").select_option("home")
+    expect(box).to_contain_text("home")
+    fits(page)
 
 
 def backup_file(page):
@@ -4454,6 +4890,19 @@ def backup_file(page):
         expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
         expect(page.locator("#status")).to_have_text("1 memory")
         assert choose.evaluate("f => f.value") == ""
+        # Nor is one that is gone, or one that the browser takes for the same file.
+        for other in (lambda: chosen.unlink(), lambda: chosen.write_bytes(Path(path).read_bytes().replace(b"walks", b"talks"))):
+            chosen.write_bytes(Path(path).read_bytes())
+            os.utime(chosen, (1000, 1000))
+            choose.set_input_files(chosen)
+            expect(box).to_contain_text("New: 43")
+            other()
+            if chosen.exists():
+                os.utime(chosen, (1000, 1000))
+            page.locator("#toast").get_by_role("button", name="Dismiss").click()
+            box.get_by_role("button", name="Import 43 memories").click()
+            expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
+            expect(page.locator("#status")).to_have_text("1 memory")
     choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
     expect(box).to_contain_text("New: 43")
     page.set_viewport_size(dict(width=375, height=900))
@@ -4659,6 +5108,13 @@ def proposed_changes(page):
     page.reload()
     expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
     expect(box).to_have_count(0)
+    # As a merge on GitHub leaves it.
+    with patch.object(brain, "duplicate", return_value=None):
+        brain.update(keys[1], content="Edited after the proposal", project=brain.get(keys[0])["project"])
+    page.reload()
+    expect(box.get_by_role("heading")).to_have_text("Notes with the same text (1)")
+    box.get_by_role("button", name="Open the second").click()
+    expect(page.locator("dialog[open]")).to_contain_text("Edited after the proposal")
 
 
 def date_set_at_save(page):
@@ -4694,7 +5150,7 @@ def draft_of_days_ago(page):
     """A draft that is sent days later counts tomorrow from the day it was written, and offers no day that has passed."""
     later = page.get_by_role("button", name="Keep in this browser and send later")
     world.offline = True
-    for text in ("See the dentist tomorrow", "See the baker in 10 days"):
+    for text in ("Visit the dentist tomorrow", "Visit the baker in 10 days"):
         save(page, text)
         later.click()
         expect(page.locator("#text")).to_have_value("")
@@ -4713,12 +5169,12 @@ def draft_of_days_ago(page):
     finally:
         # The checks share one folder for settings.
         brain.dates.set_due(False)
-    found = {r["text"].split()[2]: r for r in store.load().entries.values() if r["text"].startswith("See the")}
+    found = {r["text"].split()[2]: r for r in store.load().entries.values() if r["text"].startswith("Visit the")}
     assert "due" not in found["dentist"] and found["baker"]["due"] == (date.today() + timedelta(days=7)).isoformat(), found
     page.fill("#query", "dentist")
     page.press("#query", "Enter")
-    open_note(page, "See the dentist")
-    expect(page.locator("#sheet")).to_contain_text("See the dentist tomorrow")
+    open_note(page, "Visit the dentist")
+    expect(page.locator("#sheet")).to_contain_text("Visit the dentist tomorrow")
     expect(page.locator("#sheet .dates")).to_have_count(0)
 
 
@@ -4817,10 +5273,10 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, delete_project=delete_project, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
@@ -4870,8 +5326,9 @@ def main():
             for name in args.checks or [c for c in CHECKS if args.browser == "chromium" or c not in CHROMIUM_ONLY]:
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
-                Path(cache, "example__notes.json").unlink(missing_ok=True)
-                Path(cache, "hooks.json").unlink(missing_ok=True)
+                # The settings of one check must not change the next one either.
+                for left in Path(cache).glob("*.json"):
+                    left.unlink()
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
                 page, problems = context.new_page(), []

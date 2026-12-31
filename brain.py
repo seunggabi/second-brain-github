@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, wraps
 from importlib import metadata
@@ -1183,6 +1184,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
     plan or a version. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
+    more_instructions: a second one of the same project that fits too.
     general_instructions: with another project, up to two of the project "default", whose trigger is in the query, or close to
     it in meaning, as matched then says. Both are the user's own confirmed rules, these for all projects. When one disagrees
     with the instruction of the named project, the one of the named project counts.
@@ -1242,8 +1244,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
-    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None, decisions.RECALL_MOST):
         found["standing_instruction"] = rule[0]
+        if rule[1:] and not decisions.left_out(snapshot, projects_of(snapshot.entries[rule[1]["id"]])):
+            found["more_instructions"] = rule[1:]
     if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, embed if used == "hybrid" else None)):
         found["general_instructions"] = general
     if used != "hybrid" and _download["error"]:
@@ -1516,6 +1520,22 @@ def lost_exclusion(source, target):
         f'"exclude" in {file} first. Otherwise the hooks could send these notes to an AI client.'))
 
 
+def spread_exclusion(snapshot, changed, target):
+    """Say that a merge also hides what target has, because another name of the source that hooks.json excludes goes along."""
+    if not any(target in projects_of(r) for r in snapshot.entries.values() if not r.get("deleted_at")):
+        return {}
+    try:
+        if organize.excluded({target}, snapshot) or not organize.excluded({target}, replace(snapshot, entries={**snapshot.entries, **changed})):
+            return {}
+    except ValueError:
+        return dict(exclusion_spreads=(
+            "~/.second-brain-github/hooks.json on this computer or a folder in it cannot be read, so it is unknown whether it excludes another name of the "
+            "source project. If it does, that name goes along, so the notes that the target has already are left out too."))
+    return dict(exclusion_spreads=(
+        "~/.second-brain-github/hooks.json on this computer excludes another name of the source project. That name goes along, so the notes "
+        "that the target has already are left out too. If you do not want that, keep the two projects apart."))
+
+
 @server.tool()
 def move_project(source: str, target: str, apply: bool = False, reason: str = "") -> dict:
     """Rename a project, or merge it into one that exists. Read-only without apply: it then only reports.
@@ -1528,7 +1548,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     A standing instruction that moves to "default" would reach every project, so it is then off until it is resumed.
 
     exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
-    target. exclusion_limit says what was not checked. refused gives any other reason. damaged_files_not_moved counts
+    target. exclusion_limit says what was not checked. exclusion_spreads says that a merge also hides what target has, or that this is unknown. refused gives any other reason. damaged_files_not_moved counts
     note files that cannot be read, of any project. Every other computer has its own hooks.json, which this tool cannot
     check. Tell the user to update those too. standing_instructions_over_limit and capsule_slots_used_twice say what recall
     and the prompt capsule leave out after a merge, until the user stops an instruction or retires a memory.
@@ -1583,7 +1603,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         snapshot = store.load()
         shown = dict(report(snapshot), **exclusion)
         try:
-            renames(snapshot)
+            shown.update(spread_exclusion(snapshot, renames(snapshot), target))
         except ValueError as error:
             shown["refused"] = str(error)
         return shown
@@ -1593,14 +1613,14 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
     def change(snapshot):
         changed = renames(snapshot)
-        total = len(changed)
+        total, spreads = len(changed), spread_exclusion(snapshot, changed, target)
         if snapshot.format == 2 and not proposals.active():
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         if operation := operations.CURRENT.get():
             operation.resumes = True
             if not changed and operation.tries is None:
                 operation.refuse_repeat(snapshot)
-        return (report(snapshot), len(changed), total - len(changed)), changed
+        return (dict(report(snapshot), **spreads), len(changed), total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project", reason, owns=MOVED)
     step = found
@@ -1664,7 +1684,7 @@ def supersession(row):
     for item in reversed(row["history"]):
         if item["action"] == "superseded":
             chosen, status = False, item["before"]["status"]
-        elif item["action"] in ("status", "undo") or item["before"]["status"] != status:
+        elif item["action"] in ("status", "switched_off", "undo") or item["before"]["status"] != status:
             return status, covered, covered is not False and chosen
     return status, covered, covered is None
 

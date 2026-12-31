@@ -10,13 +10,19 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `recall` brings a second standing instruction of the same project that fits, as `more_instructions`. `standing_instruction` stays the best one.
+- `calibration` and the Decisions view say in one sentence whether you were right as often as you expected, with the Brier score and the tags that stand out. Below 10 decisions they only say how many there are.
+- **Show formatted** ends an address before the punctuation or the Korean particle behind it, and keeps brackets in it, as in `https://en.wikipedia.org/wiki/Foo_(bar)`.
+- **Large changes made here** in the Overview takes back an import, or a rename, merge or deletion of a project, also after a reload or a restart of the dashboard. A preview says what goes back, and what stays because somebody changed it since then.
+- Task cards have **Snooze**. **Done**, **Snooze** and **Move** refuse when another device changed the task since the page showed it.
+- The dashboard says why when a file changed between the preview and the import, when the settings for proposals cannot be read, when high search settings can be the reason for an empty answer, and when a saved search names a project that is gone.
 - `review_stale`, **Needs a look** and the counts of `brief` and the reminders also name notes that are out of date by their words: a price, a version in use or a plan of long ago, and a meeting whose day has passed. A note that you keep does not come back until its text changes.
 - A new setting, `set_clear_dates`, makes the one clear later day in the text of a new note its due date. It is off until you turn it on, the answer names the day and a time that was not set, and `undo` takes back only the date. A cancelled, moved or quoted day is never set, and "tomorrow" in a draft that is sent later counts from the day on which it was written.
 - `recall` with a project also brings up to two standing instructions of the project `default` that fit the question, as `general_instructions`. An AI client that moves a confirmed instruction to `default` switches it off until it is resumed.
 - **Settings** in the dashboard deletes a project and keeps its notes: they move to the project you pick or to `default`, after a preview, and one **Undo** brings all of it back.
 - **Changed by AI tools** in the Overview is read from the history of the notes, so edits from your other computers are listed too. A new note is listed only on the computer that saved it, except for a captured session.
 - The dashboard shows the core capsule beside the tasks and the decisions: its four slots, the note behind each, and why a note is not used. A note opens from there, and an empty slot sets the tags of a new note.
-- An exclusion in `hooks.json` now reaches further: to Git repositories further down in an excluded folder, to a project that was renamed on another computer, and from the common file to profiles that have their own list. A place that cannot be read counts as left out or unknown, never as allowed.
+- An exclusion in `hooks.json` now reaches further: to Git repositories further down in an excluded folder, to a project that was renamed on another computer, and from the common file to profiles that have their own list. A folder that `hooks.json` names itself and that cannot be read never counts as allowed. A closed folder further down hides only its own name and the names mapped into it: a project inside it can still be visible, and Settings says that a folder could not be read.
 - Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
 - `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
 - `migrate` shows before it starts about how many commits, requests and minutes it takes. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
@@ -126,6 +132,17 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Changed
 
+- A standing instruction with a common trigger can be resumed in `default` only if it was switched on there before. A tag, an old version, a move through the trash or a stop by an older version after a move is not enough. Give an older one that you edited another trigger.
+- The preview of a merge says under `exclusion_spreads` when `hooks.json` excludes another name of the old project, because the notes of the target are then left out too.
+- An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It cannot bring a version from before the release that holds orders back into use. It also cannot write a line break into a tag, a source or a project name.
+- `proposals` and the dashboard name notes with the same text that a merge on GitHub or an import left.
+- A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there, and a date that you changed stays too.
+- `set_clear_dates` sets a day only when the line says that there is something to do then, so fewer wrong days get in. Look at the day that the answer names, because some are still wrong. Some good days are only offered now.
+- The list of notes that are out of date by their words leaves out fines, licences, riddles, novels and films, and finds more rents, fees, versions, homes and jobs.
+- The day of something cancelled and a date in the name of a file, a version or a newspaper are no offer any more. `dentist:2027-02-03` and `bday party June 5` are.
+- A question such as "notes from yesterday" gives the period, and a word in single quotes does not.
+- The weekly review, the cards for dates and lists of notes with an unknown time zone take less time with many notes, projects and excluded folders.
+- Two programs that save search vectors at once, or that have different package versions, keep the results of both. On Windows the later one can still win when they save at the same moment.
 - A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.

@@ -24,6 +24,32 @@ class WeekTest(RepositoryTest):
     def week(self, project="a"):
         return weekly.week(store.load(), project)
 
+    def test_the_work_does_not_grow_with_the_number_of_projects(self):
+        def reads(count):
+            for i in range(count):
+                self.save(f"roof number {i} is red", f"p{i}")
+            snapshot, kept, saved = store.load(), weekly.digest.kept, weekly.already_saved
+            with patch.object(weekly.digest, "kept", side_effect=kept) as whole, patch.object(weekly, "already_saved", side_effect=saved) as summaries:
+                weekly.week(snapshot, "")
+                return sum(len(call.args[0].entries) == len(snapshot.entries) for call in whole.call_args_list), summaries.call_count
+        self.assertEqual(reads(2), reads(9))
+
+    def test_the_settings_are_read_once_for_many_projects(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(hook, "home", lambda: Path(folder)):
+            Path(folder, "hooks.json").write_text(json.dumps(dict(exclude=[folder, *(f"p{i}" for i in range(9))])))
+            for i in range(9):
+                self.save(f"old {i}", f"p{i}")
+            last = self.save("old and open", "open")
+            later = (date.fromisoformat(brain.today()) + timedelta(days=99)).isoformat()
+            snapshot = store.load()
+            with patch.object(hook, "parsed", side_effect=hook.parsed) as parsed:
+                self.assertEqual(weekly.older(snapshot, list(snapshot.entries.values()), later)["id"], last)
+                self.assertEqual(hook.hidden_projects(snapshot, {f"p{i}" for i in range(9)} | {"open"}), {f"p{i}" for i in range(9)})
+            self.assertLessEqual(parsed.call_count, 4)
+            # A change counts for the next question.
+            Path(folder, "hooks.json").write_text(json.dumps(dict(exclude=["open"])))
+            self.assertEqual(hook.hidden_projects(snapshot, {"p1", "open"}), {"open"})
+
     def test_counts_follow_the_project_and_leave_hidden_notes_out(self):
         key = self.save("one")
         brain.append(key, "more")

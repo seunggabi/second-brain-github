@@ -6,6 +6,7 @@ drawn_from links name the notes it was written from. Until the user confirms it,
 import hashlib
 import re
 import unicodedata
+from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
@@ -18,6 +19,7 @@ SOURCE_CHARS = 2_000
 TOTAL_CHARS = 24_000
 DIGEST_CHARS = 12_000
 SUGGEST_NOTES = 500
+WORDS_AT_ONCE = 4_096
 SIMILAR = 0.6
 MARK_CHARS = 4
 MARK = re.compile(r"digest(-tag)?:(\d{4}-\d\d-\d\d)/(\d{4}-\d\d-\d\d):([a-z]*)")
@@ -50,31 +52,54 @@ GUESSED = {name: re.compile(words, re.IGNORECASE) for name, words in dict(
 
 # For the list to review a line has to say it of now, because a note that is still right costs the user a decision. So these
 # are narrower than GUESSED. Letter case counts: "she works at Acme", not "it works at night".
-_WON = r"\d[\d,.]{0,15}\s?(?:천|만|억)?\s?(?:원|달러|유로|엔)(?: ?정도)?(?=\s*(?:$|[.,;)])|이다|이고|이며|이에요|입니다)"
-_END = r"[\d,.]*(?: (?:each|now|today|an? \w+))?\s*(?:$|[.,;)])"
-OF_NOW = {name: re.compile(words) for name, words in dict(
+_WON = r"(?!0\s?(?:원|달러|유로|엔))\d[\d,.]{0,15}\s?(?:천|만|억)?\s?(?:원|달러|유로|엔)(?: ?정도)?(?=\s*(?:$|[.,;)])|이다|이고|이며|이에요|입니다)"
+_END = r"[\d,.]*(?: (?:each|now|today|(?:an?|per) \w+))?(?: (?:now|right now|today))?\s*(?:$|[.,;)])"
+# Paid again and again, so it is a price of now without the word for it.
+_FEES = r"rent|(?:membership|parking|shipping|delivery|entry|entrance|monthly|club|school|hourly) fee|membership|subscription|tuition"
+_KO_FEES = "월세|관리비|회비|요금|(?:구독|입장|수강|이용|사용|주차|보험|배송|대여|임대|관람)료"
+_KO_EACH = r"(?:(?:월|한 ?달에?|[가-힣A-Za-z]{1,4}당) ?)"
+_KIN = "mother|father|mum|mom|dad|sister|brother|son|daughter|wife|husband|partner|aunt|uncle|cousin|niece|nephew|grandma|grandpa|friend|boss|neighbou?r"
+_KO_KIN = r"(?<![가-힣])(?:누나|형|언니|오빠|동생|엄마|아빠|어머니|아버지|부모님|할머니|할아버지|이모|고모|삼촌|사촌|친구|아들|딸|남편|아내|조카|[가-힣]{2}이|[가-힣]{2,3} ?씨)(?:는|은|가|이)"
+# Something that has a version, and what runs on a computer.
+_RUNS = r"(?:server|app|site|website|cluster|database|backend|frontend|project|laptops?|phones?|machines?|production|service)"
+# Every English form begins at the start of a word, and trying them at each letter made the first list of old notes slower.
+OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{words})") for name, words in dict(
     volatile=rf"\b(?i:{_PRICES.format('')})\b.{{0,40}} (?:is|are) (?:now |currently |about |around |only )?{_MONEY}{_END}"
-             rf"|\b(?:costs|(?:is|are) priced at) (?:now |currently |about |around |only )?{_MONEY}{_END}"
-             rf"|(?:{_KO_PRICES}|월세|(?<![가-힣])값)(?:은|는|이|가|:)? ?(?:지금 |현재 |약 |대략 )?{_WON}",
-    state=r"\b(?:[Cc]urrent|[Ll]atest) version(?: of [\w.-]+)? is v?\d|\b(?:[Ww]e|I) (?:now |currently )?(?:use|run|are (?:on|using|running)) .{0,30}(?:\bversion \d|\bv\d+\.\d)[\d.]{0,12}(?=\s*(?:$|[.,;)]|(?:of|in|on|for|now)\b))"
+             rf"|(?:\b(?:[Tt]he|[Mm]y|[Oo]ur|[Tt]his) .{{1,40}}|\b(?i:tickets?|pass|fare) .{{0,40}}?)\bcosts (?:now |currently |about |around |only )?{_MONEY}{_END}|\b(?:is|are) priced at {_MONEY}{_END}"
+             rf"|\b(?i:{_FEES})\b.{{0,40}} (?:is|costs) (?:now |currently |about |around |only )?{_MONEY}{_END}|\b(?:[Dd]ollar|[Ee]uro|[Yy]en|[Pp]ound|[Pp]etrol|[Dd]iesel) (?:is|costs) (?:now )?(?:at )?{_MONEY}{_END}"
+             rf"|{_MONEY}[\d,.]* (?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)\b"
+             rf"|(?:{_KO_PRICES}|{_KO_FEES}|기름값|(?<![가-힣])값)(?:은|는|이|가|:)? ?(?:지금 |현재 |약 |대략 )?{_KO_EACH}?{_WON}",
+    state=r"\b(?:[Cc]urrent|[Ll]atest) (?:version|release)(?: of (?:the )?[\w.-]+)? is v?\d|\b(?:[Ww]e|I) (?:now |currently )?(?:use|run|are (?:on|using|running)) .{0,30}(?:\bversion \d|\bv\d+\.\d)[\d.]{0,12}(?=\s*(?:$|[.,;)]|(?:of|in|on|for|now)\b))"
+          rf"|\b(?:[Tt]he|[Oo]ur|[Mm]y) {_RUNS} (?:now |currently )?(?:runs?|uses?|is on|are on|is built with) (?:on |with )?[A-Z]\w+ v?\d[\d.]*\s*(?:$|[,;)]|(?:in|on|for|now)\b)|\b[Ww]e are (?:now |still )?on (?!Line|Bus|Floor|Page|Level|Day|Week|Track|Route|Highway)[A-Z]\w+ v?\d[\d.]*(?=\s*(?:$|[,;)]|(?:in|for|now)\b))"
+          rf"|(?:서버|앱|사이트|클러스터|백엔드|프론트|노트북|서비스)(?:은|는) .{{0,20}}?\d[\d.]*(?:을|를|으로|로|에서)? ?(?:쓴다|쓰고 ?있|사용 ?중|돌아간다|돌아가고 ?있|돌린다)"
           r"|(?:현재|최신|지금|기본) ?버전(?:은|이|:)? ?v?\d|\d ?버전(?:을|를)? ?(?:쓰고 ?있|쓴다|사용 ?(?:중|하고 ?있|한다))"
           rf"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:{_PLANS}|insurance) plan (?:has|is|costs|includes|covers)\b|{_KO_PLAN}(?:는|:) .{{0,20}}\d"
-          rf"|\b(?:I|[Hh]e|[Ss]he) (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
-# Without one of these no line can fit.
-_MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline", "회의|미팅|면담|약속|마감"
-CUE = re.compile(rf"{_PRICES.format('priced|costs|')}|version| v\d|plan|live|work|{_KO_PRICES}|월세|값|버전|{_KO_PLAN}|살고|다니|다닌|{_MEETINGS}|{_KO_MEETINGS}", re.IGNORECASE)
+          rf"|\b(?:I|[Hh]e|[Ss]he) (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|\b(?:[Mm]y|[Oo]ur) (?:{_KIN}) (?:now |still )?(?:lives in|works (?:at|for)) |{_KO_KIN} \S{{1,12}}에 ?(?:산다|다닌다)|{_KO_KIN} \S{{1,12}}에서 ?(?:일한다|일하고 ?있|근무)|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
+_MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline|interview|call with", "회의|미팅|면담|면접|상담|예약|약속|마감"
+# Without one of these no line can fit. For text in lower case, and English only at the start of a word: "app" is in "happen" too.
+# The first letters come first and Korean has its own pattern, because one pattern for all is several times slower.
+CUE = re.compile(rf"(?<![a-z])(?=[a-fhilmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|{_MEETINGS})")
+KO_CUE = re.compile(rf"{_KO_FEES}|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|쓴다|쓰고|사용|돌|{_KO_MEETINGS}")
+# What can be said of now without a number: a home, a job or a plan.
+NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무")
+# Every form of a price names its money.
+CURRENCY = re.compile(r"[$€£₩원엔]|달러|유로|dollar|euro|won|usd|krw|eur", re.IGNORECASE)
 MEETING = re.compile(rf"\b(?:{_MEETINGS})\b|{_KO_MEETINGS}", re.IGNORECASE)
 # The day must belong to it: "meeting with Kim on June 5" and "6월 5일 오후 3시 회의", not "the meeting point is ... June 5".
-BEFORE_DAY = re.compile(rf"(?:\b(?:{_MEETINGS})(?: (?:with|for|about) [^,;:]{{1,40}}?)?(?: is)?(?: on)?|(?:{_KO_MEETINGS})(?:은|는|이|가)?)\s*[:,]?\s*$", re.IGNORECASE)
+BEFORE_DAY = re.compile(rf"(?:(?<!\bin the )(?<!\bat the )(?<!ing the )\b(?:{_MEETINGS})(?:(?: (?:with|for|about|at)|(?<=with)) [^,;:]{{1,40}}?)?(?: is)?(?: on)?|(?:{_KO_MEETINGS})(?:은|는|이|가)?)\s*[:,]?\s*$", re.IGNORECASE)
 AFTER_DAY = re.compile(rf"\s*(?:에 )?(?:(?:오전|오후) ?)?(?:\d{{1,2}}시 ?(?:반|\d{{1,2}}분)? ?)?(?:에 )?(?:\S{{1,12}} )?(?:{_KO_MEETINGS})\s*[.!]?\s*$")
-# Every Korean syllable with the ending of the past, such as 했 and 갔, but not 있 and 겠.
-_PAST = "".join(chr(c) for c in range(0xAC00, 0xD7A4) if (c - 0xAC00) % 28 == 20 and chr(c) not in "있겠")
+# What is made up, a riddle or a licence does not go out of date either. The whole note counts: "The hero is a baker.\nHe lives in Paris".
+MADE_UP = re.compile(r"\b(?:novel|fiction|comics?|musical|board game|school play|fairy ?tales?|fables?|legend|myth|protagonist|hero(?:ine)?|villain|main character|sitcom|(?:in|of) (?:the|a|this|my|his|her) (?:story|film|movie|book|play|series|show|game|dream|joke|song|poem)|(?:story|film|movie|book|play|series|show|game|song) (?:is |was )?about"
+                     r"|monopoly|imagine|pretend|dreams?|diary|memoirs?|exam question|exercise|quiz|riddle|puzzle|how (?:many|much)|sherlock|(?:in|on) (?:this|the|an old) (?:photo|picture))\b"
+                     r"|소설|웹툰|뮤지컬|전시|동화|전래|신화|주인공|(?:영화|드라마|만화|게임|책|꿈|연극|노래)(?: ?속|에서)|상상|농담|일기|연습 ?문제|퀴즈|수수께끼|문제:|셜록|옛날", re.IGNORECASE)
 # What happened, a wish, a rule or an example does not go out of date.
 NOT_OF_NOW = re.compile(
-    r"\b(?:was|were|had|paid|bought|sold|spent|went|met|said|told|decided|agreed|discussed|attended|missed|cancell?ed|moved|notes|minutes|outcome|result|range|between|per"
+    r"\b(?:was|were|had|paid|bought|sold|spent|went|met|said|told|decided|agreed|discussed|attended|missed|cancell?ed|moved|notes|minutes|outcome|result|range|between|per (?:minute|second|request|call)"
     r"|if|when|once|until|since|unless|below|under|above|over|than|budget|target|goal|ideal|limit|max(?:imum)?|min(?:imum)?|most|least|should|must|would|could|never|always|usually"
-    r"|every|each|weekly|daily|monthly|yearly|example|e\.g|test|sample|format|requires?|required)\b"
-    rf"|[{_PAST}]|결정|합의|논의|결과|정리|취소|목표|예산|최대|최소|한도|예시|테스트|형식|표시|필요|부터|이상|이하|단위|매주|매일|매월|매달|정기|항상|보통|[가-힣](?:면|때) ", re.IGNORECASE)
+    r"|every|each|weekly|daily|monthly|yearly|example|e\.g|test|sample|format|requires?|required"
+    r"|fines?|penalt(?:y|ies)|speeding|mistakes?|errors?|typos?|wrong|los(?:t|ing|es?)|missing|late|delays?|outages?|downtime|false|damaged?|broken|failures?|bets?|loser|prize|deposit|invoice|loan|scholarship|save|saves|dream"
+    r"|licen[cs]es?|gpl|lgpl|agpl|creative commons|cc by|apache)\b|\?|[$€£₩]\s?0(?![\d.])|(?<![\d,.$€£₩])(?:1\d\d\d|200\d)(?![\d,.]|\s?(?:원|won|euros?|dollars?|유로|달러|엔|krw|usd|eur))"
+    rf"|[{dates._PAST}]|결정|합의|논의|결과|정리|취소|목표|예산|최대|최소|한도|예시|테스트|형식|표시|필요|부터|이상|이하|단위|매주|매일|매월|매달|회의록|정기|항상|보통|벌금|과태료|연체|실수|분실|파손|위반|내기|상금|보증금|축의금|세뱃돈|쿠폰|꿈|싶|지난 ?(?:달|주|해)|작년|예전|라이선스|(?i:gpl|ccl)|(?:바다|바닷가|숲|산골|산속|북극|남극|사막|정글|동굴|나무|강)에 ?(?:살|산다)|[가-힣](?:면|때) ", re.IGNORECASE)
 
 
 # ---- writes that wait for the user ----
@@ -265,13 +290,46 @@ def line_end(value, position):
     return end if end >= 0 else len(value)
 
 
-def changed_orders(row, before):
-    """Tell whether the text holds orders and is neither the one that the note has nor one that the user has released.
+def ordering(row):
+    """Return (field, whole value) for each field that holds orders. What stands around an order belongs to it, so a line is not enough."""
+    return {(name, value) for name, value in screened_fields(row) if passages(dict(text=value))}
 
-    A comparison by line is not enough here: the line after the orders can be the one that changes.
+
+def beside(row, like):
+    """Return what a reader sees around the orders of like: the text, the source, the tags and the note of a repeat.
+
+    Left out is what this program writes itself and what a move changes. The name in owed-by is the words of the caller, so it counts.
     """
-    released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    return row["text"] not in {before["text"], *released} and bool(passages(dict(text=row["text"])))
+    own = f"capsule:project:{row['project']}"
+    seen = {"text": row["text"], "tags": [t for t in row["tags"] if t != own and (not has_own_tool(t) or fold(t).startswith(("owed-by:", "owed-to:")))],
+            "source": None if is_digest(row) else row.get("source") or None}
+    # It goes with its date, also when a client finishes that one.
+    if note := dict(screened_fields(like)).get("repeat note"):
+        seen["note"] = note if ("repeat note", note) in screened_fields(row) else None
+    if any(name == "project" for name, _ in ordering(like)):
+        seen["project"] = row["project"]
+    return seen
+
+
+def approved_states(row):
+    """Return the states of a note in use that the user has approved: what the last release brought into use and all after it.
+
+    The queue shows of an earlier version only the lines with orders, so a release says nothing about the rest of it.
+    """
+    last = max((n for n, h in enumerate(row["history"], 1) if h["action"] == "release"), default=None)
+    return [row] if last is None else [*(h["before"] for h in row["history"][last:]), row]
+
+
+def changed_orders(row, before):
+    """Tell whether the note holds orders together with other words than in any state that the user has approved.
+
+    No comparison of lines can tell what still belongs to an order. For one in the text, the text alone has to be the one that
+    the note has or that the user released. For one in another field, all that is beside it has to be from one state.
+    """
+    states = approved_states(before)
+    if row["text"] not in {before["text"], states[0]["text"]} and passages(dict(text=row["text"])):
+        return True
+    return bool(ordering(dict(row, text=""))) and not any(beside(row, row) == beside(state, row) for state in states)
 
 
 def orders_by_others(row, before=None):
@@ -282,18 +340,14 @@ def orders_by_others(row, before=None):
 
 
 def new_orders(row, before=None):
-    """Return the lines of row that read like orders and that the note did not have before.
+    """Return the lines of the text and the other whole fields that hold orders and that no approved state of the note had, as (field, value).
 
-    A release showed the user the earlier versions too, so lines from the history of a released note are not new.
+    The other lines of a text are the user's own to change and take back. A client gets the strict answer of changed_orders.
     """
-    found = passages(row)
-    if not found:
-        return []
-    states = [before] if before else []
-    if before and any(h["action"] == "release" for h in before["history"]):
-        states += [h["before"] for h in before["history"]]
-    known = {line for state in states for _, line in passages(state)}
-    return [line for _, line in found if line not in known]
+    def orders(state):
+        return {*passages(dict(text=state["text"])), *ordering(dict(state, text=""))}
+    found = orders(row)
+    return found - {pair for state in approved_states(before) for pair in orders(state)} if found and before else found
 
 
 def earlier_orders(row):
@@ -614,19 +668,32 @@ def announced(line, written):
     return days[0]["date"] if BEFORE_DAY.search(before[-80:]) or AFTER_DAY.match(after) else ""
 
 
-# A text says the same each time, and the home view reads all old notes with every refresh.
-@lru_cache(maxsize=10_000)
+def may_fit(text):
+    low = text.lower()
+    return CUE.search(low) or not low.isascii() and KO_CUE.search(low)
+
+
+# A text says the same each time, and the home view reads all old notes with every refresh. Room for all of them, because
+# reading more notes than fit, always in the same order, would find none again.
+@lru_cache(maxsize=50_000)
 def said_of_now(text, written):
     """Return (how long what the lines say holds, the days of the meetings that they announce)."""
-    lines = [line for line in text.split("\n") if not NOT_OF_NOW.search(line)]
-    return (frozenset(name for name, words in OF_NOW.items() if any(map(words.search, lines))),
-            [day for line in lines if (day := announced(line, written))])
+    if not may_fit(text):
+        return frozenset(), []
+    # The words that take a line out come last, because few lines get that far.
+    lines = [line for line in text.split("\n") if may_fit(line)]
+    found = [(name, line) for line in lines for name, words in OF_NOW.items()
+             if (CURRENCY.search(line) if name == "volatile" else re.search(r"\d", line) or NO_NUMBER.search(line)) and words.search(line)]
+    days = [(day, line) for line in lines if (day := announced(line, written))]
+    if not (found or days) or MADE_UP.search(text):
+        return frozenset(), []
+    return frozenset(name for name, line in found if not NOT_OF_NOW.search(line)), [day for day, line in days if not NOT_OF_NOW.search(line)]
 
 
 def sounds_outdated(row, on, age):
     """Tell whether the words of a note say something of now that has probably changed. It would rather miss one."""
     # The age first: most notes are out before any text is read.
-    if age < VOLATILE_DAYS["volatile"] or not CUE.search(row["text"]) or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
+    if age < VOLATILE_DAYS["volatile"] or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
         return False
     # An age that is counted from such a day says nothing either.
     if changed_on(row) < FIRST_DAY:
@@ -701,24 +768,44 @@ def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.
 
     near: only the pairs of this note. only: only these pairs, as sets of two IDs. lowest: the lowest score by meaning
     and by shared words."""
+    import numpy as np
+
     rows = [r for r in kept(snapshot) if r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
+    if not rows:
+        return [], 0
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
-    if embed and rows:
+    if embed:
         vectors = embed([r["text"] for r in rows])
         scores = vectors @ vectors.T
         floor = lowest[0]
     else:
         found = [words(r["text"]) for r in rows]
+        # A row for each note and a column for each word that two notes have, so that one product counts what all pairs
+        # share. In blocks, because long notes hold very many words.
+        often = Counter(w for own in found for w in own)
+        column = {w: i for i, w in enumerate(w for w, n in often.items() if n > 1)}
+        at = np.array([(i, column[w]) for i, own in enumerate(found) for w in own if w in column], int).reshape(-1, 2)
+        shared, sizes = np.zeros((len(rows), len(rows))), np.array([len(own) for own in found])
+        for first in range(0, len(column), WORDS_AT_ONCE):
+            here = at[(at[:, 1] >= first) & (at[:, 1] < first + WORDS_AT_ONCE)]
+            has = np.zeros((len(rows), WORDS_AT_ONCE), np.float32)
+            has[here[:, 0], here[:, 1] - first] = 1
+            shared += has @ has.T
         # One shared word is usually chance.
-        scores = [[len(a & b) / len(a | b) if len(a & b) > 1 else 0 for b in found[:i]] for i, a in enumerate(found)]
+        scores = np.where(shared > 1, shared / np.maximum(sizes[:, None] + sizes - shared, 1), 0)
         floor = lowest[1]
-    pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= floor
-             and (near is None or near in (rows[i]["id"], rows[j]["id"]))
-             and (only is None or frozenset((rows[i]["id"], rows[j]["id"])) in only)
-             and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
-    for score, i, j in sorted(pairs, reverse=True)[:limit]:
+    first, second = np.nonzero(np.tril(scores >= floor, -1))
+    # The best pairs first, and only as many as were asked for: in a project about one subject nearly all are close.
+    for at in np.lexsort((second, first, scores[first, second]))[::-1].tolist():
+        if len(out) == limit:
+            break
+        i, j = int(first[at]), int(second[at])
+        ids = frozenset((rows[i]["id"], rows[j]["id"]))
+        if near is not None and near not in ids or only is not None and ids not in only or ids in linked:
+            continue
+        score = float(scores[i][j])
         both = [dict(id=r["id"], **marked(r, 300)) for r in (rows[j], rows[i])]
         shared = sorted(words(both[0]["text"]) & words(both[1]["text"]))[:5]
         out.append(dict(source=both[0], target=both[1], type="relates_to", score=round(score, 2), shared_words=shared))

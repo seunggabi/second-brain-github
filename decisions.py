@@ -6,8 +6,11 @@ confidence was stated or inferred, and the tags `confidence:N` and `outcome:X` h
 A standing instruction is a note tagged `standing` in one project, with optional `trigger:phrase` tags.
 Tags alone do not switch it on: `approved` must hold the hash that add or resume wrote for its current content.
 """
+import math
 import re
+from collections import Counter
 from datetime import date, timedelta
+from statistics import NormalDist
 from typing import Literal
 
 import brain
@@ -17,13 +20,19 @@ from search_text import FILLER
 
 OUTCOMES = ("right", "wrong", "mixed", "unknown")
 SOURCES = ("stated", "inferred")
+# unknown says nothing about the confidence.
+HITS = {"right": 1, "mixed": 0.5, "wrong": 0}
 ACTIVE_LIMIT = 10
 INSTRUCTION_LIMIT = 1_000
 RESPONSE_LIMIT = 4_000
 # Notes saved without a project are here, so an instruction here is for no project in particular.
 EVERYWHERE = "default"
-# How many of them come with a recall that names another project.
-GENERAL_MOST = 2
+# How many instructions of one project come with a recall: of the named one, and of default.
+RECALL_MOST = 2
+# How many decisions with an outcome it takes to say something about all of them, and about those with one tag.
+SCORED_LEAST, TAG_LEAST, TAGS_MOST = 10, 5, 5
+# From how many percentage points on a gap that chance could explain is not called "about as often".
+VISIBLE_GAP = 10
 # With search_text.FILLER, words that nearly every question holds. A Korean one also counts inside a word.
 COMMON = FILLER | set("i me my we you your it its this that these those there and or but not no yes on at by from as be are was were am do does did "
                       "have has had can will would should what when where which who why if so all any some "
@@ -250,11 +259,89 @@ def calibration(project: str = "") -> dict:
 
     accuracy = (right + half of mixed) / (right + mixed + wrong). unknown is counted but not scored.
     A bucket with nothing to score has accuracy null. Decisions without a valid confidence are left out.
+    whole: how many decisions were scored, stated and inferred together, and in summary what they show. From 10 on also
+    brier, the mean squared distance between confidence and outcome (0 is best, always saying 50 gives 0.25), and tags:
+    those whose decisions were right less or more often than their confidence said, the widest gap first. sure and right
+    are percentages. A confidence below 50 counts as that sure of the opposite.
     """
-    return calibrate(decisions(project))
+    snapshot = store.load()
+    project = brain.known_project(snapshot, project)
+    return calibrate(decisions(project, snapshot), snapshot)
 
 
-def calibrate(rows):
+def measured(rows, among=1):
+    """Return how sure the user was and how often that was right, in percent, and "less" or "more" when chance hardly explains the gap.
+
+    among: how many groups are looked at. With 20 tags chance alone would nearly always make one of them stand out.
+    """
+    n, folded = len(rows), []
+    for row in rows:
+        sure, right = row["confidence"] / 100, HITS[row["outcome"]]
+        folded.append((sure, right) if sure >= 0.5 else (1 - sure, 1 - right))
+    sure, right = (sum(column) / n for column in zip(*folded))
+    # The Wilson interval that holds the true rate, or the rates of all groups together, in 80 of 100 cases. Rounded, or ten right ones at 100% would miss it by a hair.
+    z = NormalDist().inv_cdf(1 - 0.1 / among)
+    middle, reach = right + z * z / (2 * n), z * math.sqrt(right * (1 - right) / n + z * z / (4 * n * n))
+    low, high = (round((middle + side) / (1 + z * z / n), 6) for side in (-reach, reach))
+    often = "less" if round(sure, 6) > high else "more" if round(sure, 6) < low else None
+    return dict(sure=round(sure * 100), right=round(right * 100)), often, sure - right
+
+
+def striking_tags(rows, snapshot):
+    """Return the tags whose decisions were right less or more often than expected, the widest gap first."""
+    # Imports set tags of their own, and what others wrote is no judgment of the user.
+    rows = [r for r in rows if "from_others" not in r]
+
+    def gather(rows):
+        found = {}
+        for row in rows:
+            for name in row.get("tags", ()):
+                key = brain.fold(name)
+                if not brain.digests.RESERVED.match(key):
+                    spelled, same = found.setdefault(key, (Counter(), {}))
+                    spelled[name] += 1
+                    same[row["id"]] = row
+        # Named as it is written most often.
+        return {min(spelled, key=lambda name: (-spelled[name], name)): list(same.values()) for spelled, same in found.values() if len(same) >= TAG_LEAST}
+
+    def striking(rows):
+        tags = gather(rows)
+        found = [(name, same, *measured(same, len(tags))) for name, same in tags.items()]
+        return sorted((f for f in found if f[3]), key=lambda f: (-abs(f[4]), -len(f[1]), f[0]))
+    rows = brain.unarchived(snapshot, rows)
+    # hooks.json can name folders that take long to search, so only the projects of tags that would be shown are looked up.
+    # shortcut: a tag that stands out only without its decisions of excluded projects is missed. Look up all projects if that matters.
+    asked, shown = set(), striking(rows)
+    try:
+        # With fewer tags a smaller gap stands out, so what is left can bring up a project that nobody has looked up yet.
+        while new := {p for _, same, *_ in shown for r in same for p in brain.projects_of(r)} - asked:
+            hidden = brain.organize.excluded(new, snapshot)
+            asked |= new
+            rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
+            shown = striking(rows)
+    except ValueError:
+        return []
+    return [dict(tag=name, decisions=len(same), **numbers, right_than_expected=often) for name, same, numbers, often, _ in shown[:TAGS_MOST]]
+
+
+def whole(rows, snapshot):
+    n = len(rows)
+    if n < SCORED_LEAST:
+        return dict(decisions=n, summary=f"Too few decisions with an outcome to compare: {n} of the {SCORED_LEAST} that it takes.")
+    numbers, often, _ = measured(rows)
+    sure, right = numbers["sure"], numbers["right"]
+    summary = (f"You were right less often than you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far."
+               if often == "less" else
+               f"You were right more often than you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far."
+               if often else
+               f"These are too few decisions to tell whether you were right as often as you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far."
+               if abs(sure - right) >= VISIBLE_GAP else
+               f"You were right about as often as you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far.")
+    return dict(decisions=n, summary=summary, brier=round(sum((r["confidence"] / 100 - HITS[r["outcome"]]) ** 2 for r in rows) / n, 3),
+                tags=striking_tags(rows, snapshot))
+
+
+def calibrate(rows, snapshot):
     resolved = [r for r in rows if r["outcome"]]
     usable = [r for r in resolved if r["confidence"] is not None and r.get("source") in SOURCES]
     out = {}
@@ -266,7 +353,8 @@ def calibrate(rows):
             scored = len(found) - counts["unknown"]
             accuracy = round((counts["right"] + counts["mixed"] / 2) / scored, 3) if scored else None
             out[source].append(dict(confidence=f"{low}-{high}", count=len(found), **counts, accuracy=accuracy))
-    return dict(out, left_out=len(resolved) - len(usable))
+    return dict(out, left_out=len(resolved) - len(usable),
+                whole=whole([r for r in usable if r["outcome"] in HITS], snapshot))
 
 
 # ---- standing instructions ----
@@ -305,14 +393,32 @@ def refuse_common(project, tags, stored=()):
                              "up in every recall without a project. Use a word that only the requests you mean hold.")
 
 
-def approved_tags(row):
-    """Return the tags that an instruction had when it was switched on. update can put in a trigger that nobody approved.
+def is_approved(row):
+    return row.get("approved") == store.approval(row)
 
-    The oldest version that is kept counts too: it is what add wrote, or older than the history.
+
+def approved_tags(row):
+    """Return the tags that an instruction had while it was switched on in this project. update can put in a trigger that nobody approved.
+
+    It is on after a resume, before switched_off, and as long as its approval fits. A tag alone, or the oldest version that is kept, says nothing.
+    Older programs wrote stop also for one that was off, so a stop counts only if nothing before it can have switched the instruction off.
     """
-    versions = [*(h["before"] for h in row["history"]), row]
-    on = [after for change, after in zip(row["history"], versions[1:]) if change["action"] == "resume"]
-    return {t for v in (*versions[:1], *on) if "standing" in v["tags"] and v["project"] == row["project"] for t in v["tags"]}
+    versions, on = [*(h["before"] for h in row["history"]), row], [row] if is_approved(row) else []
+    # Without the first version, what switched it off can be missing too.
+    begun = 0 if versions[0]["revision"] == 1 else None
+    for number, (change, after) in enumerate(zip(row["history"], versions[1:]), 1):
+        action, before = change["action"], change["before"]
+        if action == "resume":
+            begun = number
+        # A move of a note in the trash gives its last version the new project too, so the one before the change has to tell.
+        if before["project"] != row["project"]:
+            continue
+        if action == "resume":
+            on.append(after)
+        elif action == "switched_off" or action == "stop" and begun is not None and all(
+                store.approval(v) == store.approval(before) and not v.get("deleted_at") for v in versions[begun:number]):
+            on.append(before)
+    return {t for v in on if "standing" in v["tags"] for t in v["tags"]}
 
 
 def approve(row, rows, **fields):
@@ -438,16 +544,20 @@ def fitting(rows, project, query, embed=None, most=1):
     return [dict(notice=OWN, id=row["id"], text=row["text"], **how) for _, row in sorted(found, key=lambda pair: -pair[0])[:most]]
 
 
-def general(snapshot, rows, query, embed=None):
-    """Return up to GENERAL_MOST instructions of the project default for a recall that names another project."""
-    rows = [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]]
+def left_out(snapshot, projects):
     try:
-        # Unreadable settings do not say what to leave out, so nothing comes then.
-        if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or brain.organize.excluded([EVERYWHERE]):
-            return []
+        return bool(brain.organize.excluded(projects, snapshot))
     except ValueError:
+        # Unreadable settings do not say what to leave out, so nothing comes then.
+        return True
+
+
+def general(snapshot, rows, query, embed=None):
+    """Return up to RECALL_MOST instructions of the project default for a recall that names another project."""
+    rows = [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]]
+    if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or left_out(snapshot, [EVERYWHERE]):
         return []
-    return fitting(rows, EVERYWHERE, query, embed, GENERAL_MOST)
+    return fitting(rows, EVERYWHERE, query, embed, RECALL_MOST)
 
 
 def preview_instructions(project, prompt, instruction="", triggers=()):
@@ -497,8 +607,9 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
             raise ValueError("This memory is not a standing instruction.")
         if brain.digests.text_withheld(snapshot, row):
             raise ValueError(brain.digests.WITHHELD)
+        done = action
         if action == "stop":
-            fields = dict(status="deprecated")
+            fields, done = dict(status="deprecated"), "status"
         elif action == "snooze":
             fields = dict(snoozed_until=value)
         elif action == "resume":
@@ -506,6 +617,6 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
             return brain.view(row), {id: row}
         else:
             raise ValueError("Unknown action.")
-        row = store.revise(row, action, **fields)
+        row = store.revise(row, done, **fields)
         return brain.view(row), {id: row}
     return store.mutate(change, "Change standing instruction")

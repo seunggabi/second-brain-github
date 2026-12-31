@@ -219,6 +219,8 @@ def graphql_errors(output):
 
 # A list that a caller sets to learn whether a change was on its way to GitHub before an error.
 SENT = contextvars.ContextVar("sent", default=None)
+# See checked. mutate asks it on every try, so a change that lands in between counts too.
+CHECK = contextvars.ContextVar("check", default=None)
 
 
 def graphql(query, **variables):
@@ -617,8 +619,17 @@ REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remem
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
 UNCONFIRMED = ("Only the user can confirm this digest, in the dashboard or with cli.py set_status ID active.")
-RELEASED = ("The text of this note holds orders to an AI that the user wrote or released, so only the user can change it, "
-            "in the dashboard or on the command line.")
+RELEASED = ("This note holds orders to an AI that the user wrote or released, in its text, its source or a tag, so only the user can "
+            "change it, in the dashboard or on the command line. With orders in the source or a tag this also holds for every ordinary tag.")
+
+
+ONE_LINE = "A tag, a source and a project name must be on one line, without control characters."
+
+
+def broken_lines(row):
+    """Return the tags, the source and the project name with a line break or another control character. Only the text has lines."""
+    return {value for name, value in digest.screened_fields(row) if name in ("tag", "source", "project")
+            and any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)}
 
 
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
@@ -633,6 +644,14 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     """
     writer = writer or WRITER.get()
     strict = checked or writer == CLIENT
+    states = [before, *(h["before"] for h in before["history"])] if before else []
+    # One that is stored already stays, so that the rest of such a note can change.
+    if writer == CLIENT and (broken := broken_lines(row) - {value for state in states for value in broken_lines(state)}):
+        import brain
+
+        # The name of a project that exists is no new text, also in the tags that this program writes with it.
+        if broken - {start + r["project"] for r in snapshot.entries.values() for start in ("", brain.ALIAS, brain.MEMBER, "capsule:project:")}:
+            raise ValueError(ONE_LINE)
     if snapshot.format == 1:
         # The original format has no tags, so nothing can wait there.
         if checked and orders == "refuse" and digest.new_orders(row, before):
@@ -665,7 +684,8 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         # The user has seen a preview, so many notes at once are no reason to wait.
         reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
     elif writer == CLIENT and before and digest.changed_orders(row, before):
-        raise ValueError(RELEASED if digest.passages(dict(text=before["text"])) else REFUSED)
+        # With the ID, because a change to many notes names no single one.
+        raise ValueError(f"{RELEASED} Memory: {row['id']}" if digest.passages(before) else REFUSED)
     elif strict and digest.new_orders(row, before):
         if orders == "refuse":
             raise ValueError(REFUSED)
@@ -862,6 +882,8 @@ def mutate(change, message="Update memories", reason="", **way):
             files = {**files, **(extra[0] if extra else {})}
             if operation := operations.CURRENT.get():
                 operation.begin({k: rows.get(k) for k in changed}, snapshot)
+            if check := CHECK.get():
+                check(snapshot, rows)
             # Here, because a retry can change more notes than the first try, and no tool can leave this out.
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
@@ -876,6 +898,16 @@ def mutate(change, message="Update memories", reason="", **way):
                 if attempt == RETRIES - 1:
                     raise
                 time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
+
+
+@contextlib.contextmanager
+def checked(check):
+    """Call check(snapshot, {id: entry}) before each commit in this block. An error that it raises stops the commit."""
+    token = CHECK.set(check)
+    try:
+        yield
+    finally:
+        CHECK.reset(token)
 
 
 def activity_path():
@@ -938,6 +970,9 @@ def revise(entry, action, **fields):
         row.pop("due_time", None)
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
+        # decisions.approved_tags reads this name as proof that the instruction was on. No older program writes it.
+        if action == "status" and "standing" in entry["tags"] and entry.get("approved") == approval(entry):
+            action = "switched_off"
         row.pop("approved", None)
     row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-versions_kept():]
     return row

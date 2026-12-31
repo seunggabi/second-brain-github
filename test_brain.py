@@ -555,7 +555,7 @@ class OfferedDatesTest(RepositoryTest):
         self.assertIn("held", waits)
         theirs = brain.save_approved("Pay me on June 5", "default", source="chat:1")
         # Said no more, in someone else's words or beside an unclear day, it is only offered.
-        for text in ("The review on June 5 is cancelled", "Kim said 'come on June 5'", "Lunch on June 5 or 3/4"):
+        for text in ("The review on June 5 is postponed", "Kim said 'come on June 5'", "Lunch on June 5 or 3/4"):
             with self.subTest(text):
                 found = brain.remember(text)
                 self.assertEqual((found.get("offered_dates"), "date_set" in found), ([dict(words="June 5", date="2027-06-05")], False))

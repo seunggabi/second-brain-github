@@ -1,9 +1,11 @@
 """Tasks that repeat, tasks that wait for others, and a calendar file of due tasks."""
 import calendar
+import contextlib
 import os
 import re
 import tempfile
 from datetime import date, datetime, timedelta, timezone as utc
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, available_timezones
@@ -14,13 +16,25 @@ import organize
 import store
 
 
-def zone(name):
+@lru_cache(maxsize=1_000)
+def known_zone(name):
+    """Return the zone or None. Kept, because an unknown name is searched for on the disk, and a list asks for every note.
+
+    Another error, such as too many open files, says nothing about the name and is not kept.
+    """
     try:
         return ZoneInfo(name)
-    # A folder of the database, such as America, raises an OSError.
-    except (KeyError, ValueError, OSError):
-        raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
-                         "installed for Python.") from None
+    # America is a folder of the database.
+    except (KeyError, ValueError, IsADirectoryError):
+        return None
+
+
+def zone(name):
+    with contextlib.suppress(OSError):
+        if found := known_zone(name):
+            return found
+    raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
+                     "installed for Python.")
 
 
 # ---- the time of a due date ----
