@@ -489,8 +489,9 @@ def transports(current):
         "has no MCP envelope |",
         "| Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, "
         "`{error, kind, request_id}`, message without the prefix | HTTP has its own error form |",
-        "| Unknown argument | ignored | ignored | error `Unknown parameter` | FastMCP drops it; REST refuses so that "
-        "a misspelled filter does not widen the answer |",
+        "| Unknown argument | error that names it, ignored by the original four tools | identical | error "
+        "`Unknown parameter` | a misspelled filter must not widen the answer; clients of the original server may send "
+        "more |",
         "| Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | "
         "same as `/mcp` | a local port is open to other programs |",
         "| Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |", "",
@@ -775,10 +776,20 @@ class ScenarioTest(TransportContract):
         for transport in TRANSPORTS:
             async with TRANSPORTS[transport]() as server:
                 result = await server.call("brief", projet="x")
-            if transport == "rest":
-                self.assertIn("Unknown parameter.", result)
-            else:
-                self.assertEqual(result, dict(overdue=[], upcoming=[], open_tasks=[]))
+                if transport == "rest":
+                    self.assertIn("Unknown parameter.", result)
+                    continue
+                self.assertEqual(result, "Invalid arguments for brief. Unknown: projet. Use: project.")
+                before = server.files()
+                self.assertIn("Unknown: tag.", await server.call("remember", content="x", tag="y"))
+                self.assertEqual(server.files(), before)
+                # The original tools always ignored them.
+                saved = await server.call("save_memory", text="old client", extra=1)
+                self.assertEqual(len(await server.call("search_memories", query="old", extra=1)), 1)
+                changed = dict(memory_id=saved["id"], text="new", project="default", expected_text="old client",
+                               expected_project="default", extra=1)
+                self.assertIs(await server.call("update_memory", **changed), True)
+                self.assertIs(await server.call("delete_memory", memory_id=saved["id"], extra=1), True)
 
     def test_table_is_current(self):
         upstream = json.loads(UPSTREAM.read_text())
