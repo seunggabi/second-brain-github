@@ -152,7 +152,11 @@ A sync with a service is checked for `instructions` only. You start it after a p
 
 `remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. What you type in the dashboard, on the command line or in the walkthrough and the original format are never held. A new version of a synced note or a GitHub thread waits whenever it reads like orders, unless you released exactly that text. `undo` checks a version that it brings back in the same way, unless you released that note.
 
-AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update` and every other tool refuse a line with orders that the note did not have, and name `remember`. Lines that were there before do not block an edit. The check compares whole lines, with the next line after a colon. Other orders that go on in the next line are not seen as changed.
+AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update`, `undo` and every other tool refuse it and name `remember`. **They also cannot change the text of a note that you released with orders in it**, not even with `append`. Two changes are possible: a text without any order, and going back to exactly a text that you released. You can change it freely, in the dashboard or on the command line. Tags, dates, links and the state of a task stay free.
+
+The search for orders also reads full-width letters, separate Korean letters and words split or joined by invisible characters. It is a filter and no proof: letters of other alphabets that look the same, orders split over several notes, fields or updates, and other wording pass.
+
+A burst also holds a new decision, standing instruction or digest of an AI client, and the result says `held`. If you release a standing instruction, it applies from then on. When a client marks 30 notes as checked with `keep` in 10 minutes, the later ones stay in use and `review_held` lists them.
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
 
@@ -349,7 +353,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 
 The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
 
-- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, and copies that a stopped run left half written.
+- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, the stored answers of repeated requests, and copies that a stopped run left half written.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
 - Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.

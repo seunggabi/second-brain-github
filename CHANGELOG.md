@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- A change can carry an operation ID: `Idempotency-Key` over HTTP, also after a restart, or `second-brain-github/operation-id` in the `_meta` of an MCP call. A repeated request does not write twice.
 - Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
 - `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
 - `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
@@ -93,4 +94,6 @@ Intended differences from the first four tools:
 
 ### Security
 
+- One check decides for every way in whether a text may be saved, waits for you or is refused. Decisions, standing instructions and digests of an AI client wait in a burst too, and a client cannot change the text of a note that you released with an order in it. The search also reads full-width letters and words split by invisible characters.
+- The page shows no text of a held note outside the queue and the trash, and marks text by others in links, versions, titles and maps.
 - Saving rejects text that looks like a credential or an identity number.

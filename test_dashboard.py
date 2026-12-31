@@ -452,9 +452,9 @@ class ActionTest(RepositoryTest):
         self.assertEqual(found["added"], 200)
         seen, mutate = [], store.mutate
 
-        def watched(*args):
+        def watched(*args, **way):
             seen.append(self.call("import_progress", run=run))
-            return mutate(*args)
+            return mutate(*args, **way)
         with patch.object(store, "mutate", watched):
             self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 450)
         self.assertEqual(seen[:2], [dict(written=0, total=0), dict(written=200, total=250)])

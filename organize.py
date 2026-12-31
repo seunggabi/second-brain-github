@@ -184,19 +184,6 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 # ---- changes to many notes ----
 
 SHOWN = 50
-RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
-                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
-                      r"|volatility|owed-by|owed-to):|review:burst$")
-
-
-# No other tool sets these, or its description sends the caller to update.
-OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
-
-
-def has_own_tool(tag):
-    return bool(RESERVED.match(fold(tag))) and not OPEN.match(fold(tag))
-
-
 def left_out(snapshot):
     """Return the projects that the session hooks leave out. A bulk change never mentions them."""
     return excluded({p for r in snapshot.entries.values() for p in brain.projects_of(r)})
@@ -227,7 +214,7 @@ def check_target(name):
 
 
 def check_tags(*tags):
-    if found := [t for t in tags if RESERVED.match(fold(t))]:
+    if found := [t for t in tags if digests.RESERVED.match(fold(t))]:
         raise ValueError(f"{found[0]} has a special meaning. Use the tool that sets it, or update for one memory.")
 
 
@@ -261,7 +248,7 @@ def bulk(plan, apply, message, reason=""):
             notes.append(dict(id=key, title=title(before), project=before["project"],
                               **(dict(new_project=row["project"]) if row["project"] != before["project"] else {}),
                               added=[t for t in row["tags"] if t not in before["tags"]],
-                              removed=[t for t in before["tags"] if t not in row["tags"]]))
+                              removed=[t for t in before["tags"] if t not in row["tags"]], **store.mark(before)))
         shown = dict(report, applied=False, count=len(changed), notes=notes[:SHOWN], omitted=max(0, len(notes) - SHOWN))
         after = replace(snapshot, entries={**snapshot.entries, **changed})
         shown["digests_hidden"] = sum(r["id"] in visible and bool(digests.hidden_reason(after, after.entries[r["id"]]))
@@ -280,7 +267,7 @@ def bulk(plan, apply, message, reason=""):
             problem = "These are too many notes for one commit. Change fewer at a time."
         elif changed:
             try:
-                store.prepared(snapshot, changed)
+                store.prepared(snapshot, changed, owns=(brain.MEMBER,))
             except ValueError as error:
                 problem = str(error)
         return shown, changed, problem, stamp
@@ -294,7 +281,7 @@ def bulk(plan, apply, message, reason=""):
         if problem:
             raise ValueError(f"{problem} Nothing was changed.")
         return dict(shown, applied=True, **(dict(group=stamp) if changed else {})), changed
-    return store.mutate(change, message, reason)
+    return store.mutate(change, message, reason, owns=(brain.MEMBER,))
 
 
 @brain.server.tool()
@@ -382,6 +369,8 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
 
     create: the project must be new. The note that describes it is then its only one.
     """
+    # The result shows the project as it is from now on, so its note of a burst is only listed.
+    way = dict(owns=(brain.PROFILE, brain.ARCHIVED, brain.ALIAS), burst="list")
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
 
     def plan(snapshot):
@@ -419,7 +408,7 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
                     changed[other["id"]] = store.revise(other, "update", tags=[t for t in other["tags"] if not is_name(t)])
         if row["id"] in changed:
             brain.refuse_duplicate(snapshot, {}, profile or dict(row, status="deprecated"), changed[row["id"]])
-        store.prepared(snapshot, changed)
+        store.prepared(snapshot, changed, **way)
         after = brain.about_projects(replace(snapshot, entries={**snapshot.entries, **changed}))
         view = brain.project_view(after.get(name))
         if not profile:
@@ -436,7 +425,7 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
         undo = [dict(id=k, revision=r["revision"], to=snapshot.entries[k]["revision"] if k in snapshot.entries else 0)
                 for k, r in changed.items()]
         return (dict(shown, applied=True), undo), changed
-    return store.mutate(change, "Set up project")
+    return store.mutate(change, "Set up project", **way)
 
 
 def is_name(tag):
@@ -456,7 +445,7 @@ def list_tags(project: str = "") -> list[dict]:
     project = brain.named_project(snapshot, project)
     for row in permitted(snapshot).values():
         for tag in row["tags"] if brain.in_project(row, project) else ():
-            if not RESERVED.match(fold(tag)):
+            if not digests.RESERVED.match(fold(tag)):
                 counts[tag] = counts.get(tag, 0) + 1
     for tag in sorted(counts):
         alike.setdefault(re.sub(r"[\s_-]", "", fold(tag)) or tag, []).append(tag)

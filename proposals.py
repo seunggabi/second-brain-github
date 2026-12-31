@@ -71,7 +71,7 @@ def switch(value):
 
 def active():
     """Tell whether a large change must become a proposal now. The user's own actions never do."""
-    return digest.BY_CLIENT.get() and on()
+    return store.WRITER.get() == store.CLIENT and on()
 
 
 # ---- reading proposals ----
@@ -185,6 +185,8 @@ def section(key, before, after, visible):
         return (f"{head}\n\nIts text is not shown here: it is held for review, in the trash, a digest that is not in use, "
                 "or in a project that your hook settings leave out.")
     parts = [head]
+    if digest.is_held(after):
+        parts.append(f"**{digest.HELD_TEXT}** After the merge it still waits until you release it.")
     if store.from_others(after):
         parts.append(f"**{store.FROM_OTHERS}**")
     if before and (lines := differences(before, after)):
@@ -446,7 +448,8 @@ def again(number):
     if left and any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for r in changed.values()):
         raise ValueError("A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.")
     message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
-    made = propose(snapshot, changed, store.prepared(snapshot, changed), message, who=f"You made proposal #{number} again.", replaces=number)
+    files, changed = store.prepared(snapshot, changed, writer=store.OTHERS)
+    made = propose(snapshot, changed, files, message, who=f"You made proposal #{number} again.", replaces=number)
     if made["number"] == number:
         # No note changed, so the proposal still asks for exactly this.
         return dict(proposal=made, closed=None, left_out=left)
@@ -479,9 +482,10 @@ def pick(number, ids, apply=False):
     if not apply:
         snapshot = store.load()
         result, changed = change(snapshot)
-        store.prepared(snapshot, changed)
+        store.prepared(snapshot, changed, writer=store.OTHERS)
         return result
-    return store.mutate(change, "Apply chosen notes")
+    # Anyone who can write to the repository can change the branch, and the preview cuts a long text.
+    return store.mutate(change, "Apply chosen notes", writer=store.OTHERS)
 
 
 def command(action, number=None, ids=None, apply=False):

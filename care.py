@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import brain
+import operations
 import portability
 import store
 
@@ -77,7 +78,7 @@ def leftover(path):
 def disk_use(clear=False, apply=False):
     """Show the space that this program uses, and clear the copies that it can make again.
 
-    Only the copy of the current repository and half-written copies are ever cleared.
+    Only the copy of the current repository, its stored answers and half-written copies are ever cleared.
     """
     import hook
     from huggingface_hub import constants
@@ -103,6 +104,8 @@ def disk_use(clear=False, apply=False):
         # It may be the last copy of a deleted repository, so GitHub has to answer for it first.
         store.repository_info(store.repository())
         chosen.append(copy)
+        # The answers of repeated requests hold text of the same notes.
+        chosen += [p for p in [operations.path()] if p.is_file() and not p.is_symlink()]
     freed = sum(map(size_of, chosen))
     if apply:
         for path in chosen:
