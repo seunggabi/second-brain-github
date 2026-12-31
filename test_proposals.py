@@ -215,15 +215,15 @@ class CheckedTest(ProposalTest):
 
     def test_orders_put_on_the_branch_later_wait(self):
         """Somebody with write access can change the branch. Neither way of the program takes that text into use."""
-        for way in ("pick", "again"):
-            with self.subTest(way):
+        for way, change in (("pick", dict(text=self.ORDER)), ("again", dict(text=self.ORDER)), ("pick", dict(tags=["new", self.ORDER])), ("again", dict(tags=["new", self.ORDER]))):
+            with self.subTest(way, **change):
                 self.github.refs, self.github.pulls = {}, []
-                keys = self.notes(f"one {way}", f"two {way}")
+                keys = self.notes(f"one {way} {list(change)}", f"two {way} {list(change)}")
                 self.tag(keys)
                 [branch] = self.github.refs
                 tree = self.github.trees[self.github.refs[branch]]
                 path = store.entry_path(keys[0])
-                tree[path] = store.dump({**json.loads(tree[path]), "text": self.ORDER})
+                tree[path] = store.dump({**json.loads(tree[path]), **change})
                 if way == "pick":
                     self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0], "--ids", keys[1], "--apply")[0], 0)
                 else:

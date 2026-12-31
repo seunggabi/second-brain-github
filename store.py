@@ -604,7 +604,10 @@ def keep_reserved(row, before, writer, strict, owns):
     lost = [t for t in have if t not in row["tags"]]
     if lost and len(row["tags"]) + len(lost) > 64:
         raise ValueError("Use at most 64 tags of 128 characters each.")
-    return dict(row, tags=[*row["tags"], *lost])
+    if not lost:
+        return row
+    owned = [t for t in row["tags"] if digest.fold(t).startswith(owns)]
+    return dict(row, tags=[*(t for t in row["tags"] if t not in owned), *lost, *owned])
 
 
 def admitted(snapshot, changed, **way):

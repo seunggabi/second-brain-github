@@ -167,7 +167,7 @@ def orders_by_others(row, before=None):
     if not before:
         return bool(passages(row) or earlier_orders(row))
     released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    return bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
+    return bool(new_orders(dict(row, text=""), before)) or bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
 
 
 def new_orders(row, before=None, following=False):

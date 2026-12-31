@@ -281,6 +281,12 @@ class HeldTest(BulkCase):
         brain.settle_held([brain.Source(id=waits[1]["id"], revision=1)], "release")
         self.assertEqual([i["id"] for i in brain.decisions.standing_instructions("p")["instructions"]], [waits[1]["id"]])
 
+    def test_a_reserved_tag_that_a_client_leaves_out_keeps_its_place(self):
+        key = brain.remember("The roof", project="p")["id"]
+        store.mutate(lambda s: (None, {key: dict(s.entries[key], tags=["project-profile", "volatility:state"])}))
+        self.client("update", id=key, tags=["mine"], volatility="durable")
+        self.assertEqual(store.load().entries[key]["tags"], ["mine", "project-profile", "volatility:durable"])
+
     def test_a_burst_of_keep_is_listed(self):
         first, second = (brain.remember(t, project="p")["id"] for t in ("The roof is green", "The door is red"))
         with patch.object(digest, "BURST_NOTES", 1):
