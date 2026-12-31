@@ -485,7 +485,7 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("today", "tasks", "decisions", "overview", "settings", "trash"):
+            for view in ("ask", "today", "tasks", "decisions", "overview", "settings", "trash"):
                 page.click(f"nav a[href='#{view}']")
                 if view == "overview":
                     expect(page.locator("#numbers svg.bars")).to_be_visible()
@@ -706,7 +706,7 @@ def scan(page):
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
-        for view in ("tasks", "decisions", "overview", "settings", "trash"):
+        for view in ("ask", "tasks", "decisions", "overview", "settings", "trash"):
             page.click(f"nav a[href='#{view}']")
             expect(page.locator(f"#{view}")).to_be_visible()
             if view == "overview":
@@ -1915,8 +1915,10 @@ def formatted(page):
     expect(shown.locator("td")).to_have_text(["x", "2"])
     assert shown.locator("pre").inner_text() == "```js\nalert(1)\n```"
     links = shown.locator("a").evaluate_all("all => all.map(a => a.getAttribute('href'))")
-    assert links == ["https://example.org/a", "mailto:a@example.org", "https://example.org/p.png"], links
+    assert links == ["https://example.org/a", "https://example.org/p.png"], links
+    assert set(shown.locator("a").evaluate_all("all => all.map(a => a.target + ' ' + a.rel)")) == {"_blank noopener noreferrer"}
     expect(shown).to_contain_text("[bad](javascript:window.hacked=1)")
+    expect(shown).to_contain_text("[mail](mailto:a@example.org)")
     expect(shown).to_contain_text("Image, not loaded: photo")
     expect(shown).to_contain_text("*plain*")
     assert shown.locator("img,script,iframe,style").count() == 0
@@ -2254,7 +2256,7 @@ def large_library(page):
         page.evaluate("scrollTo(0, document.body.scrollHeight)")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         scrolled = time.perf_counter() - began
-        for view in ("tasks", "decisions", "overview", "settings", "trash"):
+        for view in ("ask", "tasks", "decisions", "overview", "settings", "trash"):
             page.click(f"nav a[href='#{view}']")
             if view == "overview":
                 expect(page.locator("#numbers .figures")).to_be_visible(timeout=60000)
@@ -2596,6 +2598,105 @@ def people_and_projects(page):
     sheet.get_by_role("button", name="Kim <b>Lee</b>").click()
     expect(sheet.locator(".text")).to_have_text("Kim <b>Lee</b>")
     expect(sheet).to_contain_text("Person in")
+
+
+def evidence(page):
+    """A question in one project gives notes with an ID that opens them, or says that there is none."""
+    key = brain.remember("The boiler was serviced " + SCRIPT, "home")["id"]
+    brain._save("The boiler of a friend", "home", source="chat:1")
+    brain.remember("A boiler at work", "work")
+    # The stub finds every note alike, so the words decide here.
+    world.model = "missing"
+    page.reload()
+    page.click("nav a[href='#ask']")
+    page.set_viewport_size(dict(width=320, height=900))
+    box, told = page.locator("#evidence"), page.locator("#ask-state")
+    page.select_option("#ask-project", "home")
+    page.fill("#ask-words", "boiler")
+    page.keyboard.press("Enter")
+    expect(told).to_have_text("2 memories in home may answer “boiler”.")
+    expect(box.locator("li")).to_have_count(2)
+    expect(box.locator("li").filter(has_text="friend")).to_contain_text("Written by someone else")
+    mine = box.locator("li").filter(has_text=SCRIPT)
+    expect(mine).to_contain_text("words as typed")
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+        fits(page)
+        assert not (faults := page.evaluate(SCAN)), faults
+    mine.get_by_role("button", name=key).focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#sheet .text")).to_contain_text("The boiler was serviced")
+    page.keyboard.press("Escape")
+    expect(box.locator(f"[data-id='{key}']")).to_be_focused()
+    # The answer from before a change comes late and must not bring the old text back.
+    page.evaluate("""() => { const real = window.fetch; let held = true
+      window.fetch = async (...a) => { const r = await real(...a); if (held && String(a[1]?.body).includes('"ask"')) { held = false; await new Promise(done => setTimeout(done, 1500)) }; return r } }""")
+    page.evaluate("void evidence()")
+    page.wait_for_timeout(300)
+    brain.update(key, content="The boiler was replaced")
+    page.click("#refresh")
+    expect(box).to_contain_text("The boiler was replaced")
+    page.wait_for_timeout(1600)
+    expect(box).to_contain_text("The boiler was replaced")
+    expect(box).not_to_contain_text("serviced")
+    page.fill("#ask-words", "submarine")
+    page.keyboard.press("Enter")
+    expect(told).to_contain_text("No evidence. No memory in home answers “submarine”. Other projects were not searched.")
+    expect(box.locator("li")).to_have_count(0)
+    expect(box).to_contain_text("Search by meaning is not ready")
+    world.offline = True
+    page.fill("#ask-words", "boiler")
+    page.keyboard.press("Enter")
+    expect(told).to_contain_text("GitHub could not be reached")
+    assert not page.evaluate("window.hacked")
+
+
+def newer_version(page):
+    """GitHub is asked for the newest release only after the reader turned it on, and once a day."""
+    import dashboard
+    asked, answer = [], ["99.0.0"]
+
+    def newest(data):
+        asked.append(1)
+        time.sleep(answer[1] if len(answer) > 1 else 0)
+        return dict(version=answer[0])
+    with patch.dict(dashboard.ACTIONS, newest=newest):
+        page.reload()
+        page.click("nav a[href='#settings']")
+        switch, notice, told = page.get_by_label("Tell me about newer versions"), page.locator("#update .notice"), page.locator("#update-state")
+        expect(switch).not_to_be_checked()
+        expect(page.locator("#settings")).to_contain_text(f"You use version {dashboard.VERSION}.")
+        page.click("#refresh")
+        expect(page.locator("#toast")).to_contain_text("Up to date")
+        assert not asked
+        # An answer that comes after the switch went off again is dropped.
+        answer.append(1)
+        switch.check()
+        switch.uncheck()
+        page.wait_for_timeout(1400)
+        expect(notice).to_have_count(0)
+        assert len(asked) == 1
+        answer.pop()
+        switch.check()
+        expect(notice).to_contain_text(f"Version 99.0.0 is available. You use {dashboard.VERSION}.")
+        expect(notice.get_by_role("link", name="What is new")).to_have_attribute("href", "https://github.com/seunggabi/second-brain-github/releases/tag/v99.0.0")
+        page.reload()
+        expect(notice).to_have_count(1)
+        assert len(asked) == 2
+        page.set_viewport_size(dict(width=320, height=900))
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            fits(page)
+            assert not (faults := page.evaluate(SCAN)), faults
+        notice.get_by_role("button", name="Hide until").click()
+        page.reload()
+        expect(told).to_have_text("Version 99.0.0 is available.")
+        expect(notice).to_have_count(0)
+        for version, words in ((dashboard.VERSION, "You have the newest version."), ("", "There is no release yet."), ("javascript:1", "You have the newest version.")):
+            answer[0] = version
+            page.evaluate("updates(true)")
+            expect(told).to_have_text(words)
+            expect(notice).to_have_count(0)
 
 
 def dates_in_text(page):
@@ -3346,7 +3447,7 @@ def proposed_changes(page):
     expect(box).to_have_count(0)
 
 
-CHECKS = dict(people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+CHECKS = dict(evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,

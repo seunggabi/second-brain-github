@@ -80,6 +80,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
+#update a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
 #home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -130,6 +131,11 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .empty button{margin-top:14px}
 .more{display:block;margin:14px auto}
 
+#question button{margin-top:12px}
+#ask .primary+*,#ask-state{margin-top:16px}
+#ask form{margin-top:16px}
+#evidence li>*+*{margin-top:4px}
+#evidence button{font:14px/1.5 ui-monospace,monospace;padding-left:0;text-align:left}
 #plan h2,#owed h2{margin:24px 0 8px}
 #plan .fields{max-width:320px}
 #decisions .fields{margin:16px 0;max-width:520px}
@@ -252,7 +258,7 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#settings">Settings</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#ask">Ask</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#settings">Settings</a><a href="#trash">Trash</a></nav>
 <button id="refresh" type="button">Refresh</button>
 </header>
 <main>
@@ -277,6 +283,7 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <details id="templates" hidden><summary>Start from a template</summary><div></div></details>
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
+<div id="update"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
 <div id="refused"></div>
@@ -312,6 +319,16 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <details id="tagbook" hidden><summary>Rename or merge tags</summary><div></div></details>
 <small id="status" role="status">Loading your notes from GitHub…</small>
 <div id="list"></div>
+</section>
+
+<section id="ask" hidden>
+<h1 tabindex="-1">Ask</h1>
+<p>Ask one project. You see the notes that may answer, each with its ID. No model writes an answer, and your question stays on this computer.</p>
+<form id="question"><div class="fields"><label>Project<select id="ask-project" required><option value="">Choose a project</option></select></label>
+<label>Question<input id="ask-words" type="search" required></label></div>
+<button class="primary">Find evidence</button></form>
+<p id="ask-state" role="status"></p>
+<div id="evidence"></div>
 </section>
 
 <section id="today" hidden>
@@ -380,6 +397,17 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <form id="new-project"><div class="fields"><label>Name of a new project<input name="project" required maxlength="128"></label><label>Description (optional)<input name="description"></label></div>
 <div class="row"><button class="primary">Create the project</button></div><p class="error" role="alert"></p></form>
 <details id="projectbook" hidden><summary>Change projects</summary><div></div></details></section>
+<section aria-labelledby="install-title"><h2 id="install-title">Install and update</h2>
+<p>You use version __VERSION__. Run these commands in your second-brain-github folder.</p>
+<ul>
+<li>Connect an AI client, or change your choices: <code>node bin/second-brain-github.js</code><p class="hint">It finds Claude Code, Codex, Cursor and Claude Desktop, and asks before it connects one. Restart the client afterwards.</p></li>
+<li>Try it. Tell your AI client: <code>Remember that I prefer short answers.</code></li>
+<li>Find out why something does not work: <code>node bin/second-brain-github.js doctor</code></li>
+<li>Update: <code>git pull</code> and then <code>node bin/second-brain-github.js</code><p class="hint">Then restart your AI clients and this page.</p></li>
+</ul>
+<label class="check"><input id="updates" type="checkbox">Tell me about newer versions</label>
+<p class="hint">Off: nobody is asked. On: this computer asks GitHub once a day for the newest release. It sends no account, no version and no note, but GitHub sees your network address, as with every request.</p>
+<p id="update-state" role="status"></p></section>
 <section aria-labelledby="backup-title"><h2 id="backup-title">Backup</h2><div id="backup"></div></section>
 </section>
 
@@ -444,6 +472,9 @@ const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).t
 const show = date => dated(date.length === 10 ? date + 'T00:00' : date, {year:'numeric', month:'short', day:'numeric'})
 const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
+// Fixed sentences of the server in the language of the page. A text that is not listed stays as it is.
+const SAID = {}
+const worded = text => Object.hasOwn(SAID, text) ? SAID[text] : text
 
 /* Show long lists one batch at a time. */
 function grow(box, items, render, size, first = size) {
@@ -519,8 +550,8 @@ function inline(text, depth = 0) {
     else if (code) out.push(el('code', {}, code))
     else if (mark) out.push(el({'**':'strong', '~~':'s', '*':'em'}[mark], {}, inline(inner, depth + 1)))
     else if (bare) out.push(link(bare, bare))
-    // Only links that open a page or a mail. A picture is named and not loaded, because loading it tells its server.
-    else if (!/^(https?:\/\/|mailto:)/i.test(target)) out.push(all)
+    // Only links that open a page. A picture is named and not loaded, because loading it tells its server.
+    else if (!/^https?:\/\//i.test(target)) out.push(all)
     else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1)))
   }
   out.push(text.slice(at))
@@ -620,7 +651,7 @@ function explain(error) {
     signin:['You are not signed in to GitHub.', 'Run gh auth login in a terminal, then try again.'],
     github:['GitHub could not be reached, or it refused the request.', 'Check your connection first. If it works, run gh auth status and check that your account can use this repository.'],
     conflict:['This memory changed somewhere else.', 'Try again.'],
-  }[error.kind] || [error.error || 'Something went wrong.', '']
+  }[error.kind] || [worded(error.error) || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
 // These failures come before the write, so after them only an earlier try of the same save can be in GitHub.
@@ -1199,6 +1230,8 @@ function render(query, mode, message) {
   owing()
   board()
   decided()
+  fill($('ask-project'), 'Choose a project', data.projects)
+  evidence()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
   const drafting = $('draft-setting').querySelector('input')
@@ -1918,6 +1951,79 @@ async function move(note, state, focus) {
   }
 }
 
+// ---- ask ----
+
+let asked = null
+
+/* The notes that may answer the question. Read again after each change, so that no old text stays. */
+async function evidence() {
+  if (!asked) return
+  const box = $('evidence'), told = $('ask-state'), {question, project} = asked
+  // An answer that was asked for before a change or before a newer question must not come back.
+  const turn = box.turn = (box.turn || 0) + 1
+  let found
+  try { found = await request('ask', {question, project}) } catch (error) {
+    if (box.turn !== turn) return
+    box.key = null
+    told.textContent = sentence(error)
+    return box.replaceChildren(button('Try again', evidence))
+  }
+  const key = JSON.stringify(found)
+  if (box.turn !== turn || box.key === key) return
+  box.key = key
+  const inside = box.contains(document.activeElement) && (document.activeElement.dataset.id || '-'), count = found.evidence.length
+  const words = found.mode === 'keyword' && el('p', {className:'hint'}, 'Search by meaning is not ready, so only notes that hold every word count. Fewer words can find more.')
+  told.textContent = count ? `${notes(count)} in ${project} may answer “${question}”.` : `No evidence. No memory in ${project} answers “${question}”. Other projects were not searched.`
+  box.replaceChildren(...[words, count > 0 && el('ul', {}, found.evidence.map(n => el('li', {},
+    el('button', {type:'button', className:'link', data:{id:n.id}, aria:{label:`Open ${n.id}: ${shorten(n.title, 60)}`}, onclick:event => view(n.id, event.currentTarget)}, n.id),
+    el('p', {}, n.snippet || n.title),
+    el('small', {}, [show(n.created_at), worded(n.reason), n.status === 'draft' && 'draft that nobody checked', n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))))),
+    found.more > 0 && el('p', {className:'hint'}, `${found.more} more match less well. Ask more precisely to see them.`)].filter(Boolean))
+  if (inside) (box.querySelector(`[data-id="${inside}"]`) || heading()).focus()
+}
+$('question').onsubmit = event => {
+  event.preventDefault()
+  asked = {question:$('ask-words').value.trim(), project:$('ask-project').value}
+  $('evidence').key = null
+  $('evidence').replaceChildren()
+  $('ask-state').textContent = asked.question ? 'Looking for evidence…' : 'Enter a question.'
+  asked.question ? evidence() : asked = null
+}
+
+// ---- newer versions ----
+
+const VERSION = '__VERSION__', RELEASES = 'https://github.com/seunggabi/second-brain-github/releases/tag/v'
+const later = (a, b) => a.localeCompare(b, 'en', {numeric:true}) > 0
+
+/* Asks for the newest release only while the switch is on, and once a day. */
+async function updates(again) {
+  const box = $('update'), told = $('update-state'), on = kept('updates') === true, last = kept('newest'), known = isObject(last) ? last : {}
+  // An answer that comes after the switch went off is dropped.
+  const turn = box.turn = (box.turn || 0) + 1
+  $('updates').checked = on
+  if (!on) { box.replaceChildren(); told.textContent = ''; return }
+  if (again || !isText(known.version) || !(Math.abs(Date.now() - known.at) < DRAFT_LIFE)) {
+    told.textContent = 'Asking GitHub…'
+    let found
+    try { found = await request('newest') } catch (error) {
+      if (box.turn === turn) told.textContent = sentence(error)
+      return
+    }
+    if (box.turn !== turn) return
+    Object.assign(known, found, {at:Date.now()})
+    keepIn('newest', known)
+  }
+  const {version, hidden} = known, newer = /^\d+\.\d+\.\d+$/.test(version) && later(version, VERSION)
+  told.textContent = newer ? `Version ${version} is available.` : version ? 'You have the newest version.' : 'There is no release yet.'
+  box.replaceChildren(newer && hidden !== version ? el('div', {className:'notice', role:'status'}, el('p', {}, `Version ${version} is available. You use ${VERSION}.`), el('div', {className:'row'},
+    el('a', {href:RELEASES + version, target:'_blank', rel:'noopener noreferrer'}, 'What is new'), el('a', {href:'#settings'}, 'How to update'),
+    button('Hide until the next version', () => { keepIn('newest', {...known, hidden:version}); box.replaceChildren(); heading().focus() }))) : '')
+}
+$('updates').onchange = event => {
+  if (!keepIn('updates', event.target.checked)) say('Not saved. This browser does not let the page store anything more.')
+  updates(true)
+}
+
 // ---- overview ----
 
 /* Read one part of the overview and draw it only when it is new, so that a refresh does not fold or move anything. */
@@ -2414,7 +2520,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#plan,#owed,#board,#decided,#overview')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -3118,8 +3224,8 @@ for (const box of document.querySelectorAll('[data-hint]')) {
 // ---- wiring ----
 
 function route() {
-  const name = ['today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
+  const name = ['ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
@@ -3214,5 +3320,6 @@ takeToken()
 drafts()
 route()
 load()
+updates()
 </script>
 </html>

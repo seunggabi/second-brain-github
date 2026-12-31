@@ -314,7 +314,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/chat` | missing | The AI client writes answers from `recall`. The dashboard does not |
+| `/chat` | partial | `dashboard.ask` shows the evidence of one project with IDs, or says that there is none. No model writes an answer |
 | `/digest` | partial | `GET /digest` returns sources and saved digests. No summary written by the program |
 | `/list` | implemented | `GET /list` with pages, `after` and `before` |
 | `/recall` | partial | `GET /recall`. Same limits as `recall` |
@@ -348,7 +348,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `history-view.js` | partial | Earlier versions with a comparison, the kind of change, and the kind of program for changes from this computer. No name of the AI client |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
 | `i18n.js` | missing | - |
-| `install-guide.js` | missing | - |
+| `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
 | `ledger.js` | implemented | `decided`, `calibration` and `outcomeForm` in `index.html` |
@@ -371,9 +371,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `theme.js` | implemented | Theme choice (`index.html:2447`) |
 | `toast.js` | implemented | `say` in `index.html`, short messages with undo |
 | `trash.js` | partial | List and restore. No permanent delete or retention |
-| `ui-chat.js` | partial | `markdown` and `inline` in `index.html` show a formatted note. No written answers to show |
+| `ui-chat.js` | partial | `markdown` and `inline` in `index.html` show a formatted note. `evidence` shows the notes behind a question. No written answers to show |
 | `undo.js` | implemented | `undo` and `takeBack` in `index.html` |
-| `update-banner.js` | missing | - |
+| `update-banner.js` | implemented | `dashboard.newest` and `updates` in `index.html`, off until the user turns it on |
 | `whats-new.js` | missing | - |
 
 ### integrations

@@ -8,6 +8,9 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
+- **Settings** in the dashboard says how to connect a client, check an installation and update it. It can tell you about newer versions, which is off until you turn it on.
+- **Show formatted** makes links only of http and https addresses. A `mailto:` address stays text.
 - **Today** in the dashboard lists what others owe you and what you owe, with the name and the due date.
 - A note can link to a person or a project: `link` has the types `about_person` and `part_of_project`, and the dashboard finds or makes the note that stands for them.
 - `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue. It also saves the notes that you sent from a phone.

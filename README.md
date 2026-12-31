@@ -121,6 +121,8 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 
 The **Today** view of the dashboard lists open tasks and due notes. Choose when your day starts, pick priorities and put them in order. The order stays in your browser, for each account and repository. A priority that you do not finish stays for the next day, and a snooze never changes the due date.
 
+**Ask** in the dashboard takes a question about one project and shows the notes that may answer it, each with its ID, or says that there is none. No model writes an answer, and nothing leaves your computer.
+
 **Tasks** in the dashboard has filters for words, project and tag, and a field below each column for a new task.
 
 **Overview** in the dashboard shows:
@@ -131,7 +133,7 @@ The **Today** view of the dashboard lists open tasks and due notes. Choose when 
 
 **Settings** in the dashboard has the theme, unsaved changes, the capture of sessions, projects and **Backup**: download all notes as one file, and bring them back from it after a preview. **Undo this import** takes back only what that import saved. The file is [not encrypted](docs/cli.md#export).
 
-In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
+In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code, and links that begin with http or https. HTML in a note stays text, and pictures are named and not loaded.
 
 More ways to use your notes:
 
@@ -156,6 +158,7 @@ A repository in the original format accepts plain notes only and has no trash, s
 - When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, and the page shows how old it is. A draft that is refused as a secret when you send it is removed from the browser. Drafts are only for that account and repository. A draft is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
 - Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, dismissed proposals and hints, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
+- **Tell me about newer versions** in **Settings** is off. When you turn it on, your computer asks GitHub once a day for the newest release of this program. It sends no account, no version and no note, but GitHub sees your network address.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ### When GitHub limits requests
