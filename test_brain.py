@@ -599,14 +599,13 @@ class MigrationTest(RepositoryTest):
                 found, commits = run()["estimate"], self.github.commits
                 _, requests = self.requests(lambda: run(apply=True))
                 self.assertEqual((found["notes"], found["commits"], found["requests"]), (3, self.github.commits - commits, requests))
-                # The longest case: each request runs until GitHub ends it.
-                self.assertEqual(found["minutes_at_most"], -(-requests * store.REQUEST_SECONDS // 60))
+                self.assertEqual(found["minutes"], -(-requests * store.REQUEST_SECONDS // 60))
             store.migrate(apply=True)
             self.assertNotIn("estimate", store.migrate())
 
     def test_rollback_names_everything_it_cannot_keep(self):
         rows = self.legacy("old", "edited", "same")
-        rows[2]["mood"] = "a field of another program"
+        rows[2].update(mood="a field of another program", stars=0, read=False, empty=None)
         self.github.files["memories.json"] = store.dump(rows)
         self.github.commits += 1
         store.migrate(apply=True)
@@ -621,9 +620,11 @@ class MigrationTest(RepositoryTest):
         self.assertEqual((plan["written_later"], plan["changed_later"], plan["left_out"]), (1, 1, {gone: "in the trash"}))
         # Nothing that a note holds goes without its name, whatever fields a later version adds.
         whole = {f for k, r in before.items() if k != gone for f, v in r.items() if v}
-        self.assertEqual(whole - {*store.V1_FIELDS, "revision", "status"}, set(plan["loses"]))
+        self.assertEqual((whole | {"stars", "read"}) - {*store.V1_FIELDS, "revision", "status"}, set(plan["loses"]))
         self.assertLessEqual({"tags", "links", "history", "due", "due_time", "source", "task", "valid_from", "mood"}, set(plan["loses"]))
         self.assertEqual((plan["loses"]["due_time"], plan["loses"]["mood"]), ([task], [rows[2]["id"]]))
+        self.assertEqual((plan["loses"]["stars"], plan["loses"]["read"]), ([rows[2]["id"]], [rows[2]["id"]]))
+        self.assertNotIn("empty", plan["loses"])
         done = store.rollback(apply=True)
         self.assertEqual({k: v for k, v in done.items() if k != "status"}, {k: v for k, v in plan.items() if k not in ("status", "estimate")})
         saved = {r["id"]: r for r in json.loads(self.github.files[done["backup"]])}
@@ -648,8 +649,23 @@ class MigrationTest(RepositoryTest):
             if payload and "Remove format 2" in str(payload["variables"]):
                 raise RuntimeError("Connection lost.")
             return real(path, payload)
-        with patch.object(store, "api", api), self.assertRaisesRegex(RuntimeError, "lost.*backup/memories.v2.*Run the rollback again"):
+        with patch.object(store, "api", api), self.assertRaisesRegex(RuntimeError, "lost.*Run the rollback again.*backup/memories.v2"):
             store.rollback(apply=True)
+
+    def test_a_migration_elsewhere_during_the_rollback_is_told(self):
+        brain.remember("one", tags=["x"])
+        real, raced = self.github.api, []
+
+        def api(path, payload=None):
+            if payload and not raced and "Remove format 2" in str(payload["variables"]):
+                raced.append(1)
+                store.migrate(apply=True)
+            return real(path, payload)
+        with patch.object(store, "api", api), self.assertRaises(store.Conflict) as caught:
+            store.rollback(apply=True)
+        self.assertIn("another computer has migrated", str(caught.exception))
+        self.assertNotIn("original format is in use", str(caught.exception))
+        self.assertEqual(store.load().format, 2)
 
     def backups(self):
         return {p: t for p, t in self.github.files.items() if p.startswith("backup/")}

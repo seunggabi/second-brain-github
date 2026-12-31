@@ -29,11 +29,17 @@ PATTERN = re.compile(rf"""
     | (?:(?P<kowhich>다음|이번)\ ?주\ ?)?(?P<koweekday>[{KOREAN}])요일
     """, re.VERBOSE | re.IGNORECASE)
 # Words that make a date something else than a day to do something on: a day of every year, or the number of a version.
-YEARLY = re.compile(r"\b(?:(?:birthdays?|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|cards?|cakes?|dinner|lunch|trip)\b)|born|every\ year|each\ year)\b"
+YEARLY = re.compile(r"\b(?:(?:birthdays?|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|cards?|cakes?|dinner|lunch|trip)\b)|born|date\ of\ birth|dob|b-?day|every\ year|each\ year)\b"
                     r"|(?:생일|생신|기념일)(?!\ ?(?:선물|파티|잔치|카드|케이크|여행))|출생|태어|매년|해마다", re.IGNORECASE)
 LATEST = re.compile(r"\b(?:due|by|until|till|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
-REPEATED = re.compile(r"(?:\b(?:every|each|since)|매주|매월|매달)\s*$", re.IGNORECASE)
-VERSION = re.compile(r"(?:\bv(?:er(?:sion)?)?\.?|버전)\s*$", re.IGNORECASE)
+REPEATED = re.compile(r"(?:\b(?:every|each|since|last(?:\ year(?:\ on)?)?)|매주|매월|매달|(?:재?작년|지난\ ?(?:주|달|해)?)에?)\s*$", re.IGNORECASE)
+VERSION = re.compile(r"(?:\bv(?:er(?:sion)?)?\.?|버전)\s*[:=]?\s*$", re.IGNORECASE)
+# image:2027-02-03, but not due:2027-02-03.
+TAGGED = re.compile(r"(?<![A-Za-z])(?!(?:due|by|until|deadline|date|when|on)[:=])[a-z0-9_./-]*[a-z0-9][:=@]$")
+COUNTER = re.compile(r"(?:\b(?:chapter|ch|pages?|part|step|lesson|episode|ep|section|slide|unit|vol(?:ume)?|round|phase|scored?)\.?|챕터|단계|진도)\s*$", re.IGNORECASE)
+# 6월 5일생, 내일배움카드 and 3일 후기 only begin like a date.
+GOES_ON = dict(koday=re.compile("생"), konear=re.compile("배움|의집"), kodays=re.compile("기"))
+LAST_YEAR = re.compile(r",?\ (?:of\ )?last\ year\b", re.IGNORECASE)
 # 2027.6.5 is how a date is written in Korean, and how many programs number their versions.
 DOTTED = re.compile(r"\d{4}\.\d")
 RELEASE = re.compile(r"(?:\b(?:release|build|tag|upgrade|update)(?:d?\ to)?|[=<>@]|릴리[스즈]|빌드|업데이트)\s*$", re.IGNORECASE)
@@ -99,7 +105,7 @@ def to_do_on(part):
     for m in PATTERN.finditer(part):
         before, after = part[max(0, m.start() - 20):m.start()], part[m.end():m.end() + 40]
         # The rest of a range whose first day was left out.
-        rest = last and last.end() <= m.start() and BETWEEN.fullmatch(part, last.end(), m.start())
+        rest = last and 0 <= m.start() - last.end() <= 40 and BETWEEN.fullmatch(part, last.end(), m.start())
         last = None
         if rest or UP_TO.match(after) or UP_FROM.search(before):
             last = m
@@ -107,6 +113,8 @@ def to_do_on(part):
         if bisect(ends, m.start()) in yearly and not (LATEST.search(before) or re.match(r"\s*까지", after)) or REPEATED.search(before) or VERSION.search(before):
             continue
         if DOTTED.match(m[0]) and (not (korean or DEADLINE.search(before)) or RELEASE.search(before) or NUMBERED.match(after)):
+            continue
+        if m["year"] and TAGGED.search(before) or m["a"] and COUNTER.search(before) or LAST_YEAR.match(after) or any(m[k] and p.match(after) for k, p in GOES_ON.items()):
             continue
         if m["name"] and not m["nameyear"] and COUNTED.match(after):
             continue
