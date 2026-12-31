@@ -338,7 +338,12 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, links, known_notes, unchanged, changed, queued = [], {}, {}, {}, [], [], set()
+    notes, names, links, known_notes, unchanged, changed, queued, waiting = [], {}, {}, {}, [], [], set(), set()
+
+    def listed(name):
+        # Others chose the names of the pages, and an AI can read the report.
+        return "[withheld]" if notion and (name in waiting or digest.passages(dict(text=name))) else name
+
     for name, path in files.items():
         key, target = note_id(name), project_of(name)
         try:
@@ -348,6 +353,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             page = PAGE.search(name)
             source = NOTION + (page[1] if page else name) if notion else PREFIX + name
             note = build(vault, path, key, source, target, notion)
+            if notion and (digest.is_held(entries[key]) if key in entries else digest.passages(dict(text=note["text"]))):
+                waiting.add(name)
             if notion:
                 near = [pages[p] for p in dict.fromkeys(PAGE_LINK.findall(note["text"])) if p in pages]
                 note["links"] = [dict(target=note_id(n), type="relates_to") for n in near if n != name and project_of(n) == target]
@@ -429,20 +436,25 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     known = {f[:-3].casefold(): f for f in files if not secret_name(f)}
     for note in (by_id[r["id"]] for r in result["new"]):
         fields, problem = front_matter(note["text"])
+        if listed(names[note["id"]]) != names[note["id"]]:
+            details.append(dict(path="[withheld]", project=note["project"]))
+            continue
         details.append(dict(path=names[note["id"]], project=note["project"], tags=note["tags"], other_fields=fields,
-                            links=wiki_links(names[note["id"]], note["text"], known),
+                            links=[dict(link, files=[*map(listed, link["files"])]) for link in wiki_links(names[note["id"]], note["text"], known)],
                             **(dict(problem=problem) if problem else {}),
                             **(dict(status=note["status"]) if note["status"] != "active" else {})))
     unchanged += [names[r["id"]] for r in result["identical"]]
     changed += [names[r["id"]] for r in result["conflicting"]]
     summary = (f"{len(new)} new, {len(unchanged)} unchanged, {len(changed)} changed and left alone, "
                f"{len(missing)} no longer in the vault, {len(refused)} refused, {len(skipped)} skipped")
+    new, unchanged, changed = ([*map(listed, found)] for found in (new, unchanged, changed))
+    refused, skipped = ([dict(item, path=listed(item["path"])) for item in found] for found in (refused, skipped))
     report = dict(new=new, details=details, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
     if result.get("dependency_cycles"):
-        report["dependency_cycles"] = [names[key] for key in result["dependency_cycles"]]
+        report["dependency_cycles"] = [listed(names[key]) for key in result["dependency_cycles"]]
     if result.get("held"):
-        report["held"] = [names[key] for key in result["held"]]
+        report["held"] = [listed(names[key]) for key in result["held"]]
     if undo and result["imported"]:
         report["rollback"] = undo
     return dict(report, changed_reason=CHANGED) if changed else report

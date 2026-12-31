@@ -9,7 +9,6 @@ import re
 import stat
 import tempfile
 import zipfile
-import zlib
 from pathlib import Path, PurePosixPath
 
 import obsidian
@@ -19,10 +18,13 @@ CHANGED = "A page and its note differ, because one of them was edited. Nothing i
 # All files together, the text of all pages, and the parts that Notion splits a large export into.
 FILES, TEXT_LIMIT, PART_LIMIT = 50_000, 500_000_000, 4_000_000_000
 OUTSIDE = "a link, or a path outside the export"
-BROKEN = (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error, OSError)
 # Links between pages, also in cells of a table: a path that ends with the ID of the page.
 LINK = re.compile(r"\((?!https?:)[^()\s]*?([0-9a-f]{32})(?:_all)?\.(?:md|csv)(?:#[^()\s]*)?\)")
 TOP = re.compile(r"^Export-[0-9a-f-]{36}/")
+
+
+class Limit(ValueError):
+    """The export as a whole is too large. Any other error only leaves out one file."""
 
 
 def safe(name):
@@ -32,6 +34,9 @@ def safe(name):
 
 def members(archive):
     """Yield (name, open) for the files of a ZIP. open is None for a name that leads outside or a link."""
+    # Folders are not files, but a ZIP can hold any number of them.
+    if len(archive.infolist()) > FILES:
+        raise Limit(f"The export holds more than {FILES:,} files.")
     for info in archive.infolist():
         if not info.is_dir():
             good = safe(info.orig_filename) and safe(info.filename) and not stat.S_ISLNK(info.external_attr >> 16)
@@ -48,7 +53,7 @@ def in_folder(folder):
 
 def table(data, title):
     """Return the CSV of a database as a Markdown table."""
-    rows = [[" ".join(cell.split()).replace("|", "\\|") for cell in row] for row in csv.reader(io.StringIO(data)) if row]
+    rows = [[re.sub(r"(\\*)\|", r"\1\1\\|", " ".join(cell.split())) for cell in row] for row in csv.reader(io.StringIO(data)) if row]
     if not rows:
         return ""
     lines = ["| " + " | ".join(row) + " |" for row in rows]
@@ -71,7 +76,7 @@ class Unpacked:
             data = file.read(obsidian.FILE_LIMIT + 1)
         self.text += len(data)
         if self.text > TEXT_LIMIT:
-            raise ValueError("The export holds more than 500 MB of text.")
+            raise Limit("The export holds more than 500 MB of text.")
         if len(data) > obsidian.FILE_LIMIT:
             return self.refuse(name, "too large")
         text = data.decode("utf-8-sig")
@@ -91,7 +96,7 @@ class Unpacked:
         found = list(found)
         self.files += len(found)
         if self.files > FILES:
-            raise ValueError(f"The export holds more than {FILES:,} files.")
+            raise Limit(f"The export holds more than {FILES:,} files.")
         names = {name for name, _ in found}
         for name, opened in found:
             kind = Path(name).suffix.lower()
@@ -116,7 +121,10 @@ class Unpacked:
                 self.refuse(name, "another file has the same name")
             except csv.Error:
                 self.refuse(name, "the table cannot be read")
-            except BROKEN:
+            except Limit:
+                raise
+            # A broken file fails in many ways, by its form of compression and the version of Python.
+            except Exception:
                 self.refuse(name, "cannot be read")
 
     def part(self, opened):
@@ -124,7 +132,7 @@ class Unpacked:
             while data := file.read(1_000_000):
                 self.parts += len(data)
                 if self.parts > PART_LIMIT:
-                    raise ValueError("The parts of the export are larger than 4 GB.")
+                    raise Limit("The parts of the export are larger than 4 GB.")
                 copy.write(data)
             with zipfile.ZipFile(copy) as archive:
                 self.add(members(archive), nested=False)
@@ -143,7 +151,9 @@ def import_export(export, paths=None, project="default", exclude=None, apply=Fal
             try:
                 with zipfile.ZipFile(export) as archive:
                     found.add(members(archive))
-            except BROKEN:
+            except Limit:
+                raise
+            except Exception:
                 raise ValueError("This is not a ZIP file that can be read. Export from Notion as Markdown & CSV.") from None
         if not os.listdir(folder) and not found.refused:
             raise ValueError("The export holds no Markdown or CSV file. Export from Notion as Markdown & CSV.")

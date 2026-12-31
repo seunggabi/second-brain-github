@@ -18,8 +18,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import brain
+import digest
 import guard
-import obsidian
 import portability
 import privacy
 import sources
@@ -35,12 +35,15 @@ LINE_LIMIT, HEAD_LIMIT, MESSAGE_LIMIT, TEXT_LIMIT, FIELD_LIMIT = 65_536, 262_144
 WORK_LIMIT = 20_000_000
 MOST, SHOWN, EXCERPT = 200, 20, 200
 SOURCE = "mail-file"
+TOO_LONG, WITHHELD = "too long to read", "[withheld]"
 # Text inside a message can hold a line that starts with "From ", so the time and the year of a real one are needed too.
 SEPARATOR = re.compile(rb"From .*\d\d:\d\d.*\b\d{4}\s*$")
 # These would come back from the bin. In an export by Google the names have the language of the account.
 UNWANTED = {"spam", "trash", "스팸", "스팸함", "휴지통"}
 # A message in a note starts with this line: the time, the sender and a short form of its Message-ID.
 HEAD = re.compile(r"^(?P<at>\d{4}-\d\d-\d\d \d\d:\d\d UTC|No date) .* \[(?P<key>[a-p]{16})\]:$", re.MULTILINE)
+# What a reader could take for such a line gets a mark. Spaces would not do, because they are cut at the start of a text.
+LIKE_HEAD = re.compile(r"^(?=[^\S\n]*(?:\d{4}-\d\d-\d\d[^\S\n]+\d\d:\d\d[^\S\n]+UTC|No[^\S\n]+date)\b.*\[)", re.MULTILINE | re.IGNORECASE)
 # privacy.py looks for fewer forms, because there a wrong find is noise. Here it only hides something. A code to dial after a
 # number goes with it. Every repetition has a limit, so that made-up text cannot make a search slow.
 MAIL_ADDRESS = re.compile(r"(?<![^\s<>()\[\],;:\"@])[^\s<>()\[\],;:\"@]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
@@ -82,6 +85,10 @@ VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "met
 UNSEEN = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d])", re.IGNORECASE)
 
 
+class Refused(ValueError):
+    """Why something is left out, in words of this file. Errors of a library can repeat the text of the mail."""
+
+
 # ---- words of a message ----
 
 def decode(raw, charset):
@@ -111,14 +118,15 @@ def clean(text):
 
 
 def one_line(value):
-    """Return the value of a header as one clean line of text. Only its start is read."""
-    value = value[:FIELD_LIMIT] if isinstance(value, str) else value
+    """Return the value of a header as one clean line of text. A cut could leave the half of a secret, so a long one is not read."""
+    if isinstance(value, str) and len(value) > FIELD_LIMIT:
+        return TOO_LONG
     try:
         parts = email.header.decode_header(value)
     except (email.errors.HeaderParseError, ValueError, LookupError):
         parts = [(str(value), None)]
     text = "".join(decode(part, charset) if isinstance(part, bytes) else part for part, charset in parts)
-    return " ".join(clean(text[:FIELD_LIMIT]).split())
+    return " ".join(clean(text).split()) if len(text) <= FIELD_LIMIT else TOO_LONG
 
 
 class Words(HTMLParser):
@@ -201,7 +209,7 @@ def body(part, read):
     raw = part.get_payload(decode=True) or b""
     read.append(len(raw))
     if sum(read) > TEXT_LIMIT:
-        raise ValueError("the text of a message is over 500 KB")
+        raise Refused("the text of a message is over 500 KB")
     text = decode(raw, part.get_content_charset())
     return (from_html(text), False, 0) if kind == "text/html" else (text, True, 0)
 
@@ -296,7 +304,20 @@ def mask(text):
         text = DIALED.sub("[phone number]", text)
         if text == before:
             return text, list(dict.fromkeys(kinds))
-    raise ValueError("the private parts of a message cannot be removed")
+    raise Refused("the private parts of a message cannot be removed")
+
+
+def masked(text):
+    """Return what mask returns for a name or a title. One that cannot be masked is empty, so that it does not stop the import."""
+    try:
+        return mask(text)
+    except Refused:
+        return "", ["text that cannot be masked"]
+
+
+def said(text):
+    """Return a text for the report, which an AI can read. The gate sees only what is saved."""
+    return WITHHELD if digest.passages(dict(text=text)) else text
 
 
 # ---- messages in files ----
@@ -363,27 +384,51 @@ def listed(paths):
                 if mailbox:
                     rows = in_mailbox(file)
                 else:
-                    head = re.split(rb"\r?\n\r?\n", file.read(HEAD_LIMIT), maxsplit=1)[0]
+                    head = re.split(rb"\r?\n\r?\n|\r\r", file.read(HEAD_LIMIT), maxsplit=1)[0]
                     rows = [(0, os.fstat(file.fileno()).st_size, head)]
                 count = 0
                 for start, end, head in rows:
-                    message = email.parser.BytesHeaderParser().parsebytes(head)
-                    if not any(message.get(n) for n in ("From", "Date", "Subject", "Message-ID")):
-                        continue
-                    count += 1
-                    sender = message.get("From") or ""
-                    # Decoded names can hold a comma, so they are decoded last. Bytes without a charset come as a Header.
-                    name, address = email.utils.parseaddr(sender[:FIELD_LIMIT] if isinstance(sender, str) else one_line(sender))
-                    before = references(message)
-                    found.append(dict(message_id=" ".join(str(message.get("Message-ID") or "")[:FIELD_LIMIT].split()), path=path, start=start, end=end,
-                                      at=sent(message), name=one_line(name), address=one_line(address),
-                                      subject=one_line(message.get("Subject") or ""), before=before[0] if before else "",
-                                      labels=[n.strip() for n in one_line(message.get("X-Gmail-Labels") or "").split(",") if n.strip()]))
+                    # One message must not stop the others, and the parser fails in many ways.
+                    try:
+                        row = headers(head)
+                        count += bool(row)
+                        found += [dict(row, path=path, start=start, end=end)] if row else []
+                    except Exception as error:
+                        count += 1
+                        refused.append(dict(mail=f"message {count} in {file_name(path)}", reason=reason(error)))
                 if not count:
-                    raise ValueError("no mail message")
+                    raise Refused("no mail message")
         except (OSError, ValueError) as error:
-            refused.append(dict(mail=mask(path.name)[0] or "a file", reason=str(error) if type(error) is ValueError else "cannot be read"))
+            refused.append(dict(mail=file_name(path), reason=str(error) if isinstance(error, Refused) else "cannot be read"))
     return found, refused
+
+
+def file_name(path):
+    return said(masked(path.name)[0] or "a file")
+
+
+def reason(error):
+    return str(error) if isinstance(error, Refused) else "a message cannot be read"
+
+
+def headers(head):
+    """Return what the filters and the note need from the headers of a message, or None when they are none."""
+    # A field at the end could be cut.
+    if len(head) >= HEAD_LIMIT:
+        raise Refused("the headers of a message are over 256 KB")
+    message = email.parser.BytesHeaderParser().parsebytes(head)
+    if not any(message.get(n) for n in ("From", "Date", "Subject", "Message-ID")):
+        return None
+    sender = message.get("From") or ""
+    # Decoded names can hold a comma, so they are decoded last. Bytes without a charset come as a Header.
+    name, address = email.utils.parseaddr(sender if isinstance(sender, str) and len(sender) <= FIELD_LIMIT else one_line(sender))
+    labels, before = one_line(message.get("X-Gmail-Labels") or ""), references(message)
+    # One of them can be Trash.
+    if labels == TOO_LONG:
+        raise Refused("the labels of a message are too long")
+    return dict(message_id=" ".join(str(message.get("Message-ID") or "")[:FIELD_LIMIT].split()), at=sent(message), name=one_line(name),
+                address=one_line(address), subject=one_line(message.get("Subject") or ""), before=before[0] if before else "",
+                labels=[n.strip() for n in labels.split(",") if n.strip()])
 
 
 def identity(row):
@@ -423,23 +468,26 @@ def chooser(senders, subjects, labels, since, until):
 
 def sender_name(row):
     """Return the name and the domain, because anybody can send mail under any name."""
-    name, kinds = mask(row["name"][:100])
-    domain = row["address"].rpartition("@")[2].lower()
+    # Only the domain is in brackets. First, because a number can be hidden between them.
+    name = "".join(" " if c in "<>" or unicodedata.category(c) in ("Ps", "Pe") else c for c in clean(row["name"]))
+    name, kinds = masked(" ".join(name.split()))
+    _, at, domain = row["address"].lower().rpartition("@")
     # A domain that holds a secret or a number is none to keep.
-    known = re.fullmatch(r"[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}", domain) and not mask(domain)[1]
-    name = " ".join(name.split()) if not kinds else ""
-    return f"{name} ({domain})" if name and known else name or (f"Someone at {domain}" if known else "Someone")
+    known = at and re.fullmatch(r"[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}", domain) and not masked(domain)[1]
+    name = " ".join(name[:100].split()) if not kinds else ""
+    return f"Someone at {domain}" if known and not name else f"{name or 'Someone'} ({domain if known else 'address not known'})"
 
 
 def message_text(row):
     """Read one message. Return (its own words, number of attachments)."""
     if row["end"] - row["start"] > MESSAGE_LIMIT:
-        raise ValueError("a message is over 50 MB")
+        raise Refused("a message is over 50 MB")
     with open(row["path"], "rb") as file:
         file.seek(row["start"])
-        raw = file.read(row["end"] - row["start"])
+        # The parser ends a line at each of these, so the limit must count them too.
+        raw = re.sub(rb"\r\n?", b"\n", file.read(row["end"] - row["start"]))
     if raw.count(b"\n") * (raw.count(b"\n--") + 1) > WORK_LIMIT:
-        raise ValueError("a message has too many parts")
+        raise Refused("a message has too many parts")
     # In a mailbox a line of the text that starts with "From " has a mark, which would pass for a quote.
     message = email.message_from_bytes(re.sub(rb"(?m)^>(>*From )", rb"\1", raw))
     text, _, attached = body(message, [])
@@ -466,19 +514,18 @@ def thread_note(key, rows, refused):
             if code_mail(row["subject"], text):
                 codes += 1
                 continue
-            if len(text) > store.NOTE_LIMIT:
-                raise ValueError("a message is over 100 KB, the limit of one note")
+            if len(text.encode()) > store.NOTE_LIMIT:
+                raise Refused("a message is over 100 KB, the limit of one note")
             text, found = mask(text)
-            # Indented, a line of the text cannot pass for the start of another message.
-            text = HEAD.sub(lambda m: "  " + m[0], text).strip()
+            text = LIKE_HEAD.sub("| ", text.strip())
             short = sync.checksum(identity(row))[:16]
             at = row["at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if row["at"] else "No date"
             block = f"{at} {sender_name(row)} [{short}]:\n{text}"
-            if not HEAD.match(block):
-                raise ValueError("a message cannot be read")
+            if [m.start() for m in HEAD.finditer(block)] != [0]:
+                raise Refused("a message cannot be read")
         # The parser fails in many ways on broken mail, and one message must not stop the others.
         except Exception as error:
-            refused.append(dict(mail=title_of(row), reason=str(error) if type(error) is ValueError else "a message cannot be read"))
+            refused.append(dict(mail=title_of(row), reason=reason(error), thread=key))
             continue
         kinds += found
         used.append(row)
@@ -492,10 +539,7 @@ def thread_note(key, rows, refused):
 
 
 def title_of(row):
-    try:
-        return " ".join(mask(REPLY.sub("", row["subject"], count=1))[0].split()) or "no subject"
-    except ValueError:
-        return "no subject"
+    return " ".join(masked(REPLY.sub("", row["subject"], count=1))[0].split()) or "no subject"
 
 
 def joined(note, text=""):
@@ -523,8 +567,13 @@ def overview(found, refused):
     labels, senders = Counter(n for r in found for n in r["labels"]), Counter(map(sender_name, found))
     days = sorted(r["at"].date().isoformat() for r in found if r["at"])
     return dict(messages=len(found), first=days[0] if days else "", last=days[-1] if days else "",
-                senders=[dict(name=n, messages=c) for n, c in senders.most_common(SHOWN)],
-                labels=[dict(name=mask(n)[0], messages=c) for n, c in labels.most_common(SHOWN)], refused=refused, status=CHOOSE)
+                senders=[dict(name=said(n), messages=c) for n, c in senders.most_common(SHOWN)],
+                labels=[dict(name=said(masked(n)[0] or "a label"), messages=c) for n, c in labels.most_common(SHOWN)], refused=refused, status=CHOOSE)
+
+
+def note_key(id):
+    # Not sync:mail:, which a connection to an account would use.
+    return sync.digest(f"sync:{SOURCE}:{id}")[:32]
 
 
 def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="", limit=20, project="default", apply=False):
@@ -548,16 +597,16 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         before.setdefault(row["message_id"], row["before"])
     repeated = sum(map(fits, found)) - len(chosen)
     shared = Counter(r["message_id"] for r in chosen.values() if r["message_id"])
-    same_id = [dict(mail=title_of(r), sender=sender_name(r)) for r in chosen.values() if shared[r["message_id"]] > 1][:SHOWN]
     threads = {}
     for key, row in chosen.items():
         threads.setdefault(root(row["message_id"], before) if row["message_id"] else key, []).append(row)
     # The newest first, so that a limit leaves out what is old.
     order = sorted(threads, key=lambda k: max((r["at"].timestamp() for r in threads[k] if r["at"]), default=0), reverse=True)
     notes, empty, codes = [], 0, 0
+    # Each project has its own copy, so an import into one never adds to a note of another.
+    ids = {key: sync.checksum(f"{project}\0{key}") for key in threads}
     for key in order[:limit]:
-        # Each project has its own copy, so an import into one never adds to a note of another.
-        note = thread_note(sync.checksum(f"{project}\0{key}"), threads[key], refused)
+        note = thread_note(ids[key], threads[key], refused)
         notes += [note] if note["blocks"] else []
         empty += not note["blocks"]
         codes += note["codes"]
@@ -572,14 +621,13 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         rules = sources.rules()
         if not sources.allowed("import", project, rules):
             raise ValueError(f"{sources.NOT_ALLOWED[0].upper()}{sources.NOT_ALLOWED[1:]}.")
-        said, changed, new_ones = [], {}, {}
+        results, changed, new_ones = [], {}, {}
         for note in notes[len(done):]:
-            # Not sync:mail:, which a connection to an account would use.
-            key = sync.digest(f"sync:{SOURCE}:{note['id']}")[:32]
+            key = note_key(note["id"])
             row = snapshot.entries.get(key)
             # A note can be in other projects by now.
             if row and not all(sources.allowed("import", p, rules) for p in brain.projects_of(row)):
-                said.append(dict(id=key, status="refused", reason=sources.NOT_ALLOWED))
+                results.append(dict(id=key, status="refused", reason=sources.NOT_ALLOWED, held=digest.is_held(row), hidden=digest.is_held(row)))
                 continue
             text = joined(note, row["text"] if row else "")
             counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=note["id"], scope="import", text=text)], changed)
@@ -591,14 +639,17 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
             changed.update(new)
             new_ones.update({k: portability.fingerprint(r) for k, r in new.items() if not row})
             status = next(k for k, n in counts.items() if n)
-            said.append(dict(id=key, status="in the trash" if row and row.get("deleted_at") else status, text=text, held=bool(counts["held"])))
+            held = digest.is_held(new.get(key) or row or {})
+            # What is not saved, such as an addition to an edited note, did not pass the gate.
+            hidden = held or not (row and text == row["text"]) and bool(digest.passages(dict(text=text)))
+            results.append(dict(id=key, status="in the trash" if row and row.get("deleted_at") else status, text=text, held=held, hidden=hidden))
         files = {record: store.dump(dict(added={**added, **new_ones}))} if new_ones else {}
-        return (said, len(changed), new_ones), changed if apply else {}, files
+        return (results, len(changed), new_ones), changed if apply else {}, files
 
     try:
         while len(done) < len(notes):
-            said, count, new_ones = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
-            done += said
+            results, count, new_ones = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
+            done += results
             added.update(new_ones if apply else {})
             saved += count if apply else 0
     except RuntimeError as error:
@@ -607,15 +658,23 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         if saved or undo:
             error.args = (f"{error} The import stopped after {saved} notes. Run the same command again to finish it.{undo}",)
         raise
+    entries = store.load().entries
+    hidden = {i for i in ids.values() if digest.is_held(entries.get(note_key(i)) or {})} | {note["id"] for note, item in zip(notes, done) if item["hidden"]}
+    same_id = [dict(mail=WITHHELD, sender=WITHHELD) if ids[key] in hidden else dict(mail=said(title_of(r)), sender=said(sender_name(r)))
+               for key, rows in threads.items() for r in rows if shared[r["message_id"]] > 1][:SHOWN]
+    refused = [dict(mail=WITHHELD if r.get("thread") in hidden else said(r["mail"]), reason=r["reason"]) for r in refused]
     shown = []
     for note, item in zip(notes, done):
         if item["status"] == "refused":
             kinds = guard.find(item.get("text", ""))
-            refused.append(dict(mail=note["about"]["subject"], reason=item.get("reason") or (f"looks like it contains a {', '.join(kinds)}" if kinds
+            refused.append(dict(mail=WITHHELD if item["hidden"] else said(note["about"]["subject"]), reason=item.get("reason") or (f"looks like it contains a {', '.join(kinds)}" if kinds
                                 else "the thread is over 100 KB, the limit of one note. Choose fewer of its messages")))
             continue
         # With one thread, the preview is all that would be saved. The text is masked already, so a cut leaves no half of a secret.
         cut = len(notes) > 1 and len(item["text"]) > EXCERPT
+        if item["hidden"]:
+            note["about"].update(subject=WITHHELD, senders=[])
+            item["text"], cut = WITHHELD, False
         shown.append(dict(id=item["id"], status=dict(added="new", conflicts="changed here", echoes="unchanged").get(item["status"], item["status"]),
                           **note["about"], **(dict(held=True) if item["held"] else {}),
                           text=item["text"][:EXCERPT] if cut else item["text"], **(dict(truncated=True) if cut else {})))
