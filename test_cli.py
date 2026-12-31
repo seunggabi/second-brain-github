@@ -149,6 +149,14 @@ cli.wait_for_download()
             self.assertEqual(self.ok("rollback", path, "--apply")["removed"], 1)
             self.assertEqual(self.ok("list_recent"), [])
 
+    @patch("hook.home", return_value=Path("/nonexistent"))
+    def test_move_project_writes_only_with_apply(self, _):
+        brain.remember("one", project="우리 집")
+        self.assertEqual(self.ok("move_project", "우리 집", "new home")["applied"], False)
+        self.assertEqual(self.ok("list_projects"), [dict(project="우리 집", memories=1)])
+        self.assertEqual(self.ok("move_project", "우리 집", "new home", "--apply")["notes"], 1)
+        self.assertEqual(self.ok("list_projects"), [dict(project="new home", memories=1)])
+
     def test_reads_match_the_mcp_tools(self):
         a, b = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two"))
         brain.link(a, b)

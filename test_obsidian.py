@@ -4,6 +4,7 @@ import json
 import os
 import shlex
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -88,6 +89,22 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual((report["imported"], report["new"], report["unchanged"]),
                          (1, ["Note.md"], ["Sub/Deep.md"]))
         self.assertEqual(len(store.load().entries), 2)
+
+    def test_a_vault_imported_before_names_were_composed_makes_no_copies(self):
+        # The code at d47b539 wrote this data for Note.md in a project with a decomposed name.
+        old = json.loads(Path(__file__).with_name("test_main_decomposed.json").read_text("utf-8"))
+        self.github.files = old["after_vault"]
+        self.github.commits += 1
+        vault = self.root / "old" / "Vault"
+        name = store.load().entries.popitem()[1]["project"]
+        for form in ("NFC", "NFD"):
+            project = unicodedata.normalize(form, name)
+            self.put("Note.md", "first text", vault)
+            self.assertEqual(obsidian.import_vault(vault, project=project, apply=True)["unchanged"], ["Note.md"])
+            self.put("Note.md", "changed text", vault)
+            report = obsidian.import_vault(vault, project=project, apply=True)
+            self.assertEqual((report["imported"], report["changed"]), (0, ["Note.md"]))
+        self.assertEqual(len(store.load().entries), 1)
 
     def import_while(self, elsewhere):
         """Import one note per commit and let another computer act after the first one."""

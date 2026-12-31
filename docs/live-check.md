@@ -27,9 +27,14 @@ A run stopped by an error can leave the repository in format 1. Running the scri
 
 ## Result
 
-One run on 2026-12-31 against a private test repository: 29 passed, 1 known gap, 47 commits, 231 s. The guard described above was added after this run and was tested with a fake GitHub only.
+Two runs on 2026-12-31, each on its own private test repository:
 
-The repository was not fresh. It started in format 2 with 461 synthetic notes from earlier checks. Format 1 was reached with the product's own rollback, and each run uses its own project names.
+| | Passed | Known gap | Commits | Time |
+|---|---|---|---|---|
+| New repository with only a README, script with the guard described above | 29 | 1 | 48 | 202 s |
+| Used repository with 461 synthetic notes from earlier checks, script before the guard | 29 | 1 | 47 | 231 s |
+
+In both runs format 1 was reached with the product's own rollback, and each run uses its own project names. In the new repository the migration kept all 15 notes, and the 996,376 bytes in 115 entries were imported in 9 s and read cold in 2 s. The numbers below are from the used repository.
 
 | Area | Result |
 |---|---|

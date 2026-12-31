@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -95,6 +96,16 @@ class PortabilityTest(RepositoryTest):
 
     def load(self, apply=True):
         return portability.import_notes(self.file, apply)
+
+    def test_a_decomposed_project_name_is_imported_composed(self):
+        name = unicodedata.normalize("NFD", "집")
+        note = dict(store.new_entry("x", "a"), project=name)
+        document = dict(format=portability.KIND, version=portability.VERSION, notes=[note])
+        self.write(document)
+        self.assertEqual(self.counts(self.load()), [1, 0, 0, 0])
+        self.assertEqual(json.loads(self.github.files[store.entry_path(note["id"])])["project"], "집")
+        self.assertEqual(self.counts(self.load()), [0, 1, 0, 0])
+        self.assertEqual(len(portability.rollback_import(self.file, True)["remove"]), 1)
 
     def counts(self, report):
         return [len(report[k]) for k in ("new", "identical", "conflicting", "refused")]
@@ -443,6 +454,27 @@ class BackupTest(PortabilityTest):
 
 
 class RollbackTest(PortabilityTest):
+    def test_an_import_from_before_names_were_composed_can_be_rolled_back(self):
+        # The code at d47b539 wrote this data for a project with a decomposed name.
+        old = json.loads(Path(__file__).with_name("test_main_decomposed.json").read_text("utf-8"))
+        self.file.write_text(json.dumps(old["export"]), "utf-8")
+        for again in (False, True):
+            with self.subTest(imported_again=again):
+                self.github.files = dict(old["after_import"])
+                self.github.commits += 1
+                if again:
+                    # A later import has a record of its own, which must not hide the first one.
+                    record = portability.receipt_path(portability.read(self.file)[0])
+                    self.github.files[record] = store.dump(dict(added={}))
+                self.assertEqual(len(portability.rollback_import(self.file)["remove"]), 1)
+                self.assertEqual(portability.rollback_import(self.file, True)["removed"], 1)
+                self.assertEqual(brain.list_recent(), [])
+                self.assertEqual(portability.rollback_import(self.file, True)["removed"], 0)
+        self.github.files = dict(old["after_import"])
+        self.github.commits += 1
+        brain.append("1" * 32, "edited since")
+        self.assertEqual(len(portability.rollback_import(self.file, True)["kept"]), 1)
+
     def prepare(self):
         """Export three notes into a repository that already has one of them."""
         a, b, c = self.seed()

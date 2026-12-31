@@ -20,6 +20,7 @@ MARK_CHARS = 4
 MARK = re.compile(r"digest(-tag)?:(\d{4}-\d\d-\d\d)/(\d{4}-\d\d-\d\d):([a-z]*)")
 TEMPORARY = re.compile(r"\b(?:today|tomorrow|this (?:week|month|quarter)|next (?:week|month)|currently|for now|temporar\w+)\b"
                        r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시", re.IGNORECASE)
+WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Restore the source or write a new digest.]"
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 
 
@@ -40,11 +41,17 @@ def hidden_reason(snapshot, row):
     """Say why a digest must stay out of recall. Decided on every read, so undoing a delete brings it back."""
     if not is_digest(row):
         return None
+    changes = source_changes(snapshot, row)
+    if sources_gone(changes):
+        return "outdated digest, a source is in the trash or missing"
     if is_proposal(row):
         return "unconfirmed digest"
-    if sources_gone(source_changes(snapshot, row)):
-        return "digest with a source in the trash or missing"
-    return None
+    return "outdated digest, a source changed" if changes else None
+
+
+def text_withheld(snapshot, row):
+    """Tell whether a digest may still repeat the text of a deleted note."""
+    return is_digest(row) and sources_gone(source_changes(snapshot, row))
 
 
 def sources_gone(changes):
@@ -74,7 +81,7 @@ def period(start, end, on):
 
 def eligible(snapshot, project, tag, start, end):
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
-            and r["status"] != "deprecated" and not is_digest(r) and (not tag or tag in r["tags"])]
+            and r["status"] not in ("deprecated", "draft") and not is_digest(r) and (not tag or tag in r["tags"])]
     rows = [r for r in rows if start <= changed_on(r) < end]
     return sorted(rows, key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
 
@@ -114,7 +121,7 @@ def draft(snapshot, project, tag, start, end, sources):
         raise ValueError(f"Give 1 to {MAX_SOURCES} different sources.")
     for key, revision in wanted.items():
         if key not in allowed or allowed[key]["revision"] != revision:
-            raise ValueError("A source changed, went to the trash or is outside this project and period. "
+            raise ValueError("A source changed, is a draft, went to the trash or is outside this project and period. "
                              "Call digest again and rewrite the summary.")
     return dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
                 links=[dict(target=k, type="drawn_from") for k in wanted])
@@ -203,7 +210,7 @@ def words(text):
 def suggest(snapshot, project, limit, embed=None):
     """Rank unlinked pairs in one project by meaning when embed is given, else by shared words."""
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
-            and r["status"] != "deprecated" and not is_digest(r)][:SUGGEST_NOTES]
+            and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
     if embed and rows:
         vectors = embed([r["text"] for r in rows])
