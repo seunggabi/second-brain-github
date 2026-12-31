@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import bundle
 import obsidian
 import portability
 import privacy
@@ -92,6 +93,10 @@ def build_parser(tools):
     sub.add_argument("--redact", action="store_true", help="leave out the note IDs, for sharing")
     sub.add_argument("--keep_days", type=int, help=f"delete older rows. Rows are kept {activity.KEEP_DAYS} days")
     command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
+    for name, about in (("model_export", "Write the search model and its manifest to a folder."),
+                        ("model_check", "Check a model bundle against the hashes of this version."),
+                        ("model_import", "Check a model bundle and install it for the search.")):
+        command(name, about).add_argument("folder")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -191,6 +196,9 @@ def run(name, arguments, confirmed):
         return show_activity(**{"keep_days": None, **arguments})
     if name == "privacy_scan":
         return privacy.scan()
+    if name in ("model_export", "model_check", "model_import"):
+        action = dict(model_export=bundle.export, model_check=bundle.check, model_import=bundle.install)[name]
+        return action(**arguments)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

@@ -17,6 +17,7 @@
     "lib/",
     "activity.py",
     "brain.py",
+    "bundle.py",
     "cli.py",
     "dashboard.py",
     "decisions.py",

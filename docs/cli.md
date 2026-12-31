@@ -134,6 +134,18 @@ Look through the current files of your data repository for likely secrets, card 
 
 Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
 
+## Model without a network
+
+The search model is about 530 MB. To use it on a computer without a network connection, make a bundle where the model already is, carry the folder over and import it there.
+
+```sh
+.venv/bin/python cli.py model_export model-bundle
+.venv/bin/python cli.py model_check model-bundle
+.venv/bin/python cli.py model_import model-bundle
+```
+
+`model-bundle/manifest.json` names the model, its revision and the SHA-256 of each file. Check and import compare the files with the hashes of this version and say what is wrong. The Python packages must already be installed.
+
 ## Export
 
 ```sh
