@@ -907,7 +907,7 @@ def save(client, job):
 
     try:
         guard.check(job["text"], job["project"])
-        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture",))
+        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
         claim.write_text("saved", "utf-8")
         for kept in (".path", ".prompts"):
             claim.with_suffix(kept).unlink(missing_ok=True)

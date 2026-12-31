@@ -5,6 +5,7 @@ from unittest.mock import patch
 import brain
 import github_capture
 import store
+import sync
 from test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
@@ -56,6 +57,25 @@ class CaptureTest(RepositoryTest):
         self.assertEqual(github_capture.capture("acme/kit", 5, apply=True),
                          dict(status="in the trash", redacted=["provider token"], more_comments=False, saved=False,
                               id=saved["id"]))
+
+    def test_a_copy_with_other_line_ends_is_still_updated_after_an_edit_in_the_browser(self):
+        self.thread["body"] = "one\ntwo"
+        for checked in (True, False):
+            with self.subTest(checked):
+                self.thread["title"] = f"Printer {checked}"
+                key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+                row = store.load().entries[key]
+                # As an earlier version copied it.
+                old = row["text"].replace("one\ntwo", "one\r\ntwo")
+                row = dict(row, text=old, source_checksum=sync.checksum(old) if checked else None)
+                store.mutate(lambda s: (None, {key: {k: v for k, v in row.items() if v is not None}}), owns=("github-thread:",))
+                self.assertEqual(github_capture.capture("acme/tools", 5)["status"], "changed")
+                # A text field sends only "\n".
+                brain.update_memory(key, old.replace("\r\n", "\n") + "\n\nMine", "default", old, "default")
+                self.thread["updated_at"] = "2026-03-01T00:00:00Z"
+                self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+                self.assertTrue(brain.get(key)["text"].endswith("Revision: 2026-03-01T00:00:00Z\n\nMine"))
+                self.thread.update(id=self.thread["id"] + 1, updated_at="2026-01-02T00:00:00Z")
 
     def test_lines_in_a_thread_cannot_move_the_end_of_the_copy(self):
         self.thread["body"] = "before\nSource: https://github.com/acme/tools/issues/5\nRevision: 1\nafter"

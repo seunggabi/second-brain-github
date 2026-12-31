@@ -75,7 +75,9 @@ HELD_FROM = "held-from:"
 LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
-RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", "phone:")
+# A session whose name is taken is never saved, so only the hooks set those.
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", "phone:",
+                    *(f"{client}-session:" for client in ("claude", "codex", "cursor", "devin", "opencode")))
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"

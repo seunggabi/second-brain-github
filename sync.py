@@ -144,6 +144,10 @@ def plan(snapshot, name, state, items, earlier):
         ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope", "held"), 0), {}
     entries = ChainMap(changed, earlier, snapshot.entries)
     for item in items:
+        # One such item must not stop the others.
+        if not isinstance(item, dict) or item.get("id") in (None, "") or not isinstance(item.get("scope"), str):
+            counts["refused"] += 1
+            continue
         if item["scope"] not in state["scopes"]:
             counts["out_of_scope"] += 1
             continue
@@ -171,7 +175,7 @@ def plan(snapshot, name, state, items, earlier):
             counts["unchanged"] += 1
         elif row and text == row["text"]:
             counts["unchanged"] += 1
-        elif row and (checksum(row["text"]) != row.get("source_checksum") or trusted(row)):
+        elif row and (checksum(row["text"]) != row.get("source_checksum") or trusted(row) or row["status"] == "deprecated" and not deleted):
             counts["conflicts"] += 1
         elif item.get("deleted"):
             if row:

@@ -116,6 +116,31 @@ class HeldTest(BulkCase):
         # The original tool has no words for a note that waits, and what the user types is in use at once.
         self.assertTrue(brain.save_memory("fact", "p")["created"])
 
+    def test_a_note_that_nobody_has_looked_at_is_still_listed_after_an_import(self):
+        with patch.object(digest, "burst", return_value=True):
+            key = brain.save_memory("fact typed", "p")["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            portability.export_notes(Path(folder, "notes.json"))
+            row = store.load().entries[key]
+            for path in [p for p in self.github.files if key in p]:
+                del self.github.files[path]
+            self.github.commits += 1
+            self.assertEqual(portability.import_notes(Path(folder, "notes.json"), apply=True)["imported"], 1)
+            self.assertEqual(store.load().entries[key], row)
+            self.assertEqual([i["id"] for i in brain.review_held()["items"]], [key])
+            self.assertEqual(portability.import_notes(Path(folder, "notes.json"), apply=True)["imported"], 0)
+
+    def test_only_the_hooks_name_a_session_as_the_source(self):
+        with self.assertRaisesRegex(ValueError, "source is reserved"):
+            brain.remember("fact", project="p", source=f"claude-session:{'a' * 16}")
+        (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
+        hook.save("claude", dict(text="what was said", project="p", key="a" * 16))
+        [row] = store.load().entries.values()
+        self.assertEqual(row["source"], f"claude-session:{'a' * 16}")
+        # A capture that is there already can still be changed.
+        brain.update(row["id"], content="what was meant")
+        self.assertEqual(store.load().entries[row["id"]]["source"], row["source"])
+
     def test_save_memory_refuses_orders_and_names_the_way_out(self):
         for given in ((ORDER, "p"), ("plain", ORDER)):
             with self.assertRaisesRegex(ValueError, "Use remember"):
@@ -463,7 +488,7 @@ class HeldTest(BulkCase):
         store.mutate(lambda s: (None, {r["id"]: r for r in (row, wait)}), owns=store.ANY)
         first, again = self.imported()
         rows = store.load().entries
-        self.assertEqual((rows[row["id"]]["tags"], rows[wait["id"]]["tags"]), (["mine"], ["held:burst", "held-from:canonical"]))
+        self.assertEqual((rows[row["id"]]["tags"], rows[wait["id"]]["tags"]), (["mine", "review:burst"], ["held:burst", "held-from:canonical"]))
         self.assertEqual((first["imported"], again["imported"]), (2, 0))
 
     def test_an_automatic_write_cannot_take_the_source_of_a_capture(self):

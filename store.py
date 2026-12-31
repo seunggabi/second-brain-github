@@ -119,7 +119,10 @@ def tracked(path):
 
 
 def blob_sha(text):
-    raw = text.encode()
+    return raw_sha(text.encode())
+
+
+def raw_sha(raw):
     return hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()
 
 
@@ -235,13 +238,16 @@ def cache_path(repo):
 
 
 # Kept for a file that GitHub has but that is no readable text, so that it is named as broken and not asked for each time.
-UNREADABLE = "This file is not readable text."
+# Earlier versions kept other words also for a wrong answer, so those files are asked for once more.
+UNREADABLE = "This file cannot be read as text."
+# For a file that came with another content than its hash says. Never whole, so the next read asks for it again.
+WRONG = "GitHub sent another content for this file."
 
 
 def whole(sha, text):
     """Say whether a text is what GitHub has under this hash."""
     try:
-        return text == UNREADABLE or blob_sha(text) == sha
+        return text == UNREADABLE or text != WRONG and blob_sha(text) == sha
     except UnicodeEncodeError:
         return False
 
@@ -314,12 +320,12 @@ def fetch_blobs(repo, sizes, found=None):
         for i, sha in enumerate(batch):
             blob = data[f"b{i}"]
             if not blob or blob["isTruncated"] or blob["text"] is None or not whole(sha, blob["text"]):
-                raw = api(f"repos/{repo}/git/blobs/{sha}")
+                raw = base64.b64decode(api(f"repos/{repo}/git/blobs/{sha}")["content"])
                 try:
-                    blob = dict(text=base64.b64decode(raw["content"]).decode())
+                    blob = dict(text=raw.decode() if raw_sha(raw) == sha else WRONG)
                 except UnicodeDecodeError:
                     blob = dict(text=UNREADABLE)
-            found[sha] = blob["text"] if whole(sha, blob["text"]) else UNREADABLE
+            found[sha] = blob["text"]
     return found
 
 
@@ -546,7 +552,7 @@ def commit(snapshot, changes, message):
                               "Read the note before you try again.") from None
     files = {p: t for p, t in {**snapshot.files, **changes}.items() if t is not None}
     # The new tree is already known, so the next read does not have to download it again.
-    write_cache(snapshot.repo, head, {p: [blob_sha(t), t] for p, t in files.items() if tracked(p)})
+    write_cache(snapshot.repo, head, {p: ["" if t == WRONG else blob_sha(t), t] for p, t in files.items() if tracked(p)})
     return replace(snapshot, head=head, files=files)
 
 
@@ -635,6 +641,7 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     row = keep_mark(row, before, snapshot, writer)
     if writer == OTHERS:
         # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
+        listed = not before and digest.LISTED in row["tags"] and not waited
         row = row if before else digest.unheld(row)
     elif not settled and owns != ANY:
         row = keep_reserved(row, before, writer, strict, owns)
@@ -657,6 +664,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         if burst == "list":
             return dict(row, tags=list(dict.fromkeys([*row["tags"], digest.LISTED])))
         reason = "burst"
+    if writer == OTHERS and listed and not reason:
+        # In use, but nobody has looked at it yet.
+        return dict(row, tags=[*row["tags"], digest.LISTED])
     return digest.hold(row, reason) if reason else row
 
 

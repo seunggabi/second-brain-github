@@ -35,12 +35,16 @@ def fetch(repo, number, comments):
 def border(row):
     """Return where the copied part of a note ends, or None when that part was edited or nobody can tell."""
     text = row["text"]
+    # An edit in the browser makes "\n" of every "\r\n" that an earlier version copied.
+    forms = lambda copy: (copy, copy.replace("\r\n", "\n"))
     if known := row.get("source_checksum"):
-        return next((m.end() for m in re.finditer(END, text) if sync.checksum(text[:m.end()]) == known), None)
+        versions = (text, *(h["before"]["text"] for h in reversed(row["history"])))
+        copy = next((v[:m.end()] for v in versions for m in re.finditer(END, v) if sync.checksum(v[:m.end()]) == known), None)
+        return next((len(c) for c in forms(copy) if text.startswith(c)), None) if copy else None
     # A note of an earlier version has no checksum. Only its first version is surely the copy alone, and a long history loses it.
     first = row["history"][0]["before"]["text"] if row["history"] else text
     whole = row.get("revision") == len(row["history"]) + 1 and re.search(END + r"\Z", first)
-    return len(first) if whole and text.startswith(first) and not text[len(first):][:1].strip() else None
+    return next((len(c) for c in forms(first) if text.startswith(c) and not text[len(c):][:1].strip()), None) if whole else None
 
 
 def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False):
