@@ -39,6 +39,26 @@
     },
     "id": {
      "type": "string"
+    },
+    "volatility": {
+     "anyOf": [
+      {
+       "enum": [
+        "durable",
+        "state",
+        "volatile"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "when": {
+     "default": "",
+     "type": "string"
     }
    },
    "required": [
@@ -201,6 +221,26 @@
    "properties": {
     "id": {
      "type": "string"
+    },
+    "type": {
+     "anyOf": [
+      {
+       "enum": [
+        "relates_to",
+        "caused_by",
+        "decided",
+        "follows",
+        "supersedes",
+        "drawn_from",
+        "depends_on"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -556,6 +596,28 @@
  "list_recent": {
   "input": {
    "properties": {
+    "after": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
+    },
+    "before": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
+    },
     "in_trash": {
      "default": false,
      "type": "boolean"
@@ -667,9 +729,31 @@
  "recall": {
   "input": {
    "properties": {
+    "after": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
+    },
     "as_of": {
      "default": "",
      "type": "string"
+    },
+    "before": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
     },
     "hops": {
      "default": 0,
@@ -738,6 +822,14 @@
     "content": {
      "type": "string"
     },
+    "owed_by": {
+     "default": "",
+     "type": "string"
+    },
+    "owed_to": {
+     "default": "",
+     "type": "string"
+    },
     "project": {
      "default": "default",
      "type": "string"
@@ -771,6 +863,22 @@
     "valid_until": {
      "default": "",
      "type": "string"
+    },
+    "volatility": {
+     "anyOf": [
+      {
+       "enum": [
+        "durable",
+        "state",
+        "volatile"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "when": {
      "default": "",
@@ -819,7 +927,8 @@
       "reopen",
       "not_a_task",
       "snooze",
-      "clear_date"
+      "clear_date",
+      "received"
      ],
      "type": "string"
     },
@@ -1312,6 +1421,22 @@
     "valid_until": {
      "default": "",
      "type": "string"
+    },
+    "volatility": {
+     "anyOf": [
+      {
+       "enum": [
+        "durable",
+        "state",
+        "volatile"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "when": {
      "default": "",

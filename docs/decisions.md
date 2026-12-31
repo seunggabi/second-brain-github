@@ -34,6 +34,9 @@ Adding the text of an existing note of that project turns that note into the ins
 its own. Review what `standing_instructions` returns, and use your client's tool permissions to require
 confirmation.
 
+**Triggers** match by words only, on purpose. A match by meaning brought up instructions that did not fit, and an instruction
+in the wrong place can allow something you never meant. Add the words you use as triggers.
+
 The Decisions page of the dashboard has **Try standing instructions**. It shows which instructions of one project a sample
 request would bring up, how many trigger phrases match and why the others are left out, also for one that is not saved yet.
 It only reads.

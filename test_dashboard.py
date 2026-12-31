@@ -84,6 +84,28 @@ class ActionTest(RepositoryTest):
         found = self.load("제주")
         self.assertEqual((len(found["rows"]), found["mode"], found["model"]), (1, "keyword", "missing"))
 
+    def test_a_receipt_says_what_was_stored(self):
+        soon = date.today() + timedelta(days=9)
+        key = self.save(f"Call Kim on {soon.isoformat()} about the garden fence paint", tags=["home"], task="blocked")
+        found = self.call("receipt", id=key)
+        self.assertEqual((found["note"]["tags"], found["note"]["task"], found["dates"][0]["days"]), (["home"], "blocked", [soon.isoformat()]))
+        self.assertNotIn("similar", found)
+        self.call("set_due", id=key, due=soon.isoformat(), revision=found["note"]["revision"])
+        self.assertEqual(self.call("receipt", id=key)["dates"], [])
+        other = self.save("Buy paint for the garden fence")
+        self.assertEqual(self.call("receipt", id=other)["similar"]["id"], key)
+        self.call("forget", id=key)
+        self.assertNotIn("similar", self.call("receipt", id=other))
+        self.assertEqual(self.call("receipt", 410, id=key)["kind"], "trashed")
+        self.legacy("on 2099-01-01")
+        self.assertEqual(self.call("receipt", id=f"{0:032x}")["dates"], [])
+
+    def test_a_task_starts_in_the_chosen_state(self):
+        states = [self.call("detail", id=self.save(text, task=task))["note"].get("task")
+                  for text, task in (("a", True), ("b", False), ("c", "in_review"))]
+        self.assertEqual(states, ["todo", None, "in_review"])
+        self.call("save", 400, text="d", project="a", tags=[], due="", task="later")
+
     def test_versions_carry_their_facts_and_times(self):
         key, other = self.save("first", tags=["x"]), self.save("the other note")
         self.call("link", id=key, target=other, type="relates_to")
@@ -335,6 +357,86 @@ class ActionTest(RepositoryTest):
                          dict(description="Old garden", aliases=["yard"], archived=True, memories=2))
         for named in (self.load("fence", "b"), self.load("fence project:b"), self.load("fence project:yard")):
             self.assertEqual([r["text"] for r in named["rows"]], ["fence two"])
+
+    def test_projects_change_after_a_preview(self):
+        self.save("fence", "b")
+        fields = dict(project="b", description="Garden", aliases=["yard"], archived=True)
+        plan, commits = self.call("set_project", **fields), self.github.commits
+        self.assertEqual((plan["applied"], plan["after"]["description"], self.load()["about"]["b"]["memories"]), (False, "Garden", 1))
+        self.call("set_project", **fields, apply=True)
+        self.assertEqual((self.github.commits, self.load()["about"]["b"]["archived"]), (commits + 1, True))
+        self.call("set_project", **dict(fields, archived=False), apply=True)
+        self.assertEqual(self.call("move_project", source="b", target="c")["notes"], 2)
+        self.call("move_project", source="b", target="c", apply=True)
+        self.assertEqual(self.load()["projects"], ["c"])
+        self.call("set_project", 400, **dict(fields, project="nowhere"))
+
+    def test_a_backup_comes_back_into_an_empty_repository(self):
+        kept, gone = self.save("한글 note\u2028x", tags=["x"]), self.save("gone")
+        self.call("forget", id=gone)
+        made = self.call("export")
+        self.assertEqual((made["count"], made["refused"]), (2, []))
+        self.assertEqual(self.call("import", text=made["text"])["counts"]["identical"], 2)
+        type(self).setUp(self)
+        plan = self.call("import", text=made["text"])
+        self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, [], 0))
+        added = self.call("import", text=made["text"], apply=True)["added"]
+        self.assertEqual(set(added), {kept, gone})
+        self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
+        self.save("mine")
+        self.assertEqual(self.call("take_back_import", text=made["text"], ids=added), dict(removed=1, kept=0))
+        self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
+        self.assertIn("not valid JSON", self.call("import", 400, text="{")["error"])
+
+    def test_undo_of_an_import_leaves_an_earlier_import_of_the_file(self):
+        for n in range(7):
+            self.save(f"note {n}")
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        first = self.call("import", text=text, apply=True)["added"]
+        self.assertEqual(len(first), 7)
+        self.call("forget", id=first[0])
+        again = self.call("import", text=text, apply=True)["added"]
+        self.assertEqual((len(again), set(again) & set(first)), (1, set()))
+        self.assertEqual(self.call("take_back_import", text=text, ids=again), dict(removed=1, kept=0))
+        self.assertEqual({r["id"] for r in self.load()["rows"]}, set(first[1:]))
+        # A note that changed since the import stays.
+        self.call("append", id=first[1], text="more")
+        self.assertEqual(self.call("take_back_import", text=text, ids=first), dict(removed=5, kept=1))
+
+    def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
+        for n in range(450):
+            row = store.new_entry(f"note {n}", "p")
+            self.github.files[store.entry_path(row["id"])] = store.dump(row)
+        self.github.commits += 1
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        mine, real, calls = self.save("mine"), store.commit, []
+
+        def commit(*args):
+            calls.append(args)
+            if len(calls) > 1:
+                raise RuntimeError("GitHub request failed.")
+            return real(*args)
+        with patch.object(store, "commit", commit):
+            found = self.call("import", text=text, apply=True)
+        self.assertIn("stopped after 200 notes", found["stopped"])
+        self.assertEqual(len(found["added"]), 200)
+        rest = self.call("import", text=text, apply=True)["added"]
+        self.assertEqual((len(rest), len({*found["added"], *rest})), (250, 450))
+        self.assertEqual(self.call("take_back_import", text=text, ids=[*found["added"], *rest]), dict(removed=450, kept=0))
+        self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
+
+    def test_undo_of_a_project_change_restores_a_project_without_a_description(self):
+        self.save("fence", "b")
+        before = self.load()["about"]["b"]
+        made = self.call("set_project", project="b", description="Garden", aliases=["yard"], archived=True, apply=True)
+        self.assertEqual(self.call("undo_changes", items=made["undo"], apply=True)["count"], 1)
+        self.assertEqual(self.load()["about"]["b"], before)
+        made = self.call("set_project", project="b", description="One", aliases=[], archived=False, apply=True)
+        made = self.call("set_project", project="b", description="Two", aliases=["yard"], archived=False, apply=True)
+        self.call("undo_changes", items=made["undo"], apply=True)
+        self.assertEqual({k: self.load()["about"]["b"].get(k) for k in ("description", "aliases")}, dict(description="One", aliases=[]))
 
     def test_requests_need_the_token_of_this_run(self):
         for value in ("", "wrong", dashboard.TOKEN[:-1], "\xff"):

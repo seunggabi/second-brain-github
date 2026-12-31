@@ -235,7 +235,8 @@ def events(row, redact):
         return day.replace("-", "")
 
     deleted, rule = bool(row.get("deleted_at")), None if row.get("deleted_at") else repeats(row)
-    stamp = datetime.fromisoformat(row.get("updated_at") or row["created_at"]).astimezone(utc.utc)
+    # A calendar needs this time in every event, also when the one in the note cannot be read.
+    stamp = (brain.read_time(row.get("updated_at") or row["created_at"]) or datetime.now()).astimezone(utc.utc)
     summary = "Task" if redact or deleted else organize.title(row).lstrip("# ") or "Task"
 
     def event(start, *more):

@@ -181,6 +181,7 @@ class ExampleRunTest(RepositoryTest):
         ids["ID"] = ids["SOURCE_ID"]
         ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
         ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID")})
+        ids["OWED_ID"] = brain.remember("a promise", "home", owed_by="Robin")["id"]
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -199,8 +200,8 @@ class ExampleRunTest(RepositoryTest):
         # restic is not installed everywhere. test_care.py covers what it does.
         with patch.dict(os.environ, HOME=folder.name), patch("care.restic_drill", return_value=dict(refused=[])):
             for words in examples:
-                # These need a model on disk, a thread on GitHub or restic. Their own tests run them.
-                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_")):
+                # These need a model on disk, a thread on GitHub, a copied page or restic. Their own tests run them.
+                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_", "save_page")):
                     continue
                 words = [ids.get(w, os.path.expanduser(w)) for w in words]
                 if words[0] == "export":

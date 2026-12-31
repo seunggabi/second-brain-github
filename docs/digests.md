@@ -1,6 +1,6 @@
 # Digests, stale notes and link suggestions
 
-These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule. [Reminders](reminders.md#run-it-every-hour) can tell you once a week that notes wait for a review.
+These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here writes a note on a schedule. You can schedule a [daily check](reminders.md#daily-check) that counts proposals, and a [weekly notification](reminders.md#run-it-every-hour) that notes wait for a review.
 
 | Tool | Result |
 | --- | --- |
@@ -14,7 +14,7 @@ These MCP tools prepare material and record decisions. The server has no model p
 
 1. `digest` returns the notes last changed in the period, newest first. The end day is not included. The default is the last 7 days.
 2. The client summarizes them and calls `save_digest` with the `id` and `revision` of each note it used.
-3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections`, `brief` and link suggestions leave it out. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
+3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections` and link suggestions leave it out, and `brief` only counts it. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
 4. When the user approves, `set_status` with `active` confirms it. `forget` rejects it. To retire the previous version, link the new one to it with `supersedes`.
 
 A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project. Digests and drafts are never sources, so confirm a draft with `set_status` to include it.
@@ -53,6 +53,9 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
+| `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
+
+Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state` and is never guessed.
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 
@@ -65,9 +68,12 @@ These are hints, not findings. For each note the user can `keep` it, `update` it
 Open **This week** below the task lists. It follows the project filter.
 
 - **Changes** of the last 7 days by day and by kind, and the notes that changed last.
+- **An older note**: one confirmed note a week that nobody touched for 60 days. Tasks, digests, text by other people and projects that `hooks.json` excludes are left out.
+- **Dates in notes**: the newest 500 notes without a due date whose text names a later day. The date is set only when you pick one.
+- **Projects that need a digest**: five or more notes changed since the last digest, or in the last 30 days when there is none. Ask your AI client to write it with `digest` and the period shown. Digests of a tag are not counted.
 - **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
-- **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. Notes by other people are left out. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
+- **Patterns**: groups of three or more notes of one project that belong together. With the local search model they are compared by meaning over the last 90 days. Without it, they are the notes of this week that share words. The page never starts the download. Notes by other people are left out. A group can be wrong: the limit for "close enough" was checked on only 49 made-up notes, so read the notes before you save. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes. For a written summary, ask your AI client to use `digest` with the same period.
 - **Links to consider**: the pairs of `suggest_links`, compared by words.
-- **Maintenance**: the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
+- **Maintenance**: the last [daily check](reminders.md#daily-check), the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
 
 Dismissed proposals are remembered in the browser by a code, without their text. A pattern comes back when its notes are others.

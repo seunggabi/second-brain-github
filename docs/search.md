@@ -67,6 +67,12 @@ Several tags must all match. Several projects, sources or statuses are alternati
 
 The result has `filters`: how each part was read, with `text` to edit it and join the query again.
 
+`recall` and `list_recent` take the same dates as arguments. A note belongs to the day it was saved, `after` includes its day and `before` does not. In the trash, too, this is the day a note was made, not the day it was deleted:
+
+```sh
+.venv/bin/python cli.py recall rent --after 2026-06-01 --before 2026-07-01
+```
+
 ## Project dictionaries
 
 A note with the tag `search-dictionary` holds other words for the searches of its project, one word per line:

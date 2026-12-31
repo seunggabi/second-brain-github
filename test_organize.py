@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import tempfile
@@ -7,11 +8,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import dashboard
 import decisions
 import digest
 import organize
 import reminders
 import store
+import tasks
+import weekly
 from test_brain import RepositoryTest
 
 
@@ -475,6 +479,85 @@ class LinkTest(BulkCase):
         self.assertEqual(names, {"여행 plan": [target], "Nowhere": []})
         brain.link(row, target)
         self.assertEqual([r["name"] for r in organize.check_links("p")["unlinked_names"]], ["Nowhere"])
+
+
+class UnreadableDateTest(BulkCase):
+    READ = dict(
+        recall=[dict(query="tea"), dict(query="tea", after="2020"), dict(query="tea", hops=2, before="2999")],
+        search_memories=[{}, dict(query="tea")], find_memories=[dict(query="tea"), dict(query="tea after:2020 before:2999")],
+        list_recent=[{}, dict(after="2020"), dict(before="2999")], brief=[{}, dict(project="p")], digest=[dict(project="p")],
+        review_stale=[{}, dict(project="p")], suggest_links=[dict(project="p")], suggest_merges=[dict(project="p")],
+        review_held=[{}], list_projects=[{}], list_tags=[{}], check_links=[{}], get_prompt_capsule=[dict(kind="core")],
+        list_decisions=[{}], calibration=[{}], standing_instructions=[dict(project="p", prompt="tea")], blocked_tasks=[{}],
+        get=[None], history=[None], connections=[None], explore_memory=[None, dict(project="p")])
+
+    def test_one_note_without_a_readable_date_stops_no_read(self):
+        good = brain.remember("good tea", project="p")["id"]
+        old = brain.remember("old tea", project="p")["id"]
+        self.age(old, created_at="2020-06-01T00:00:00+00:00", updated_at="2020-06-01T00:00:00+00:00")
+        for value in ("yesterday", "", "0001-01-01T00:00:00", "2026-13-45T00:00:00+00:00"):
+            for field in ("created_at", "updated_at"):
+                bad = brain.remember(f"bad tea {value} {field}", project="p", task=True)["id"]
+                self.age(bad, **{field: value})
+                for name, calls in self.READ.items():
+                    for given in calls:
+                        with self.subTest(value=value, field=field, tool=name, given=given):
+                            found = asyncio.run(brain.server.call_tool(name, dict(id=bad) if given is None else given))
+                            self.assertFalse(getattr(found, "isError", False))
+                # Without a range the note is still found. A range leaves it out if the day it was made is unknown.
+                known = field == "updated_at"
+                for reads in (lambda **r: brain.recall("tea", topK=50, **r)["results"], lambda **r: brain.list_recent(50, **r),
+                              lambda after="": organize.find_memories("tea" + " after:" * bool(after) + after, 50)["results"]):
+                    self.assertIn(bad, [r["id"] for r in reads()])
+                    self.assertEqual({good, bad} & {r["id"] for r in reads(after="2020")}, {good, bad} if known else {good})
+                # Its age is unknown, and the other notes are still judged.
+                self.assertEqual([r["id"] for r in brain.brief()["waiting"]["stale"]["first"]], [old])
+                self.assertEqual([r["id"] for r in brain.review_stale()["items"]], [old])
+                # An empty updated_at means that the note never changed, so the day it was made counts.
+                self.assertEqual({r["id"] for r in brain.digest("p")["sources"]}, {good, bad} if known and not value else {good})
+                self.github.files.pop(store.entry_path(bad))
+                self.github.commits += 1
+
+    def test_one_note_without_a_readable_date_stops_no_write_and_no_screen(self):
+        old = brain.remember("old tea", project="p")["id"]
+        self.age(old, created_at="2020-06-01T00:00:00+00:00")
+        for value in ("yesterday", "", "0001-01-01T00:00:00", "2026-13-45T00:00:00+00:00"):
+            for field in ("created_at", "updated_at"):
+                # A time of the last change would hide the damaged time of creation.
+                name, damage = f"{value} {field}", {"updated_at": None, field: value}
+                bad = brain.remember(f"bad tea {name}, call tomorrow", project="p", when=brain.today(), task=True)["id"]
+                plain = brain.remember(f"plain tea {name}, call tomorrow", project="p")["id"]
+                self.age(bad, **damage)
+                self.age(plain, **damage)
+                for tool, given in dict(remember=dict(content=f"new {name}", project="p"), save_memory=dict(text=f"saved {name}", project="p"),
+                                        append=dict(id=plain, addition="more"), update=dict(id=bad, tags=["t"])).items():
+                    with self.subTest(value=value, field=field, tool=tool):
+                        self.age(bad, **damage)
+                        found = asyncio.run(brain.server.call_tool(tool, given))
+                        self.assertFalse(getattr(found, "isError", False))
+                self.age(bad, **damage)
+                self.age(plain, **damage)
+                with self.subTest(value=value, field=field), tempfile.TemporaryDirectory() as folder, \
+                        patch.object(reminders, "notify") as notify:
+                    shown = dashboard.load(dict(query="", mode="keyword", tag="", project=""))
+                    self.assertLessEqual({bad, plain, old}, {r["id"] for r in shown["rows"]})
+                    self.assertEqual([dashboard.detail(k)["note"]["id"] for k in (bad, plain)], [bad, plain])
+                    self.assertTrue(weekly.week(store.load(), "")["recent"])
+                    path = Path(folder, "tasks.ics")
+                    tasks.export_calendar(path)
+                    self.assertEqual(1, path.read_bytes().count(b"DTSTAMP:2"))
+                    self.assertGreaterEqual(reminders.remind(), 1)
+                    store.cache_path(store.repository()).with_suffix(".weekly").unlink(missing_ok=True)
+                    self.assertGreaterEqual(reminders.remind_weekly(), 1)
+                    self.assertEqual(notify.call_count, 2)
+                for key in (bad, plain):
+                    self.github.files.pop(store.entry_path(key))
+                self.github.commits += 1
+
+    def age(self, key, **fields):
+        path = store.entry_path(key)
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]), **fields})
+        self.github.commits += 1
 
 
 if __name__ == "__main__":

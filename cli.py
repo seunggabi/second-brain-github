@@ -15,6 +15,7 @@ import activity
 import brain
 import feed
 import walkthrough
+import webpage
 import bundle
 import care
 import chats
@@ -104,6 +105,12 @@ def build_parser(tools):
     sub.add_argument("--result", default="", choices=["", *activity.RESULTS])
     sub.add_argument("--redact", action="store_true", help="leave out the note IDs, for sharing")
     sub.add_argument("--keep_days", type=int, help=f"delete older rows. Rows are kept {activity.KEEP_DAYS} days")
+    sub = command("recalled", "List the notes that recall returned most often on this computer.")
+    sub.add_argument("--limit", type=int, default=10, help="1 to 100")
+    sub.add_argument("--project", default="")
+    switch = sub.add_mutually_exclusive_group()
+    switch.add_argument("--off", action="store_true", help="stop counting and delete the counts")
+    switch.add_argument("--on", action="store_true", help="count again")
     command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
     for name, about in (("model_export", "Write the search model and its manifest to a folder."),
                         ("model_check", "Check a model bundle against the hashes of this version."),
@@ -131,6 +138,10 @@ def build_parser(tools):
     sub.add_argument("number", type=int)
     sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
                      help="comma-separated: title, body, comments (up to 100), labels, state")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown text")
+    sub = command("save_page", "Preview the page that the bookmark copied, and save it. Writes only with --apply.")
+    sub.add_argument("page", help="the copied text, or - to read it from standard input")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
@@ -274,6 +285,14 @@ def show_activity(since, operation, result, redact, keep_days):
 def run(name, arguments, confirmed):
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
+    if name == "recalled":
+        path, off, on = store.recalls_path(), arguments.pop("off"), arguments.pop("on")
+        # Without the lock, a recall that is writing could turn counting on again.
+        if off or on:
+            with store.locked(path):
+                if off or activity.recalled(path) is None:
+                    activity.save_recalled(path, None if off else {})
+        return brain.most_recalled(**arguments)
     if name == "privacy_scan":
         return privacy.scan()
     if name in ("model_export", "model_check", "model_import"):
@@ -287,6 +306,8 @@ def run(name, arguments, confirmed):
         return chats.chats(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
+    if name == "save_page":
+        return webpage.save_page(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":

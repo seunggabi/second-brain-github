@@ -546,6 +546,9 @@ BROKEN = {"memories.json": '{"format": 2}', f"entries/aa/{BROKEN_ID}.json": json
     history=[], created_at="2000-01-01T00:00:00+00:00"))}
 
 
+CAPSULE_KEYS = {"text", "omitted", "complete", "sha256", "duplicate_slots", "too_long", "invalid_entries"}
+
+
 class ScenarioTest(TransportContract):
     """test_scenarios runs every scenario_ method."""
 
@@ -846,13 +849,13 @@ class ScenarioTest(TransportContract):
         self.assertEqual(result["text"], "## identity\nI\n\n## preferences\nP")
         ran.add("capsule-order")
 
-        await note("C1", core, "capsule-slot:constraints")
-        await note("C2", core, "capsule-slot:constraints")
-        await note("Two", core, "capsule-slot:principles", "capsule-slot:identity")
-        await note("Odd", core, "capsule-slot:unknown")
-        await note("Empty", core, "capsule-slot:")
+        same = {await note("C1", core, "capsule-slot:constraints"), await note("C2", core, "capsule-slot:constraints")}
+        wrong = {await note("Two", core, "capsule-slot:principles", "capsule-slot:identity"),
+                 await note("Odd", core, "capsule-slot:unknown"), await note("Empty", core, "capsule-slot:")}
         result = await capsule()
-        self.assertEqual(set(result), {"text", "omitted", "complete", "sha256"})
+        self.assertEqual(set(result), CAPSULE_KEYS)
+        self.assertEqual([(d["slot"], set(d["ids"])) for d in result["duplicate_slots"]], [("constraints", same)])
+        self.assertEqual({(e["id"], e["reason"]) for e in result["invalid_entries"]}, {(k, "invalid-slot") for k in wrong})
         self.assertEqual(result["omitted"], ["constraints", "principles"])
         self.assertIn("## identity\nI", result["text"])
         ran |= {"capsule-conflict", "capsule-two-slots", "capsule-unknown-slot"}
@@ -891,7 +894,7 @@ class ScenarioTest(TransportContract):
         await call("set_status", id=key, status="canonical")
         result = await call("get_prompt_capsule", kind="core")
         self.assertEqual((set(result), result["text"]),
-                         ({"text", "omitted", "complete", "sha256"}, "## identity\nI"))
+                         (CAPSULE_KEYS, "## identity\nI"))
         return {"capsule-null-tags"}
 
     async def scenario_upstream_cases(self):

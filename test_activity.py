@@ -1,6 +1,7 @@
 import json
+import os
 import re
-import subprocess
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 import activity
 import brain
 import cli
+import organize
 import store
 from test_brain import RepositoryTest
 
@@ -96,3 +98,102 @@ class ActivityTest(RepositoryTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecalledTest(RepositoryTest):
+    def recall(self, query="tea", **more):
+        return [r["id"] for r in brain.recall(query, **more)["results"]]
+
+    def counts(self, **more):
+        return {n["title"]: n["recalls"] for n in brain.most_recalled(**more)["notes"]}
+
+    def test_counts_only_ids_of_what_recall_returned(self):
+        green, black = (brain.remember(t, "PLANTproject")["id"] for t in ("green tea", "black tea"))
+        brain.remember("coffee")
+        self.assertEqual((self.counts(), len(self.recall()), self.recall("green")), ({}, 2, [green]))
+        self.assertEqual(brain.most_recalled()["notes"][0], dict(id=green, title="green tea", project="PLANTproject", recalls=2))
+        self.assertEqual((self.counts(limit=1), self.counts(project="default")), ({"green tea": 2}, {}))
+        self.assertEqual(json.loads(store.recalls_path().read_text()), dict(counts={green: 2, black: 1}))
+        self.assertEqual(store.recalls_path().stat().st_mode & 0o777, 0o600)
+        brain.forget(green)
+        self.assertEqual(self.counts(), {"black tea": 1})
+
+    def test_can_be_turned_off(self):
+        brain.remember("tea")
+        self.recall()
+        self.assertEqual(cli.run("recalled", dict(limit=5, project="", off=True, on=False), False), dict(counting=False, notes=[]))
+        self.recall()
+        self.assertEqual(json.loads(store.recalls_path().read_text()), dict(off=True))
+        self.assertTrue(cli.run("recalled", dict(limit=5, project="", off=False, on=True), False)["counting"])
+        self.recall()
+        self.assertEqual(self.counts(), dict(tea=1))
+        # Turning it on again keeps the counts.
+        cli.run("recalled", dict(limit=5, project="", off=False, on=True), False)
+        self.assertEqual(self.counts(), dict(tea=1))
+
+    def test_excluded_and_archived_projects_are_left_out(self):
+        for project in ("open", "secret", "shut"):
+            brain.remember("tea " + project, project)
+        organize.set_project("shut", archived=True, apply=True)
+        with patch("hook.project_exclusion", side_effect=lambda name: {name == "secret"}):
+            self.recall()
+            self.recall(project="shut")
+            self.assertEqual(self.counts(), {"tea open": 1})
+            self.assertEqual(self.counts(project="shut"), {"tea shut": 1})
+        self.assertEqual(len(json.loads(store.recalls_path().read_text())["counts"]), 2)
+
+    def test_a_recall_never_fails_because_of_the_count(self):
+        brain.remember("tea")
+        path = store.recalls_path()
+        for text in ("[" * 200_000, "[]", '{"counts": {"x": 1}}', '{"counts": 3}'):
+            path.write_text(text)
+            self.assertEqual((len(self.recall()), self.counts()), (1, dict(tea=1)))
+        with patch("hook.project_exclusion", side_effect=ValueError("hooks.json")):
+            self.assertEqual(len(self.recall()), 1)
+        path.unlink()
+        path.mkdir()
+        self.assertEqual(len(self.recall()), 1)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no fcntl")
+    def test_a_recall_skips_the_count_instead_of_waiting(self):
+        brain.remember("tea")
+        self.recall()
+        found = []
+        reader = threading.Thread(target=lambda: found.extend(self.recall()), daemon=True)
+        with store.locked(store.recalls_path()):
+            reader.start()
+            reader.join(20)
+            self.assertFalse(reader.is_alive(), "recall waits for the lock")
+        self.assertEqual((len(found), self.counts()), (1, dict(tea=1)))
+        self.recall()
+        self.assertEqual(self.counts(), dict(tea=2))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no fcntl")
+    def test_turning_it_off_during_a_recall_is_kept(self):
+        brain.remember("tea")
+        self.recall()
+        read, switch = activity.recalled, threading.Thread(
+            target=lambda: cli.run("recalled", dict(limit=5, project="", off=True, on=False), False), daemon=True)
+
+        def slow(path):
+            counts = read(path)
+            if not switch.ident:
+                switch.start()
+                # Long enough to write, unless the lock holds it back.
+                switch.join(0.5)
+            return counts
+        with patch.object(activity, "recalled", side_effect=slow):
+            self.recall()
+            switch.join(20)
+        self.assertFalse(switch.is_alive())
+        self.assertEqual(json.loads(store.recalls_path().read_text()), dict(off=True))
+
+    def test_a_folder_that_cannot_be_written_only_loses_the_count(self):
+        brain.remember("tea")
+        self.recall()
+        with patch.object(activity.tempfile, "mkstemp", side_effect=PermissionError("read-only")):
+            self.assertEqual(len(self.recall()), 1)
+        with patch.object(activity.os, "replace", side_effect=PermissionError("open elsewhere")):
+            self.assertEqual(len(self.recall()), 1)
+        self.assertEqual(self.counts(), dict(tea=1))
+        self.assertEqual(list(store.recalls_path().parent.glob("tmp*")), [])

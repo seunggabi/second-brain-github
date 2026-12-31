@@ -1,14 +1,14 @@
 """A local log of writes: when, which program, which operation, which note IDs and how it ended.
 
 It never holds text, queries, project names, repository names or account names. Every value comes from a fixed list,
-except the time and the random note IDs.
+except the time and the random note IDs. A second file counts how often recall returned each note ID, and nothing else.
 """
 import json
 import os
 import re
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -16,12 +16,14 @@ import profiles
 
 KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
+# An AI client writes through one of these. The other two are the user at work.
+AI_PROGRAMS = ("brain", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
-              "Edit several memories", "Undo a bulk change", "Rename tag", "Set up project", "Settle held memories",
+              "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
@@ -67,7 +69,8 @@ def add(path, operation, result, ids):
     if profiles.removed():
         return
     program = Path(sys.argv[0]).stem
-    row = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    # The full time tells which change of a note this row wrote. See overview.matched.
+    row = dict(at=datetime.now(timezone.utc).isoformat(),
                actor=program if program in PROGRAMS else "other",
                operation=operation if operation in OPERATIONS else "other", result=result,
                ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])
@@ -97,3 +100,32 @@ def recorded(path, operation):
         raise
     if entry["wrote"]:
         add(path, operation, "ok", entry["ids"])
+
+
+# ---- how often recall returned a note ----
+
+def recalled(path):
+    """Return {note ID: count}, or None when counting is turned off. A damaged file counts as empty."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        if data.get("off") is True:
+            return None
+        return {k: n for k, n in data["counts"].items() if re.fullmatch("[0-9a-f]{32}", k) and type(n) is int and n > 0}
+    except (OSError, ValueError, KeyError, AttributeError, RecursionError):
+        return {}
+
+
+def save_recalled(path, counts):
+    """Write the counts, or turn counting off with None, which also deletes them."""
+    replace(path, [dict(off=True) if counts is None else dict(counts=counts)])
+
+
+def count_recalled(path, ids, known):
+    """Add one for each note. Notes that are gone lose their count. The caller holds the lock of the file."""
+    counts = None if profiles.removed() else recalled(path)
+    if counts is None or not ids:
+        return
+    counts = {k: n for k, n in counts.items() if k in known}
+    # Reading must work even if the count cannot be written.
+    with suppress(OSError):
+        save_recalled(path, {**counts, **{k: counts.get(k, 0) + 1 for k in ids}})

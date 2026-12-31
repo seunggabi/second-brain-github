@@ -113,7 +113,7 @@ Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
 - **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
-- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them here or through your AI client.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them there under **Change projects**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
@@ -243,6 +243,20 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+## Who owes what to whom
+
+```sh
+.venv/bin/python cli.py remember "Send the signed contract" --owed_by Robin --when 2026-06-15
+.venv/bin/python cli.py remember "Pay the invoice" --owed_to Sam
+.venv/bin/python cli.py brief
+.venv/bin/python cli.py resolve OWED_ID received
+```
+
+- Both make a task. `brief` lists them again under `owed_to_you` and `you_owe`, with the name.
+- `received` finishes something that a person owed you. Use `done` for what you owed.
+- To correct the name, save the same text again with the right one.
+- The name is stored in your repository as the tag `owed-by:NAME` or `owed-to:NAME`. It is not in the activity log, in `list_tags` or added to reminders. An AI client cannot set these tags through `tags`.
+
 ## Markdown vault
 
 ```sh
@@ -359,6 +373,18 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
+**Overview** in the dashboard uses this log to show what AI tools changed, and takes a group back in one commit. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+
+## Most recalled notes
+
+```sh
+.venv/bin/python cli.py recalled
+.venv/bin/python cli.py recalled --off
+.venv/bin/python cli.py recalled --on
+```
+
+Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. `--off` stops counting and deletes the counts.
+
 ## Privacy scan
 
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.
@@ -414,7 +440,7 @@ Save chosen threads of a ChatGPT or Claude data export. The file is read on this
 .venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
 ```
 
-The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System, tool and hidden messages and replaced branches are never included. `hidden` gives the number of system, tool and hidden messages, without their text. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
 
 ## GitHub issues and pull requests
 
@@ -425,7 +451,28 @@ Save a thread that you choose as one note, with its address and the date of the 
 .venv/bin/python cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
 ```
 
-`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+
+## Web pages
+
+Save a part of a page that you select in the browser. Make a bookmark with this address:
+
+```text
+javascript:(()=>{const t=JSON.stringify({title:document.title,url:location.href,text:String(getSelection())});(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>alert('Copied for second brain'),()=>prompt('Copy this text:',t))})()
+```
+
+Select text on a page and click the bookmark. It copies the title, the address and the selection. Then preview and save it. This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
+
+```sh
+pbpaste | .venv/bin/python cli.py save_page -
+pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
+```
+
+- The page never reaches the dashboard or this program, and no token is stored in the browser. Nothing is read from the web.
+- The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
+- Text that looks like a secret is replaced with `[redacted]`. A name, a password and the part after `#` are cut from the address. The rest of the address stays, so check it in the preview.
+- Some pages do not allow bookmarks that run code. Nothing is copied there.
+- A repository in the original format cannot keep the mark, so saving needs `migrate` first.
 
 ## First memory
 
@@ -473,6 +520,8 @@ The file is checked before it is saved. Notes that `import` would refuse are sti
 
 Repositories in the original format can be exported too.
 
+**Backup** under **Overview** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
+
 ## Test a backup
 
 ```sh
@@ -516,7 +565,7 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, but only for files up to about 1.7 MB. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.

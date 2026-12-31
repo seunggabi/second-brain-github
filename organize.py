@@ -68,11 +68,14 @@ def matcher(parts):
 
     unwanted = [exact_match(fold(p["value"])) for p in parts
                 if p["field"] == "text" and p["exclude"] and not p["phrase"]]
-    wanted, refused = phrases(False), phrases(True)
+    wanted, refused, dates = phrases(False), phrases(True), values("after") + values("before")
 
     def check(row):
-        tags, source, created = set(map(fold, row["tags"])), fold(row.get("source") or ""), digests.changed_on(
-            dict(created_at=row["created_at"]))
+        tags, source, created = set(map(fold, row["tags"])), fold(row.get("source") or ""), ""
+        if dates:
+            # A note without a readable time is in no range.
+            made = brain.read_time(row["created_at"])
+            created = made.date().isoformat() if made else None
         fields = [fold(row["text"]), *tags]
         status = values("status")
         projects = set(brain.projects_of(row))
@@ -83,7 +86,8 @@ def matcher(parts):
                 and all(fold(v) in tags for v in values("tag")) and not any(fold(v) in tags for v in values("tag", True))
                 and (not values("source") or any(fold(v) in source for v in values("source")))
                 and not any(fold(v) in source for v in values("source", True))
-                and all(created >= v for v in values("after")) and all(created < v for v in values("before"))
+                and (not dates or created is not None and all(created >= v for v in values("after"))
+                     and all(created < v for v in values("before")))
                 and all(any(p in f for f in fields) for p in wanted)
                 and not any(p in f for f in fields for p in refused) and not any(score(fields) for score in unwanted))
     return check
@@ -181,7 +185,8 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 
 SHOWN = 50
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
-                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from):|review:burst$")
+                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
+                      r"|volatility|owed-by|owed-to):|review:burst$")
 
 
 # No other tool sets these, or its description sends the caller to update.
@@ -369,6 +374,11 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
     move_project. aliases replaces the whole list. Reads accept an alias or the ID as the project, but saving does not.
     An archived project keeps everything, but is only searched when it is named. Show the preview to the user first.
     """
+    return setting_project(project, description, aliases, archived, apply)[0]
+
+
+def setting_project(project, description="", aliases=None, archived=None, apply=False):
+    """Return the result of set_project, and for overview.undo_changes the notes that it wrote."""
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
 
     def plan(snapshot):
@@ -408,12 +418,14 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
                     after=view), changed, row["id"]
 
     if not apply:
-        return plan(store.load())[0]
+        return plan(store.load())[0], []
 
     def change(snapshot):
         shown, changed, key = plan(snapshot)
         shown["after"]["id"] = key
-        return dict(shown, applied=True), changed
+        undo = [dict(id=k, revision=r["revision"], to=snapshot.entries[k]["revision"] if k in snapshot.entries else 0)
+                for k, r in changed.items()]
+        return (dict(shown, applied=True), undo), changed
     return store.mutate(change, "Set up project")
 
 
