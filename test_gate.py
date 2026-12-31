@@ -47,7 +47,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -252,6 +252,8 @@ class InTest(GateCase):
         export.write_text(json.dumps([dict(uuid="t", name="T", chat_messages=[dict(sender="human", text=ORDER)])]))
         note.parent.mkdir()
         note.write_text(ORDER)
+        letter = self.home / "letter.eml"
+        letter.write_text(f"From: a@example.org\nSubject: Trip\nMessage-ID: <1@example.org>\n\n{ORDER}")
         self.library()
         brain._save(ORDER, "elsewhere")
         portability.export_notes(self.home / "export.json")
@@ -269,6 +271,7 @@ class InTest(GateCase):
             "chats": lambda: bring("chats", str(export), "--thread", "t", "--apply"),
             "github_capture": lambda: bring("github_capture", "a/b", "5", "--apply"),
             "save_page": lambda: bring("save_page", json.dumps(dict(title="T", url="https://example.org/", text=ORDER)), "--apply"),
+            "mail": lambda: bring("mail", str(letter), "--subject", "trip", "--apply"),
             "obsidian": lambda: bring("obsidian", str(note.parent), "--apply"),
             "import": lambda: bring("import", str(self.home / "export.json"), "--apply"),
             "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
@@ -308,7 +311,7 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "mail", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",

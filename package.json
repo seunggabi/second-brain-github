@@ -39,6 +39,7 @@
     "hook.py",
     "http_api.py",
     "limits.py",
+    "mail.py",
     "actions.py",
     "jobs.py",
     "maintenance.py",

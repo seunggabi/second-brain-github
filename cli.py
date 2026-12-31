@@ -23,6 +23,7 @@ import compare
 import completions
 import feedback
 import github_capture
+import mail
 import obsidian
 import phone
 import portability
@@ -139,6 +140,16 @@ def build_parser(tools):
     sub.add_argument("--omit", type=int, action="append", help="leave out this message number")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the thread as one note")
+    sub = command("mail", "Save chosen mail from exported .eml and .mbox files, one note for each thread. Writes only with --apply.")
+    sub.add_argument("paths", nargs="+", help="files, or a folder that holds them")
+    sub.add_argument("--from", dest="senders", action="append", metavar="SENDER", help="a part of the name or address; repeat it")
+    sub.add_argument("--subject", dest="subjects", action="append", metavar="WORDS", help="words that the subject holds; repeat it")
+    sub.add_argument("--label", dest="labels", action="append", help="a label of Gmail; repeat it")
+    sub.add_argument("--since", default="", help="only messages from this date, for example 2026-01-31")
+    sub.add_argument("--until", default="", help="only messages up to this date")
+    sub.add_argument("--limit", type=int, default=20, help=f"threads at most, the newest first, 1 to {mail.MOST}")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown threads")
     sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
     sub.add_argument("repo", help="OWNER/NAME")
     sub.add_argument("number", type=int)
@@ -344,6 +355,8 @@ def run(name, arguments, confirmed):
         return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
     if name == "chats":
         return chats.chats(**arguments)
+    if name == "mail":
+        return mail.save_mail(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
     if name == "save_page":
@@ -488,7 +501,7 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped"):
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian", "phone_import") and result.get("refused") else 0
+    return 3 if name in ("export", "drill", "import", "obsidian", "mail", "phone_import") and result.get("refused") else 0
 
 
 if __name__ == "__main__":

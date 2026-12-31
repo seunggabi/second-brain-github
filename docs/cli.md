@@ -478,7 +478,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
+| 3 | `export`, `import`, `obsidian`, `mail` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -563,6 +563,28 @@ Save chosen threads of a ChatGPT or Claude data export. The file is read on this
 ```
 
 The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System, tool and hidden messages and replaced branches are never included. `hidden` gives the number of system, tool and hidden messages, without their text. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+
+## Mail
+
+Save chosen mail from `.eml` files or an `.mbox` file that you exported, for example with Google Takeout. The files are read on this computer. No account is connected and nothing is loaded from the web.
+
+```sh
+.venv/bin/python cli.py mail mail.mbox
+.venv/bin/python cli.py mail mail.mbox --from alice --subject "trip busan" --since 2026-01-01
+.venv/bin/python cli.py mail mail.mbox --label Travel --limit 5 --project travel --apply
+```
+
+The first command only shows what the file holds: the senders, the labels and the dates. Nothing is chosen without a filter. The second shows the threads that would be saved, and with one thread its whole text.
+
+- `--from` is a part of the name or address, `--subject` holds words that must all be there, and `--label` is a label of Gmail. Each can be repeated for alternatives. `--since` and `--until` are days on this computer and count both. A message must fit every kind of filter that you give. Mail with the label Spam or Trash is left out unless you name that label.
+- `--limit` is the highest number of threads, 20 if not given and at most 200. The newest come first, and `threads_over_the_limit` counts the rest.
+- **A thread becomes one note**, because an answer without its question says little. Only the chosen messages are in it, so `--from alice` leaves out what the others wrote. `--subject` finds the whole thread.
+- Import a newer file with the same command to add new messages to the notes. A message is known by its Message-ID, so a repeated one changes nothing. If you edited the note, it is `changed here` and stays as it is. A note in the trash does not come back. Each `--project` has its own notes.
+- Quoted history and signatures are removed as far as they have a usual form, so check the preview. A forwarded message keeps its text. Attachments are not read, only counted. HTML becomes text without links, pictures and hidden parts.
+- **Mail addresses, phone numbers and likely secrets are masked**, also in names and subjects. Names of people and postal addresses stay, and so does a number in an unusual form. Receivers are not saved.
+- Others wrote the text, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review. The rule `import:PROJECT` in `sources` applies here too.
+- A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB or a thread over 100 KB is listed under `refused`.
+- There is no command that takes back a whole import. Use `forget` with the IDs that it shows, or find the notes by the tag `sync:mail:file`.
 
 ## GitHub issues and pull requests
 
