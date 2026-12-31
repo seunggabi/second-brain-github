@@ -204,6 +204,14 @@ class ProjectTest(BulkCase):
         self.assertNotIn("exclusion_spreads", brain.move_project("other", "garden"))
         shown = brain.move_project("acme", "garden")
         self.assertIn("left out too", shown["exclusion_spreads"])
+        with patch.object(organize, "excluded", side_effect=ValueError("A folder cannot be read")):
+            self.assertIn("unknown whether", brain.move_project("acme", "garden")["exclusion_spreads"])
+            self.assertNotIn("exclusion_spreads", brain.move_project("acme", "fresh"))
+        # Notes in the trash are hidden anyway.
+        gone = brain.remember("old plan", "shed")["id"]
+        self.assertIn("exclusion_spreads", brain.move_project("acme", "shed"))
+        brain.forget(gone)
+        self.assertNotIn("exclusion_spreads", brain.move_project("acme", "shed"))
         # An AI client reads this, so it does not learn the name.
         self.assertNotIn("client", shown["exclusion_spreads"])
         self.assertFalse({"exclusion", "refused"} & set(shown))
