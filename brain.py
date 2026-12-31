@@ -938,8 +938,6 @@ def count_recalls(snapshot, results):
 
     # A mistake in hooks.json must not stop a recall. Nothing is counted then.
     with contextlib.suppress(RuntimeError, OSError, ValueError):
-        if activity.recalled(store.recalls_path()) is None:
-            return
         hidden = {p for p in {p for r in results for p in projects_of(r)} if True in hook.project_exclusion(p)}
         activity.count_recalled(store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))],
                                 snapshot.entries)

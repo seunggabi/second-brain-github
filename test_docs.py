@@ -181,6 +181,7 @@ class ExampleRunTest(RepositoryTest):
         ids["ID"] = ids["SOURCE_ID"]
         ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
         ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID")})
+        ids["OWED_ID"] = brain.remember("a promise", "home", owed_by="Robin")["id"]
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

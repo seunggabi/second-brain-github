@@ -249,7 +249,7 @@ The first task waits for the second one. A link that would make a task wait for 
 .venv/bin/python cli.py remember "Send the signed contract" --owed_by Robin --when 2026-06-15
 .venv/bin/python cli.py remember "Pay the invoice" --owed_to Sam
 .venv/bin/python cli.py brief
-.venv/bin/python cli.py resolve ID received
+.venv/bin/python cli.py resolve OWED_ID received
 ```
 
 - Both make a task. `brief` lists them again under `owed_to_you` and `you_owe`, with the name.
