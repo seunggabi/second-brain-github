@@ -282,8 +282,11 @@ def run(name, arguments, confirmed):
         return show_activity(**{"keep_days": None, **arguments})
     if name == "recalled":
         path, off, on = store.recalls_path(), arguments.pop("off"), arguments.pop("on")
-        if off or on and activity.recalled(path) is None:
-            activity.save_recalled(path, None if off else {})
+        # Without the lock, a recall that is writing could turn counting on again.
+        if off or on:
+            with store.locked(path):
+                if off or activity.recalled(path) is None:
+                    activity.save_recalled(path, None if off else {})
         return brain.most_recalled(**arguments)
     if name == "privacy_scan":
         return privacy.scan()

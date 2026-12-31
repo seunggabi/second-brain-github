@@ -8,11 +8,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import dashboard
 import decisions
 import digest
 import organize
 import reminders
 import store
+import tasks
+import weekly
 from test_brain import RepositoryTest
 
 
@@ -513,6 +516,42 @@ class UnreadableDateTest(BulkCase):
                 # An empty updated_at means that the note never changed, so the day it was made counts.
                 self.assertEqual({r["id"] for r in brain.digest("p")["sources"]}, {good, bad} if known and not value else {good})
                 self.github.files.pop(store.entry_path(bad))
+                self.github.commits += 1
+
+    def test_one_note_without_a_readable_date_stops_no_write_and_no_screen(self):
+        old = brain.remember("old tea", project="p")["id"]
+        self.age(old, created_at="2020-06-01T00:00:00+00:00")
+        for value in ("yesterday", "", "0001-01-01T00:00:00", "2026-13-45T00:00:00+00:00"):
+            for field in ("created_at", "updated_at"):
+                # A time of the last change would hide the damaged time of creation.
+                name, damage = f"{value} {field}", {"updated_at": None, field: value}
+                bad = brain.remember(f"bad tea {name}, call tomorrow", project="p", when=brain.today(), task=True)["id"]
+                plain = brain.remember(f"plain tea {name}, call tomorrow", project="p")["id"]
+                self.age(bad, **damage)
+                self.age(plain, **damage)
+                for tool, given in dict(remember=dict(content=f"new {name}", project="p"), save_memory=dict(text=f"saved {name}", project="p"),
+                                        append=dict(id=plain, addition="more"), update=dict(id=bad, tags=["t"])).items():
+                    with self.subTest(value=value, field=field, tool=tool):
+                        self.age(bad, **damage)
+                        found = asyncio.run(brain.server.call_tool(tool, given))
+                        self.assertFalse(getattr(found, "isError", False))
+                self.age(bad, **damage)
+                self.age(plain, **damage)
+                with self.subTest(value=value, field=field), tempfile.TemporaryDirectory() as folder, \
+                        patch.object(reminders, "notify") as notify:
+                    shown = dashboard.load(dict(query="", mode="keyword", tag="", project=""))
+                    self.assertLessEqual({bad, plain, old}, {r["id"] for r in shown["rows"]})
+                    self.assertEqual([dashboard.detail(k)["note"]["id"] for k in (bad, plain)], [bad, plain])
+                    self.assertTrue(weekly.week(store.load(), "")["recent"])
+                    path = Path(folder, "tasks.ics")
+                    tasks.export_calendar(path)
+                    self.assertEqual(1, path.read_bytes().count(b"DTSTAMP:2"))
+                    self.assertGreaterEqual(reminders.remind(), 1)
+                    store.cache_path(store.repository()).with_suffix(".weekly").unlink(missing_ok=True)
+                    self.assertGreaterEqual(reminders.remind_weekly(), 1)
+                    self.assertEqual(notify.call_count, 2)
+                for key in (bad, plain):
+                    self.github.files.pop(store.entry_path(key))
                 self.github.commits += 1
 
     def age(self, key, **fields):

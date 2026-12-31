@@ -17,8 +17,7 @@ DAYS, RECENT, PATTERNS, LINKS, PROJECTS = 7, 10, 5, 5, 20
 ENOUGH = 3
 
 
-def local_day(at):
-    return datetime.fromisoformat(at).astimezone().date().isoformat()
+local_day = digest.local_day
 
 
 def changes(rows, on):

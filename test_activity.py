@@ -1,8 +1,6 @@
 import json
 import os
 import re
-import subprocess
-import sys
 import threading
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -157,23 +155,38 @@ class RecalledTest(RepositoryTest):
         self.assertEqual(len(self.recall()), 1)
 
     @unittest.skipIf(os.name == "nt", "Windows has no fcntl")
-    def test_a_recall_does_not_wait_for_a_locked_file(self):
+    def test_a_recall_skips_the_count_instead_of_waiting(self):
         brain.remember("tea")
         self.recall()
-        holder = subprocess.Popen([sys.executable, "-c", (
-            "import fcntl, sys\nfile = open(sys.argv[1], 'r+')\nfcntl.flock(file, fcntl.LOCK_EX)\n"
-            "print('locked', flush=True)\nsys.stdin.read()"), str(store.recalls_path())],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        try:
-            self.assertEqual(holder.stdout.readline(), "locked\n")
-            found = []
-            reader = threading.Thread(target=lambda: found.extend(self.recall()), daemon=True)
+        found = []
+        reader = threading.Thread(target=lambda: found.extend(self.recall()), daemon=True)
+        with store.locked(store.recalls_path()):
             reader.start()
             reader.join(20)
             self.assertFalse(reader.is_alive(), "recall waits for the lock")
-            self.assertEqual(len(found), 1)
-        finally:
-            holder.communicate("")
+        self.assertEqual((len(found), self.counts()), (1, dict(tea=1)))
+        self.recall()
+        self.assertEqual(self.counts(), dict(tea=2))
+
+    @unittest.skipIf(os.name == "nt", "Windows has no fcntl")
+    def test_turning_it_off_during_a_recall_is_kept(self):
+        brain.remember("tea")
+        self.recall()
+        read, switch = activity.recalled, threading.Thread(
+            target=lambda: cli.run("recalled", dict(limit=5, project="", off=True, on=False), False), daemon=True)
+
+        def slow(path):
+            counts = read(path)
+            if not switch.ident:
+                switch.start()
+                # Long enough to write, unless the lock holds it back.
+                switch.join(0.5)
+            return counts
+        with patch.object(activity, "recalled", side_effect=slow):
+            self.recall()
+            switch.join(20)
+        self.assertFalse(switch.is_alive())
+        self.assertEqual(json.loads(store.recalls_path().read_text()), dict(off=True))
 
     def test_a_folder_that_cannot_be_written_only_loses_the_count(self):
         brain.remember("tea")
