@@ -2783,9 +2783,17 @@ def proposed_links(page):
         brain.link(keys[a], keys[b])
     pairs.nth(0).get_by_role("button", name="Link them").click()
     expect(toast).to_contain_text("1 not linked, because they are not proposed any more.")
+    # The server knows a refusal too, because it can link by itself.
+    import links
+    pairs.nth(0).get_by_role("button", name="Dismiss").click()
+    expect(toast).to_contain_text("Dismissed.")
+    expect(pairs).to_have_count(2)
+    assert len(links.dismissed()) == 1
+    toast.get_by_role("button", name="Undo").click()
+    expect(pairs).to_have_count(3)
+    assert not links.dismissed()
     expect(pairs).to_have_count(0)
     brain.unlink(keys[0], keys[1])
-    import links
     links.accept([(keys[0], keys[1])], True)
     page.reload()
     page.click("nav a[href='#library']")

@@ -1735,11 +1735,16 @@ async function week() {
   }
   if (box.mine !== mine) return
   const gone = dismissed(), open = list => list.filter(p => !gone.includes(p.key))
-  const dismiss = p => profile() && button('Dismiss', () => {
+  // The server keeps the refusal of a pair too, because it can link pairs by itself.
+  const refuse = async (p, back) => {
+    try { if (p.target) await write('dismiss_links', {keys:[p.key], back}); return true } catch (error) { say(failed('changed', error)) }
+  }
+  const dismiss = p => profile() && button('Dismiss', async () => {
+    if (!await refuse(p, false)) return
     if (!keepIn(DISMISSED + profile(), [...dismissed(), p.key].slice(-500))) return say('Not saved. This browser does not let the page store anything more.')
     out.querySelector('h3').focus()
     week()
-    say('Dismissed in this browser.', () => { keepIn(DISMISSED + profile(), dismissed().filter(k => k !== p.key)); say('It is back.'); week() })
+    say(p.target ? 'Dismissed.' : 'Dismissed in this browser.', async () => { if (!await refuse(p, true)) return; keepIn(DISMISSED + profile(), dismissed().filter(k => k !== p.key)); say('It is back.'); week() })
   })
   const save = (action, fields, message, back) => async event => {
     event.target.disabled = true
@@ -2210,6 +2215,8 @@ async function preferred(given) {
       told.textContent = ''
       try {
         let done = await write('set_setting', {name, seen:value, ...fields})
+        // Pairs that were dismissed before the server kept them.
+        if (name === 'auto_link_confidence') await write('dismiss_links', {keys:dismissed()})
         if (!done.applied) {
           const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
           if (warning && !confirm(warning)) return
@@ -2743,24 +2750,24 @@ function reviewForm(note, decision) {
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   grow($('bin'), data.trash, note => el('article', {className:'note'},
+  const together = {}
+  for (const n of data.trash) (together[n.deleted_at] ??= []).push(n)
     el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
       note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),
       note.days_left != null && el('p', {}, note.days_left ? `${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left` : 'Deleted for good at the next start')),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
+      // A project that was emptied comes back at once, also after the message with Undo is gone.
+      together[note.deleted_at]?.[0] === note && together[note.deleted_at].length > 1 && button(`Restore ${together[note.deleted_at].length} moved together`,
+        event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.revision - 1})), event.target, 'restore_project')),
         empty('purge', {id:note.id, revision:note.revision}, () => 'Deleted for good. Git history still has its text.', event.target), 'danger'))), 30)
-  const together = {}
-  for (const n of data.trash) (together[n.deleted_at] ??= []).push(n)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
   const now = data.trash_days || 0, choices = {0:'Never', 30:'After 30 days', 90:'After 90 days', 365:'After a year'}
   if (!choices[now]) choices[now] = `After ${now} days`
   const inside = $('retention').contains(document.activeElement)
   const pick = el('select', {onchange:event => retain(+event.target.value, now, event.target)}, options(choices, String(now)))
-      // A project that was emptied comes back at once, also after the message with Undo is gone.
-      together[note.deleted_at]?.[0] === note && together[note.deleted_at].length > 1 && button(`Restore ${together[note.deleted_at].length} moved together`,
-        event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.revision - 1})), event.target, 'restore_project')),
   $('retention').replaceChildren(el('label', {}, 'Delete notes in the trash for good', pick),
     el('p', {}, 'Runs when this dashboard starts on this computer. Git history still keeps the text.'))
   if (inside) pick.focus()
