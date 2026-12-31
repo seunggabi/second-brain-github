@@ -357,15 +357,14 @@ Repositories in the original format can be exported too.
 - The exit code is 0 when everything matches, 3 when a note could not be restored, and 1 when the file is damaged or space is missing. To repeat it, call both commands from your own scheduler, each time with a new file and folder.
 - The export and the drill folder are not encrypted. Keep them on an encrypted disk and remove the folder afterwards.
 
-For encrypted backups, use [restic](https://restic.net) if you have it. Install it and create its repository yourself, then:
+For encrypted backups, use [restic](https://restic.net) if you have it. Install it and create its repository yourself, then back up the export:
 
 ```sh
-.venv/bin/python cli.py export ~/backup.json
 restic backup ~/backup.json
-.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/drill
+.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/restic-drill
 ```
 
-This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/drill/notes`. Give the full path of the file as `restic ls latest` shows it.
+This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/restic-drill/notes`. Give the full path of the file as `restic ls latest` shows it.
 
 - restic finds its repository and key in its own settings, such as `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`. This program never reads, stores or asks for the key.
 - The drill does not change the restic repository. If it fails, the file it took out is deleted again.
