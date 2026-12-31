@@ -39,8 +39,8 @@ PATTERNS = {
                                r"[ \t]{1,9}(?=[!-~]{0,99}\d)(?=[!-~]{0,99}[A-Za-z])[!-~]{8,}",
     "short password assignment": r"(?i:[a-z0-9]_(?:pass|pw))[\"']?\s{0,9}(?:=|:(?=\s{0,9}[\"']))\s{0,9}"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"']\S*)",
-    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
-    "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p"
+    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?![가-힣])(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
+    "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p(?![가-힣])"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
     "random token": r"(?<![\w/+-])(?=[\w+-]*\d)(?=[\w+-]*[a-z])(?=[\w+-]*[A-Z])[\w+-]{32,}(?![\w/+-])",
@@ -208,8 +208,11 @@ def seen(text, blank=""):
 
 
 def _tidy(text):
-    """Shorten blank runs, so the bounded gaps in the patterns stay fast without being a way around them."""
-    return re.sub(r"\s{2,}", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
+    """Shorten blank runs, so the bounded gaps in the patterns stay fast without being a way around them.
+
+    Other kinds of blanks become a space, because the patterns know the ASCII ones only.
+    """
+    return re.sub(r"\s{2,}|[^\S \t\n]", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
 
 
 def _views(text):

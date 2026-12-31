@@ -204,7 +204,7 @@ class CalendarImportTest(RepositoryTest):
             self.assertNotIn("482", text, label)
             self.assertIn("Bring 2 books", text, label)
         self.assertIn("설비번호 7", str(self.bring(event("e", day("20270105"), "E", "DESCRIPTION:설비번호 7 점검"), apply=False)))
-        for line in ("PW: 4821", "PW 4821", "PW - 4821", "회의비번 4821", "와이파이비번: 4821", "회의비번\\n4821"):
+        for line in ("PW: 4821", "PW 4821", "PW - 4821", "wifi pw는 4821", "회의비번 4821", "와이파이비번: 4821", "회의비번\\n4821"):
             self.assertNotIn("4821", str(self.bring(event("c", day("20270105"), "C", f"DESCRIPTION:{line}"), apply=False)), line)
 
     def test_invitations_of_meeting_services_keep_no_codes(self):
