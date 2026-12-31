@@ -40,6 +40,10 @@
     "id": {
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "volatility": {
      "anyOf": [
       {
@@ -423,6 +427,10 @@
   "input": {
    "properties": {
     "id": {
+     "type": "string"
+    },
+    "reason": {
+     "default": "",
      "type": "string"
     }
    },
@@ -1316,6 +1324,10 @@
     "id": {
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "status": {
      "enum": [
       "active",
@@ -1391,11 +1403,24 @@
  "undo": {
   "input": {
    "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
     "expected_revision": {
      "default": 0,
      "type": "integer"
     },
+    "group": {
+     "default": "",
+     "type": "string"
+    },
     "id": {
+     "default": "",
+     "type": "string"
+    },
+    "reason": {
+     "default": "",
      "type": "string"
     },
     "to_revision": {
@@ -1403,9 +1428,6 @@
      "type": "integer"
     }
    },
-   "required": [
-    "id"
-   ],
    "type": "object"
   },
   "output": null
@@ -1481,6 +1503,10 @@
      "type": "string"
     },
     "project": {
+     "default": "",
+     "type": "string"
+    },
+    "reason": {
      "default": "",
      "type": "string"
     },

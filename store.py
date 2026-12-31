@@ -626,6 +626,77 @@ def keep_reserved(row, before, writer, strict, owns):
     return dict(row, tags=[*(t for t in row["tags"] if t not in owned), *lost, *owned])
 
 
+# ---- who made a change, and why ----
+
+# Optional fields of an entry in the history. by comes from a fixed list and client is a name that the client chose itself,
+# so they stay apart: no client can call itself the user.
+SIGNED = ("by", "client", "reason")
+REASON_CHARS, CLIENT_CHARS = 500, 60
+# Control characters, and characters that hide text or change its order.
+UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def plain(text):
+    """Return text in one line, without the characters that hide text or change its order."""
+    return " ".join("".join(" " if UNSEEN.match(c) or guard.unseen(c) else c for c in text).split())
+
+
+def unsafe(*texts):
+    """Tell whether one of these looks like a secret or like orders. Pass a text as given and as stored: each can hide what the other shows."""
+    return any(guard.find(t) or digest.passages(dict(text=t)) for t in texts)
+
+
+def signature(message, reason=""):
+    """Return the fields of SIGNED for a change by whoever runs this call, or refuse its reason."""
+    import proposals
+
+    if len(reason.strip()) > REASON_CHARS:
+        raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
+    given, reason = reason, plain(reason)
+    guard.check(given, reason)
+    client, program = WRITER.get() == CLIENT, activity.program()
+    if client and unsafe(given, reason):
+        raise ValueError(REFUSED)
+    if client:
+        by = "http_api" if program == "http_api" else "brain"
+    elif message == "Import from phone":
+        by = "phone"
+    else:
+        by = program if program in ("dashboard", "cli", "hook") else ""
+    found = dict(by=by, client=proposals.client_name() if client else "", reason=reason)
+    return {k: v for k, v in found.items() if v}
+
+
+def is_signature(entry):
+    """Tell whether the fields of SIGNED in an entry are ones that signature could have written."""
+    by, client, reason = (entry.get(k) for k in SIGNED)
+    return ((by is None or isinstance(by, str) and by in activity.NAMES)
+            and (client is None or by == "brain" and isinstance(client, str)
+                 and client == plain(client) and bool(re.fullmatch(rf"[\w .()-]{{1,{CLIENT_CHARS}}}", client)))
+            and (reason is None or isinstance(reason, str) and 0 < len(reason) <= REASON_CHARS and reason == plain(reason)))
+
+
+def signer(entry):
+    """Name in words who made a change, or return "" for one that does not say it."""
+    # A file can also be changed outside this program.
+    name = activity.NAMES.get(entry.get("by"), "") if is_signature(entry) else ""
+    return f'{name} "{entry["client"]}"' if name and entry.get("client") else name
+
+
+def why(entry):
+    """Return the reason of a change, or ""."""
+    return entry.get("reason", "") if is_signature(entry) else ""
+
+
+def signed(row, before, fields):
+    """Add the fields to what this change adds to the history of a note. A new note brings its own history, if any."""
+    if not row or not before or not fields:
+        return row
+    # A project move rewrites the last entry of a note in the trash, and that is no new one.
+    known = {(h["action"], h["at"]) for h in before["history"]}
+    return dict(row, history=[h if (h["action"], h["at"]) in known else {**h, **fields} for h in row["history"]])
+
+
 def admitted(snapshot, changed, **way):
     """Return {id: the note to save}. A note that would only repeat one that waits already becomes that one."""
     rows = {}
@@ -664,17 +735,20 @@ def mutate(change, message="Update memories", reason="", **way):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
 
     A third value, {path: text}, is written in the same commit. A large change by an AI client becomes a pull request
-    instead when the user wants to review those, with the reason that the client gave. way: how the change comes in, see
+    instead when the user wants to review those. reason: why, for the history and the pull request. way: how the change comes in, see
     admit. The check can change a note, so a result that depends on the saved notes is a function of {id: entry}.
     """
     import proposals
 
     with activity.recorded(activity_path(), message) as entry:
+        # The notes of a proposal are signed already, and the user who picks some did not write them.
+        fields = {} if message == "Apply chosen notes" else signature(message, reason)
         for attempt in range(RETRIES):
             snapshot = load()
             result, changed, *extra = change(snapshot)
             if not changed:
                 return result
+            changed = {k: signed(r, snapshot.entries.get(k), fields) for k, r in changed.items()}
             entry["ids"] = list(changed)
             files, rows = prepared(snapshot, changed, **way)
             if callable(result):
@@ -688,7 +762,7 @@ def mutate(change, message="Update memories", reason="", **way):
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
-                return proposals.instead(snapshot, written, files, result, message, reason)
+                return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True

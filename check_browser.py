@@ -287,6 +287,39 @@ def copy(page):
         expect(page.locator("#toast")).to_contain_text(text)
 
 
+def trash_for_good(page):
+    """A note leaves the trash for good only after a question, and the retention period is off until it is chosen."""
+    import trash as rubbish
+
+    keys = [brain.remember(f"Rubbish {n} {SCRIPT}", "home")["id"] for n in (1, 2)]
+    for key in keys:
+        brain.forget(key)
+    page.reload()
+    page.click("nav a[href='#trash']")
+    asked, answers = [], [False, True, False, True]
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept() if answers.pop(0) else d.dismiss()))
+    delete = page.locator("#bin article").filter(has_text="Rubbish 1").get_by_role("button", name="Delete for good")
+    delete.click()
+    assert "Git history" in asked[0] and "cannot be restored" in asked[0], asked
+    assert keys[0] in store.load().entries
+    delete.click()
+    expect(page.locator("#toast")).to_contain_text("Deleted for good")
+    expect(page.locator("#bin")).not_to_contain_text("Rubbish 1")
+    assert keys[0] not in store.load().entries and keys[1] in store.load().entries
+    choice = page.get_by_label("Delete notes in the trash for good")
+    expect(choice).to_have_value("0")
+    choice.select_option("30")
+    expect(choice).to_have_value("0")
+    assert rubbish.days() is None and "None is that old now" in asked[2], asked
+    choice.select_option("30")
+    expect(page.locator("#toast")).to_contain_text("Saved. Deleted for good: 0.")
+    page.reload()
+    expect(choice).to_have_value("30")
+    choice.select_option("0")
+    expect(page.locator("#toast")).to_contain_text("Notes stay in the trash")
+    assert rubbish.days() is None and keys[1] in store.load().entries and not answers
+
+
 def trash(page):
     open_note(page, "Morning walks")
     page.get_by_role("button", name="Move to trash").click()
@@ -3332,7 +3365,7 @@ def proposed_changes(page):
     expect(box).to_have_count(0)
 
 
-CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+CHECKS = dict(trash_for_good=trash_for_good, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,

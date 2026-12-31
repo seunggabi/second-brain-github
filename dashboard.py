@@ -29,6 +29,7 @@ import portability
 import proposals
 import store
 import tasks
+import trash
 import weekly
 
 HOST = "127.0.0.1"
@@ -180,7 +181,7 @@ def load(data):
         # A damaged or unloadable model must not take exact word search down with it.
         rows, used = brain.search(wanted, query, data["project"], "keyword", explain=data.get("explain") is True)
         broken = True
-    trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
+    deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
@@ -192,7 +193,8 @@ def load(data):
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
+        trash_days=trash.days())
 
 
 def facts(snapshot, version):
@@ -218,8 +220,11 @@ def detail(key):
                  saved=h["before"].get("updated_at") or h["before"]["created_at"], **store.mark(row)) for h in reversed(row["history"])]
     programs = overview.programs(row)
     for change, place in zip(past, reversed(range(len(past)))):
-        if place in programs:
-            change["by"] = programs[place]
+        # An older change does not say who made it, but the log of this computer may.
+        if by := store.signer(row["history"][place]) or programs.get(place):
+            change["by"] = by
+        if reason := store.why(row["history"][place]):
+            change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
@@ -228,8 +233,8 @@ def detail(key):
     links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
-    if -1 in programs:
-        out["created_by"] = programs[-1]
+    if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
+        out["created_by"] = by
     out["dates"] = named_dates(snapshot, row)
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
@@ -431,7 +436,7 @@ def import_file(data):
         run.update(written=0, total=0)
     RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
-    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
+    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
                 added=len(run["wrote"]), run=key)
 
 
@@ -477,6 +482,8 @@ ACTIONS = dict(
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
+    purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
+    retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
@@ -596,4 +603,5 @@ if __name__ == "__main__":
     # The token sits in the fragment, which the browser never sends and the server never logs.
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
+    trash.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

@@ -275,6 +275,8 @@ def normalised(log):
     # recall adds this key once the download has failed: the last one of the text content, any one of the value.
     text = re.sub(r',\\n +\\"semantic_help\\": \\"[^"\\]*\\"', "", text)
     text = re.sub(r'"semantic_help": "[^"]*", ', "", text)
+    # Only stdio reports a name of the client.
+    text = re.sub(r'AI client \\*"mcp\\*"|Program over HTTP', "<program>", text)
     text = re.sub(rf'({re.escape(brain.NOTHING_FOUND)})[^"\\]*', r"\1<model>", text)
     return json.loads(text)
 

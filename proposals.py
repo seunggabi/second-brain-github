@@ -20,12 +20,10 @@ ALWAYS = ("Move project", "Propose digest")
 # What brain.py and organize.py call a change, and the title of its pull request.
 TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "Undo a bulk change", "Rename tag": "Rename a tag",
           "Link memories": "Merge notes", "Unlink memories": "Unlink notes", "Undo memory change": "Undo a change",
-          "Set up project": "Set up a project", "Move project": "Move a project", "Propose digest": "Add a digest"}
-SHOWN, TEXT_CHARS, BODY_CHARS, REASON_CHARS = 50, 1500, 50_000, 500
+          "Set up project": "Set up a project", "Undo a group of changes": "Undo a group of changes", "Move project": "Move a project", "Propose digest": "Add a digest"}
+SHOWN, TEXT_CHARS, BODY_CHARS = 50, 1500, 50_000
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
-# Control characters, and characters that hide text or change its order.
-UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
 
 OPEN = """query($owner:String!,$name:String!,$ref:String!,$state:PullRequestState!){repository(owner:$owner,name:$name){
 id visibility viewerPermission ref(qualifiedName:$ref){id}
@@ -139,6 +137,32 @@ def touched(repo, item):
             if p != store.INDEX and first[p]["sha"] != before.get(p, {}).get("sha")}
 
 
+def added(before, after):
+    """Return the entries that a proposal adds to the history of a note. An old one that was changed or moved counts as added."""
+    # store.load reads an old project name in its composed form, so the proposal holds it that way.
+    before = before and store.compose_projects({before["id"]: before})[before["id"]]
+    old, new = before["history"] if before else [], after["history"]
+    trashed = bool(before and before.get("deleted_at"))
+
+    def core(entry):
+        # A project move rewrites these in the last entry of a note in the trash.
+        return dict(entry, before={k: v for k, v in entry["before"].items() if k not in ("project", "tags", "source")})
+    for start in range(len(old) + 1):
+        # A long history loses its oldest entries.
+        kept = old[start:]
+        if len(kept) <= len(new) and all(a == b or trashed and a is old[-1] and core(a) == core(b) for a, b in zip(kept, new)):
+            return new[len(kept):]
+
+
+def acceptable(before, after):
+    """Tell whether the history of a proposed note is one that an AI client can have made. Others may have pushed to its branch."""
+    import portability
+
+    new = added(before, after)
+    return bool(new or not before or before.get("deleted_at")) and portability.is_history(new) and all(
+        h.get("by") in (None, "http_api", "brain") and not store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new)
+
+
 def rows(repo, item):
     """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
     files = touched(repo, item)
@@ -148,6 +172,10 @@ def rows(repo, item):
         before, after = (f and store.note_in(path, texts[f["sha"]]) for f in (before, after))
         if not after:
             raise ValueError("This proposal holds a note file that cannot be read. Look at it on GitHub.")
+        if not acceptable(before, after):
+            raise ValueError(f"The history of note {after['id']} in proposal {item['number']} cannot be accepted: it names somebody "
+                             "other than an AI client, or was changed on the branch. Nothing was changed. Look at it on GitHub, or "
+                             f"close it: cli.py proposals close {item['number']}")
         found[after["id"]] = before, after
     return found
 
@@ -156,7 +184,7 @@ def rows(repo, item):
 
 def block(text):
     """Put untrusted text where Markdown, mentions and references do nothing. The fence is longer than any in the text."""
-    text = UNSEEN.sub("\ufffd", text)
+    text = store.UNSEEN.sub("\ufffd", text)
     fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", text))])
     return f"{fence}text\n{text}\n{fence}"
 
@@ -209,7 +237,7 @@ def described(snapshot, changed, who, reason, overlaps, replaces):
              "search, digest or prompt uses it.",
              *(["Reason given:", block(reason)] if reason else [] if replaces else ["No reason was given."])]
     if replaces:
-        parts.append(f"This takes the place of #{replaces}, because notes changed after it. That one names the client and its reason.")
+        parts.append(f"This takes the place of #{replaces}, because notes changed after it.")
     parts += [f"**Overlap:** #{number} changes {count} of the same notes. After you merge one of the two, GitHub can report "
               "a conflict in the other. Then make that one again." for number, count in overlaps.items()]
     size = sum(map(len, parts))
@@ -224,15 +252,22 @@ def described(snapshot, changed, who, reason, overlaps, replaces):
     return "\n\n".join(parts)
 
 
-def client():
-    """Name the client in a sentence. It chose the name itself, so only plain characters of it are used."""
+def client_name():
+    """Return the name that the client gave itself, or "". Only plain characters of it are used, and no orders or secrets."""
     import brain
 
     name = ""
     with contextlib.suppress(LookupError, ValueError, AttributeError):
         name = brain.server.get_context().session.client_params.clientInfo.name
-    name = " ".join(re.sub(r"[^\w .()-]", " ", name).split())[:60]
-    guard.check(name)
+    given = str(name)[:1000]
+    shown = store.plain(given)
+    name = " ".join(re.sub(r"[^\w .()-]", " ", shown).split())[:store.CLIENT_CHARS].strip()
+    # Without its punctuation a secret may no longer look like one.
+    return "" if store.unsafe(given, shown, name) else name
+
+
+def client():
+    name = client_name()
     return f"Proposed by the AI client `{name}`." if name else "Proposed by an AI client that gave no name."
 
 
@@ -276,12 +311,8 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     if snapshot.format == 1:
         raise ValueError("The original format keeps all notes in one file, so its changes cannot be reviewed as pull "
                          f"requests. {store.MIGRATE_HINT}")
-    reason = reason.strip()
-    if len(reason) > REASON_CHARS:
-        raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
-    # Everything that can refuse comes before the first thing that is sent.
-    repo = snapshot.repo
-    guard.check(reason)
+    # Everything that can refuse comes before the first thing that is sent. store.signature checked the reason.
+    reason, repo = reason.strip(), snapshot.repo
     if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
         raise ValueError("These are too many notes for one pull request. Change fewer at a time, or do this yourself in "
                          "the dashboard. Nothing was changed.")
@@ -366,6 +397,8 @@ def merge(number):
                          f"from the notes as they are now: cli.py proposals again {number}")
     if item["mergeable"] != "MERGEABLE":
         raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
+    # The commit itself can be another one than the client made. This refuses what its history may not say.
+    rows(repo, item)
     with activity.recorded(store.activity_path(), "Merge proposal") as entry:
         try:
             send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")
@@ -409,7 +442,7 @@ def replay(before, proposed, now):
     last = proposed["history"][-1]
     row = store.revise(now, last["action"], **fields)
     # undo_bulk finds the notes of one change by this time.
-    row["history"][-1]["at"] = last["at"]
+    row["history"][-1] = {**row["history"][-1], "at": last["at"], **{k: last[k] for k in store.SIGNED if k in last}}
     if last["action"] == "move":
         # As in brain.moved: a move is no edit, and an instruction that was approved stays approved.
         row = {k: v for k, v in dict(row, updated_at=now.get("updated_at")).items() if v is not None}
@@ -441,15 +474,19 @@ def again(number):
 
     snapshot = store.load()
     item = pull(snapshot.repo, number)
-    changed, left = replayed(snapshot, rows(snapshot.repo, item))
+    found = rows(snapshot.repo, item)
+    changed, left = replayed(snapshot, found)
     if not changed:
         raise ValueError(f"Nothing of proposal {number} can be applied to the notes as they are now. Close it with cli.py "
                          f"proposals close {number}.")
     if left and any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for r in changed.values()):
         raise ValueError("A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.")
+    asked = [h for k in changed for h in added(*found[k])[-1:]]
+    names, reasons = (list(dict.fromkeys(filter(None, map(said, asked)))) for said in (store.signer, store.why))
+    who = f"You made proposal #{number} again." + (f" It was asked for by {', '.join(f'`{n}`' for n in names)}." if names else "")
     message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
     files, changed = store.prepared(snapshot, changed, writer=store.OTHERS)
-    made = propose(snapshot, changed, files, message, who=f"You made proposal #{number} again.", replaces=number)
+    made = propose(snapshot, changed, files, message, "\n".join(reasons), who=who, replaces=number)
     if made["number"] == number:
         # No note changed, so the proposal still asks for exactly this.
         return dict(proposal=made, closed=None, left_out=left)
@@ -475,8 +512,8 @@ def pick(number, ids, apply=False):
             raise ValueError(f"Note {left[0]['id']} cannot be applied: {left[0]['reason']}. Nothing was changed.")
         shown = []
         for key, row in changed.items():
-            before = snapshot.entries.get(key)
-            shown.append(dict(id=key, fields=differences(before or {}, row), before=cut(before["text"]) if before else "",
+            before, last = snapshot.entries.get(key), (added(*found[key]) or [{}])[-1]
+            shown.append(dict(id=key, **{k: v for k, v in dict(by=store.signer(last), reason=store.why(last)).items() if v}, fields=differences(before or {}, row), before=cut(before["text"]) if before else "",
                               after=cut(row["text"]), **store.mark(row)))
         return dict(number=number, applied=apply, notes=shown, not_chosen=len(found) - len(ids)), changed
     if not apply:

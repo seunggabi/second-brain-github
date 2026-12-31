@@ -196,6 +196,7 @@ The pull request names the client, the reason it gave and the number of notes, a
 - If you edit a note after the proposal, GitHub reports a conflict and your edit stays. The list and the dashboard say so and offer `again`. It puts the proposed change on your newer version. A note whose same field changed, or that is in the trash, is left out and listed under `left_out`.
 - A proposal that changes notes of another open one names it. After you merge one of the two, the other can have a conflict.
 - `proposals merge` stops when somebody added commits to the branch of a proposal. Look at those on GitHub.
+- `merge`, `pick` and `again` refuse a proposal whose branch was changed so that its history names you, or holds a secret or orders to an AI. The merge button on GitHub does not check this. `pick` shows who asked for each change and why.
 - GitHub compares files only. If a note with the same text was saved after the proposal, a merge can leave two equal notes. `suggest_merges` finds them.
 - Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.
 - The text of notes that are held, in the trash or in a project that `hooks.json` excludes is not shown in the pull request. Such notes can be in a project move.
@@ -221,6 +222,55 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - A digest whose source note moves is out of recall until the note is back. `digests_hidden` counts those that this change hides.
 - Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
 - Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
+
+## Take back a group of changes
+
+```sh
+.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags later --apply
+.venv/bin/python cli.py undo --group GROUP
+.venv/bin/python cli.py undo --group GROUP --apply
+```
+
+`undo` with a note ID takes back one change. With `--group` it takes back several in one commit, and only shows them without `--apply`. AI clients have the same with the `undo` tool.
+
+- `GROUP` is the `group` that `bulk_edit`, `rename_tag`, `undo_bulk` or an earlier group undo returned. `--group latest` means everything that AI clients on this computer changed without a pause of 30 minutes, also new notes, which go to the trash.
+- Each note returns to exactly how it was before the group, not only its tags and project as with `undo_bulk`. An approval of a standing instruction does not come back.
+- A note that changed again since then, or that you moved to the trash, stays as it is. `kept` names it and says why. If no note can go back, the command fails and says so.
+- An earlier text that looks like a secret or like orders to an AI does not come back either.
+- An AI client can take back only what AI clients changed. Your own bulk changes are yours to undo, here or in the dashboard. Changes from before the history named the program are not told apart.
+- `not_shown` counts notes that may not be named, such as held ones and those of projects that `hooks.json` excludes.
+
+## Empty the trash
+
+```sh
+.venv/bin/python cli.py list_page --in_trash
+.venv/bin/python cli.py purge ID:REVISION
+.venv/bin/python cli.py retention 90
+.venv/bin/python cli.py retention 90 --apply
+.venv/bin/python cli.py retention 0 --apply
+```
+
+Notes stay in the trash until you delete them for good. `purge` deletes the notes you name, and `retention` all that have been there for a number of days. Both only show the notes without `--apply`. The Trash view of the dashboard has the same.
+
+**This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow GitHub's guide on [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+
+- The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`.
+- Only you can do this. AI clients and programs over HTTP have no tool or route for it.
+- A note goes only if it is still in the trash with the revision you saw. If one of the named notes changed or was restored, none is deleted. The retention period skips a restored note, and one whose dates cannot be read or are in the future.
+- Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
+- `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
+- A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
+- An older note that the deleted one replaced stays out of recall too. `set_status ID active` makes it current again.
+- Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
+
+## Who changed a note, and why
+
+`history` and the dashboard name the program that made each change: an AI client, a program over HTTP, a session hook, the dashboard, the command line or the phone import.
+
+- An AI client also gives its own name, for example `AI client "Cursor"`. The program does not check that name. It is cut to 60 plain characters and always follows the words `AI client`, so no client can pass for you.
+- `reason` is one sentence of up to 500 characters. `append`, `update`, `set_status`, `forget`, `undo`, `bulk_edit`, `rename_tag`, `move_project` and `link` take it. A reason that looks like a secret is refused, and one from an AI client that reads like orders to an AI too.
+- Both are stored in the note file, so they stay in your repository and in exports. Older changes have neither. The dashboard then uses the [log of this computer](#activity-log), if it still has the change.
+- The first save of a note is no change, so `history` does not list it. The dashboard shows the program if this computer made the note.
 
 ## Rename or merge a tag
 
@@ -638,7 +688,8 @@ The first command only shows what would happen. The second one writes.
 | `conflicting` | Keeps your note. Adds the note from the file under `new_id` and points links from other added notes to it. |
 | `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. Only the ID, or the position in the file if the ID is not valid, and the reason are shown. |
 
-- Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
+- Links to refused notes are removed, and so are links to notes that are neither in the file nor in the repository, for example after a [permanent delete](#empty-the-trash). `removed_links` counts them, also in the preview, but not those in earlier versions of a note. The notes themselves are imported.
+- Refused notes do not stop the others. The exit code is then 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
 - There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.

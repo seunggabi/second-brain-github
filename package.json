@@ -58,6 +58,7 @@
     "store.py",
     "sync.py",
     "tasks.py",
+    "trash.py",
     "vault.py",
     "webpage.py",
     "index.html",

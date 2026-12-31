@@ -391,6 +391,7 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <h1 tabindex="-1">Trash</h1>
 <p>Restore a note to put it back where it was. Moving a note here does not erase it: the Git history of your repository keeps every version that was ever saved.</p>
 <div id="bin"></div>
+<div id="retention"></div>
 </section>
 </main>
 <dialog id="detail" aria-labelledby="detail-title"><div id="sheet"></div></dialog>
@@ -414,6 +415,7 @@ const REASONS = {expired:'Its end date has passed', sources_changed:'A note it w
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year', may_have_changed:'You said that it changes over time, and it is old by now'}
 const LASTS = {durable:'Stays true', state:'May change over months', volatile:'Changes often'}
+const PURGING = 'It cannot be restored here afterwards. Digests made from it stay hidden. Its text stays in the Git history of your repository, and in clones, exports and backups.'
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
 // Notes that an action is taking out of the home view, and the snooze menus that are open with their dates.
 const going = new Set(), snoozing = new Map()
@@ -2194,6 +2196,7 @@ function backup() {
       out.replaceChildren(...[el('p', {}, 'Nothing is saved yet. This file holds:'), el('ul', {}, [list('New', plan.new, plan.counts.new), list('Already here', plan.identical, plan.counts.identical),
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
+        plan.removed_links > 0 && el('p', {}, `Links that will be left out, because their note is refused, or is neither in the file nor here: ${plan.removed_links}.`),
         fresh > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
     } catch (error) { if (here()) wrong(error) }
   }
@@ -2405,9 +2408,42 @@ function bin() {
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
-    el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore')), 30)
+    el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
+      button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
+        empty('purge', {id:note.id, revision:note.revision}, () => 'Deleted for good. Git history still has its text.', event.target), 'danger'))), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
+  const now = data.trash_days || 0, choices = {0:'Never', 30:'After 30 days', 90:'After 90 days', 365:'After a year'}
+  if (!choices[now]) choices[now] = `After ${now} days`
+  const inside = $('retention').contains(document.activeElement)
+  const pick = el('select', {onchange:event => retain(+event.target.value, now, event.target)}, options(choices, String(now)))
+  $('retention').replaceChildren(el('label', {}, 'Delete notes in the trash for good', pick),
+    el('p', {}, 'Runs when this dashboard starts on this computer. Git history still keeps the text.'))
+  if (inside) pick.focus()
+}
+
+/* Delete for good. Nothing here is tried again by itself: the trash is read anew and shows what is left. */
+async function empty(action, fields, message, pressed) {
+  pressed.disabled = true
+  try { say(message(await write(action, fields))) }
+  catch (error) { say(failed('changed', error)) }
+  pressed.disabled = false
+  await load()
+  refocus()
+}
+
+async function retain(days, before, pick) {
+  if (days) {
+    let due
+    pick.disabled = true
+    try { due = await write('retention', {days}) }
+    catch (error) { say(failed('changed', error)) }
+    pick.disabled = false
+    const count = due && due.count + due.left
+    if (!due || !confirm(`Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`)) return pick.value = before
+  }
+  await empty('retention', {days, apply:true}, done => !days ? 'Notes stay in the trash until you delete them.'
+    : `Saved. Deleted for good: ${done.count}.` + (done.left ? ` ${done.left} more go at the next start.` : ''), pick)
 }
 
 // ---- one memory ----
@@ -3049,6 +3085,7 @@ function past(note, history, by) {
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, minute(h.at)),
     h.by && el('small', {}, ` · by: ${h.by}`),
+    h.reason && el('small', {}, ` · reason: ${h.reason}`),
     h.outcome && el('small', {}, ` · Outcome before: ${h.outcome.map(o => OUTCOMES[o] || 'Not resolved').join('. After: ')}.`),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
     oldText(h.text, `Text of version ${h.revision}`),

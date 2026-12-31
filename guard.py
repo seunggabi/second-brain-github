@@ -190,8 +190,12 @@ INVISIBLE = {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0, *range(0x18
              *range(0xE0100, 0xE01F0)}
 
 
+def unseen(char):
+    return ord(char) in INVISIBLE or unicodedata.category(char) == "Cf"
+
+
 def _visible(text, blank):
-    return "".join(blank if ord(c) in INVISIBLE or unicodedata.category(c) == "Cf" else c for c in text)
+    return "".join(blank if unseen(c) else c for c in text)
 
 
 def _tidy(text):

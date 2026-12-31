@@ -18,6 +18,9 @@ KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 # An AI client writes through one of these. The other two are the user at work.
 AI_PROGRAMS = ("brain", "hook", "http_api")
+# What the history of a note and the dashboard call them.
+NAMES = dict(brain="AI client", hook="Session hook", http_api="Program over HTTP", dashboard="Dashboard", cli="Command line",
+             phone="Phone")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
@@ -25,7 +28,7 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Resolve item", "Move task", "Migrate", "Roll back format",
               "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest",
-              "Open proposal", "Merge proposal", "Apply chosen notes")
+              "Open proposal", "Merge proposal", "Apply chosen notes", "Delete permanently")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
@@ -66,14 +69,18 @@ def replace(path, rows):
         Path(temporary).unlink(missing_ok=True)
 
 
+def program():
+    found = Path(sys.argv[0]).stem
+    return found if found in PROGRAMS else "other"
+
+
 def add(path, operation, result, ids):
     if profiles.removed():
         return
-    program = Path(sys.argv[0]).stem
     # The full time tells which change of a note this row wrote. See overview.matched.
     row = dict(at=datetime.now(timezone.utc).isoformat(),
                # The user wrote these notes, whichever program was open. They are no change by an AI client.
-               actor=program if program in PROGRAMS and operation != "Import from phone" else "other",
+               actor=program() if operation != "Import from phone" else "other",
                operation=operation if operation in OPERATIONS else "other", result=result,
                ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])
     try:
