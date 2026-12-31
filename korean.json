@@ -993,7 +993,6 @@
   "`Deleted the project ${name}. Its notes are in ${target}.`": "`${name} 프로젝트를 삭제했습니다. 기억은 ${target} 에 있습니다.`",
   "`The project is only partly back. ${worded(stopped)} Undo goes on with it.`": "`프로젝트를 일부만 되돌렸습니다. ${worded(stopped)} 실행 취소를 누르면 이어서 진행합니다.`",
   "`The project ${name} is back with ${notes(count)}.`": "`${name} 프로젝트를 되돌렸습니다. ${notes(count)}가 돌아왔습니다.`",
-  "` ${notes(kept)} stayed, because they moved again or are gone.`": "` ${notes(kept)}는 다시 옮겨졌거나 없어져서 그대로 두었습니다.`",
   "`Moves ${notes(r.count)} to ${r.target}. Whoever reads ${r.target} finds them there.`": "`${notes(r.count)}를 ${r.target} (으)로 옮깁니다. ${r.target} 을(를) 읽는 쪽에서 이 기억도 보게 됩니다.`",
   "`Notes in the trash that move too, and stay in the trash: ${r.in_trash}.`": "`휴지통에 있는 기억도 옮기고, 휴지통에 그대로 둡니다: ${r.in_trash}개.`",
   "`Held for review, and still held afterwards: ${r.held}.`": "`검토를 위해 보류 중이며 계속 보류되는 기억: ${r.held}개.`",
@@ -1006,7 +1005,10 @@
   "`Texts in this browser that are not saved yet and name the project: ${unsent}. Saving one makes a new project.`": "`이 브라우저에 있는, 아직 저장하지 않았고 이 프로젝트를 적어 둔 글: ${unsent}개. 저장하면 새 프로젝트가 생깁니다.`",
   "` Also moved, because they were saved meanwhile: ${made.late}.`": "` 그사이 저장되어 함께 옮긴 기억: ${made.late}개.`",
   "'Notes that stop the delete'": "'삭제를 막는 기억'",
-  "'Undo works only until you reload this page, also for a delete that stopped halfway: after that, move the notes back and take the description out of the trash.'": "'되돌리기는 이 페이지를 새로고침하기 전까지만 됩니다. 중간에 멈춘 삭제도 같습니다. 그 뒤에는 기억을 직접 다시 옮기고 설명을 휴지통에서 꺼내야 합니다.'"
+  "'Undo works only until you reload this page, also for a delete that stopped halfway: after that, move the notes back and take the description out of the trash.'": "'되돌리기는 이 페이지를 새로고침하기 전까지만 됩니다. 중간에 멈춘 삭제도 같습니다. 그 뒤에는 기억을 직접 다시 옮기고 설명을 휴지통에서 꺼내야 합니다.'",
+  "` ${notes(kept)} stayed, because they moved again, are gone or no longer show the move in their history.`": "` ${notes(kept)}는 다시 옮겨졌거나 없어졌거나 이력에 이동 기록이 남아 있지 않아서 그대로 두었습니다.`",
+  "`The project ${name} is gone, but not all its notes are in ${target}. Another computer moved some meanwhile, to: ${away}.`": "`${name} 프로젝트는 없어졌지만 기억이 모두 ${target} 에 있지는 않습니다. 그사이 다른 컴퓨터가 일부를 옮겼습니다: ${away}.`",
+  "`Write this note: ${SLOTS[slot]}`": "`이 기억 쓰기: ${SLOTS[slot]}`"
  },
  "server": {
   "memory ID": "기억의 ID",
