@@ -199,7 +199,7 @@ def plan(snapshot, name, state, items, earlier, refused=None):
         # One item that could not be written would stop every later page.
         if not deleted and (not text or len(text.encode()) > store.NOTE_LIMIT or len(source) > 200
                             or len(tag(name, item["scope"])) > 128
-                            or store.broken_lines(dict(text="", source=source, tags=[tag(name, item["scope"])]))
+                            or not row and store.broken_lines(dict(text="", source=source, tags=[tag(name, item["scope"])]))
                             or guard.find(text) or guard.find(source) or guard.find(str(item["id"]))
                             or guard.find(tag(name, item["scope"]))):
             counts["refused"] += 1

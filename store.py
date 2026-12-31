@@ -644,8 +644,12 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     strict = checked or writer == CLIENT
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.
-    if writer == CLIENT and broken_lines(row) - {value for state in states for value in broken_lines(state)}:
-        raise ValueError(ONE_LINE)
+    if writer == CLIENT and (broken := broken_lines(row) - {value for state in states for value in broken_lines(state)}):
+        import brain
+
+        # The name of a project that exists is no new text, also in the tags that this program writes with it.
+        if broken - {start + r["project"] for r in snapshot.entries.values() for start in ("", brain.ALIAS, brain.MEMBER, "capsule:project:")}:
+            raise ValueError(ONE_LINE)
     if snapshot.format == 1:
         # The original format has no tags, so nothing can wait there.
         if checked and orders == "refuse" and digest.new_orders(row, before):

@@ -159,6 +159,13 @@ class SyncTest(RepositoryTest):
             rows = store.load().entries
             self.assertEqual([(rows[k].get("due"), rows[k].get("deleted_at")) for k in map(keys.get, ("moved", "cleared", "there"))], [("2031-05-05", None), (None, None), (day, None)])
 
+    def test_a_stored_note_with_a_control_character_in_its_id_is_still_updated(self):
+        run = lambda *items: (sync.change_scopes("mock", ["work"]), sync.sync("mock", Mock(list(items)), apply=True))[1]
+        with patch.object(store, "broken_lines", return_value=set()):
+            run(item("a\nb", "first"))
+        self.assertEqual(run(item("a\nb", "second"), item("c\nd", "new"))["refused"], 1)
+        self.assertEqual(set(self.notes()), {"second"})
+
     def test_a_change_there_updates_the_note_and_the_state_is_private(self):
         sync.sync("mock", Mock([item("1", "first")]), apply=True)
         sync.change_scopes("mock", ["work"])
