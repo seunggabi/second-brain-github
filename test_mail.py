@@ -396,7 +396,7 @@ class HostileTest(MailCase):
                 with self.subTest(text):
                     self.assertNotIn("482913", mail.mask(text)[0])
                     self.assertTrue(mail.code_mail("Trip", text))
-        for text in ("Enter this code: 482913", "Use 482913 to sign in.", "Use the following code: 482-913", "PW는 a482913입니다", "482913\n\nEnter the code above to log in"):
+        for text in ("Enter this code: 482913", "Here is the code below\n\n482913", "Copy this code\n482913", "Use 482913 to sign in.", "Use the following code: 482-913", "PW는 a482913입니다", "482913\n\nEnter the code above to log in"):
             with self.subTest(text):
                 self.assertNotRegex(mail.mask(text)[0], "482|913")
                 self.assertTrue(mail.code_mail("Trip", text))

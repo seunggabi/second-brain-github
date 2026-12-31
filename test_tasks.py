@@ -521,6 +521,8 @@ class DueTimeTest(TaskCase):
                     found = brain.brief()
                     self.assertEqual([k for k in ("overdue", "upcoming", "open_tasks") if key in [r["id"] for r in found[k]]], [bucket], moment)
                     self.assertEqual(key in [r["id"] for r in reminders.due_notes()], today, moment)
+                period = dict(after=day, before=(middle + timedelta(days=1)).date().isoformat())
+                self.assertTrue(brain.in_period({**self.row(key), "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"}, period))
                 brain.resolve(key, "done")
 
     def test_the_zone_of_the_time_wins_over_that_of_the_rule(self):

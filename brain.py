@@ -1061,7 +1061,8 @@ def evidence(row, query, by_id=False):
 def in_period(row, period):
     """Tell whether a note was made, last changed or due on these days. Any of them can be what the question means."""
     # A repeating event also happens on its next date, which is not stored.
-    days = digests.local_day(row["created_at"]), digests.changed_on(row), row.get("due") or "", tasks.current(row).get("due") or ""
+    due = [tasks.day_here(r) for r in (row, tasks.current(row)) if r.get("due")]
+    days = digests.local_day(row["created_at"]), digests.changed_on(row), *due
     return any(period["after"] <= d < period["before"] for d in days)
 
 

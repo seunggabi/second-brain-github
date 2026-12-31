@@ -12,6 +12,7 @@ from typing import Literal
 
 import brain
 import store
+import tasks
 
 OUTCOMES = ("right", "wrong", "mixed", "unknown")
 SOURCES = ("stated", "inferred")
@@ -221,7 +222,7 @@ def list_decisions(project: str = "", state: Literal["open", "resolved", "all"] 
 
 def in_state(rows, state):
     rows = [r for r in rows if state == "all" or (r["outcome"] is None) == (state == "open")]
-    return sorted(rows, key=lambda r: r.get("due") or "9999")
+    return sorted(rows, key=lambda r: tasks.here(r) if r.get("due") else "9999")
 
 
 @brain.server.tool()
