@@ -246,6 +246,10 @@ class RecallTest(HookTest):
         brain.remember("Shared plan", "acme", tags=["in-project:client"])
         self.config(json.dumps(dict(exclude=["~/private"])))
         self.assertEqual(self.context(), "")
+        # The name of any other folder down there must not take away a project that only has the same name.
+        (self.home / "private" / "group" / "tool" / "default").mkdir(parents=True)
+        brain.remember("Open plan", "acme", tags=["in-project:default"])
+        self.assertIn("Open plan", self.context())
 
     def test_an_exclusion_of_the_earlier_name_still_holds_after_a_rename(self):
         brain.remember("A note", "client")

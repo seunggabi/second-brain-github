@@ -401,7 +401,8 @@ def comparable(name):
 def searched(folders, most, state):
     """Return ({name: folders}, whether an excluded folder cannot be listed) for all that is below these folders.
 
-    Links, hidden folders and what is inside a repository are not followed. state: a new value asks for a new look.
+    Links, hidden folders and what is inside a repository are not followed. Below the first level only repositories count:
+    a folder such as docs or default says nothing about the project of that name. state: a new value asks for a new look.
     """
     found, waiting, closed = {}, list(folders), False
     for number, place in enumerate(waiting):
@@ -417,9 +418,10 @@ def searched(folders, most, state):
             continue
         deeper = not os.path.lexists(os.path.join(place, ".git"))
         for name, path, link in inside:
-            found.setdefault(comparable(name), []).append(Path(path))
-            if deeper and not link and not name.startswith(".") and name != "node_modules" and not name.endswith(".git") and (
-                    not os.path.lexists(os.path.join(path, ".git"))):
+            repository = name.endswith(".git") or os.path.lexists(os.path.join(path, ".git"))
+            if repository or number < len(folders):
+                found.setdefault(comparable(name), []).append(Path(path))
+            if deeper and not repository and not link and not name.startswith(".") and name != "node_modules":
                 waiting.append(path)
     return found, closed
 

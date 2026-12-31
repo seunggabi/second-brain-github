@@ -1734,11 +1734,15 @@ class ProjectTest(RepositoryTest):
         for name in ("acme", "plain", "bare", "elsewhere"):
             brain.remember("x", project=name)
         self.hooks(exclude=["~/work"])
-        for source in ("acme", "plain", "bare"):
+        for source in ("acme", "bare"):
             with self.subTest(source):
                 self.assertIn('Add "new" to "exclude"', self.both_ways(source, "new")[0]["exclusion"])
                 self.assertIn('Add "new" to "exclude"', self.both_ways(source, "new", True)[1])
-        self.assertNotIn("exclusion", self.both_ways("elsewhere", "new")[0])
+        # A deeper folder that is no repository says nothing about the project of that name.
+        for source in ("plain", "elsewhere"):
+            shown = self.both_ways(source, "new")[0]
+            self.assertNotIn("exclusion", shown)
+            self.assertIn("no repository", shown["exclusion_limit"])
 
     @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
     def test_an_excluded_folder_that_cannot_be_listed_names_a_way_out(self):
