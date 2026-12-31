@@ -271,10 +271,10 @@ class ImportTest(PhoneTest):
         self.issue(text=body("first")), self.issue(text=body("second"))
         real = store.prepared
 
-        def strict(snapshot, changed):
+        def strict(snapshot, changed, **way):
             if any(r["text"] == "first" for r in changed.values()):
                 raise ValueError("first is wrong")
-            return real(snapshot, changed)
+            return real(snapshot, changed, **way)
         with patch.object(store, "prepared", strict):
             result = phone.import_notes()
         self.assertEqual(([r["issue"] for r in result["refused"]], [s["issue"] for s in result["saved"]]), ([1], [2]))
