@@ -372,10 +372,8 @@ def graph(data):
         steps.update((k, step) for k in edge)
 
     def added(source, target, type):
-        """When the link was made, or None when the note always had it or its history no longer tells."""
-        past = [h["at"] for h in rows[source]["history"]
-                if not any((e["target"], e["type"]) == (target, type) for e in h["before"]["links"])]
-        return past[-1] if past else None
+        change = brain.made(rows[source], target, type)
+        return change["at"] if change else None
     pairs = brain.digests.suggest(snapshot, first["project"], GRAPH_SUGGESTED, near=start)[0]
     near = [p for p in pairs if p["source"]["id"] in rows and p["target"]["id"] in rows]
     for pair in near:

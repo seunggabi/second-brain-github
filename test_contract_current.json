@@ -664,6 +664,7 @@
        "enum": [
         "task",
         "decision",
+        "event",
         "note"
        ],
        "type": "string"
@@ -821,6 +822,7 @@
        "enum": [
         "task",
         "decision",
+        "event",
         "note"
        ],
        "type": "string"

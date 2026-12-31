@@ -37,6 +37,10 @@ confirmation.
 **Triggers** match by words only, on purpose. A match by meaning brought up instructions that did not fit, and an instruction
 in the wrong place can allow something you never meant. Add the words you use as triggers.
 
+`recall` with a project also returns one instruction when a trigger of it is in the question, the one with the most
+matching triggers, as `standing_instruction`. It leaves out instructions without a trigger, because those would come with
+every answer, and texts that someone else wrote.
+
 The Decisions page of the dashboard has **Try standing instructions**. It shows which instructions of one project a sample
 request would bring up, how many trigger phrases match and why the others are left out, also for one that is not saved yet.
 It only reads.

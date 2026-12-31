@@ -195,9 +195,8 @@ class GateCase(test_digest.DigestCase):
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
             move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
-            most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
-            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"),
-            settings={}, set_setting=dict(name="trash_days", value=30, seen=0, apply=True))
+            most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
+            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
 
     def tools(self):
         return {t.name: t.inputSchema for t in asyncio.run(brain.server.list_tools())}
@@ -396,7 +395,7 @@ class OutTest(GateCase):
         paths = {r.path for r in gate.app.routes}
         reads = {"/recall": dict(query="roof"), "/entry": "theirs", "/entry/history": "theirs", "/projects": {}, "/connections": "job", "/brief": {},
                  "/prompt-capsules/core": {}, "/prompt-capsules/project": dict(project="p"), "/health": {}, "/config": {}, "/quota": {},
-                 "/stats": {}, "/stats/recalled": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
+                 "/stats": {}, "/stats/recalled": {}, "/graph": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
         writes = {path: name for method, path, name, _ in http_api.ROUTES if method == "POST"}
         self.assertEqual(paths, {"/mcp", *reads, *writes})
         with TestClient(gate, base_url="http://" + address, headers=dict(authorization="Bearer token")) as web:

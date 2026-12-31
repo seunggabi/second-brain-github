@@ -185,6 +185,11 @@ def stats(project="", period="days"):
     return overview.statistics(snapshot, brain.named_project(snapshot, project), period)
 
 
+def graph(project=""):
+    snapshot = store.load()
+    return overview.library_map(snapshot, brain.named_project(snapshot, project))
+
+
 def conditional(request, body):
     """Answer with an ETag, or with 304 and no body when the client has this answer already."""
     # The whole answer counts: which slots are empty can change while the text stays.
@@ -340,6 +345,7 @@ def create_app(token, address, on_stop=lambda: None):
         plain_route("/config", config),
         plain_route("/quota", quota),
         plain_route("/stats", stats, "project", "period"),
+        plain_route("/graph", graph, "project"),
         plain_route("/stats/recalled", most_recalled, "limit", "project"),
         plain_route("/list", lambda **given: list_entries(False, **given), *paging),
         plain_route("/trash", trashed, *paging),
