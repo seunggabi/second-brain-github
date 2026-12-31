@@ -74,7 +74,7 @@ class Cloud(FakeGitHub):
         elif name == "issues(first":
             start = int(values["after"] or 0)
             return dict(data=dict(repository=dict(id="r", visibility=self.visibility, owner=dict(id="u"), issues=dict(
-                nodes=[dict(copy.deepcopy(i), viewerDidAuthor="author" not in i) for i in self.issues[start:start + 2]],
+                nodes=[{"author": dict(__typename="Bot", login="github-actions"), **copy.deepcopy(i)} for i in self.issues[start:start + 2]],
                 pageInfo=dict(endCursor=str(start + 2), hasNextPage=start + 2 < len(self.issues))))))
         elif name == "jobs.json":
             ref = self.text is not None and dict(id="ref", target=dict(oid=f"j{self.version}", file=dict(object=dict(text=self.text))))
@@ -243,9 +243,11 @@ class ActionsTest(RepositoryTest):
         key = brain.remember("pay", when=brain.today())["id"]
         mark = actions.MARK.format(reminders.revision(store.load().entries[key]).strip())
         other = self.github.send(mark, by="friend")
-        old = self.github.send(actions.MARK.format("gone 2026-01-01"), by="friend")
-        self.assertEqual((self.cloud()[0], len(self.github.issues)), (0, 3))
-        self.assertEqual((other["state"], old["state"]), ("OPEN", "OPEN"))
+        others = [self.github.send(actions.MARK.format("gone 2026-01-01"), by=by) for by in ("friend", "github-actions", "app", "gone")]
+        # A person with the name of the app, another app, and a deleted account.
+        others[2]["author"], others[3]["author"] = dict(__typename="Bot", login="app"), None
+        self.assertEqual((self.cloud()[0], len(self.github.issues)), (0, 6))
+        self.assertEqual({i["state"] for i in (other, *others)}, {"OPEN"})
 
     def test_off_works_when_it_is_needed_most(self):
         for change in (dict(visibility="PUBLIC"), dict(has_issues=False)):

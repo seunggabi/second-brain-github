@@ -56,10 +56,11 @@ jobs:
           BRAIN_LOGIN: "%(login)s"
 """
 ISSUES = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){id visibility
-owner{... on User{id}} issues(first:100,after:$after){nodes{id state body viewerDidAuthor} pageInfo{endCursor hasNextPage}}}}"""
+owner{... on User{id}} issues(first:100,after:$after){nodes{id state body author{__typename login}} pageInfo{endCursor hasNextPage}}}}"""
 CREATE = "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{id}}}"
 CLOSE = "mutation($input:UpdateIssueInput!){updateIssue(input:$input){issue{id}}}"
 UNREF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
+BOT = dict(__typename="Bot", login="github-actions")
 MARK = "<!-- second-brain: {} -->"
 MARKED = re.compile(r"<!-- second-brain: ([^<>]+) -->")
 
@@ -75,7 +76,7 @@ def issues():
             raise ValueError("Only private repositories are supported.")
         for issue in repo["issues"]["nodes"]:
             # Anybody who can open an issue can write a mark.
-            if issue["viewerDidAuthor"] and (mark := MARKED.search(issue["body"] or "")):
+            if issue["author"] == BOT and (mark := MARKED.search(issue["body"] or "")):
                 found[mark[1]] = issue
         if not repo["issues"]["pageInfo"]["hasNextPage"]:
             return repo, found
@@ -213,7 +214,7 @@ def turn_on():
     print(f"This file will be written to {PATH} in {snapshot.repo}:\n\n{text}")
     print("It may write to this repository and its issues, and to nothing else. GitHub mails the text of an issue to you.")
     due = len(reminders.due_notes()) + bool(reminders.review(snapshot, date.fromisoformat(brain.today()))[2])
-    print(f"The first run opens up to {due} issue{"s" * (due != 1)}, for the notes that are due and the weekly review.")
+    print(f"The first run opens up to {due} issue{'s' * (due != 1)}, for the notes that are due and the weekly review.")
     try:
         answer = input("Type yes to write it: ")
     except EOFError:
