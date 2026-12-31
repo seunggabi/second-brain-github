@@ -492,10 +492,33 @@ class StaleTest(DigestCase):
         with self.assertRaisesRegex(ValueError, "Only a memory in use"):
             brain.keep(keys[2], 2)
 
+    def test_only_the_user_confirms_a_digest(self):
+        self.save("roof is fixed")
+        key = self.propose()
+        call = lambda name, **given: asyncio.run(brain.server.call_tool(name, given))
+        call("update", id=key, tags=["standing"])
+        for name, given in (("set_status", dict(status="active")), ("set_status", dict(status="canonical")),
+                            ("set_standing_instruction", dict(action="resume"))):
+            with self.assertRaisesRegex(Exception, "Only the user can confirm this digest"):
+                call(name, id=key, **given)
+        # It stays a proposal, also after a client retired it.
+        call("set_status", id=key, status="deprecated")
+        with self.assertRaisesRegex(Exception, "Only the user can confirm"):
+            call("set_status", id=key, status="active")
+        self.assertNotIn(key, [r["id"] for r in brain.recall("roof")["results"]])
+        brain.set_status(key, "active")
+        brain.set_status(key, "draft")
+        with self.assertRaisesRegex(Exception, "Only the user can confirm"):
+            call("undo", id=key)
+        # One that the user confirmed can be retired and come back.
+        brain.set_status(key, "active")
+        call("set_status", id=key, status="deprecated")
+        call("set_status", id=key, status="active")
+
     def test_keep_settles_a_digest(self):
         keys = [self.save(f"fact {i}") for i in range(3)]
         key = self.propose()
-        with self.assertRaisesRegex(ValueError, "set_status"):
+        with self.assertRaisesRegex(ValueError, "confirmed by the user"):
             brain.keep(key, 1)
         brain.set_status(key, "active")
         brain.append(keys[0], "more")

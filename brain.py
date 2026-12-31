@@ -1764,8 +1764,9 @@ def save_digest(project: str, text: str, start: str, end: str,
                 reason: str = "") -> dict:
     """Save a summary as a proposal that stays out of recall. Pass project, tag, start and end as digest returned them.
 
-    sources: the id and revision of every note the summary uses. After the user approves the text, call set_status
-    with active to confirm it, then link it to the digest it replaces with supersedes. To reject it, call forget.
+    sources: the id and revision of every note the summary uses. Only the user can confirm it, in the
+    dashboard or with cli.py set_status ID active. After that, link it to the digest it replaces with supersedes. To
+    reject it, call forget.
     """
     text, project = clean(text, project)
     if len(text) > digests.DIGEST_CHARS:
@@ -1820,7 +1821,7 @@ def keep(id: str, expected_revision: int) -> dict:
         if row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Review it again.")
         if digests.is_proposal(row) or row["status"] == "deprecated":
-            raise ValueError("Only a memory in use can be kept. Use set_status to confirm or bring back this one.")
+            raise ValueError("Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))
         return lambda rows: view(rows[id]), {id: row}
     return store.mutate(change, "Keep memory", burst="list", owns=("digest",))

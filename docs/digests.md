@@ -15,9 +15,9 @@ These MCP tools prepare material and record decisions. The server has no model p
 1. `digest` returns the notes last changed in the period, newest first. The end day is not included. The default is the last 7 days.
 2. The client summarizes them and calls `save_digest` with the `id` and `revision` of each note it used.
 3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections` and link suggestions leave it out, and `brief` only counts it. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
-4. When the user approves, `set_status` with `active` confirms it. `forget` rejects it. To retire the previous version, link the new one to it with `supersedes`.
+4. Only the user confirms it, in the dashboard under **Summaries to confirm** or with `cli.py set_status ID active`. An AI client cannot, whatever tool it uses. `forget` rejects it. To retire the previous version, link the new one to it with `supersedes`.
 
-A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project. Digests and drafts are never sources, so confirm a draft with `set_status` to include it.
+A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project. Digests and drafts are never sources, so a draft has to be confirmed to be included.
 
 `saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that an import left out. `review_stale` lists confirmed digests with such changes.
 
