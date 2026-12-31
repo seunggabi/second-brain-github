@@ -44,7 +44,7 @@ Search uses no freshness, link or reranking boost. Freshness boosts lowered the 
 
 ## Filters
 
-`find_memories` reads filters in the query. The other search tools treat the same text as plain words.
+`find_memories` reads filters in the query. The other search tools treat the same text as plain words. Like `recall`, it also searches the projects that `hooks.json` excludes: that list only stops the automatic recall and capture of the session hooks.
 
 ```sh
 .venv/bin/python cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'

@@ -116,7 +116,7 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, cannot be changed here.
 - `cannot_move` lists standing instructions in use and digests, because their move could not be undone. Their tags can change. To rename a whole project, use `move_project`.
 - `capsule_tag_stays` lists moved notes whose `capsule:project:...` tag still names the old project. Change that tag with `update` if the note should follow.
-- A digest whose source note moves is out of recall until the note is back.
+- A digest whose source note moves is out of recall until the note is back. `digests_hidden` counts those that this change hides.
 - Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
 - Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
 

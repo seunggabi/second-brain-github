@@ -34,7 +34,7 @@ node bin/second-brain-github.js migrate --apply
 
 ## Leave projects out
 
-Create `~/.second-brain-github/hooks.json`. The list applies to recall and capture.
+Create `~/.second-brain-github/hooks.json`. The list applies to the automatic recall and capture of these hooks. The `recall` tool and the other search tools still find notes of these projects when a client calls them.
 
 ```json
 {"exclude": ["project-name", "~/work/client", "/absolute/path"]}
