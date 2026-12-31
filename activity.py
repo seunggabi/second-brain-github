@@ -1,14 +1,14 @@
 """A local log of writes: when, which program, which operation, which note IDs and how it ended.
 
 It never holds text, queries, project names, repository names or account names. Every value comes from a fixed list,
-except the time and the random note IDs.
+except the time and the random note IDs. A second file counts how often recall returned each note ID, and nothing else.
 """
 import json
 import os
 import re
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -99,3 +99,33 @@ def recorded(path, operation):
         raise
     if entry["wrote"]:
         add(path, operation, "ok", entry["ids"])
+
+
+# ---- how often recall returned a note ----
+
+def recalled(path):
+    """Return {note ID: count}, or None when counting is turned off. A damaged file counts as empty."""
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        if data.get("off") is True:
+            return None
+        return {k: n for k, n in data["counts"].items() if re.fullmatch("[0-9a-f]{32}", k) and type(n) is int and n > 0}
+    except (OSError, ValueError, KeyError, AttributeError, RecursionError):
+        return {}
+
+
+def save_recalled(path, counts):
+    """Write the counts, or turn counting off with None, which also deletes them."""
+    replace(path, [dict(off=True) if counts is None else dict(counts=counts)])
+
+
+def count_recalled(path, ids, known):
+    """Add one for each note. Notes that are gone lose their count."""
+    counts = None if profiles.removed() else recalled(path)
+    if counts is None or not ids:
+        return
+    counts = {k: n for k, n in counts.items() if k in known}
+    # shortcut: of two recalls at the same moment one can be lost. Lock the file if the numbers must be exact.
+    # Reading must work even if the count cannot be written.
+    with suppress(OSError):
+        save_recalled(path, {**counts, **{k: counts.get(k, 0) + 1 for k in ids}})

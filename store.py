@@ -557,6 +557,10 @@ def activity_path():
     return cache_path(repository()).with_suffix(".activity.jsonl")
 
 
+def recalls_path():
+    return cache_path(repository()).with_suffix(".recalls")
+
+
 def today():
     return datetime.now().astimezone().date().isoformat()
 

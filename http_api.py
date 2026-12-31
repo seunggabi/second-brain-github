@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import sys
@@ -161,6 +162,12 @@ def quota():
     return {name: {k: found[name][k] for k in ("limit", "remaining", "reset")} for name in ("core", "graphql")}
 
 
+def most_recalled(limit="10", project=""):
+    if not re.fullmatch("[0-9]{1,3}", limit):
+        raise ValueError("Limit must be between 1 and 100.")
+    return brain.most_recalled(int(limit), project)
+
+
 def check_names(given, allowed):
     # A misspelled project filter must not quietly return every project. The name itself is not repeated.
     if set(given) - set(allowed):
@@ -293,6 +300,7 @@ def create_app(token, address, on_stop=lambda: None):
         plain_route("/health", lambda: dict(status="ok")),
         plain_route("/config", config),
         plain_route("/quota", quota),
+        plain_route("/stats/recalled", most_recalled, "limit", "project"),
         plain_route("/list", lambda **given: list_entries(False, **given), *paging),
         plain_route("/trash", lambda **given: list_entries(True, **given), *paging),
         *(tool_route(*route) for route in ROUTES)])

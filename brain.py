@@ -798,7 +798,33 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     found = dict(mode=used, semantic_model=model_state(), results=results)
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
+    count_recalls(snapshot, results)
     return found
+
+
+def count_recalls(snapshot, results):
+    """Count on this computer which notes recall returned, except those of projects that the session hooks leave out."""
+    import hook
+
+    # A mistake in hooks.json must not stop a recall. Nothing is counted then.
+    with contextlib.suppress(RuntimeError, OSError, ValueError):
+        if activity.recalled(store.recalls_path()) is None:
+            return
+        hidden = {p for p in {p for r in results for p in projects_of(r)} if True in hook.project_exclusion(p)}
+        activity.count_recalled(store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))],
+                                snapshot.entries)
+
+
+def most_recalled(limit=10, project=""):
+    """List the notes that recall returned most often on this computer. counting is false when it is turned off."""
+    if not 1 <= limit <= 100:
+        raise ValueError("Limit must be between 1 and 100.")
+    snapshot, counts = store.load(), activity.recalled(store.recalls_path())
+    project, notes = named_project(snapshot, project), organize.permitted(snapshot)
+    rows = [notes[k] for k in counts or {} if k in notes and in_project(notes[k], project)]
+    rows = sorted(rows if project else unarchived(snapshot, rows), key=lambda r: -counts[r["id"]])
+    return dict(counting=counts is not None, notes=[dict(
+        id=r["id"], title=organize.title(r), project=r["project"], recalls=counts[r["id"]], **store.mark(r)) for r in rows[:limit]])
 
 
 @server.tool()

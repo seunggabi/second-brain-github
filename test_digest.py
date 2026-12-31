@@ -411,7 +411,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
+            activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
              suggest_merges=[["a"]], review_held=[[]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 

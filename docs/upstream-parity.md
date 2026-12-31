@@ -17,7 +17,7 @@ MCP tools were compared by argument names and some routes by their request field
 | --- | --: | --: | --: | --: | --: |
 | Plan items | 2 | 26 | 2 | 0 | 30 |
 | MCP tools | 4 | 15 | 2 | 0 | 21 |
-| src/routes/admin.ts | 1 | 8 | 24 | 0 | 33 |
+| src/routes/admin.ts | 2 | 8 | 23 | 0 | 33 |
 | src/routes/brief.ts | 0 | 1 | 1 | 0 | 2 |
 | src/routes/capture.ts | 0 | 4 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 1 | 1 | 0 | 2 |
@@ -181,7 +181,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/stats/activity` | missing | - |
 | `/stats/graph` | missing | - |
 | `/stats/night` | missing | - |
-| `/stats/recalled` | missing | - |
+| `/stats/recalled` | implemented | `GET /stats/recalled` |
 | `/team/activity` | missing | - |
 | `/team/me` | missing | - |
 | `/team/me/default-share` | missing | - |
