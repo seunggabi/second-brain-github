@@ -633,21 +633,22 @@ def import_file(data):
     added: how many notes this run wrote, for take_back_import.
     """
     key = data.get("run") or secrets.token_hex(16)
-    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0, record=dict(key=key, kind="import", at=store.now(), receipts=[], wrote=[]))
-    before, apply, earlier = len(run["wrote"]), "apply" in data, set(run["record"]["wrote"])
+    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0)
+    before, apply = len(run["wrote"]), "apply" in data
+    known = lambda stopped: whole_projects.keep(dict(key=key, kind="import", at=store.now(), stopped=stopped, receipts=sorted(run["receipts"]), count=len(run["wrote"])))
     try:
         if apply:
             run["receipts"] |= portability.receipts_of(data["file"])
-            if not run["record"]["receipts"]:
-                run["record"]["at"] = store.now()
-            run["record"].update(receipts=sorted(run["receipts"]), stopped=True)
-        with store.checked(whole_projects.importing(run["record"], run["wrote"])):
-            found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
-                                             progress=lambda written, total: run.update(written=written, total=total))
+            known(True)
+        found = portability.import_notes(data["file"], apply, wrote=run["wrote"], run=key,
+                                         progress=lambda written, total: run.update(written=written, total=total))
         if apply:
-            run["record"].update(wrote=sorted(earlier | run["wrote"]), stopped=False)
-            whole_projects.keep(run["record"]) if run["record"]["wrote"] else whole_projects.dropped(key)
-    except RuntimeError as error:
+            known(False) if run["wrote"] else whole_projects.dropped(key)
+    except (RuntimeError, ValueError) as error:
+        if apply:
+            known(True) if run["wrote"] or isinstance(error, store.Unconfirmed) else whole_projects.dropped(key)
+        if isinstance(error, ValueError):
+            raise
         if len(run["wrote"]) == before:
             raise
         return dict(stopped=str(error), added=len(run["wrote"]))
@@ -666,10 +667,7 @@ def import_progress(data):
 
 def take_back_import(data):
     run = run_of(data)
-    found = finished(lambda: portability.rollback_import(run["receipts"], True, run["wrote"]))
-    if found["removed"]:
-        whole_projects.dropped(data["run"])
-        run["record"]["wrote"] = []
+    found = finished(lambda: whole_projects.import_back(data["run"], run["receipts"]))
     run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
@@ -727,7 +725,7 @@ ACTIONS = dict(
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: ai_changes(store.load(), d["project"]),
-    large_changes=lambda d: whole_projects.large_changes(),
+    large_changes=lambda d: whole_projects.large_changes(d["project"]),
     take_back=lambda d: whole_projects.take_back(d["key"], d.get("apply") is True),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),

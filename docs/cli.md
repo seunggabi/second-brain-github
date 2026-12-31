@@ -142,8 +142,12 @@ All of this is stored as tags, so older versions keep it, but they show it as or
 - Each undo takes back only its own change. Another import of the same file, and a later rename or merge, stay. When a later change moved the same notes on, undo that one first.
 - A note that somebody moved to another project since then stays where it is, and an imported note that changed since then stays too. After a rename, merge or delete, a note goes back with the edits that were made in it since then.
 - When the project comes back out of one that the session hooks leave out, the undo is refused until `hooks.json` leaves out the old name too. This does not apply if the notes were open to the hooks before the change.
+- A project that was archived is archived again. If its description cannot come back, the undo is refused, because its notes would then show in every search. When notes leave an archived project, the preview and the answer say so.
+- An undo can be taken back too, from its own entry in the list.
+- As in the rest of the overview, a project that the session hooks leave out is not named, and an archived one only when you choose it.
 - An instruction that comes back to `default` is off when it changed since then, because in `default` it would reach every project.
-- What the undo needs is in the folder `undo` beside the local copy of the notes, on this computer only: the time, the project names, and the IDs, revisions and tags that changed. It holds no text of a note. The last 20 changes stay, for up to 30 days. When the folder cannot be written, the change is still made, and only the page that made it can take a delete or an import back.
+- Which notes one change moved is in the folder `undo` beside the local copy of the notes, for this computer, account and repository only: the time, the project names, IDs and revisions, and the tags of notes in the trash. It holds no text of a note, and what goes back is read from the history of each note. The last 20 changes stay, for up to 30 days. When the folder cannot be written, the change is still made, and only the page that made it can take a delete or an import back.
+- Which notes an import added is in the repository, in its record under `imports/`, for the last 20 imports of one file. When an older version of this program writes that record again, it leaves this out. The undo then says that it is no longer possible, and `rollback` still works.
 - Changes by commands and AI clients are not listed. For those use `undo`, `undo_bulk` and `rollback`.
 
 ## Correct the past

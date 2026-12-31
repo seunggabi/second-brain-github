@@ -1,4 +1,6 @@
 import contextlib
+import json
+import os
 import random
 from pathlib import Path
 from unittest.mock import patch
@@ -303,7 +305,7 @@ class DeleteTest(ProjectsCase):
                 # The same notes are in use, wait or are hidden as before.
                 self.assertEqual({n: (after[key]["hidden"], after[key]["approved"]) for n, key in k.items()}, {n: (before[key]["hidden"], before[key]["approved"]) for n, key in k.items()})
                 back = projects.undelete(done["undo"])
-                self.assertEqual(back, dict(count=len(done["undo"]["notes"]), kept=0))
+                self.assertEqual((back["count"], back["kept"]), (len(done["undo"]["notes"]), 0))
                 self.assertEqual(self.rows(), before)
                 # Again changes nothing.
                 commits = self.github.commits
@@ -395,7 +397,7 @@ class DeleteTest(ProjectsCase):
         brain.update(keys[1], project="c")
         after = projects.undelete(done["undo"])
         rows = store.load().entries
-        self.assertEqual((after, [rows[k]["project"] for k in (*keys, late)]), (dict(count=3, kept=1), ["a", "c", "a", "a"]))
+        self.assertEqual((after["count"], after["kept"], [rows[k]["project"] for k in (*keys, late)]), (3, 1, ["a", "c", "a", "a"]))
         self.assertIn("new words", rows[keys[0]]["text"])
 
     def test_another_computer_that_writes_at_each_commit_disturbs_nothing(self):
@@ -686,8 +688,12 @@ class TakeBackTest(ProjectsCase):
 
     rows, deleted, library = DeleteTest.rows, DeleteTest.deleted, DeleteTest.library
 
-    def only(self):
-        found, = projects.large_changes()
+    def changes(self, project=""):
+        """Return the changes to take back, without the undos themselves."""
+        return [c for c in projects.large_changes(project)["changes"] if c["kind"] != "back"]
+
+    def only(self, project=""):
+        found, = self.changes(project)
         return found["key"]
 
     def test_a_rename_and_a_merge_come_back_after_a_restart(self):
@@ -699,13 +705,13 @@ class TakeBackTest(ProjectsCase):
                 with self.subTest(target, size=size), patch.object(store, "FILES_PER_COMMIT", size):
                     made = projects.rename("a", target, True)
                     self.assertNotEqual(self.rows(), before)
-                    found, = projects.large_changes()
+                    found, = self.changes()
                     self.assertEqual((found["key"], found["kind"], found["project"], found["target"], found["stopped"]), (made["undo"], kind, "a", target, False))
                     commits, plan = self.github.commits, projects.take_back(found["key"])
                     self.assertEqual((self.github.commits, plan["applied"], plan["kept"], plan["count"] > 0), (commits, False, [], True))
                     self.assertEqual(projects.take_back(found["key"], True)["kept"], [])
                     self.assertEqual(self.rows(), before)
-                    self.assertEqual(projects.large_changes(), [])
+                    self.assertEqual(self.changes(), [])
                     with self.assertRaisesRegex(ValueError, "no longer kept"):
                         projects.take_back(found["key"], True)
 
@@ -716,19 +722,19 @@ class TakeBackTest(ProjectsCase):
         before = self.rows()
         with patch.object(store, "FILES_PER_COMMIT", 3), self.commits("ok", "landed"):
             self.assertIn("stopped", self.deleted())
-        self.assertTrue(projects.large_changes()[0]["stopped"])
+        self.assertTrue(self.changes("b")[0]["stopped"])
         with patch.object(store, "FILES_PER_COMMIT", 3):
             with self.commits("lost"), patch.object(projects, "note"), self.assertRaisesRegex(RuntimeError, "no answer"):
                 self.deleted()
             done = self.deleted()
             self.assertEqual(("stopped" in done, done["late"]), (False, 0))
             # Both runs are one change, and its undo can stop and go on too.
-            key = self.only()
+            key = self.only("b")
             with self.commits("ok", "ok", "lost"):
                 self.assertEqual(projects.take_back(key, True)["stopped"], "no answer")
-            self.assertEqual(self.only(), key)
+            self.assertEqual(self.only("b"), key)
             self.assertEqual(projects.take_back(key, True)["kept"], [])
-        self.assertEqual((self.rows(), projects.large_changes()), (before, []))
+        self.assertEqual((self.rows(), self.changes()), (before, []))
 
     def test_a_rename_that_stopped_halfway_goes_on_and_back_as_one(self):
         self.library()
@@ -740,7 +746,7 @@ class TakeBackTest(ProjectsCase):
                         projects.rename("a", "new", True)
                     projects.rename("a", "new", True)
                     self.assertEqual(projects.take_back(self.only(), True)["kept"], [])
-                    self.assertEqual((self.rows(), projects.large_changes()), (before, []))
+                    self.assertEqual((self.rows(), self.changes()), (before, []))
 
     def test_what_somebody_changed_since_then_stays_and_says_why(self):
         keys = [brain.remember(t, "a")["id"] for t in ("one", "two", "three", "four")]
@@ -765,14 +771,14 @@ class TakeBackTest(ProjectsCase):
         projects.rename("a", "b", True)
         one = self.only()
         projects.rename("b", "c", True)
-        two = projects.large_changes()[0]["key"]
+        two = self.changes()[0]["key"]
         self.assertNotEqual(one, two)
         # The later one has to go first.
         self.assertEqual([n["why"] for n in projects.take_back(one, True)["kept"]], [projects.AGAIN])
         self.assertEqual(store.load().entries[first]["project"], "c")
         projects.take_back(two, True)
         projects.take_back(one, True)
-        self.assertEqual((store.load().entries[first]["project"], projects.large_changes()), ("a", []))
+        self.assertEqual((store.load().entries[first]["project"], self.changes()), ("a", []))
         # Back by hand, and then the same rename once more: the record of the first one has nothing to do with it.
         projects.rename("a", "b", True)
         one = self.only()
@@ -784,10 +790,11 @@ class TakeBackTest(ProjectsCase):
         key = brain.remember("one", "a")["id"]
         organize.set_project("a", description="Old", apply=True)
         projects.rename("a", "b", True)
+        record = self.only()
         hook.configure(exclude="b")
         for apply in (False, True):
             with self.assertRaisesRegex(ValueError, "leave the source project out"):
-                projects.take_back(self.only(), apply)
+                projects.take_back(record, apply)
         hook.configure(include="b")
         new = next(iter(store.load().entries.keys() - {key}))
         brain._save("New", "a", tags=[brain.PROFILE])
@@ -796,7 +803,7 @@ class TakeBackTest(ProjectsCase):
         # Out of a project that the hooks leave out, into which it went from an open one, nothing new shows.
         hook.configure(exclude="b")
         projects.rename("a", "b", True)
-        self.assertEqual(projects.take_back(projects.large_changes()[0]["key"], True)["kept"], [])
+        self.assertEqual(projects.take_back(projects.records()[0]["key"], True)["kept"], [])
 
     def test_no_approval_from_the_time_after_reaches_default(self):
         old = decisions.add_standing_instruction("Be short", "default", triggers=["reports"])["id"]
@@ -815,9 +822,19 @@ class TakeBackTest(ProjectsCase):
         path = projects.record_path(self.only())
         self.assertNotIn("private", path.read_text("utf-8"))
         self.assertEqual(path.stat().st_mode & 0o77, 0)
-        for n, text in enumerate(("{", "[]", '{"kind": "merge"}')):
+        whole = path.read_text("utf-8")
+        for n, text in enumerate(("{", "[]", '{"kind": "merge"}', whole)):
             path.with_name(f"{path.name[:-37]}{n:032x}.json").write_text(text)
-        self.assertEqual(len(projects.large_changes()), 1)
+        self.assertEqual(len(self.changes()), 1)
+        # One wrong letter, another account or another repository, and the file says nothing.
+        path.write_text(whole.replace('"target": "b"', '"target": "c"'))
+        self.assertEqual(projects.records(), [])
+        path.write_text(whole)
+        for name, value in (("BRAIN_GH_USER", "somebody"), ("BRAIN_REPO", "user/other")):
+            with self.subTest(name), patch.dict(os.environ, {name: value}):
+                if name == "BRAIN_REPO":
+                    projects.record_path(json.loads(whole)["record"]["key"]).write_text(whole)
+                self.assertEqual(projects.records(), [])
         for wrong in ("../x", "0" * 31, None):
             with self.assertRaisesRegex(ValueError, "Unknown choice"):
                 projects.take_back(wrong, True)
@@ -825,10 +842,116 @@ class TakeBackTest(ProjectsCase):
         with patch.object(projects, "RECORDS", 1):
             brain.remember("two", "c")
             projects.rename("c", "d", True)
-            self.assertEqual((len(projects.large_changes()), path.exists(), len(list(path.parent.iterdir()))), (1, False, 1))
+            self.assertEqual((len(self.changes()), path.exists(), len(list(path.parent.glob("user__notes--*")))), (1, False, 1))
         with patch.object(hook, "replace", side_effect=OSError(28, "full")), self.assertLogs("projects", "WARNING"):
             made = projects.rename("d", "e", True)
         self.assertEqual(("undo" in made, {r["project"] for r in store.load().entries.values()}), (False, {"b", "e"}))
+
+    def test_a_record_moves_nothing_that_the_history_does_not_show(self):
+        key = brain.remember("one", "open")["id"]
+        moved = brain.remember("two", "a")["id"]
+        projects.rename("a", "open", True)
+        record = projects.records()[0]
+        record["notes"] = {k: dict(revision=1, tags=["mine"], drop=[]) for k in (key, moved)}
+        projects.keep(record)
+        self.assertEqual({n["id"]: n["why"] for n in projects.take_back(record["key"], True)["kept"]}, {key: projects.UNKNOWN})
+        rows = store.load().entries
+        self.assertEqual((rows[key]["project"], rows[moved]["project"], rows[moved]["tags"]), ("open", "a", []))
+
+    def test_an_undo_can_be_taken_back_and_happens_once(self):
+        self.library()
+        for act in (lambda: projects.rename("a", "new", True)["undo"], lambda: projects.rename("a", "b", True)["undo"], lambda: self.deleted()["undo"]["key"]):
+            before = self.rows()
+            for size in (500, 2):
+                with self.subTest(size=size), patch.object(store, "FILES_PER_COMMIT", size):
+                    key = act()
+                    after = self.rows()
+                    redo = projects.take_back(key, True)["undo"]
+                    commits = self.github.commits
+                    with self.assertRaisesRegex(ValueError, "taken back already"):
+                        projects.take_back(key, True)
+                    self.assertEqual((self.github.commits, self.rows()), (commits, before))
+                    with self.commits("ok", "lost") if size == 2 else contextlib.nullcontext():
+                        done = projects.take_back(redo, True)
+                    if "stopped" in done:
+                        done = projects.take_back(redo, True)
+                    self.assertEqual((done["kept"], self.rows()), ([], after))
+                    self.assertEqual((projects.take_back(done["undo"], True)["kept"], self.rows()), ([], before))
+
+    def test_an_exclusion_that_changed_stops_both_ways_of_the_undo(self):
+        for name in ("a", "b"):
+            brain.remember("note", name)
+            hook.configure(exclude=name)
+        done = self.deleted()
+        hook.configure(include="a")
+        # What the request says of itself does not count, with or without a record.
+        forged = dict(done["undo"], widened=True, archived=False)
+        for undo in (lambda: projects.undelete(forged), lambda: projects.take_back(done["undo"]["key"], True), lambda: projects.undelete(dict(forged, key="0" * 32))):
+            with self.assertRaisesRegex(ValueError, "leave the source project out"):
+                undo()
+        self.assertEqual({r["project"] for r in store.load().entries.values()}, {"b"})
+        # Also between two commits.
+        hook.configure(exclude="a")
+        for text in ("another", "a third"):
+            brain.remember(text, "a")
+        key = projects.rename("a", "b", True)["undo"]
+        real = store.commit
+
+        def commit(*args):
+            hook.configure(include="a")
+            return real(*args)
+        with patch.object(store, "FILES_PER_COMMIT", 1), patch.object(store, "commit", commit), self.assertRaisesRegex(ValueError, "leave the source project out"):
+            projects.take_back(key, True)
+        self.assertEqual(sorted(r["project"] for r in store.load().entries.values()), ["a", "b", "b", "b"])
+        # And the next try goes on when it is allowed again.
+        hook.configure(exclude="a")
+        self.assertEqual((projects.take_back(key, True)["count"], sum(r["project"] == "a" for r in store.load().entries.values())), (1, 2))
+
+    def test_the_archive_is_as_before_the_merge_or_the_undo_says_so(self):
+        for name in ("a", "b"):
+            brain.remember("note of " + name, name)
+            organize.set_project(name, description="About " + name, apply=True)
+        shown = lambda: {r["text"] for r in brain.unarchived(store.load(), brain.live(store.load()))}
+        archive = lambda name, on: organize.set_project(name, archived=on, apply=True)
+        # From the archive into a visible one, and back into the archive.
+        archive("a", True)
+        for size in (500, 1):
+            with patch.object(store, "FILES_PER_COMMIT", size):
+                key = projects.rename("a", "b", True)["undo"]
+                self.assertIn("note of a", shown())
+                self.assertEqual((projects.take_back(key)["opens"], projects.take_back(key, True)["opens"], shown()), (0, 0, {"note of b", "About b"}))
+        # Its description is gone, so its notes would show from then on.
+        key = projects.rename("a", "b", True)["undo"]
+        about = next(k for k, r in store.load().entries.items() if r["text"] == "About a")
+        brain.forget(about)
+        trash.purge([brain.Source(id=about, revision=store.load().entries[about]["revision"])], True)
+        for undo in (lambda: projects.take_back(key), lambda: projects.take_back(key, True), lambda: projects.undelete(projects.one(key))):
+            with self.assertRaisesRegex(ValueError, "a was archived, and its description did not come back"):
+                undo()
+        self.assertEqual({r["project"] for r in store.load().entries.values()}, {"b"})
+
+    def test_an_undo_out_of_the_archive_says_so(self):
+        for name in ("a", "b", "c"):
+            brain.remember("note of " + name, name)
+        organize.set_project("b", description="About b", archived=True, apply=True)
+        key = projects.rename("a", "b", True)["undo"]
+        self.assertEqual((projects.take_back(key)["opens"], projects.take_back(key, True)["opens"]), (1, 1))
+        done = self.deleted("a", "c")
+        organize.set_project("c", description="About c", archived=True, apply=True)
+        self.assertEqual(projects.undelete(done["undo"])["opens"], 1)
+
+    def test_the_list_names_only_projects_that_the_page_may_show(self):
+        for name in ("a", "b", "c", "d"):
+            brain.remember("note of " + name, name)
+        projects.rename("a", "b", True)
+        projects.rename("c", "d", True)
+        found = lambda project="": ([(c["project"], c["target"]) for c in projects.large_changes(project)["changes"]], projects.large_changes(project)["not_shown"])
+        self.assertEqual((found(), found("b")), (([("c", "d"), ("a", "b")], 0), ([("a", "b")], 1)))
+        organize.set_project("b", archived=True, description="x", apply=True)
+        self.assertEqual((found(), found("b")), (([("c", "d")], 1), ([("a", "b")], 1)))
+        # The old name is no project any more, and still counts.
+        hook.configure(exclude="c")
+        self.assertEqual((found(), found("d")), (([], 2), ([], 2)))
 
     def test_only_the_user_takes_a_change_back(self):
         brain.remember("one", "a")
