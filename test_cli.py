@@ -180,25 +180,31 @@ cli.wait_for_download()
     def complete(self, shell, *words):
         script = self.run_cli("completions", shell, "--name", "my-brain")[1]
         given = " ".join(f"'{w}'" for w in ("my-brain", *words))
+        program = shutil.which("pwsh" if shell == "powershell" else shell)
         if shell == "bash":
-            run = ["bash", "--norc", "--noprofile", "-c", script + f"\nCOMP_WORDS=({given}); COMP_CWORD={len(words)}\n"
+            run = [program, "--norc", "--noprofile", "-c", script + f"\nCOMP_WORDS=({given}); COMP_CWORD={len(words)}\n"
                    '_my_brain_complete; printf "%s\\n" "${COMPREPLY[@]}"']
         elif shell == "zsh":
-            run = ["zsh", "-f", "-c", script + "\ncompadd() { shift; print -l -- $@ }; _files() { print FILES }\n"
+            run = [program, "-f", "-c", script + "\ncompadd() { shift; print -l -- $@ }; _files() { print FILES }\n"
                    f"words=({given}); CURRENT={len(words) + 1}; _my_brain_complete"]
         elif shell == "fish":
-            run = ["fish", "--no-config", "-c", script + f"\ncomplete -C 'my-brain {' '.join(words)}' | string split -f1 \\t"]
+            run = [program, "--no-config", "-c", script + f"\ncomplete -C 'my-brain {' '.join(words)}' | string split -f1 \\t; true"]
         else:
             line = "my-brain " + " ".join(words)
-            run = ["pwsh", "-NoProfile", "-Command", script + f"\n(TabExpansion2 '{line}' {len(line)}).CompletionMatches"
+            run = [program, "-NoProfile", "-Command", script + f"\n(TabExpansion2 '{line}' {len(line)}).CompletionMatches"
                    " | ForEach-Object { $_.CompletionText }"]
         with tempfile.TemporaryDirectory() as home:
-            done = subprocess.run(run, capture_output=True, text=True, env=dict(HOME=home, PATH=os.environ["PATH"]))
+            done = subprocess.run(run, capture_output=True, text=True, 
+                                  # No program on PATH: completion cannot start gh, git or anything that uses the network.
+                                  env=dict(HOME=home, PATH=os.path.join(home, "no-programs")))
             # compinit complains about a broken link that another program left in the folders of the shell.
             errors = [line for line in done.stderr.splitlines() if not line.startswith("compinit:")]
             self.assertEqual((done.returncode, errors), (0, []))
             if shell in ("bash", "zsh"):
                 self.assertEqual(os.listdir(home), [])
+            elif shell == "fish":
+                # fish makes its own empty folders.
+                self.assertEqual([p for p in Path(home).rglob("*") if p.is_file()], [])
         return done.stdout.split()
 
     def test_completion_in_clean_shells(self):

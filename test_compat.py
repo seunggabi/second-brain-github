@@ -11,7 +11,8 @@ from pathlib import Path
 from test_contract import sandbox, serve
 
 ROOT = Path(__file__).parent
-FOLDER = "my brain's \"home\" $(x) 기억"
+# Windows allows no double quote in a file name.
+FOLDER = "my brain's home & %PATH% $(x) 기억" if sys.platform == "win32" else "my brain's \"home\" $(x) 기억"
 
 
 def install(folder):
@@ -36,6 +37,7 @@ class CompatibilityTest(unittest.TestCase):
         async def run():
             async with serve(self.server) as server:
                 saved = await server.call("save_memory", text="path test 기억", project="a")
+                self.assertIsInstance(saved, dict, saved)
                 self.assertIs(saved["created"], True)
                 found = await server.call("search_memories", query="path test", project="a")
                 self.assertEqual([r["id"] for r in found], [saved["id"]])
