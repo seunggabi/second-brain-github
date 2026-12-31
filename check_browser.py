@@ -1858,7 +1858,31 @@ def day_plan(page):
     expect(page.locator("#plan")).to_contain_text("Nothing to do")
 
 
-CHECKS = dict(day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def review_queue(page):
+    late = (date.today() - timedelta(days=9)).isoformat()
+    item = brain.remember("The shop opens in spring", "home", tags=["decision", "confidence:60"], source="stated", when=late)["id"]
+    page.goto(page.url.split("#")[0] + "#decisions")
+    page.reload()
+    queue = page.locator("#decided")
+    expect(queue.locator("h2").first).to_have_text("To review (1)")
+    expect(queue).to_contain_text("Review is 9 days late.")
+    queue.get_by_role("button", name="The shop opens").click()
+    page.get_by_label("Look at it again").select_option("14")
+    page.get_by_label("What you know so far").fill("The lease is signed")
+    page.get_by_role("button", name="Save review").click()
+    expect(page.locator("#toast")).to_contain_text("Review saved.")
+    expect(page.locator("#sheet")).to_contain_text("Reviewed once.")
+    expect(page.locator("#sheet .text")).to_contain_text("Review, next in 14 days: The lease is signed")
+    expect(queue.locator("h2").first).to_have_text("Open (2)")
+    assert store.load().entries[item]["due"] == (date.today() + timedelta(days=14)).isoformat()
+    page.get_by_label("How did it turn out?").select_option("right")
+    page.get_by_role("button", name="Save outcome").click()
+    page.get_by_role("button", name="Reopen this decision").click()
+    expect(page.locator("#toast")).to_contain_text("Reopened.")
+    expect(page.locator("#sheet")).to_contain_text("Not resolved yet.")
+
+
+CHECKS = dict(review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

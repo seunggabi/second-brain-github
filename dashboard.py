@@ -135,7 +135,8 @@ def detail(key):
                facts=facts(snapshot, row))
     if "decision" in row["tags"]:
         found = decisions.decision(row)
-        out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"])
+        out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"],
+                               reviews=len(decisions.reviews(row)), next_interval=decisions.next_interval(row))
     return out
 
 
@@ -192,6 +193,8 @@ ACTIONS = dict(
     forget=lambda d: brain.forget(d["id"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
+    review=lambda d: decisions.review(d["id"], d["days"], d["notes"]),
+    reopen=lambda d: decisions.reopen(d["id"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
     tags=lambda d: organize.list_tags(),

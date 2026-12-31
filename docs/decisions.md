@@ -9,6 +9,12 @@ counts in the calibration too.
 The dashboard's Decisions view lists open and resolved decisions, by project. Open one to record its outcome
 with an optional note. Recording again corrects the outcome.
 
+**Reviews.** Open decisions whose review date has come are listed first, with how late they are. If the outcome is not
+known yet, save a review and choose when to look again. Each review is a dated line below the text and a change of its
+own in the history, and it moves the review date. The suggested time halves with each review, so an old open question
+comes back more often. An outcome ends the reminders. **Reopen this decision** takes the outcome off, and the review
+date counts again.
+
 **Calibration** is shown separately for stated and inferred confidence, in five groups from 0-19% to 80-100%,
 each with the number of decisions in it. Accuracy is `(right + half of mixed) / (right + mixed + wrong)`:
 a mixed result counts as half right, and an unknown result is counted but not scored. A group with nothing to
