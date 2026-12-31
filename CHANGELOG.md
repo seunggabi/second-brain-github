@@ -24,9 +24,10 @@ Nothing has been released yet. This is what the first version holds so far.
 - MCP server that keeps notes in your own private GitHub repository, with the tools `save_memory`, `search_memories`, `update_memory` and `delete_memory`.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
-- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, a map of linked notes, and backup and import as a file.
+- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, the most recalled notes, a map of linked notes, and backup and import as a file.
 - The task board filters by words, project and tag, hides done tasks and adds a task to a column.
 - After saving, the dashboard says where the note went, offers dates from the text and names a similar note. Words such as `#garden` are offered as tags.
+- The history of a note in the dashboard names the program that made each change on this computer.
 - **Change projects** in the dashboard describes, archives, renames and merges projects after a preview.
 - The dashboard has a **Refresh** button, reads your notes again when you come back to it, and shows three short hints until you close them.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
@@ -34,7 +35,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `brief` also says what waits for a decision: old notes, drafts, unconfirmed digests and held notes, and how many notes AI tools changed this week.
 - `recall`, `list_recent` and `GET /list` take a date range with `after` and `before`, and `connections` can show one type of link.
 - `cli.py recalled` and `GET /stats/recalled` list the notes that `recall` returned most often. The counts hold only note IDs, stay on this computer and stop with `--off`.
-- Standing instructions also match a request that means nearly the same as a trigger, after those whose words match.
+- `GET /digest` returns the notes to write a digest from.
 - `remember`, `append` and `update` take `volatility`: `durable`, `state` or `volatile`. It decides when `review_stale` asks about a note again.
 - `remember` takes `owed_by` and `owed_to`. `brief` lists what others owe you and what you owe, and `resolve` with `received` settles the first kind.
 - `append` can set the due date with `when`.

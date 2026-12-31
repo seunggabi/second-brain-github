@@ -192,9 +192,36 @@ class CaptureTest(RepositoryTest):
         self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
         self.assertTrue(brain.get(key)["text"].endswith(quoted))
         self.assertIn("source_checksum", store.load().entries[key])
-        self.refused(old(2, lambda text: text + quoted.replace("other/repo/issues/9", "acme/tools/issues/5")))
+        key = old(2, lambda text: text + quoted.replace("other/repo/issues/9", "acme/tools/issues/5"))
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+        self.assertIn("\nMine\n", brain.get(key)["text"])
         self.refused(old(3, lambda text: text.replace("Issue: 3", "Issue: 3, and what I think")))
         self.refused(old(4, lambda text: "Only my own words"))
+        # The user's own line at the end is not the end of the copy, even with the number that is read now.
+        own = "My notes\n\nMine\nSource: https://github.com/acme/tools/issues/5\nRevision: 2020"
+        self.refused(old(5, lambda text: own))
+        self.refused(old(6, lambda text: text + "and my words"))
+        self.refused(old(7, lambda text: text.replace("Issue: 7", "My view of 7"),
+                         *(lambda text, n=n: text.replace("Issue: 7", f"My view of 7, {n}") for n in range(52))))
+
+    def test_a_transferred_thread_keeps_a_quote_with_its_new_number(self):
+        self.thread["id"] = 8
+        copy = "Issue: 8\n\nSource: https://github.com/acme/tools/issues/4\nRevision: 2025"
+        key = brain._save(copy, "default", tags=["github"], source="github-thread:8")["id"]
+        added = "\nMine\nSource: https://github.com/acme/tools/issues/5\nRevision: 2020"
+        self.edit(key, copy + added)
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+        self.assertTrue(brain.get(key)["text"].endswith(added))
+
+    def test_line_ends_of_a_browser_are_no_change(self):
+        self.thread["body"] = "One\r\nTwo"
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        text = brain.get(key)["text"]
+        self.assertNotIn("\r", text)
+        self.edit(key, text + "\nMine")
+        self.thread["body"] = "One\r\nThree"
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+        self.assertTrue(brain.get(key)["text"].endswith("\nMine"))
 
 
 if __name__ == "__main__":

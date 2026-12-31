@@ -187,6 +187,14 @@ def held_view(row):
                 **(dict(repeat_note=note) if note else {}), **origin(row))
 
 
+def read_time(value):
+    """Return a stored time, or None if it is no date: a file edited by hand must not stop every read."""
+    try:
+        return datetime.fromisoformat(value).astimezone()
+    except (OverflowError, OSError, TypeError, ValueError):
+        return None
+
+
 def hold_reason(row, snapshot=None):
     """Say why an automatic write must wait: it reads like orders to an AI, or too many notes came at once.
 
@@ -197,7 +205,7 @@ def hold_reason(row, snapshot=None):
     if snapshot:
         since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
         # Imported notes keep the date of their file, and the user has already seen a preview of them.
-        recent = sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and datetime.fromisoformat(r["created_at"]).astimezone() > since
+        recent = sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and (read_time(r["created_at"]) or since) > since
                      for r in snapshot.entries.values())
         if recent >= BURST_NOTES:
             return "burst"
@@ -250,9 +258,15 @@ def sources_gone(changes):
     return any(c["change"] in ("trashed", "missing") for c in changes)
 
 
+def local_day(value):
+    """Return the day of a stored time on this computer, or "" if it cannot be read. That is before every period."""
+    at = read_time(value)
+    return at.date().isoformat() if at else ""
+
+
 def changed_on(row):
     # Stored times are UTC, while the periods people ask for are local days.
-    return datetime.fromisoformat(row.get("updated_at") or row["created_at"]).astimezone().date().isoformat()
+    return local_day(row.get("updated_at") or row["created_at"])
 
 
 def excerpt(text, limit):
@@ -427,7 +441,8 @@ def volatility(row):
 
 
 def stale_reasons(snapshot, row, on):
-    age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row))).days
+    # Without a readable date the age is unknown, so only the other reasons can apply.
+    age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row) or on)).days
     given = volatility(row)
     # What the user said about this note comes before a guess from its words or a general limit.
     limit = VOLATILE_DAYS[given] if given else None
