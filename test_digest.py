@@ -4,6 +4,7 @@ import io
 import tempfile
 import json
 import os
+import random
 import sys
 import time
 import unittest
@@ -722,6 +723,27 @@ class CitationTest(DigestCase):
 
 
 class SuggestionTest(DigestCase):
+    def test_pairs_by_words_are_those_of_a_plain_count(self):
+        pick = random.Random(3)
+        rows = [dict(self.row(i), text=" ".join(f"word{pick.randrange(12)}" for _ in range(pick.randrange(9)))) for i in range(30)]
+        rows[5]["links"] = [dict(target=rows[4]["id"], type="relates_to")]
+        snapshot = store.Snapshot("user/notes", "main", "0", 2, {}, {r["id"]: r for r in rows})
+        own, expected = [digest.words(r["text"]) for r in rows], []
+        for i, a in enumerate(own):
+            for j, b in enumerate(own[:i]):
+                if len(a & b) > 1 and len(a & b) / len(a | b) >= 0.25 and (i, j) != (5, 4):
+                    expected.append((len(a & b) / len(a | b), i, j))
+        expected = [(rows[j]["id"], rows[i]["id"], round(score, 2)) for score, i, j in sorted(expected, reverse=True)]
+        for limit in (None, 7):
+            # Few words at once, as in a project of long notes.
+            with patch.object(digest, "WORDS_AT_ONCE", 5), patch.object(digest, "marked", side_effect=digest.marked) as marked:
+                found, _ = digest.suggest(snapshot, "a", limit)
+            self.assertEqual([(p["source"]["id"], p["target"]["id"], p["score"]) for p in found], expected[:limit])
+            self.assertEqual(marked.call_count, 2 * len(found))
+
+    def row(self, number):
+        return dict(id=f"{number:032x}", project="a", status="active", tags=[], links=[], history=[], source="", created_at="2026-01-01T00:00:00+00:00")
+
     def test_keyword_suggestions(self):
         one = self.save("The API uses PostgreSQL for storage")
         two = self.save("PostgreSQL storage for the API needs backups")

@@ -14,7 +14,8 @@ MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|au
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 KOREAN = "월화수목금토일"
 NEAR = {"today": 0, "tomorrow": 1, "오늘": 0, "내일": 1, "모레": 2}
-PATTERN = re.compile(rf"""
+# The first letters come first, because trying every form of a date at each letter took most of the time for a long note.
+PATTERN = re.compile(rf"""(?:(?<![\w./-])(?=[\dadfijmnostw])|(?=[\d오내모다이{KOREAN}]))(?:
     (?<![\w./-])(?:
       (?P<year>\d{{4}})[-./](?P<month>\d{{1,2}})[-./](?P<day>\d{{1,2}})(?![\d/-])
     | (?P<name>{MONTH})\ (?P<nameday>\d{{1,2}})(?:st|nd|rd|th)?(?:,?\ (?P<nameyear>\d{{4}}))?\b
@@ -27,11 +28,11 @@ PATTERN = re.compile(rf"""
     | (?<!\d)(?:(?P<koyear>\d{{4}})년\ ?)?(?P<komonth>\d{{1,2}})월\ ?(?P<koday>\d{{1,2}})일
     | (?<!\d)(?P<kodays>\d{{1,3}})일\ ?(?:뒤|후)
     | (?P<konear>오늘|내일|모레)
-    | (?:(?P<kowhich>다음|이번)\ ?주\ ?)?(?P<koweekday>[{KOREAN}])요일
+    | (?:(?P<kowhich>다음|이번)\ ?주\ ?)?(?P<koweekday>[{KOREAN}])요일)
     """, re.VERBOSE | re.IGNORECASE)
 # Words that make a date something else than a day to do something on: a day of every year, or the number of a version.
-YEARLY = re.compile(r"\b(?:(?:birthdays?|b-?day|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|bash|cards?|cakes?|dinner|lunch|trip)\b)|born|date\ of\ birth|dob|every\ year|each\ year)\b"
-                    r"|(?:생일|생신|기념일)(?!\ ?(?:선물|파티|잔치|카드|케이크|여행))|출생|태어|매년|해마다", re.IGNORECASE)
+YEARLY = re.compile(r"(?=[abde생기출태매해])(?:\b(?:(?:birthdays?|b-?day|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|bash|cards?|cakes?|dinner|lunch|trip)\b)|born|date\ of\ birth|dob|every\ year|each\ year)\b"
+                    r"|(?:생일|생신|기념일)(?!\ ?(?:선물|파티|잔치|카드|케이크|여행))|출생|태어|매년|해마다)", re.IGNORECASE)
 LATEST = re.compile(r"\b(?:due|by|until|till|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
 REPEATED = re.compile(r"(?:\b(?:every|each|since|last(?:\ year(?:\ on)?)?)|매주|매월|매달|(?:재?작년|지난\ ?(?:주|달|해)?)에?)\s*$", re.IGNORECASE)
 VERSION = re.compile(r"(?:\bv(?:er(?:sion)?)?\.?|버전)\s*[:=]?\s*$", re.IGNORECASE)
@@ -47,7 +48,7 @@ FILE = re.compile(r"_\w|(?:\ at\ \d[\d.]*(?:\ ?[ap]m)?|[\w.:()-]*)\.(?:pdf|docx?
                   re.IGNORECASE)
 BUILD = re.compile(r"\b(?:build|tag|image|snapshot|(?:upgrade|update)d?\ to)\ $", re.IGNORECASE)
 # What was cancelled, not what is to be cancelled: "June 5 is cancelled" and "6월 5일 회의 취소", but not "cancel the gym by June 5".
-CANCEL = re.compile(r"cancell?ed|call(?:ed)?\ [\w\ ]{0,30}off|scrapped|fell\ through|취소|무산", re.IGNORECASE)
+CANCEL = re.compile(r"(?=[csf취무])(?:cancell?ed|call(?:ed)?\ [\w\ ]{0,30}off|scrapped|fell\ through|취소|무산)", re.IGNORECASE)
 CANCELLED_AFTER = re.compile(r"""(?:(?!\b(?:that|about|if|whether|because|not|never|may|might|could|can)\b|n['’]t\b)[^.,;!?])*?
     (?:\b(?:cancell?ed|called\ off|scrapped)\b(?=\s*(?:$|[-.,;!)\]–—]|(?:by|because|due|again|now)\b))|\b(?:(?:was|were|is|are|got|been)\ (?:cancell?ed|called\ off|scrapped)|fell\ through)\b(?!\?)
     |(?:취소|무산)(?=\s*(?:$|[-.,;!)\]])|됨|되었|됐|된|돼|했|함)(?!\w{0,3}(?:다고|다는|다면|는지)))""", re.VERBOSE | re.IGNORECASE)
@@ -65,7 +66,7 @@ RELEASE = re.compile(r"(?:\b(?:release|build|tag|upgrade|update)(?:d?\ to)?|[=<>
 NUMBERED = re.compile(r"\.?[a-z0-9]|[+_]|\s*(?:버전|릴리[스즈]|빌드)", re.IGNORECASE)
 HANGUL = re.compile("[가-힣]")
 DEADLINE = re.compile(r"\b(?:due|by|until|till|on|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
-SENTENCE = re.compile(r"(?<!\bjan)(?<!\bfeb)(?<!\bmar)(?<!\bapr)(?<!\bjun)(?<!\bjul)(?<!\baug)(?<!\bsep)(?<!\bsept)(?<!\boct)(?<!\bnov)(?<!\bdec)[.!?;]\s", re.IGNORECASE)
+SENTENCE = re.compile(r"[.!?;](?<!\bjan[.!?;])(?<!\bfeb[.!?;])(?<!\bmar[.!?;])(?<!\bapr[.!?;])(?<!\bjun[.!?;])(?<!\bjul[.!?;])(?<!\baug[.!?;])(?<!\bsep[.!?;])(?<!\bsept[.!?;])(?<!\boct[.!?;])(?<!\bnov[.!?;])(?<!\bdec[.!?;])\s", re.IGNORECASE)
 # "June 5 - call Kim" and "June 5 - 14:00" are one day. "June 5 - 7" is not.
 UP_TO = re.compile(rf"\s*(?:\([^)]{{1,12}}\)\s*)?(?:(?:[-–—~〜]|\b(?:to|through|until|till)\b|부터)\s*(?:the\ )?(?!\d{{1,2}}(?::\d|\s?[ap]\.?m\b))(?:\d|(?:{MONTH}|{'|'.join(WEEKDAYS)})\b|[{KOREAN}]요일)|부터.{{0,20}}까지)", re.IGNORECASE)
 UP_FROM = re.compile(r"(?:\d(?:st|nd|rd|th|일)?\s*(?:[-–—~〜]|\b(?:to|through|until|till)\b)|\w[~〜]|\bbetween)\s*$", re.IGNORECASE)
@@ -117,11 +118,14 @@ def meant(m, base):
 
 def to_do_on(part):
     """Yield the matches that name one day to do something on: no birthday, no range, no version number."""
+    found = list(PATTERN.finditer(part))
+    if not found:
+        return
     # Once for each part, because a long text can hold thousands of dates.
     ends = [e.end() for e in SENTENCE.finditer(part)]
     yearly, korean = {bisect(ends, y.start()) for y in YEARLY.finditer(part)}, HANGUL.search(part)
     cancelled, last = CANCEL.search(part), None
-    for m in PATTERN.finditer(part):
+    for m in found:
         before, after = part[max(0, m.start() - 20):m.start()], part[m.end():m.end() + 40]
         # The rest of a range whose first day was left out.
         rest = last and 0 <= m.start() - last.end() <= 40 and BETWEEN.fullmatch(part, last.end(), m.start())

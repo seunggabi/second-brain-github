@@ -438,6 +438,16 @@ class DueTimeTest(TaskCase):
                 brain.remember("far", when=wrong)
         self.assertEqual(self.due(brain.remember("far", when="9999-06-01")["id"])[0], "9999-06-01")
 
+    def test_a_list_looks_an_unknown_zone_up_once(self):
+        for n in range(5):
+            key = self.timed(text=f"note {n}")
+            self.store(key, due_time="20:00 Mars/Crater")
+        with patch.object(tasks, "ZoneInfo", side_effect=ZoneInfo) as looked:
+            for _ in range(2):
+                self.assertEqual([r["due_time"] for r in brain.list_recent() if "due_time" in r], [])
+        self.assertLessEqual(sum(call.args == ("Mars/Crater",) for call in looked.call_args_list), 1)
+        self.addCleanup(tasks.known_zone.cache_clear)
+
     def test_a_stored_time_can_be_sent_back(self):
         self.clock("2026-01-01T00:00:00+00:00")
         # Only some systems open a zone whose name has other letters, so all do here.

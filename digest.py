@@ -6,6 +6,7 @@ drawn_from links name the notes it was written from. Until the user confirms it,
 import hashlib
 import re
 import unicodedata
+from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
@@ -18,6 +19,7 @@ SOURCE_CHARS = 2_000
 TOTAL_CHARS = 24_000
 DIGEST_CHARS = 12_000
 SUGGEST_NOTES = 500
+WORDS_AT_ONCE = 4_096
 SIMILAR = 0.6
 MARK_CHARS = 4
 MARK = re.compile(r"digest(-tag)?:(\d{4}-\d\d-\d\d)/(\d{4}-\d\d-\d\d):([a-z]*)")
@@ -60,7 +62,8 @@ _KIN = "mother|father|mum|mom|dad|sister|brother|son|daughter|wife|husband|partn
 _KO_KIN = r"(?<![가-힣])(?:누나|형|언니|오빠|동생|엄마|아빠|어머니|아버지|부모님|할머니|할아버지|이모|고모|삼촌|사촌|친구|아들|딸|남편|아내|조카|[가-힣]{2}이|[가-힣]{2,3} ?씨)(?:는|은|가|이)"
 # Something that has a version, and what runs on a computer.
 _RUNS = r"(?:server|app|site|website|cluster|database|backend|frontend|project|laptops?|phones?|machines?|production|service)"
-OF_NOW = {name: re.compile(words) for name, words in dict(
+# Every English form begins at the start of a word, and trying them at each letter made the first list of old notes slower.
+OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{words})") for name, words in dict(
     volatile=rf"\b(?i:{_PRICES.format('')})\b.{{0,40}} (?:is|are) (?:now |currently |about |around |only )?{_MONEY}{_END}"
              rf"|(?:\b(?:[Tt]he|[Mm]y|[Oo]ur|[Tt]his) .{{1,40}}|\b(?i:tickets?|pass|fare) .{{0,40}}?)\bcosts (?:now |currently |about |around |only )?{_MONEY}{_END}|\b(?:is|are) priced at {_MONEY}{_END}"
              rf"|\b(?i:{_FEES})\b.{{0,40}} (?:is|costs) (?:now |currently |about |around |only )?{_MONEY}{_END}|\b(?:[Dd]ollar|[Ee]uro|[Yy]en|[Pp]ound|[Pp]etrol|[Dd]iesel) (?:is|costs) (?:now )?(?:at )?{_MONEY}{_END}"
@@ -634,9 +637,13 @@ def announced(line, written):
 @lru_cache(maxsize=10_000)
 def said_of_now(text, written):
     """Return (how long what the lines say holds, the days of the meetings that they announce)."""
-    lines = [line for line in text.split("\n") if not NOT_OF_NOW.search(line)] if not MADE_UP.search(text) else []
-    return (frozenset(name for name, words in OF_NOW.items() if any(map(words.search, lines))),
-            [day for line in lines if (day := announced(line, written))])
+    # The words that take a line out come last, because few lines get that far. A price has a digit.
+    lines = [line for line in text.split("\n") if CUE.search(line)]
+    found = [(name, line) for line in lines for name, words in OF_NOW.items() if (name != "volatile" or re.search(r"\d", line)) and words.search(line)]
+    days = [(day, line) for line in lines if (day := announced(line, written))]
+    if not (found or days) or MADE_UP.search(text):
+        return frozenset(), []
+    return frozenset(name for name, line in found if not NOT_OF_NOW.search(line)), [day for day, line in days if not NOT_OF_NOW.search(line)]
 
 
 def sounds_outdated(row, on, age):
@@ -717,24 +724,44 @@ def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.
 
     near: only the pairs of this note. only: only these pairs, as sets of two IDs. lowest: the lowest score by meaning
     and by shared words."""
+    import numpy as np
+
     rows = [r for r in kept(snapshot) if r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
+    if not rows:
+        return [], 0
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
-    if embed and rows:
+    if embed:
         vectors = embed([r["text"] for r in rows])
         scores = vectors @ vectors.T
         floor = lowest[0]
     else:
         found = [words(r["text"]) for r in rows]
+        # A row for each note and a column for each word that two notes have, so that one product counts what all pairs
+        # share. In blocks, because long notes hold very many words.
+        often = Counter(w for own in found for w in own)
+        column = {w: i for i, w in enumerate(w for w, n in often.items() if n > 1)}
+        at = np.array([(i, column[w]) for i, own in enumerate(found) for w in own if w in column], int).reshape(-1, 2)
+        shared, sizes = np.zeros((len(rows), len(rows))), np.array([len(own) for own in found])
+        for first in range(0, len(column), WORDS_AT_ONCE):
+            here = at[(at[:, 1] >= first) & (at[:, 1] < first + WORDS_AT_ONCE)]
+            has = np.zeros((len(rows), WORDS_AT_ONCE), np.float32)
+            has[here[:, 0], here[:, 1] - first] = 1
+            shared += has @ has.T
         # One shared word is usually chance.
-        scores = [[len(a & b) / len(a | b) if len(a & b) > 1 else 0 for b in found[:i]] for i, a in enumerate(found)]
+        scores = np.where(shared > 1, shared / np.maximum(sizes[:, None] + sizes - shared, 1), 0)
         floor = lowest[1]
-    pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= floor
-             and (near is None or near in (rows[i]["id"], rows[j]["id"]))
-             and (only is None or frozenset((rows[i]["id"], rows[j]["id"])) in only)
-             and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
-    for score, i, j in sorted(pairs, reverse=True)[:limit]:
+    first, second = np.nonzero(np.tril(scores >= floor, -1))
+    # The best pairs first, and only as many as were asked for: in a project about one subject nearly all are close.
+    for at in np.lexsort((second, first, scores[first, second]))[::-1].tolist():
+        if len(out) == limit:
+            break
+        i, j = int(first[at]), int(second[at])
+        ids = frozenset((rows[i]["id"], rows[j]["id"]))
+        if near is not None and near not in ids or only is not None and ids not in only or ids in linked:
+            continue
+        score = float(scores[i][j])
         both = [dict(id=r["id"], **marked(r, 300)) for r in (rows[j], rows[i])]
         shared = sorted(words(both[0]["text"]) & words(both[1]["text"]))[:5]
         out.append(dict(source=both[0], target=both[1], type="relates_to", score=round(score, 2), shared_words=shared))
