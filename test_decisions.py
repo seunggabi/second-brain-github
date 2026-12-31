@@ -113,7 +113,8 @@ class DashboardDecisionTest(RepositoryTest):
         empty = self.same_as_mcp("none")
         self.assertEqual(sum(b["count"] for s in ("stated", "inferred") for b in empty["calibration"][s]), 0)
         self.assertEqual(len(self.same_as_mcp("")["decisions"]["open"]), 2)
-        self.assertEqual(self.call("detail", id=key)["decision"], dict(confidence=70, outcome=None))
+        self.assertEqual(self.call("detail", id=key)["decision"], dict(
+            confidence=70, outcome=None, reviews=0, next_interval=30))
         self.resolve(self.call("detail", id=key)["note"], outcome="mixed", notes="늦었다")
         self.assertEqual(self.same_as_mcp("a")["calibration"]["stated"][3]["accuracy"], 0.5)
         self.assertEqual(self.same_as_mcp("b")["decisions"]["resolved"], [])
