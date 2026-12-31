@@ -44,7 +44,7 @@ MCP tools were compared by argument names and some routes by their request field
 | Item | Status | In this repository |
 | --- | --- | --- |
 | Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `--dry-run` and `uninstall`. Missing: npm release, repair command, measured install times |
-| Client detection | partial | `lib/clients.js` for Claude Code, Codex and Cursor. Missing: Claude Desktop |
+| Client detection | partial | `lib/clients.js` for Claude Code, Codex, Cursor and, on macOS, Claude Desktop. Missing: Claude Desktop on other systems |
 | Session hooks | partial | `hook.py`. Missing: preview before a draft is saved |
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |

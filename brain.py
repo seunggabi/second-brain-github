@@ -9,6 +9,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 import pydantic
@@ -213,9 +214,11 @@ def files_differ(folder):
 def embedding_model():
     damaged, folder = _download["damaged"], None
     try:
-        from model2vec import StaticModel
+        # The model2vec package reads the large tokenizer several times, which slows down the first search.
+        from model2vec_rs import StaticModel
+        from tokenizers import Tokenizer
 
-        # A folder path keeps model2vec off the network. Given the model name, it asks Hugging Face on every load.
+        # A folder path keeps the loader off the network. Given the model name, it could ask Hugging Face.
         folder = cached_model()
         if not folder or damaged and not _download["refetched"]:
             from huggingface_hub import snapshot_download
@@ -224,7 +227,8 @@ def embedding_model():
             folder = None
             folder = snapshot_download(MODEL, revision=MODEL_REVISION, allow_patterns=MODEL_FILES,
                                        force_download=damaged)
-        model = StaticModel.from_pretrained(folder)
+        model = SimpleNamespace(encode=StaticModel.from_pretrained(folder).encode,
+                                tokenizer=Tokenizer.from_file(os.path.join(folder, "tokenizer.json")))
     except Exception as error:
         _download["error"] = type(error).__name__
         # A failed import or load is remembered. A failed download is simply tried again.

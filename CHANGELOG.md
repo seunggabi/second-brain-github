@@ -18,7 +18,7 @@ The first full release.
 - The text of a digest is withheld while one of its source notes is deleted.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
-- Setup with `npx second-brain-github@latest` for Claude Code, Codex and Cursor, with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
+- Setup with `npx second-brain-github@latest` for Claude Code, Codex, Cursor and Claude Desktop (macOS), with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
 - Opt-in session hooks that recall notes when a session starts and save a short draft when it ends.
 - Opt-in desktop reminders for notes that are due.
 - Obsidian import from a local vault, with a preview and a way back.
@@ -32,6 +32,7 @@ The first full release.
 
 - A project name in composed and decomposed Unicode form is one project.
 - Every tool except the original four refuses unknown arguments.
+- The first search in a session is faster and needs less memory, with the same results.
 - Exact word search ignores Korean particles and spacing.
 - Searching for the ID of a note, or at least its first 8 characters, shows that note first.
 - Hybrid search also uses shared Korean letters and puts weak matches last. `recall` leaves weak matches out, so it can return fewer notes or none.

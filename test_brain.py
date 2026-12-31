@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -1190,9 +1191,16 @@ class ModelTest(unittest.TestCase):
             (snapshot / name).write_text("x")
         return str(snapshot)
 
+    @contextlib.contextmanager
+    def loader(self, **behavior):
+        # The class is compiled, so its methods cannot be patched one by one.
+        with patch("model2vec_rs.StaticModel") as model, patch("tokenizers.Tokenizer"):
+            model.from_pretrained.configure_mock(**behavior)
+            yield model.from_pretrained
+
     def load(self, download=None):
         with patch("huggingface_hub.snapshot_download", return_value=download) as fetch, \
-                patch("model2vec.StaticModel.from_pretrained") as loader:
+                self.loader() as loader:
             brain.embedding_model()
         return fetch, loader
 
@@ -1221,7 +1229,7 @@ class ModelTest(unittest.TestCase):
     def test_damaged_model_falls_back_and_is_fetched_fresh_once(self):
         folder = self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
         with patch("huggingface_hub.snapshot_download", return_value=folder) as fetch, \
-                patch("model2vec.StaticModel.from_pretrained", side_effect=ValueError("damaged")):
+                self.loader(side_effect=ValueError("damaged")):
             for _ in range(3):
                 rows, used = self.search()
                 self.assertEqual((len(rows), used, brain.model_state()), (1, "keyword", "failed"))
@@ -1231,7 +1239,7 @@ class ModelTest(unittest.TestCase):
     def test_damaged_model_recovers_with_the_fresh_copy(self):
         folder = self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
         with patch("huggingface_hub.snapshot_download", side_effect=[ConnectionError(), folder]) as fetch, \
-                patch("model2vec.StaticModel.from_pretrained", side_effect=[ValueError(), "model"]):
+                self.loader(side_effect=[ValueError(), Mock()]):
             self.assertEqual(self.search()[1], "keyword")
             self.assertEqual(brain.model_state(), "failed")
             self.assertEqual(self.search()[1], "keyword")
@@ -1241,7 +1249,7 @@ class ModelTest(unittest.TestCase):
         self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
         intact = dict.fromkeys(brain.MODEL_FILES, hashlib.sha256(b"x").hexdigest())
         with patch.dict(brain.MODEL_SHA256, intact), patch("huggingface_hub.snapshot_download") as fetch, \
-                patch("model2vec.StaticModel.from_pretrained", side_effect=MemoryError()) as loader:
+                self.loader(side_effect=MemoryError()) as loader:
             for _ in range(3):
                 self.assertEqual((self.search()[1], brain.model_state()), ("keyword", "failed"))
         fetch.assert_not_called()
@@ -1251,7 +1259,7 @@ class ModelTest(unittest.TestCase):
 
     def test_failed_import_falls_back_without_a_download(self):
         self.cache(brain.MODEL_REVISION, *brain.MODEL_FILES)
-        with patch.dict(sys.modules, {"model2vec": None}), patch("huggingface_hub.snapshot_download") as fetch:
+        with patch.dict(sys.modules, {"model2vec_rs": None}), patch("huggingface_hub.snapshot_download") as fetch:
             for _ in range(2):
                 self.assertEqual((self.search()[1], brain.model_state()), ("keyword", "failed"))
         fetch.assert_not_called()
@@ -1392,6 +1400,18 @@ class RankingTest(unittest.TestCase):
         start = time.perf_counter()
         brain.rank(rows, "a", "", "keyword")
         self.assertLess(time.perf_counter() - start, 1)
+
+    @unittest.skipUnless(brain.model_state() == "ready", "embedding model is not cached")
+    def test_vectors_stay_the_same(self):
+        # Made with model2vec 0.13.0 before its loader was replaced. A new version must not change search unnoticed.
+        vectors = brain.embed(["Rent is due on Friday", "제주 여행 숙소를 예약했다", "word " * 600 + "end"])
+        self.assertEqual(vectors.shape, (3, 256))
+        for row, expected in zip(vectors, ((0.1566, 0.0624, -0.0411, -0.1129), (-0.1599, 0.0115, -0.0794, -0.128),
+                                           (-0.0328, -0.0423, 0.0554, 0.004))):
+            for value, wanted in zip(row, expected):
+                self.assertAlmostEqual(float(value), wanted, places=3)
+        for (i, j), wanted in {(0, 1): 0.2108, (0, 2): -0.0634, (1, 2): -0.0401}.items():
+            self.assertAlmostEqual(float(vectors[i] @ vectors[j]), wanted, places=3)
 
     @unittest.skipUnless(brain.model_state() == "ready", "embedding model is not cached")
     def test_korean_quality(self):
