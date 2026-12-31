@@ -215,6 +215,18 @@ This never writes. It lists:
 
 `possible_targets` are notes of the same project with that title or file name. Connect one with `link`.
 
+## Check the local copy
+
+```sh
+.venv/bin/python cli.py check_cache
+.venv/bin/python cli.py check_cache --repair
+```
+
+The program keeps a copy of your notes in `~/.cache/second-brain-github` and reads only changes from GitHub. The first command compares each file in that copy with the checksum on GitHub and lists `missing`, `extra` and `damaged` files. `--repair` corrects only those and never writes to GitHub.
+
+- `behind` means that GitHub has newer notes. The next read gets them, so this is not damage.
+- Search has no index of its own on disk. Word search reads this copy, and the vectors for search by meaning are kept in memory only.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

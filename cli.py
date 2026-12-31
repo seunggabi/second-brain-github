@@ -12,6 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult
 
 import brain
+import care
 import completions
 import obsidian
 import portability
@@ -94,6 +95,8 @@ def build_parser(tools):
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
+    sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -183,13 +186,15 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("check_cache", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
     if name == "export":
         return portability.export_notes(**arguments)
+    if name == "check_cache":
+        return care.check_cache(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
     if name == "calendar":

@@ -22,6 +22,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py vault` writes the current notes as a folder of Markdown files with relative links and a manifest of what they cannot hold. The Obsidian import reads them back as the same notes.
 - `cli.py calendar` writes tasks with a due date to an iCalendar file, with `--redact` for no titles.
 - When GitHub limits an account, every process that uses it waits together: up to 20 seconds, or it stops and names the time to try again. Identical reads at the same moment use one request.
+- `cli.py check_cache` compares the local copy of your notes with GitHub, and `--repair` reads damaged or missing files again.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
 - The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.

@@ -16,6 +16,7 @@
     "bin/",
     "lib/",
     "brain.py",
+    "care.py",
     "cli.py",
     "completions.py",
     "dashboard.py",
