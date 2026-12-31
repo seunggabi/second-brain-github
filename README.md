@@ -201,8 +201,8 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 | Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
 | Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
-| Search among 1,000 notes, p95 | not measured | - | 4.8 ms (worst of 5 runs 4.9 ms) | - |
-| Search among 10,000 notes, p95 | not measured | - | 37.5 ms (worst of 5 runs 43.5 ms) | - |
+| Search among 1,000 notes, p95 | not measured | - | 5.0 ms (worst of 5 runs 5.4 ms) | - |
+| Search among 10,000 notes, p95 | not measured | - | 39.0 ms (worst of 5 runs 47.0 ms) | - |
 | Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
 | Accounts | Cloudflare | - | GitHub | same |
 | Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
