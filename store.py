@@ -798,8 +798,7 @@ def admitted(snapshot, changed, **way):
 
 
 def same_request(one, other):
-    # Words of the user and the same words of someone else are two notes, so neither takes the fields of the other.
-    return all(one[k] == other[k] for k in ("text", "project")) and all(f(one) == f(other) for f in (digest.is_digest, from_others)) and all(
+    return all(one[k] == other[k] for k in ("text", "project")) and digest.is_digest(one) == digest.is_digest(other) and all(
         (t in one["tags"]) == (t in other["tags"]) for t in ("decision", "standing"))
 
 

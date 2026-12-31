@@ -272,14 +272,16 @@ class RecallTest(HookTest):
         linked = self.home / "linked"
         linked.mkdir()
         (linked / "client").symlink_to(closed / "target")
-        # Hidden folders are never searched, so a closed one says nothing new.
+        # Hidden folders and those in a repository are never searched, so a closed one says nothing new.
         (linked / ".cache").mkdir(mode=0)
+        self.repository("shop")
+        (self.home / "shop" / "data").mkdir(mode=0)
         at = str
         cases = dict(
             excluded_with_another_name=(work / "x", dict(exclude=[at(work / "x")], projects={at(work / "x"): "client"}), "client"),
             only_named=(work / "x", dict(exclude=[at(self.home / "plain")], projects={at(work / "x"): "client"}), "client"),
             parent=(closed, dict(exclude=[at(self.home / "plain")], projects={at(closed / "x"): "client"}), "client"),
-            link=(closed, dict(exclude=[at(linked)]), "client"),
+            link=(closed, dict(exclude=[at(linked), "~/shop"]), "client"),
             target_of_a_link=(closed, dict(exclude=[at(linked)]), "target"),
             inside_one_that_is_closed=(work / "team", dict(exclude=[at(work)]), "client"),
             further_down=(work / "team" / "client", dict(exclude=[at(work)]), "client"))
@@ -292,7 +294,7 @@ class RecallTest(HookTest):
                     if case == "excluded_with_another_name":
                         # The path of an entry is kept in small letters.
                         self.assertEqual(hook.project_exclusion(name), {True})
-                    if config["exclude"] == [at(linked)]:
+                    if at(linked) in config["exclude"]:
                         # The names of a link are known, and what is behind it is not searched.
                         self.assertEqual((self.seen("other")[1], hook.project_exclusion("other")), (True, set()))
                     else:

@@ -786,6 +786,10 @@ def _save(text, project, way=None, when_kind=None, offer=(), tell_alias=False, *
         # save_memory cannot say that a note waits.
         if way and way.get("burst") != "list" and (twin := next(
                 (r for r in digests.waiting(snapshot) if digests.is_held(r) and store.same_request(r, new)), None)):
+            if store.from_others(twin) != store.from_others(new):
+                # The words of the user and of someone else do not take fields from each other.
+                lost = sorted(k for k, v in given.items() if v)
+                return dict(outcome({new["id"]: twin}, new["id"], snapshot.format), **dict(not_saved=lost) if lost else {}), {}
             after = repeated(twin, fields)
             # The answer says nothing about what the note held before, because nobody has released it.
             return outcome({new["id"]: after}, new["id"], snapshot.format), {} if after is twin else {twin["id"]: after}

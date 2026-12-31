@@ -451,8 +451,8 @@ def searched(folders, most, state):
                 add(entry.path)
             if entry.is_symlink() or entry.name.startswith(".") or entry.name == "node_modules":
                 continue
-            # What cannot be entered can be a folder with projects in it, and not only a repository.
-            unknown = unknown or not os.access(entry.path, os.R_OK | os.X_OK)
+            # What cannot be entered can be a folder with projects in it, and not only a repository. Those in a repository are not searched.
+            unknown = unknown or deeper and not os.access(entry.path, os.R_OK | os.X_OK)
             if deeper and not repository:
                 if depth < SEARCH_DEPTH:
                     waiting.append((entry.path, depth + 1))
@@ -484,7 +484,7 @@ def search_limit():
 def project_exclusion(name, most=SEARCHED):
     """Return whether hooks.json leaves out each place that it links to a project name: {True}, {False}, both or none.
 
-    PermissionError: nobody can tell, because a place that may have this name cannot be read, listed or searched in time.
+    PermissionError: nobody can tell, because a place that may hold this project cannot be read, listed or searched in time.
     """
     _, _, projects, _, folders = all_settings()
     wanted = comparable(name)

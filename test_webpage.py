@@ -80,7 +80,7 @@ class PageTest(RepositoryTest):
                 self.assertTrue(webpage.save_page(page(url=f"https://example.org/a?{query}"))["text"].endswith(f"\nSource: https://example.org/a{left}"))
 
     def test_private_fields_in_the_path_or_in_an_address_inside_are_left_out(self):
-        for given, left in (("a;jsessionid=A1/b?x=1", "a/b?x=1"), ("a;v=2;JSESSIONID=1;w=3?p=1", "a;v=2?p=1"), ("a?a=1;token=5;b=2&c=3", "a?a=1&c=3"),
+        for given, left in (("a;jsessionid=A1/b?x=1", "a/b?x=1"), ("a;v=2;JSESSIONID=1;w=3?p=1", "a;v=2;w=3?p=1"), ("a?a=1;token=5;b=2&c=3", "a?a=1&c=3"),
                             # A private value can hold a sign that begins a field elsewhere.
                             ("p?session=ab;cd1", "p"), ("p?q=1&password=x;y1;z&r=2", "p?q=1&r=2"), ("p?q=1&token=a%26b1%3Bc?d1&r=2", "p?q=1&r=2"),
                             ("p?q=1&x%3Btoken=a%26b1&r=2", "p?q=1&r=2"), ("r?u=/b%3Ftoken%3Da%3Bb1%2526c1%26p%3D2&r=3", "r?u=/b%3Fp%3D2&r=3"),

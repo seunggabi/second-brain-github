@@ -53,18 +53,21 @@ def holds_private(text):
 def without_private(text):
     """Return a query with its ?, or a part of a path, without private fields, also those of an address inside it.
 
-    Only an & ends a private value, because it can hold a ; itself. One that is encoded more often than the field belongs to the value.
+    In a query only an & ends a private value, because it can hold a ; itself. One that is encoded more often than the
+    field belongs to the value.
     """
     first, *rest = MARK.split(text)
-    out, begins, private = [first], "", 0
+    out, begins, private, query = [first], "", 0, False
     for mark, field in zip(rest[::2], rest[1::2]):
-        if private and (unquote(mark.replace("25", "")) != "&" or len(mark) > private):
+        sign = unquote(mark.replace("25", ""))
+        if private and (sign != "&" or len(mark) > private):
             continue
+        query = query or sign in "?&"
         private = 0
         if holds_private(mark + field) or "=" in field and is_private(field.partition("=")[0]):
-            private = len(mark)
+            private = len(mark) if query else 0
             # The next field of the same address takes the ? of the first one.
-            begins = begins or (mark if unquote(mark.replace("25", "")) == "?" else "")
+            begins = begins or (mark if sign == "?" else "")
         else:
             out.append((begins if len(begins) == len(mark) else mark) + field)
             begins = ""

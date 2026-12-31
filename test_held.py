@@ -140,14 +140,21 @@ class HeldTest(BulkCase):
         brain.undo(key)
         self.assertTrue(digest.is_held(store.load().entries[key]))
 
-    def test_the_same_words_of_someone_else_are_another_held_note(self):
-        with patch.object(digest, "burst", return_value=True):
-            mine = brain.remember(ORDER, "p")["id"]
-        other = brain.save_approved(ORDER, "p", tags=["web"], source="web:example.org", from_others=True)
+    def test_a_held_note_takes_nothing_from_the_same_words_of_someone_else(self):
+        page = lambda text: brain.save_approved(text, "p", tags=["web"], source="web:example.org", from_others=True)
+        mine, theirs = brain.remember(ORDER, "p")["id"], page(ORDER + " now")["id"]
         rows = store.load().entries
-        self.assertEqual((other["created"], len(rows), rows[mine]["tags"], store.from_others(rows[mine])), (True, 2, ["held:instructions"], False))
-        self.assertEqual(brain.save_approved(ORDER, "p", tags=["web"], source="web:example.org", from_others=True)["id"], other["id"])
-        self.assertEqual(brain.remember(ORDER, "p", tags=["x"])["id"], mine)
+        self.assertEqual(page(ORDER), dict(id=mine, created=False, held="instructions", not_saved=["from_others", "source", "tags"]))
+        self.assertEqual(brain.remember(ORDER + " now", "p", when="2030-01-01"), dict(id=theirs, created=False, held="instructions", not_saved=["due"]))
+        self.assertEqual(brain.remember(ORDER + " now", "p"), dict(id=theirs, created=False, held="instructions"))
+        self.assertEqual(store.load().entries, rows)
+
+    def test_a_digest_of_what_others_wrote_waits_only_once(self):
+        key = brain.save_approved("what they said", "p", source="web:example.org", from_others=True)["id"]
+        with patch.object(digest, "burst", return_value=True):
+            first, again = (brain.save_digest("p", "summary", "2020-01-01", "2100-01-01", [brain.Source(id=key, revision=1)]) for _ in range(2))
+        self.assertTrue(store.from_others(store.load().entries[first["id"]]))
+        self.assertEqual((first["held"], again["id"], len(store.load().entries)), ("burst", first["id"], 2))
 
     def test_a_note_that_nobody_has_looked_at_is_still_listed_after_an_import(self):
         with patch.object(digest, "burst", return_value=True):
