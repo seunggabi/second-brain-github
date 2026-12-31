@@ -963,7 +963,22 @@
   "'Looking for the open dashboard.'": "'열린 대시보드를 찾고 있습니다.'",
   "'Only pages with an http or https address can be saved.'": "'http 또는 https 주소의 페이지만 저장할 수 있습니다.'",
   "data-sent=\"Sent by\"": "data-sent=\"보낸 사이트:\"",
-  "data-pasted=\"You pasted this. It names the site\"": "data-pasted=\"직접 붙여 넣은 글입니다. 글에 적힌 사이트:\""
+  "data-pasted=\"You pasted this. It names the site\"": "data-pasted=\"직접 붙여 넣은 글입니다. 글에 적힌 사이트:\"",
+  "'Who you are'": "'나는 누구인지'",
+  "'What you prefer'": "'선호하는 것'",
+  "'What to keep to'": "'지켜야 할 것'",
+  "'How you decide'": "'결정하는 원칙'",
+  "'It needs exactly one tag of the four slots'": "'네 자리 중 하나의 태그가 정확히 하나 있어야 합니다'",
+  "'Its status is not Confirmed'": "'상태가 확인됨이 아닙니다'",
+  "'It is not valid today'": "'오늘은 유효하지 않습니다'",
+  "'Write this note'": "'이 기억 쓰기'",
+  "'The tags are set. Save the note, then open it and set its status to Confirmed.'": "'태그를 넣었습니다. 기억을 저장한 뒤 열어서 상태를 확인됨으로 바꾸세요.'",
+  "'Core capsule'": "'핵심 캡슐'",
+  "'Notes that AI clients can load before anything else, one for each slot. Open one to edit it.'": "'AI 클라이언트가 가장 먼저 불러올 수 있는 기억입니다. 자리마다 하나씩 있습니다. 열어서 고칠 수 있습니다.'",
+  "'It does not fit, so clients do not get it. Shorten it.'": "'너무 길어서 클라이언트에 전달되지 않습니다. 줄이세요.'",
+  "'More than one note has this slot, so clients get none of them. Remove the tag from the others.'": "'이 자리에 기억이 여러 개라서 하나도 전달되지 않습니다. 나머지에서 태그를 빼세요.'",
+  "'Empty.'": "'비어 있습니다.'",
+  "'Not used'": "'쓰이지 않음'"
  },
  "server": {
   "memory ID": "기억의 ID",

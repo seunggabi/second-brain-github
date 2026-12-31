@@ -693,6 +693,7 @@ ACTIONS = dict(
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    core_capsule=lambda d: whole_projects.core(),
     project_summary=lambda d: whole_projects.shown(d["project"]),
     write_digest=lambda d: whole_projects.write_digest(d["project"]),
     restore_project=lambda d: whole_projects.restore(d["items"]),

@@ -3668,6 +3668,44 @@ def as_ai(action, *args, **more):
         return action(*args, **more)
 
 
+def core_capsule(page):
+    """The core capsule stands beside the tasks and the decisions. A note opens from it and is edited, and an empty slot sets the tags."""
+    slot = lambda name: page.locator(f"#capsule [data-slot='{name}']")
+    first = brain.remember("Kim " + SCRIPT, "home", tags=["capsule:core", "capsule-slot:identity"])["id"]
+    page.reload()
+    page.click("nav a[href='#tasks']")
+    box = page.locator("#tasks #capsule")
+    expect(box.get_by_role("heading", name="Core capsule")).to_be_visible()
+    # A note that is not confirmed yet says why no client gets it.
+    expect(slot("identity")).to_contain_text("Empty.")
+    expect(box).to_contain_text("Its status is not Confirmed")
+    page.click("nav a[href='#decisions']")
+    box = page.locator("#decisions #capsule")
+    opener = box.get_by_role("button", name="Kim <script>")
+    opener.click()
+    page.locator("#sheet").get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet").get_by_label("Status").select_option("canonical")
+    page.locator("#sheet").get_by_role("button", name="Save", exact=False).first.click()
+    expect(slot("identity")).to_contain_text("Kim <script>")
+    expect(slot("identity")).not_to_contain_text("Empty.")
+    assert store.load().entries[first]["status"] == "canonical"
+    page.keyboard.press("Escape")
+    page.get_by_text("Project, tags and dates").click()
+    page.fill("#tags", "mine, capsule-slot:identity")
+    slot("principles").get_by_role("button", name="Write this note").click()
+    expect(page.locator("#text")).to_be_focused()
+    expect(page.locator("#tags")).to_have_value("mine, capsule:core, capsule-slot:principles")
+    page.fill("#text", "Reversible first")
+    page.get_by_role("button", name="Save memory").click()
+    expect(box).to_contain_text("Reversible first")
+    page.click("nav a[href='#library']")
+    expect(page.locator("#capsule")).to_be_hidden()
+    page.click("nav a[href='#tasks']")
+    for width in (1280, 320):
+        page.set_viewport_size(dict(width=width, height=900))
+        fits(page)
+
+
 def ai_changes(page):
     """The changes of AI tools are listed, a group goes back after a preview, and one note alone too."""
     first, second = note_with("library card")["id"], note_with("tires")["id"]
@@ -4548,7 +4586,7 @@ def what_is_new(page):
 CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,

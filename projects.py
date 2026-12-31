@@ -36,6 +36,16 @@ def shown(project):
     return dict(project=name, summary={k: v for k, v in capsule.items() if k in ("text", "omitted", "from_others")}, digest=newest)
 
 
+def core():
+    """Return the slots of the core capsule with the notes behind them, and the notes with its tag that it leaves out, with the reason."""
+    snapshot = store.load()
+    found, slots = brain.capsule(snapshot, "core")
+    note = lambda row: dict(id=row["id"], **brain.glimpse(row))
+    return dict(slots=[dict(slot=s, notes=[note(r) for r in slots.get(s, [])], used=s not in found["omitted"], too_long=s in found["too_long"])
+                       for s in brain.CAPSULE_SLOTS["core"]],
+                left_out=[dict(note(snapshot.entries[e["id"]]), reason=e["reason"]) for e in found["invalid_entries"]])
+
+
 def write_digest(project):
     """Save the first lines of the notes of the last days as a proposal that the user confirms. No model writes a text here."""
     snapshot = store.load()

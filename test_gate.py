@@ -200,7 +200,7 @@ class GateCase(test_digest.DigestCase):
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
             accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),
-            project_summary=dict(project="p"), write_digest=dict(project="p"), restore_project=dict(items=[dict(id=k["plain"], revision=1, to=0)]), empty_project=dict(project="p", seen=projects.empty("p")["seen"], apply=True), dismiss_links=dict(keys=["0" * 24]),
+            core_capsule={}, project_summary=dict(project="p"), write_digest=dict(project="p"), restore_project=dict(items=[dict(id=k["plain"], revision=1, to=0)]), empty_project=dict(project="p", seen=projects.empty("p")["seen"], apply=True), dismiss_links=dict(keys=["0" * 24]),
             unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
 
     def tools(self):
@@ -406,7 +406,7 @@ class OutTest(GateCase):
                         result = {a: b for a, b in result.items() if a not in ("filters",)}
                     if name != "export" and self.judge(name, result):
                         marked.add(name)
-        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask"}, marked)
+        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask", "core_capsule"}, marked)
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))

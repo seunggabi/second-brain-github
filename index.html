@@ -361,6 +361,8 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="board"></div>
 </section>
 
+<section id="capsule" class="report" aria-labelledby="capsule-title" hidden></section>
+
 <section id="decisions" hidden>
 <h1 tabindex="-1">Decisions</h1>
 <p class="hint">Open a decision to record how it turned out.</p>
@@ -1317,6 +1319,7 @@ function render(query, mode, message) {
   evidence()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
+  capsule()
   const drafting = $('draft-setting').querySelector('input')
   // The edit form has the same switch. Without an account name nothing is kept, so there is none.
   if (drafting) drafting.checked = kept('drafts') !== false
@@ -2856,7 +2859,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview,#capsule')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -3618,6 +3621,38 @@ for (const box of document.querySelectorAll('[data-hint]')) {
   }}, 'Got it'))
 }
 
+/* What every AI client can load first, beside the tasks and the decisions. It has its own request, so that the first view does not wait for it. */
+const SLOTS = {identity:'Who you are', preferences:'What you prefer', constraints:'What to keep to', principles:'How you decide'}
+const UNUSED = {'invalid-slot':'It needs exactly one tag of the four slots', 'not-canonical':'Its status is not Confirmed', 'not-valid-today':'It is not valid today'}
+async function capsule() {
+  const box = $('capsule'), mine = box.mine = {}, near = ['tasks', 'decisions'].find(id => !$(id).hidden)
+  if (box.hidden = !near || !data || !upgraded()) return
+  // Moving it again would take the focus out of it.
+  if (box.parentNode !== $(near)) $(near).append(box)
+  let found, problem
+  try { found = await request('core_capsule', {}) } catch (error) { problem = error }
+  if (box.mine !== mine) return
+  const key = JSON.stringify(found || sentence(problem))
+  if (box.key === key) return
+  box.key = key
+  const others = n => n.from_others && el('small', {}, 'Written by someone else')
+  const fill = slot => button('Write this note', () => {
+    $('tags').value = [...split($('tags').value).filter(t => !/^capsule(-slot)?:/.test(t)), 'capsule:core', 'capsule-slot:' + slot].join(', ')
+    $('capture').querySelector('details').open = true
+    say('The tags are set. Save the note, then open it and set its status to Confirmed.')
+    $('text').focus()
+  })
+  const lost = box.contains(document.activeElement)
+  box.replaceChildren(...[el('h2', {id:'capsule-title', tabIndex:-1}, 'Core capsule'),
+    el('p', {className:'hint'}, 'Notes that AI clients can load before anything else, one for each slot. Open one to edit it.'),
+    ...found ? [el('dl', {}, found.slots.flatMap(({slot, notes, used, too_long}) => [el('dt', {}, SLOTS[slot]), el('dd', {data:{slot}}, ...notes.flatMap(n => [item(n), others(n)]),
+        !used && el('p', {className:'hint'}, too_long ? 'It does not fit, so clients do not get it. Shorten it.' : notes.length ? 'More than one note has this slot, so clients get none of them. Remove the tag from the others.' : 'Empty.'),
+        !notes.length && fill(slot))])),
+      found.left_out.length > 0 && el('h3', {}, 'Not used'), found.left_out.length > 0 && el('ul', {}, found.left_out.map(n => el('li', {}, item(n), others(n), el('small', {}, UNUSED[n.reason]))))]
+      : [el('p', {className:'error', role:'alert'}, sentence(problem)), button('Try again', capsule)]].filter(Boolean))
+  if (lost) $('capsule-title').focus()
+}
+
 // ---- wiring ----
 
 function route() {
@@ -3627,6 +3662,7 @@ function route() {
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
   overview()
+  capsule()
 }
 
 function emptied() {
