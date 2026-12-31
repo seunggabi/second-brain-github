@@ -1,0 +1,94 @@
+"""Save chosen threads of a ChatGPT or Claude export file as notes. Reads the file offline."""
+import json
+import zipfile
+from pathlib import Path
+
+import brain
+import guard
+import store
+
+FILE_LIMIT = 200 * 1024 * 1024
+MEMBER = "conversations.json"
+ROLES = dict(user="User", human="User", assistant="Assistant")
+
+
+def load(path):
+    """Return the text of the conversations file without unpacking anything to disk."""
+    path = Path(path)
+    if not path.is_file() or path.stat().st_size > FILE_LIMIT:
+        raise ValueError("Choose an export file of at most 200 MB.")
+    if not zipfile.is_zipfile(path):
+        return path.read_bytes()
+    try:
+        with zipfile.ZipFile(path) as archive:
+            member = archive.getinfo(MEMBER)
+            # A small archive can unpack to something huge.
+            if member.file_size > FILE_LIMIT:
+                raise ValueError("The conversations file in the archive is too large.")
+            return archive.read(member)
+    except (KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
+        raise ValueError(f"The archive has no readable {MEMBER}.") from None
+
+
+def messages(thread):
+    """Return (role, text) of the visible path of a thread. Tool and system messages are left out."""
+    if "chat_messages" in thread:
+        found = [(m.get("sender"), m.get("text")) for m in thread["chat_messages"]]
+    else:
+        nodes, key, found, seen = thread["mapping"], thread.get("current_node"), [], set()
+        # Edited and regenerated messages are other branches, which the person did not keep.
+        while key in nodes and key not in seen:
+            seen.add(key)
+            message = nodes[key].get("message") or {}
+            parts = (message.get("content") or {}).get("parts") or []
+            found.append(((message.get("author") or {}).get("role"), "\n".join(p for p in parts if isinstance(p, str))))
+            key = nodes[key].get("parent")
+        found.reverse()
+    return [(ROLES[role], text.strip()) for role, text in found
+            if role in ROLES and isinstance(text, str) and text.strip()]
+
+
+def threads(path):
+    try:
+        data = json.loads(load(path))
+        found = {}
+        for item in data:
+            key = str(item.get("conversation_id") or item.get("uuid") or item["id"])
+            # A repeated thread keeps its longest copy.
+            rows = messages(item)
+            if key not in found or len(rows) > len(found[key]["messages"]):
+                found[key] = dict(id=key, title=str(item.get("title") or item.get("name") or ""), messages=rows)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        if isinstance(error, ValueError) and type(error) is ValueError:
+            raise
+        raise ValueError("This is not a ChatGPT or Claude conversations export.") from None
+    return found
+
+
+def chats(path, thread="", omit=None, project="default", apply=False):
+    """List the threads, or preview one and save it with apply."""
+    found = threads(path)
+    if not thread:
+        return [dict(thread=t["id"], title=guard.redact(t["title"]), messages=len(t["messages"]))
+                for t in found.values()]
+    if thread not in found:
+        raise ValueError("No thread has this ID.")
+    rows = []
+    for number, (role, text) in enumerate(found[thread]["messages"], 1):
+        kinds = guard.find(text)
+        left_out = "chosen" if number in (omit or []) else ", ".join(kinds)
+        rows.append(dict(number=number, role=role, omitted=left_out, text="" if kinds else text))
+    kept = [r for r in rows if not r["omitted"]]
+    note = "\n\n".join(f"{r['role']}: {r['text']}" for r in kept)
+    if not apply:
+        return dict(messages=rows, bytes=len(note.encode()), saved=False)
+    if not kept:
+        raise ValueError("Every message is left out. Nothing was saved.")
+    if len(note.encode()) > store.NOTE_LIMIT:
+        raise ValueError("This is over 100 KB, the limit of one note. Leave out messages with --omit.")
+    source = f"chat:{thread}"[:200]
+    for row in store.load().entries.values():
+        if row.get("source") == source:
+            return dict(saved=False, id=row["id"], reason="this thread was imported before")
+    result = brain.remember(note, project, tags=["imported-chat"], source=source)
+    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept))

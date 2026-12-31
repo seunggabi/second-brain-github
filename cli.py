@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import chats
 import feedback
 import compare
 import bundle
@@ -110,6 +111,12 @@ def build_parser(tools):
         "--reset", action="store_true", help="delete all votes")
     command("vote_preview", "Show how the votes would change the order for a query. Changes nothing.").add_argument(
         "query")
+    sub = command("chats", "List and save threads of a ChatGPT or Claude export file. Writes only with --apply.")
+    sub.add_argument("path", help="conversations.json or the export zip")
+    sub.add_argument("--thread", default="", help="preview this thread")
+    sub.add_argument("--omit", type=int, action="append", help="leave out this message number")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the thread as one note")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -216,6 +223,8 @@ def run(name, arguments, confirmed):
         return compare.compare(**arguments)
     if name in ("vote", "votes", "vote_preview"):
         return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
+    if name == "chats":
+        return chats.chats(**arguments)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

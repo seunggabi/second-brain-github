@@ -169,6 +169,18 @@ Say whether a result helped. The vote stays on this computer with the note ID an
 
 `vote_preview` shows the order of `recall` now and the order with your votes. **Search does not use the votes.** `uninstall` removes them.
 
+## Chat archives
+
+Save chosen threads of a ChatGPT or Claude data export. The file is read on this computer and nothing is saved on its own.
+
+```sh
+.venv/bin/python cli.py chats conversations.json
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
+```
+
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once.
+
 ## Export
 
 ```sh

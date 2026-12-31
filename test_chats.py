@@ -1,0 +1,87 @@
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import brain
+import chats
+from test_brain import RepositoryTest
+
+SECRET = "ghp_" + "PLANT" * 8
+
+
+def chatgpt(key, *turns):
+    nodes, parent = {}, None
+    for number, (role, text) in enumerate(turns):
+        nodes[f"n{number}"] = dict(parent=parent, message=dict(author=dict(role=role), content=dict(parts=[text])))
+        parent = f"n{number}"
+    # A branch that the person replaced.
+    nodes["old"] = dict(parent="n0", message=dict(author=dict(role="assistant"), content=dict(parts=["replaced"])))
+    return dict(id=key, title="Trip", mapping=nodes, current_node=parent)
+
+
+class ChatTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def file(self, data, name="conversations.json"):
+        path = self.folder / name
+        path.write_text(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def test_preview_omit_and_save_once(self):
+        short = chatgpt("t1", ("user", "Plan a trip"))
+        full = chatgpt("t1", ("system", "hidden rules"), ("user", "Plan a trip"), ("assistant", "Go in May"),
+                       ("tool", "tool output"), ("user", f"my token {SECRET}"), ("assistant", "private reply"))
+        path = self.file([short, full])
+        self.assertEqual(chats.chats(path), [dict(thread="t1", title="Trip", messages=4)])
+        shown = chats.chats(path, "t1", omit=[4])
+        self.assertEqual([(m["role"], bool(m["omitted"])) for m in shown["messages"]],
+                         [("User", False), ("Assistant", False), ("User", True), ("Assistant", True)])
+        self.assertNotIn("PLANT", json.dumps(shown))
+        self.assertEqual(self.github.commits, 0)
+        saved = chats.chats(path, "t1", omit=[4], project="travel", apply=True)
+        self.assertEqual(brain.get(saved["id"])["text"], "User: Plan a trip\n\nAssistant: Go in May")
+        self.assertFalse(chats.chats(path, "t1", apply=True)["saved"])
+        self.assertEqual(len(brain.search_memories()), 1)
+
+    def test_claude_archive(self):
+        data = [dict(uuid="c1", name="Garden", chat_messages=[dict(sender="human", text="Seeds?"),
+                                                            dict(sender="assistant", text="After frost.")])]
+        path = self.folder / "export.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("conversations.json", json.dumps(data))
+            archive.writestr("../escape.txt", "never written")
+        self.assertEqual(chats.chats(path)[0]["messages"], 2)
+        self.assertFalse((self.folder.parent / "escape.txt").exists())
+
+    def test_damaged_and_oversized_files_are_refused(self):
+        for data in ("{", "[1]", '{"a": 1}', '[{"id": "x"}]'):
+            with self.subTest(data), self.assertRaisesRegex(ValueError, "not a ChatGPT or Claude|Expecting"):
+                chats.chats(self.file(data))
+        empty = self.folder / "empty.zip"
+        with zipfile.ZipFile(empty, "w") as archive:
+            archive.writestr("other.json", "[]")
+        with self.assertRaisesRegex(ValueError, "no readable"):
+            chats.chats(empty)
+        with patch.object(chats, "FILE_LIMIT", 100):
+            bomb = self.folder / "bomb.zip"
+            with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("conversations.json", " " * 10_000)
+            with patch.object(Path, "stat", return_value=type("S", (), dict(st_size=1, st_mode=0o100644))()), \
+                    self.assertRaisesRegex(ValueError, "too large"):
+                chats.chats(bomb)
+            with self.assertRaisesRegex(ValueError, "at most"):
+                chats.chats(self.file("x" * 200))
+        long = self.file([chatgpt("t2", ("user", "word " * 30_000))])
+        with self.assertRaisesRegex(ValueError, "100 KB"):
+            chats.chats(long, "t2", apply=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
