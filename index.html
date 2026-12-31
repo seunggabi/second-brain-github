@@ -1592,13 +1592,14 @@ async function projectSummary(name, box) {
   let found
   try { found = await request('project_summary', {project:name}) } catch (error) { return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
   const {summary, digest} = found, others = n => n.from_others && el('small', {}, 'Written by someone else')
-  const digests = button('Write a digest from the notes', async event => {
+  const digests = button('List the first lines as a digest', async event => {
     event.target.disabled = true
     try {
       const made = await write('write_digest', {project:name})
       say('Digest saved as a proposal. Read it, then confirm or reject it here.', () => write('forget', {id:made.id}).then(load))
       await load()
-      projectSummary(name, box)
+      await projectSummary(name, box)
+      ;(box.querySelector('#project-digest') || box.querySelector('h3')).focus()
     } catch (error) { event.target.disabled = false; say(named(failed('saved', error))) }
   })
   const decided = (how, fields, message) => async event => {
@@ -1607,30 +1608,37 @@ async function projectSummary(name, box) {
       const saved = await write(how, {id:digest.id, ...fields})
       say(message, () => undo(saved))
       await load()
-      projectSummary(name, box)
+      await projectSummary(name, box)
+      box.querySelector('h3').focus()
     } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
   }
   const empty = button('Move all notes to the trash', async event => {
     event.target.disabled = true
     try {
-      const plan = await request('empty_project', {project:name})
-      if (!plan.count) return say('This project has no notes to move.')
-      if (!confirm(`Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
+      let plan = await request('empty_project', {project:name}), done, again = ''
+      const agreed = () => confirm(again + `Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
         + (plan.standing ? ` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.` : '')
-        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))) return
-      say('Saving…')
-      const done = await write('empty_project', {project:name, seen:plan.count, apply:true})
+        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))
+      do {
+        if (done) { plan = done; again = 'Nothing was moved, because the project has other notes now. ' }
+        if (!plan.count) return say('This project has no notes to move.')
+        if (!agreed()) return say('')
+        say('Saving…')
+        done = await write('empty_project', {project:name, seen:plan.seen, apply:true})
+      } while (!done.undo)
       await load()
       projectSummary(name, box)
-      say(`${notes(done.count)} moved to the trash.` + (done.count < plan.count ? ` ${plan.count - done.count} stayed. ${worded(done.stopped || 'They changed in the meantime.')}` : ''), async () => {
+      say(`${notes(done.count)} moved to the trash.` + (done.count + (done.unconfirmed || 0) < plan.count ? ` ${plan.count - done.count - (done.unconfirmed || 0)} stayed.${done.stopped ? '' : ' They changed in the meantime.'}` : '')
+        + (done.unconfirmed ? ` ${done.unconfirmed} more may have been moved. Undo covers them too.` : '') + (done.stopped ? ' ' + worded(done.stopped) : ''), async () => {
         await revert(done.undo, null, 'restore_project')
         projectSummary(name, box)
       })
     } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
   })
-  box.replaceChildren(...[el('h3', {}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && oldText(digest.text, 'Digest'),
+  box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
+    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), digest && !digest.confirmed && el('div', {className:'row'}, button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
     el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
 $('new-project').onsubmit = async event => {
@@ -2275,12 +2283,13 @@ async function revert(items, pressed, action = 'undo_changes') {
   try {
     const made = await write(action, {items, apply:true})
     const [first] = made.kept
-    say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
+    if (made.left) say((made.count ? `${notes(made.count)} changed back. ` : '') + `${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`, () => revert(made.left, null, action))
+    else say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
       made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
     if (pressed) pressed.disabled = false
-    say(failed('changed', error))
+    say(failed('changed', error), action === 'restore_project' && (() => revert(items, null, action)))
   }
   await load()
   overview()
@@ -2741,12 +2750,17 @@ function bin() {
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
         empty('purge', {id:note.id, revision:note.revision}, () => 'Deleted for good. Git history still has its text.', event.target), 'danger'))), 30)
+  const together = {}
+  for (const n of data.trash) (together[n.deleted_at] ??= []).push(n)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
   const now = data.trash_days || 0, choices = {0:'Never', 30:'After 30 days', 90:'After 90 days', 365:'After a year'}
   if (!choices[now]) choices[now] = `After ${now} days`
   const inside = $('retention').contains(document.activeElement)
   const pick = el('select', {onchange:event => retain(+event.target.value, now, event.target)}, options(choices, String(now)))
+      // A project that was emptied comes back at once, also after the message with Undo is gone.
+      together[note.deleted_at]?.[0] === note && together[note.deleted_at].length > 1 && button(`Restore ${together[note.deleted_at].length} moved together`,
+        event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.revision - 1})), event.target, 'restore_project')),
   $('retention').replaceChildren(el('label', {}, 'Delete notes in the trash for good', pick),
     el('p', {}, 'Runs when this dashboard starts on this computer. Git history still keeps the text.'))
   if (inside) pick.focus()
