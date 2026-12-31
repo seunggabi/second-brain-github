@@ -248,7 +248,7 @@ DIFFERENT = [
      [f"{item}: error flag" for item in """
          save-too-large get-missing edit-empty edit-missing append-empty append-missing
          read-unknown-version delete-again delete-missing edit-deleted append-deleted undo-unknown-version undo-missing
-         undo-nothing""".split()]),
+         undo-nothing search-unknown-project""".split()]),
     ("Every note has a project here. Without one it goes to `default`, as in the first version",
      ["save-without-project: project", "edit-tags: project"]),
     ("A project is a field of the note here, not a tag, so new tags do not remove it", ["edit-text-and-tags: project"]),
@@ -263,8 +263,6 @@ DIFFERENT = [
 ]
 # Differences that nobody decided on. Upstream may be right.
 OPEN = [
-    ("Upstream says that the project does not exist and names the known ones. Here the answer is only empty, so a misspelled "
-     "project looks like a project without a match", ["search-unknown-project: result"]),
     ("A restore is a change in the history here, so a second undo moves the note to the trash again. Upstream does not record "
      "the restore and undoes the change before it", [f"undo-again: {fact}" for fact in ("text", "list", "trash")]),
 ]

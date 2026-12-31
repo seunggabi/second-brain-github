@@ -96,7 +96,8 @@ def is_links(value):
 
 def is_history(value):
     return isinstance(value, list) and len(value) <= 50 and all(
-        isinstance(h, dict) and set(h) == {"action", "at", "before"} and isinstance(h["before"], dict)
+        isinstance(h, dict) and {"action", "at", "before"} <= set(h) <= {"action", "at", "before", *store.SIGNED}
+        and store.is_signature(h) and isinstance(h["before"], dict)
         and isinstance(h["action"], str) and re.fullmatch(r"[a-z_]{1,40}", h["action"]) and is_stamp(h["at"])
         for h in value)
 
@@ -127,15 +128,15 @@ def problem(row, rules):
         return "invalid valid_until, it must be after valid_from"
 
 
-def note_problem(note, ids):
+def note_problem(note):
     found = problem(note, dict(REQUIRED, id=is_text, history=is_history))
     if found:
         return found
     for item in note["history"]:
         if found := problem(item["before"], REQUIRED):
             return f"{found} in its history"
-    if any(e["target"] not in ids or e["target"] == note["id"] for s in states(note) for e in s["links"]):
-        return "invalid links, one points to itself or to a note that is not in this file"
+    if any(e["target"] == note["id"] for s in states(note) for e in s["links"]):
+        return "invalid links, one points to itself"
 
 
 def parse(text):
@@ -181,7 +182,7 @@ def read(path, compose=True):
         else:
             found[key] = row
     for key, row in found.items():
-        reason = note_problem(row, found)
+        reason = note_problem(row)
         if not reason:
             notes[key] = unapproved(row)
             reason = refusal(row)
@@ -202,7 +203,7 @@ def refusal(note):
             or len(store.dump(note).encode()) > store.NOTE_LIMIT * 5):
         return "too large"
     texts = {text for state in states(note) for text in store.written_text(state, {})}
-    texts.update(h["action"] for h in note["history"])
+    texts.update(h[k] for h in note["history"] for k in ("action", "client", "reason") if k in h)
     kinds = sorted({kind for text in texts for kind in guard.find(text)})
     return f"looks like it contains a {', '.join(kinds)}" if kinds else None
 
@@ -222,11 +223,11 @@ def relink(note, targets):
     return dict(fix(note), history=[dict(h, before=fix(h["before"])) for h in note["history"]])
 
 
-def matches(row, note, originals, refusals):
+def matches(row, note, originals, lost):
     """Compare a stored note with the file, allowing for the link changes an import makes."""
     row = relink(row, originals)
     kept = {e["target"] for state in states(row) for e in state["links"]}
-    return unapproved(row) == relink(note, {key: None for key in refusals if key not in kept})
+    return unapproved(row) == relink(note, {key: None for key in lost if key not in kept})
 
 
 def fingerprint(note):
@@ -280,6 +281,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
     originals = {copy: key for key, copy in copies.items()}
+    # Such a note may have been deleted for good before the export.
+    missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
     written, receipt, given = {}, receipt_path(notes), sources.rules()
 
     def screened(note, targets, key, snapshot):
@@ -293,7 +296,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             raise ValueError("The rules in sources.json changed during this import.")
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
-        targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
+        lost = dict.fromkeys([*refusals, *missing])
+        targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries}, **{k: r["id"] for k, r in written.items()}}, []
         # Read again on every retry. Earlier versions count, so an edited note does not come back.
         texts = set() if copy_conflicts else {
             (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
@@ -302,8 +306,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 continue
             row, item = snapshot.entries.get(key), dict(
                 id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
-            if row and (matches(row, note, originals, refusals) or matches(
-                    brain.digests.unheld(row), brain.digests.unheld(note), originals, refusals)):
+            if row and (matches(row, note, originals, lost) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(note), originals, lost)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:

@@ -182,8 +182,8 @@ def blocked_tasks(project: str = "") -> list[dict]:
     that is reopened. some_unavailable: a prerequisite was deleted or may not be shown, so its state is unknown.
     """
     snapshot = store.load()
-    project = brain.named_project(snapshot, project)
     notes, found = organize.permitted(snapshot), []
+    project = brain.known_project(snapshot, project, notes.values())
 
     def about(row):
         return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"], **brain.store.mark(row),

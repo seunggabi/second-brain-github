@@ -22,17 +22,17 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `resolve` | partial | write; author or admin for shared entries | missing arguments: result, note; action lacks confirm_insight, dismiss_insight, outcome, still_true, stop_standing; adds reopen |
 | `digest` | partial | read | missing arguments: workspace, team; own arguments: end, start; project: required differs |
 | `history` | same arguments | read | - |
-| `remember` | partial | write | missing arguments: workspace, team, when_kind, standing, decision, confidence, confidence_source, review_by; own arguments: task; project: default None upstream, default here |
-| `append` | partial | write; author or admin | missing arguments: when_kind; behavior: missing-id; behavior: empty-addition |
-| `update` | partial | write; author or admin | own arguments: expected_revision, project, when; behavior: missing-id |
-| `set_status` | partial | write; author or admin | status adds active |
+| `remember` | partial | write | missing arguments: workspace, team, standing, decision, confidence, confidence_source, review_by; own arguments: task; project: default None upstream, default here; when_kind lacks wake; adds valid_until |
+| `append` | partial | write; author or admin | own arguments: reason; when_kind lacks wake; adds valid_until; behavior: missing-id; behavior: empty-addition |
+| `update` | partial | write; author or admin | own arguments: expected_revision, project, reason, when, when_kind; behavior: missing-id |
+| `set_status` | partial | write; author or admin | own arguments: reason; status adds active |
 | `get_prompt_capsule` | partial | read | missing arguments: project_id, workspace, team; own arguments: project; behavior: capsule-two-targets; behavior: capsule-null-tags; behavior: capsule-core-project |
-| `recall` | partial | read | missing arguments: kind, workspace, team, explain; after: type integer upstream, string here; before: type integer upstream, string here |
-| `list_recent` | partial | read | missing arguments: workspace, team, actor; after: type integer upstream, string here; before: type integer upstream, string here |
+| `recall` | partial | read | missing arguments: workspace, team, explain; after: type integer upstream, string here; before: type integer upstream, string here; kind lacks episodic, semantic; adds decision, note, task |
+| `list_recent` | partial | read | missing arguments: workspace, team, actor; own arguments: kind; after: type integer upstream, string here; before: type integer upstream, string here |
 | `explore_memory` | partial | read | own arguments: id, page, project, query, tag |
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
-| `forget` | partial | destructive; author or admin | behavior: missing-id |
-| `undo` | partial | write; author or admin for shared entries | missing arguments: to_version, group; own arguments: expected_revision, to_revision; id: required differs |
+| `forget` | partial | destructive; author or admin | own arguments: reason; behavior: missing-id |
+| `undo` | partial | write; author or admin for shared entries | missing arguments: to_version; own arguments: apply, expected_revision, reason, to_revision |
 | `link` | partial | write | own arguments: reason; type adds depends_on; behavior: missing-id |
 | `unlink` | partial | write | type adds depends_on |
 | `connections` | partial | read | type adds depends_on |

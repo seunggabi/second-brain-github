@@ -13,7 +13,9 @@ from pathlib import Path
 
 import brain
 import digest
+import memo
 import profiles
+import search_text
 import store
 
 KINDS = ("dates", "digests", "held", "links", "patterns", "stale", "summaries")
@@ -115,26 +117,15 @@ def daily():
 
 
 def check_index():
-    """Read the notes into the local copy that every search uses, and fetch again what is damaged there. Return their number.
+    """Bring the local copy that every search uses up to date, and compute the vectors that are missing. Return the number of notes.
 
-    Vectors are kept only in the memory of each program, so there is no file of them to repair. The model is tried only
-    when it is already here: a download needs the user.
+    store.load fetches damaged parts again. A run that was stopped goes on where it was. The model is used only when it
+    is already here: a download needs the user.
     """
-    def whole(sha, text):
-        try:
-            return store.blob_sha(text) == sha
-        except UnicodeEncodeError:
-            return False
-    snapshot, repo = store.load(), store.repository()
-    cached = store.read_cache(repo)
-    damaged = {path: sha for path, (sha, text) in cached["blobs"].items() if not whole(sha, text)} if cached else {}
-    if damaged:
-        # The copy may be the last one, so it stays as it is until GitHub has sent every part.
-        fresh = store.fetch_blobs(repo, {sha: 0 for sha in damaged.values()})
-        store.write_cache(repo, cached["head"], cached["blobs"] | {path: [sha, fresh[sha]] for path, sha in damaged.items()})
-        snapshot = store.load()
+    snapshot = store.load()
     if brain.model_state() == "ready":
-        brain.embed(["check"])
+        texts = [p for r in snapshot.entries.values() if not r.get("deleted_at") for p in search_text.parts(r["text"])]
+        memo.embed(brain.embedding_model(), "check", texts or ["check"], brain.embed)
     return len(snapshot.entries)
 
 

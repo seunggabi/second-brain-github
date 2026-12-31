@@ -275,6 +275,8 @@ def normalised(log):
     # recall adds this key once the download has failed: the last one of the text content, any one of the value.
     text = re.sub(r',\\n +\\"semantic_help\\": \\"[^"\\]*\\"', "", text)
     text = re.sub(r'"semantic_help": "[^"]*", ', "", text)
+    # Only stdio reports a name of the client.
+    text = re.sub(r'AI client \\*"mcp\\*"|Program over HTTP', "<program>", text)
     text = re.sub(rf'({re.escape(brain.NOTHING_FOUND)})[^"\\]*', r"\1<model>", text)
     return json.loads(text)
 
@@ -749,7 +751,7 @@ class ScenarioTest(TransportContract):
             await server.call("remember", content="Plan the trip", task=True)
             await ok(server, dict(overdue=[dict(text="Pay the fee")], upcoming=[],
                                   open_tasks=[dict(text="Plan the trip", task="todo")]), "brief")
-            await ok(server, dict(overdue=[], upcoming=[], open_tasks=[]), "brief", project="other")
+            await ok(server, "There is no project 'other'. Known projects: 'default'.", "brief", project="other")
             await ok(server, dict(task="blocked"), "move_task", id=a, state="blocked")
             await ok(server, "Snooze needs a future date.", "resolve", id=a, action="snooze", until="2000-01-01")
             await ok(server, dict(snoozed_until="2999-01-01"), "resolve", id=a, action="snooze", until="2999")

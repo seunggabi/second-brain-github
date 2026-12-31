@@ -10,6 +10,8 @@ The notification shows only how many notes are due, because it can appear on a l
 
 The same notes are not announced twice. A new one that becomes due, a changed due date or a finished snooze brings one new notification. Done, trashed and deprecated notes are left out.
 
+A date can be the day of an event instead of a day to finish something by: `remember`, `append` and `update` take `when_kind` with `event`, and the dashboard offers both for a date in the text. An event is announced on its day as an event, is never overdue and passes by itself. The note keeps the tag `when:event`, so that every version of this program, exports and imports keep it. Versions without this feature treat the date as a due date. `when_kind` with `valid_until` stores the date as the end of what the note says.
+
 ## Run it every hour
 
 ```sh
@@ -64,7 +66,7 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 | `reminders` | always | on every call | Announces notes that became due |
 | `weekly` | `--weekly` | until it was announced, once a week | Announces what waits for your review |
 | `maintain` | `--maintain` | once a day | The daily check |
-| `index` | `--index` | once a day | Compares the local copy of your notes with GitHub's checksums, fetches damaged parts again and tries the search model if it is already here |
+| `index` | `--index` | once a day | Compares the local copy of your notes with GitHub's checksums, fetches damaged parts again and computes the missing vectors if the search model is already here |
 
 - After sleep or a stopped program, each missed job runs once, not once for each missed hour or day.
 - Two runs at the same moment: one does the job and the other leaves it. This lock does not work on Windows. There, Task Scheduler does not start a task that still runs, but a run by hand can cross with it.

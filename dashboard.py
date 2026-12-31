@@ -8,6 +8,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import tomllib
 import urllib.error
 import urllib.request
@@ -27,6 +28,7 @@ import dates
 import decisions
 import hook
 import limits
+import operations
 import organize
 import overview
 import phone
@@ -34,6 +36,7 @@ import portability
 import proposals
 import store
 import tasks
+import trash
 import weekly
 
 HOST = "127.0.0.1"
@@ -46,17 +49,23 @@ STATUSES = brain.digests.STATUSES
 TOKEN = secrets.token_urlsafe(32)
 # The largest real request is an edit in the original format: a 950 KB note sent twice.
 BODY_LIMIT = 2 * 1024 * 1024
+# The keys of changes that are being written now.
+RUNNING, LOCK = set(), threading.Lock()
 VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["project"]["version"]
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
 
 
 def in_korean(page):
     """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
-    words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
-    # Longest first, so that a sentence wins over a word at its start.
-    listed = re.compile("|".join(map(re.escape, sorted(words["page"], key=len, reverse=True))))
-    page = listed.sub(lambda found: words["page"][found[0]], page)
-    return page.replace("const SAID = {}", "const SAID = " + json.dumps(words["server"], ensure_ascii=False))
+    try:
+        words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
+        said = "const SAID = " + json.dumps(dict(words["server"]), ensure_ascii=False)
+        # Longest first, so that a sentence wins over a word at its start.
+        listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
+        return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        # Without its words the page still has to open, or nobody could change the language back.
+        return page
 
 
 async def index(request):
@@ -193,13 +202,16 @@ def load(data):
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, query, parts, wrong = narrow(snapshot, [r for r in notes if not tag or tag in r["tags"]], query)
+    # A page that was opened before an update sends no kind.
+    kind = known(data.get("kind") or None, (None, *get_args(brain.KINDS)))
+    wanted, query, parts, wrong = narrow(
+        snapshot, [r for r in notes if (not tag or tag in r["tags"]) and brain.of_kind(r, kind)], query)
     # As in organize.find_memories: an archived project shows only when it is named.
     shown = brain.unarchived(snapshot, notes)
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
         wanted = brain.unarchived(snapshot, wanted)
     rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
-    trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
+    deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
@@ -211,7 +223,8 @@ def load(data):
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
+        trash_days=trash.days())
 
 
 EVIDENCE = 10
@@ -281,8 +294,11 @@ def detail(key):
                  saved=h["before"].get("updated_at") or h["before"]["created_at"], **store.mark(row)) for h in reversed(row["history"])]
     programs = overview.programs(row)
     for change, place in zip(past, reversed(range(len(past)))):
-        if place in programs:
-            change["by"] = programs[place]
+        # An older change does not say who made it, but the log of this computer may.
+        if by := store.signer(row["history"][place]) or programs.get(place):
+            change["by"] = by
+        if reason := store.why(row["history"][place]):
+            change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
@@ -291,8 +307,8 @@ def detail(key):
     links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
-    if -1 in programs:
-        out["created_by"] = programs[-1]
+    if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
+        out["created_by"] = by
     out["dates"] = named_dates(snapshot, row)
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
@@ -353,6 +369,49 @@ def resolve(data):
     row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
                                      data.get("since", expected["text"]))
     return dict(row, changed=changed)
+
+
+def perform(data):
+    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it."""
+    if not data.get("operation"):
+        return ACTIONS[data["action"]](data)
+    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k != "operation"})
+    with LOCK:
+        if operation.key in RUNNING:
+            raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")
+        RUNNING.add(operation.key)
+    try:
+        operation.earlier()
+        # The thread has its own copy of the context, so this ends with the request.
+        operations.CURRENT.set(operation)
+        return ACTIONS[data["action"]](data)
+    except operations.Repeated as error:
+        # The page then asks `landed`, which also tells whether something followed.
+        raise store.Unconfirmed("An earlier try may or may not have been saved. Read the note before you try again.") from error
+    finally:
+        with LOCK:
+            RUNNING.discard(operation.key)
+
+
+def landed(data):
+    """Tell whether a try whose answer was lost was saved: True with the note, False, or None when nobody can know.
+
+    None stands for a try that may still arrive, still runs, or is older than the records. latest: whether the try is
+    still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
+    """
+    operation = operations.Operation(data["try"])
+    # Asked first, because a run that ends in between has written what is read next.
+    with LOCK:
+        running = operation.key in RUNNING
+    snapshot = store.load()
+    row = brain.pick(snapshot, data["id"])
+    found = operation.landed(snapshot)
+    saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
+        f"] {data['text']}" in row["text"][len(data["was"]):])
+    # A running one tries again when another device was faster.
+    failed = not running and operation.failed(snapshot)
+    return dict(saved=True if saved else False if failed else None,
+                note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
 
 
 def annotate(data):
@@ -495,7 +554,7 @@ def import_file(data):
         run.update(written=0, total=0)
     RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
-    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
+    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
                 added=len(run["wrote"]), run=key)
 
 
@@ -524,12 +583,14 @@ ACTIONS = dict(
     settle_held=settle_held,
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
+    landed=landed,
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     captures=captures,
-    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"]),
+    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"],
+                                   when_kind=known(d.get("kind"), (None, "due", "event"))),
     week=lambda d: weekly.week(store.load(), d["project"]),
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
@@ -541,6 +602,8 @@ ACTIONS = dict(
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
+    purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
+    retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
@@ -608,7 +671,7 @@ async def api(request):
         # A tab that still shows one repository must not write into the one a restarted server uses.
         if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
             return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
-        return JSONResponse(await run_in_threadpool(import_file if backup else ACTIONS[data["action"]], data))
+        return JSONResponse(await run_in_threadpool(import_file if backup else perform, data))
     except Exception as error:
         if type(error) is ValueError and str(error) == "Memory not found.":
             try:
@@ -660,4 +723,5 @@ if __name__ == "__main__":
     # The token sits in the fragment, which the browser never sends and the server never logs.
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
+    trash.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

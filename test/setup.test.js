@@ -663,7 +663,7 @@ test("the package holds every product file and nothing else", () => {
   const result = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: REPO, encoding: "utf8" });
   const output = JSON.parse(result.stdout), [{ files }] = Array.isArray(output) ? output : Object.values(output);
   const packed = files.map((file) => file.path).filter((file) => !/^(bin|lib)\//.test(file)).sort();
-  assert.deepEqual(packed, [...product, "LICENSE", "README.md", "package.json", "pyproject.toml", "uv.lock"].sort());
+  assert.deepEqual(packed, [...product, "LICENSE", "README.md", "korean.json", "package.json", "pyproject.toml", "uv.lock"].sort());
 });
 
 test("setup from the unpacked package starts the server", (t) => {

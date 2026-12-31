@@ -209,6 +209,31 @@ class ImportTest(PortabilityTest):
         self.file = self.folder / "again.json"
         self.assertEqual(self.counts(self.load()), [0, 1, 0, 0])
 
+    def test_a_link_to_a_note_that_is_nowhere_never_costs_the_note(self):
+        """An older version exports such links after a note was deleted for good."""
+        a, b, c = self.seed()
+        document = self.export()
+        document["notes"] = [n for n in document["notes"] if n["id"] != c]
+        self.write(document)
+        # Into the same repository, where the target still exists, nothing changes.
+        self.assertEqual((self.counts(self.load()), self.load()["removed_links"]), ([0, 2, 0, 0], 0))
+        self.use(FakeGitHub(), "target")
+        for apply in (False, True):
+            report = self.load(apply)
+            self.assertEqual((self.counts(report), report["removed_links"]), ([2, 0, 0, 0], 1))
+        row = store.load().entries[a]
+        self.assertEqual([e["target"] for e in row["links"]], [b])
+        self.assertNotIn(c, json.dumps(row))
+        self.assertEqual((row["text"], len(row["history"])), ("하나 v2", 3))
+        self.assertEqual(self.counts(self.load()), [0, 2, 0, 0])
+        # With the target in the repository, the link stays, and it still counts as the same note after that one is gone.
+        self.use(FakeGitHub(), "third")
+        store.mutate(lambda _: (None, {c: dict(store.new_entry("three", "p"), id=c)}))
+        self.assertEqual((self.counts(self.load(False)), self.load()["removed_links"]), ([2, 0, 0, 0], 0))
+        self.assertEqual([e["target"] for e in store.load().entries[a]["links"]], [b, c])
+        store.mutate(lambda _: (None, {c: None}))
+        self.assertEqual(self.counts(self.load()), [0, 2, 0, 0])
+
     def test_one_bad_note_does_not_block_a_backup(self):
         a, b, _ = self.seed()
         for key, fields in ((a, dict(valid_from="2026-02-01", valid_until="2026-01-01")), (b, dict(source=" "))):
@@ -297,8 +322,6 @@ class ImportTest(PortabilityTest):
         deep = json.loads("[" * 900 + "]" * 900)
         cases = [("unknown version", lambda d: d.update(version=2)), ("not a second", lambda d: d.update(format="x")),
                  ("repeated id", lambda d: d["notes"].append(d["notes"][0])),
-                 ("not in this file", note(links=[dict(target="0" * 32, type="follows")])),
-                 ("not in this file", past(links=[dict(target="0" * 32, type="follows")])),
                  ("itself", note(links=[dict(target=a, type="follows")])),
                  ("unknown field", note(extra=1)), ("unknown field", note(extra=deep[0][0])),
                  ("unknown field", past(history=[])), ("invalid text", past(text=None)),

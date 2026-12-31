@@ -66,7 +66,10 @@ MARKED = re.compile(r"<!-- second-brain: ([^<>]+) -->")
 
 
 def issues():
-    """Return the repository and {key: issue} of every issue that a run opened, also those that the user closed."""
+    """Return the repository and {key: issues} of every issue that a run opened, also those that the user closed.
+
+    Two runs at the same moment can open two issues with one key.
+    """
     owner, name = store.repository().split("/")
     found, after = {}, None
     while True:
@@ -77,7 +80,7 @@ def issues():
         for issue in repo["issues"]["nodes"]:
             # Anybody who can open an issue can write a mark.
             if issue["author"] == BOT and (mark := MARKED.search(issue["body"] or "")):
-                found[mark[1]] = issue
+                found.setdefault(mark[1], []).append(issue)
         if not repo["issues"]["pageInfo"]["hasNextPage"]:
             return repo, found
         after = repo["issues"]["pageInfo"]["endCursor"]
@@ -97,8 +100,9 @@ def remind():
     (repo, known), new = issues(), 0
     for row in rows:
         if (key := reminders.revision(row).strip()) not in known:
+            name, end = ("Event", "after that day") if brain.is_event(row) else ("Due", "after you resolve, move or snooze the note")
             open_issue(repo, key, reminders.message([row], False),
-                       f"Due: {row['due']}\nNote: `{row['id']}`\n\nThis closes by itself after you resolve, move or snooze the note.")
+                       f"{name}: {row['due']}\nNote: `{row['id']}`\n\nThis closes by itself {end}.")
             new += 1
     return True, new
 
@@ -140,14 +144,15 @@ def import_phone():
 def close_resolved():
     """Close the issues of notes that are resolved, moved, snoozed or gone, and of earlier weeks."""
     _, known = issues()
-    still = {key: issue for key, issue in known.items() if issue["state"] == "OPEN"}
+    still = [(key, issue) for key, same in known.items() for issue in same if issue["state"] == "OPEN"]
     if not still:
         return
     on, snapshot = brain.today(), store.load()
     wanted = {reminders.revision(r).strip() for r in brain.unarchived(snapshot, brain.live(snapshot))
-              if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)}
+              if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)
+              and not (brain.is_event(r) and r["due"] < on)}
     wanted.add(jobs.key("weekly", jobs.now()))
-    for key, issue in still.items():
+    for key, issue in still:
         if key not in wanted:
             # Without its mark, so that a note that comes back is announced again. What the user closed keeps the mark.
             store.graphql(CLOSE, input=dict(id=issue["id"], state="CLOSED", body=MARKED.sub("", issue["body"]).rstrip()))

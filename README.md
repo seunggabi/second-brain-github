@@ -106,7 +106,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `bulk_edit`, `rename_tag`, `move_project`, `link`, `save_digest` | With [review](docs/cli.md#review-large-changes-as-pull-requests) on, their large changes wait for you as a pull request. |
 | `identity` | Name the repository, GitHub account and profile that saves go to. |
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
-| `forget`, `undo` | Move a memory to the trash, or restore it. |
+| `forget`, `undo` | Move a memory to the trash, or restore it. `undo` also [takes back a group of changes](docs/cli.md#take-back-a-group-of-changes) by AI clients after a preview. |
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates, tasks and [who owes what](docs/cli.md#who-owes-what-to-whom). `brief` also counts what waits for your decision. |
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
@@ -123,7 +123,7 @@ The **Today** view of the dashboard lists open tasks and due notes. Choose when 
 
 The dashboard speaks English. Choose Korean under **Settings**, and this browser remembers it. Your notes are never translated. A few messages of the server stay English.
 
-**Ask** in the dashboard takes a question about one project and shows the notes that may answer it, each with its ID, or says that there is none. No model writes an answer, and nothing leaves your computer.
+**Ask** in the dashboard takes a question about one project and shows the notes that may answer it, each with its ID, or says that there is none. No model writes an answer, and nothing leaves your computer. It also shows notes of projects that you excluded from the session hooks, because this is your own page.
 
 **Tasks** in the dashboard has filters for words, project and tag, and a field below each column for a new task.
 
@@ -201,8 +201,8 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 | Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
 | Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
-| Search among 1,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
-| Search among 10,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Search among 1,000 notes, p95 | not measured | - | 4.8 ms (worst of 5 runs 4.9 ms) | - |
+| Search among 10,000 notes, p95 | not measured | - | 37.5 ms (worst of 5 runs 43.5 ms) | - |
 | Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
 | Accounts | Cloudflare | - | GitHub | same |
 | Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |

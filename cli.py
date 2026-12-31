@@ -32,6 +32,7 @@ import proposals
 import sources
 import store
 import tasks
+import trash
 import vault
 
 
@@ -87,7 +88,9 @@ def build_parser(tools):
         sub, required = command(tool.name, tool.description or ""), tool.inputSchema.get("required", [])
         for name, schema in tool.inputSchema["properties"].items():
             settings = options(schema)
-            if name in required and "action" not in settings:
+            if (tool.name, name) == ("undo", "id"):
+                sub.add_argument(name, nargs="?", default="", **settings)
+            elif name in required and "action" not in settings:
                 sub.add_argument(name, **settings)
             else:
                 sub.add_argument(f"--{name}", dest=name, required=name in required, default=argparse.SUPPRESS,
@@ -190,6 +193,12 @@ def build_parser(tools):
     sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
     sub.add_argument("action", choices=["release", "reject"])
     sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
+    sub = command("purge", "Delete notes in the trash for good. Git history keeps their text. Writes only with --apply.")
+    sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as list_page --in_trash shows them")
+    sub.add_argument("--apply", action="store_true", help="delete the shown notes")
+    sub = command("retention", "Show or set after how many days notes in the trash are deleted for good. Off until you set it.")
+    sub.add_argument("days", nargs="?", type=int, help="1 or more, or 0 to turn it off")
+    sub.add_argument("--apply", action="store_true", help="save it, and delete the notes that are older now")
     sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick"))
     sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
@@ -217,6 +226,14 @@ def build_parser(tools):
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
     command("help_json", "Print every command with its arguments as versioned JSON. Reads no notes.")
     return parser
+
+
+def versions(items, where):
+    """Read ID:REVISION."""
+    pairs = [item.partition(":") for item in items]
+    if not all(revision.isdecimal() for _, _, revision in pairs):
+        raise ValueError(f"Write each note as ID:REVISION, as {where} shows them.")
+    return [brain.Source(id=key, revision=int(revision)) for key, _, revision in pairs]
 
 
 def list_page(limit, cursor, project, tag, in_trash):
@@ -343,7 +360,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("settle_held", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("settle_held", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -358,10 +375,11 @@ def run(name, arguments, confirmed):
             return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
         return care.restore_drill(**arguments)
     if name == "settle_held":
-        pairs = [item.partition(":") for item in arguments["items"]]
-        if not all(revision.isdecimal() for _, _, revision in pairs):
-            raise ValueError("Write each note as ID:REVISION, as review_held shows them.")
-        return brain.settle_held([brain.Source(id=key, revision=int(revision)) for key, _, revision in pairs], arguments["action"])
+        return brain.settle_held(versions(arguments["items"], "review_held"), arguments["action"])
+    if name == "purge":
+        return trash.purge(versions(arguments["items"], "list_page --in_trash"), arguments["apply"])
+    if name == "retention":
+        return trash.retention(arguments["days"], arguments["apply"])
     if name == "sources":
         return sources.show(**arguments)
     if name == "disk":

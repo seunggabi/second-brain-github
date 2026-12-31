@@ -168,6 +168,7 @@ class RecallTest(HookTest):
     def test_each_client(self):
         yesterday = (date.today() - timedelta(days=1)).isoformat()
         brain.remember("Renew the certificate", "acme", when=yesterday)
+        brain.remember("The team dinner", "acme", when=date.today().isoformat(), when_kind="event")
         brain.remember("Write the guide", "acme", task=True)
         brain.remember("Finished item", "acme", task=True)
         done = next(r for r in store.load().entries.values() if r["text"] == "Finished item")
@@ -179,6 +180,7 @@ class RecallTest(HookTest):
             for client in hook.CLIENTS:
                 text = self.context(client, source="startup")
                 self.assertIn(f"[overdue {yesterday}] Renew", text)
+                self.assertIn(f"[event {date.today()}] The team dinner", text)
                 self.assertIn("[open task, todo] Write the guide", text)
                 self.assertIn("[note] We chose PostgreSQL", text)
                 self.assertNotIn("Unrelated", text)
@@ -944,11 +946,11 @@ class FailureTest(HookTest):
         folder = store.cache_path("user/notes").parent
         store.cache_path("user/notes").unlink()
 
-        def interrupted(data, file, **_):
-            file.write(str(data))
+        def interrupted(temporary, _):
+            self.assertIn("A private note", Path(temporary).read_text("utf-8"))
             raise hook.Deadline
 
-        with patch.object(store.json, "dump", interrupted):
+        with patch.object(store.os, "replace", interrupted):
             self.assertEqual(self.context(), "")
         self.assertIn("claude start Deadline", self.log())
         # The log of the first save stays.

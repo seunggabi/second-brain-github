@@ -183,6 +183,8 @@ class ExampleRunTest(RepositoryTest):
         ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID")})
         ids["OWED_ID"] = brain.remember("a promise", "home", owed_by="Robin")["id"]
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
+        rubbish = brain.remember("rubbish", "home")["id"]
+        ids["ID:REVISION"] = f"{rubbish}:{brain.forget(rubbish)['revision']}"
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         vault = Path(folder.name, "Vault")

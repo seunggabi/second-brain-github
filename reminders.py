@@ -45,7 +45,7 @@ $icon.Dispose()"""
 
 
 def due_notes():
-    """Return the overdue notes and those due today, by the same rules as brain.brief."""
+    """Return the overdue notes, those due today and the events of today, by the same rules as brain.brief."""
     # One date for both steps, so a run across midnight cannot drop yesterday's notes and announce them again.
     on = brain.today()
     snapshot = store.load()
@@ -59,7 +59,10 @@ def revision(row):
 
 
 def message(rows, show_text):
-    body = "1 note is due or overdue." if len(rows) == 1 else f"{len(rows)} notes are due or overdue."
+    events = sum(map(brain.is_event, rows))
+    due = len(rows) - events
+    body = " ".join([*["1 note is due or overdue." if due == 1 else f"{due} notes are due or overdue."] * bool(due),
+                     *["1 event is today." if events == 1 else f"{events} events are today."] * bool(events)])
     if not show_text:
         return body
     lines = []

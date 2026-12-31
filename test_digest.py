@@ -364,7 +364,7 @@ class DigestTest(DigestCase):
         key = self.propose(tag="t" * 128)
         row = store.load().entries[key]
         self.assertEqual(len(row["links"]), len(rows))
-        self.assertIsNone(portability.note_problem(row, {*rows, key}))
+        self.assertIsNone(portability.note_problem(row))
 
     def test_original_format(self):
         self.legacy("one")
@@ -379,7 +379,7 @@ class DigestTest(DigestCase):
 class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
-    WRITES = {"settle_held", "set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+    WRITES = {"settle_held", "purge", "retention", "set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
@@ -576,6 +576,7 @@ class SuggestionTest(DigestCase):
         with patch.object(brain, "model_state", return_value="ready"), \
                 patch.object(brain, "embed", side_effect=lambda texts: np.array([[1.0, 0.0]] * len(texts))):
             found = brain.suggest_links("a", 2)
+            brain.remember("alone", "empty")
             self.assertEqual(brain.suggest_links("empty")["suggestions"], [])
         self.assertEqual((found["mode"], len(found["suggestions"])), ("semantic", 2))
         self.assertNotIn("abcd1234", json.dumps(found))

@@ -408,7 +408,7 @@ def start(client, payload, folders):
     rows = [r for r in rows if not any(others.get(p) for p in brain.projects_of(r))]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {r['due']}", r, 300) for r in plan["overdue"][:10]]
-    lines += [(f"due {r['due']}", r, 300) for r in plan["upcoming"][:10]]
+    lines += [(f"{'event' if brain.is_event(r) else 'due'} {r['due']}", r, 300) for r in plan["upcoming"][:10]]
     lines += [(f"open task, {r['task']}", r, 300) for r in plan["open_tasks"][:10]]
     shown = {r["id"] for _, r, _ in lines}
     notes = [r for r in rows if r["id"] not in shown and not r.get("task") and (r.get("snoozed_until") or "") <= on]
