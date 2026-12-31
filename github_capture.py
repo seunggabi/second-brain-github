@@ -76,6 +76,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
         saved = brain.save_approved(text, project, tags=["github"], source=source)
         result.update(saved=True, id=saved["id"], **digest.held_result(saved.get("held")))
     elif status == "changed":
+        if digest.ordering(dict(text=text)) and not digest.ordering(found):
+            raise ValueError("The new version of this thread reads like orders to an AI. The saved note was not changed.")
         brain.update(found["id"], content=text, expected_revision=found["revision"] if snapshot.format == 2 else 0)
         result["saved"] = True
     return result
