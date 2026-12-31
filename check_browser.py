@@ -2957,6 +2957,50 @@ def library_map(page):
     expect(box.locator("svg circle")).to_have_count(5)
     expect(box.locator("svg line")).to_have_count(3)
     expect(box.locator("summary").first).to_contain_text("3 memories around “Hub <script>")
+    # A closer look with the keyboard, the mouse and the buttons. It stays through a refresh.
+    shown = lambda: [float(v) for v in box.locator("svg").get_attribute("viewBox").split()]
+    whole = shown()
+    box.get_by_role("group", name="Map").focus()
+    page.keyboard.press("ArrowRight")
+    assert shown() == whole
+    for _ in "123":
+        page.keyboard.press("+")
+        left, top, wide, high = shown()
+        assert any(left <= x <= left + wide and top <= y <= top + high for x, y in
+                   box.locator("circle").evaluate_all("all => all.map(c => [c.cx.baseVal.value, c.cy.baseVal.value])")), shown()
+    page.keyboard.press("-")
+    page.keyboard.press("0")
+    page.keyboard.press("+")
+    page.keyboard.press("+")
+    middle = shown()
+    assert middle[2] == whole[2] / 4
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    near = shown()
+    assert near[0] < middle[0], (middle, near)
+    expect(box.locator("svg text")).to_have_count(5)
+    box.locator("svg").scroll_into_view_if_needed()
+    area = box.locator("svg").bounding_box()
+    page.mouse.move(area["x"] + 200, area["y"] + 100)
+    page.mouse.down()
+    page.mouse.move(area["x"] + 300, area["y"] + 100, steps=4)
+    page.mouse.up()
+    dragged = shown()
+    assert dragged[0] < near[0] and dragged[1] == near[1], (near, dragged)
+    expect(page.locator("#sheet")).to_be_hidden()
+    for control in (box.get_by_role("group", name="Map"), box.get_by_role("button", name="Zoom in")):
+        control.focus()
+        brain.append(keys[1], "More")
+        page.evaluate("load()")
+        answered(page)
+        expect(box.locator("title").filter(has_text="More")).to_have_count(1)
+        assert shown() == dragged
+        expect(control).to_be_focused()
+    box.get_by_role("button", name="Zoom out").click()
+    expect(box.get_by_role("status")).to_have_text("200%")
+    box.get_by_role("button", name="Show all").click()
+    assert shown() == whole
     page.select_option("#overview-project", "maps")
     expect(box.locator("svg circle")).to_have_count(3)
     box.locator("summary").first.focus()
@@ -3076,8 +3120,21 @@ def backup_file(page):
     box.get_by_role("button", name="Undo this import").click()
     expect(box).to_contain_text("moved to the trash.")
     assert [r["text"] for r in store.load().entries.values() if not r.get("deleted_at")] == ["Only here"]
-    choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=b"x" * 2_000_000)])
-    expect(box).to_contain_text("too large for the page")
+    # A file over the size of a request, with a slow commit that shows how far it is.
+    world.github = FakeGitHub()
+    page.reload()
+    choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=Path(path).read_bytes() + b" " * 3_000_000)])
+    expect(box).to_contain_text("New: 43")
+
+    def slow(*args):
+        time.sleep(1.5)
+        return real(*args)
+    with patch.object(store, "commit", slow), patch.object(portability, "BATCH_NOTES", 20):
+        box.get_by_role("button", name="Import 43 memories").click()
+        expect(box.get_by_role("progressbar", name="Notes imported")).to_be_visible()
+        expect(box).to_contain_text("20 of 43 memories")
+        expect(page.locator("#toast")).to_contain_text("43 memories imported.")
+    expect(box.locator("progress")).to_have_count(0)
     choose.set_input_files(files=[dict(name="bad.json", mimeType="application/json", buffer=b"{")])
     expect(box).to_contain_text("not valid JSON")
 

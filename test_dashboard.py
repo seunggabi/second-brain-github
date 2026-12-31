@@ -54,6 +54,11 @@ class ActionTest(RepositoryTest):
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
+    def upload(self, text):
+        response = self.client.post("/upload", content=text.encode(), headers={"Content-Type": "application/json"})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["run"]
+
     def call(self, action, expect=200, **data):
         response = self.client.post("/api", json=dict(action=action, **data))
         self.assertEqual(response.status_code, expect, response.text)
@@ -377,33 +382,35 @@ class ActionTest(RepositoryTest):
         self.call("forget", id=gone)
         made = self.call("export")
         self.assertEqual((made["count"], made["refused"]), (2, []))
-        self.assertEqual(self.call("import", text=made["text"])["counts"]["identical"], 2)
+        self.assertEqual(self.call("import", run=self.upload(made["text"]))["counts"]["identical"], 2)
         type(self).setUp(self)
-        plan = self.call("import", text=made["text"])
-        self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, [], 0))
-        added = self.call("import", text=made["text"], apply=True)["added"]
-        self.assertEqual(set(added), {kept, gone})
+        run = self.upload(made["text"])
+        plan = self.call("import", run=run)
+        self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, 0, 0))
+        self.assertEqual(self.call("import", run=run, apply=True)["added"], 2)
+        self.assertEqual(set(store.load().entries), {kept, gone})
         self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
         self.save("mine")
-        self.assertEqual(self.call("take_back_import", text=made["text"], ids=added), dict(removed=1, kept=0))
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=1, kept=0))
         self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
-        self.assertIn("not valid JSON", self.call("import", 400, text="{")["error"])
+        self.assertIn("not valid JSON", self.call("import", 400, run=self.upload("{"))["error"])
+        self.assertIn("Choose it again", self.call("import", 400, run="gone")["error"])
 
     def test_undo_of_an_import_leaves_an_earlier_import_of_the_file(self):
         for n in range(7):
             self.save(f"note {n}")
         text = self.call("export")["text"]
         type(self).setUp(self)
-        first = self.call("import", text=text, apply=True)["added"]
-        self.assertEqual(len(first), 7)
+        one, two = self.upload(text), self.upload(text)
+        self.assertEqual(self.call("import", run=one, apply=True)["added"], 7)
+        first = sorted(store.load().entries)
         self.call("forget", id=first[0])
-        again = self.call("import", text=text, apply=True)["added"]
-        self.assertEqual((len(again), set(again) & set(first)), (1, set()))
-        self.assertEqual(self.call("take_back_import", text=text, ids=again), dict(removed=1, kept=0))
+        self.assertEqual(self.call("import", run=two, apply=True)["added"], 1)
+        self.assertEqual(self.call("take_back_import", run=two), dict(removed=1, kept=0))
         self.assertEqual({r["id"] for r in self.load()["rows"]}, set(first[1:]))
         # A note that changed since the import stays.
         self.call("append", id=first[1], text="more")
-        self.assertEqual(self.call("take_back_import", text=text, ids=first), dict(removed=5, kept=1))
+        self.assertEqual(self.call("take_back_import", run=one), dict(removed=5, kept=1))
 
     def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
         for n in range(450):
@@ -412,6 +419,7 @@ class ActionTest(RepositoryTest):
         self.github.commits += 1
         text = self.call("export")["text"]
         type(self).setUp(self)
+        run = self.upload(text)
         mine, real, calls = self.save("mine"), store.commit, []
 
         def commit(*args):
@@ -420,13 +428,27 @@ class ActionTest(RepositoryTest):
                 raise RuntimeError("GitHub request failed.")
             return real(*args)
         with patch.object(store, "commit", commit):
-            found = self.call("import", text=text, apply=True)
+            found = self.call("import", run=run, apply=True)
         self.assertIn("stopped after 200 notes", found["stopped"])
-        self.assertEqual(len(found["added"]), 200)
-        rest = self.call("import", text=text, apply=True)["added"]
-        self.assertEqual((len(rest), len({*found["added"], *rest})), (250, 450))
-        self.assertEqual(self.call("take_back_import", text=text, ids=[*found["added"], *rest]), dict(removed=450, kept=0))
+        self.assertEqual(found["added"], 200)
+        seen, mutate = [], store.mutate
+
+        def watched(*args):
+            seen.append(self.call("import_progress", run=run))
+            return mutate(*args)
+        with patch.object(store, "mutate", watched):
+            self.assertEqual(self.call("import", run=run, apply=True)["added"], 450)
+        self.assertEqual(seen[:2], [dict(written=0, total=0), dict(written=200, total=250)])
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=450, kept=0))
         self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
+
+    def test_a_backup_larger_than_a_request_is_kept_as_it_came(self):
+        text = "x" * (dashboard.BODY_LIMIT + 1)
+        self.assertEqual(dashboard.RUNS[self.upload(text)]["path"].stat().st_size, len(text))
+        before = len(dashboard.RUNS)
+        for headers in ({"X-Brain-Token": "wrong"}, {"Origin": "http://example.com"}):
+            self.assertIn(self.client.post("/upload", content=b"x", headers={"Content-Type": "application/json", **headers}).status_code, (401, 403))
+        self.assertEqual(len(dashboard.RUNS), before)
 
     def test_a_project_can_start_without_notes(self):
         self.save("fence", "b")

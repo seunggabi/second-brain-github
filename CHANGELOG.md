@@ -21,11 +21,11 @@ Nothing has been released yet. This is what the first version holds so far.
 - MCP server that keeps notes in your own private GitHub repository, with the tools `save_memory`, `search_memories`, `update_memory` and `delete_memory`.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
-- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, the most recalled notes, and a map of linked notes.
+- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, the most recalled notes, and a map of linked notes that zooms and moves with the mouse, buttons or keyboard.
 - The task board filters by words, project and tag, hides done tasks and adds a task to a column.
 - After saving, the dashboard says where the note went, offers dates from the text and names a similar note. Words such as `#garden` are offered as tags.
 - The history of a note in the dashboard names the program that made each change on this computer.
-- **Settings** in the dashboard is one place for the theme, unsaved changes, the capture of sessions, projects and backup. A project can be made before its first note.
+- **Settings** in the dashboard is one place for the theme, unsaved changes, the capture of sessions, projects and backup. A backup of any size can be imported there, with progress. A project can be made before its first note.
 - **Change projects** in the dashboard describes, archives, renames and merges projects after a preview.
 - The dashboard has a **Refresh** button, reads your notes again when you come back to it, and shows three short hints until you close them.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.

@@ -188,7 +188,10 @@ dialog[open]{animation:enter .22s ease-out}
 .map line{stroke:var(--edge);stroke-width:1.5}
 .map circle{fill:var(--green);stroke:var(--paper);stroke-width:2;cursor:pointer}
 .map circle:hover{stroke:var(--ink)}
-.map text{font:13px "Avenir Next",sans-serif;fill:var(--ink);stroke:var(--paper);stroke-width:4px;paint-order:stroke;text-anchor:middle;pointer-events:none}
+.map line,.map circle{vector-effect:non-scaling-stroke}
+#settings form button{margin-top:10px}
+.map.near{cursor:grab;touch-action:none}
+.map text{font:calc(13px/var(--zoom,1)) "Avenir Next",sans-serif;fill:var(--ink);stroke:var(--paper);stroke-width:calc(4px/var(--zoom,1));paint-order:stroke;text-anchor:middle;pointer-events:none}
 #projectbook form{margin-top:12px}#projectbook form>*+*,#backup>*+*,#backup form>*+*{margin-top:12px}
 .report>.fields,.report section .fields{max-width:340px;margin-top:14px}
 .report>section{margin-top:36px}
@@ -584,11 +587,11 @@ function reasons({words, meaning, letters, weak}) {
 
 // ---- talking to the dashboard server ----
 
-async function request(action, fields) {
+const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}))
+async function send(address, body) {
   let response, result
   try {
-    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
-      body:JSON.stringify({action, repo:data?.repo, ...fields})})
+    response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body})
     result = await response.json()
   } catch {
     throw {kind:'stopped'}
@@ -1967,6 +1970,8 @@ function spread(ids, links, wide, high) {
 }
 
 /* The picture, and under it the same groups as lists that work with the keyboard. */
+// The part of the map in view, so that a refresh does not move it.
+let mapView = {}
 function libraryMap({groups, links, linked, alone, alone_total}) {
   const all = groups.flat(), rows = el('div'), single = el('ul')
   if (!all.length && !alone_total) return [el('p', {}, 'No memories here yet.')]
@@ -1974,15 +1979,62 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
   if (all.length) {
     const wide = Math.max(280, $('map-body').clientWidth), high = Math.min(620, wide, 180 + all.length * 12), place = spread(all.map(n => n.id), links, wide, high)
     const at = Object.fromEntries(all.map((n, i) => [n.id, place[i]])), first = groups.slice(0, wide < 600 ? 4 : 10).map(g => g[0])
-    parts.push(draw('svg', {viewBox:`0 0 ${wide} ${high}`, class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
-      links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})),
-      all.map(n => {
-        const dot = draw('circle', {cx:at[n.id][0], cy:at[n.id][1], r:Math.min(16, 6 + 1.5 * Math.sqrt(n.links))}, draw('title', {}, n.text))
-        dot.onclick = () => view(n.id, $('map').firstElementChild)
-        return dot
-      }),
-      first.map(n => draw('text', {x:Math.min(wide - 70, Math.max(70, at[n.id][0])), y:at[n.id][1] - 18 < 12 ? at[n.id][1] + 30 : at[n.id][1] - 18}, shorten(n.text.split('\n')[0], 18)))),
-      linked > all.length && el('p', {className:'hint'}, `Only ${all.length} of ${linked} linked memories are shown, the largest groups first.`))
+    const dots = all.map(n => {
+      const dot = draw('circle', {cx:at[n.id][0], cy:at[n.id][1]}, draw('title', {}, n.text))
+      dot.onclick = () => dragged || view(n.id, $('map').firstElementChild)
+      return dot
+    }), names = draw('g', {})
+    const map = draw('svg', {class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
+      links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})), dots, names)
+    const said = el('span', {role:'status'})
+    let from, dragged
+    // Dots and names keep their size, so that a closer look pulls crowded ones apart.
+    const look = (zoom, x, y) => {
+      zoom = Math.min(8, Math.max(1, zoom))
+      const w = wide / zoom, h = high / zoom
+      x = Math.min(wide - w / 2, Math.max(w / 2, x))
+      y = Math.min(high - h / 2, Math.max(h / 2, y))
+      mapView = {project:$('overview-project').value, zoom, x:x / wide, y:y / high}
+      map.setAttribute('viewBox', `${x - w / 2} ${y - h / 2} ${w} ${h}`)
+      map.style.setProperty('--zoom', zoom)
+      map.classList.toggle('near', zoom > 1)
+      dots.forEach((dot, i) => dot.setAttribute('r', Math.min(16, 6 + 1.5 * Math.sqrt(all[i].links)) / zoom))
+      names.replaceChildren(...(zoom < 4 ? first : all).map(n => {
+        const [left, top] = at[n.id], edge = 70 / zoom
+        return draw('text', {x:zoom > 1 ? left : Math.min(wide - edge, Math.max(edge, left)), y:top - 18 / zoom < 12 / zoom ? top + 30 / zoom : top - 18 / zoom}, shorten(n.text.split('\n')[0], 18))
+      }))
+      said.textContent = `${zoom * 100}%`
+    }
+    const now = () => [mapView.zoom, mapView.x * wide, mapView.y * high]
+    const closer = by => {
+      const [zoom, x, y] = now(), next = zoom * by, away = ([left, top]) => Math.max(Math.abs(left - x) / wide, Math.abs(top - y) / high)
+      // The middle can be empty, so the look goes to the nearest dot when it would show none.
+      const near = place.reduce((a, b) => away(b) < away(a) ? b : a)
+      look(next, ...away(near) * next > .5 ? near : [x, y])
+    }
+    const move = (right, down) => { const [zoom, x, y] = now(); look(zoom, x + right * wide / zoom, y + down * high / zoom) }
+    const KEYS = {'+':() => closer(2), '=':() => closer(2), '-':() => closer(.5), 0:() => look(1, 0, 0),
+      ArrowLeft:() => move(-.2, 0), ArrowRight:() => move(.2, 0), ArrowUp:() => move(0, -.2), ArrowDown:() => move(0, .2)}
+    map.onpointerdown = event => { from = mapView.zoom > 1 && [event.clientX, event.clientY]; dragged = false }
+    map.onpointermove = event => {
+      if (!from || !event.buttons) return
+      const step = [event.clientX - from[0], event.clientY - from[1]]
+      if (!dragged && Math.hypot(...step) < 5) return
+      if (!dragged) map.setPointerCapture(event.pointerId)
+      dragged = true
+      move(-step[0] / map.clientWidth, -step[1] / map.clientHeight)
+      from = [event.clientX, event.clientY]
+    }
+    const {project, zoom, x, y} = mapView
+    if (project === $('overview-project').value) look(zoom, x * wide, y * high)
+    else look(1, 0, 0)
+    parts.push(el('div', {className:'row'}, [['Zoom in', '+'], ['Zoom out', '-'], ['Show all', 0]].map(([label, key]) => el('button', {type:'button', data:{press:key}, onclick:KEYS[key]}, label)), said),
+      el('div', {tabIndex:0, role:'group', data:{press:'map'}, aria:{label:'Map. Plus and minus zoom, the arrow keys move it, 0 shows all.'}, onkeydown:event => {
+        // At 100% the arrow keys still scroll the page.
+        if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(KEYS, event.key) || mapView.zoom === 1 && event.key.startsWith('Arrow')) return
+        event.preventDefault()
+        KEYS[event.key]()
+      }}, map))
     grow(rows, groups, group => el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`),
       el('ul', {}, group.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`))))), 10)
     // The button of a longer list gives the focus to the next group.
@@ -2015,30 +2067,40 @@ function backup() {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
     out.replaceChildren(el('p', {}, 'Checking the file…'))
-    // What this run has saved so far, also when it was cut off and continued.
-    const wrote = []
-    const text = await chosen.text(), here = () => file.files[0] === chosen
-    if (new Blob([JSON.stringify(text)]).size > 1.7e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 1.7 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
+    const here = () => file.files[0] === chosen
+    // What this run has saved so far, also when it was cut off and continued. The server knows which notes.
+    let wrote = 0
     try {
-      const plan = await request('import', {text})
+      const {run} = await send('/upload', chosen), plan = await request('import', {run})
       if (!here()) return
       const fresh = plan.counts.new + plan.counts.conflicting
       const apply = button(`Import ${notes(fresh)}`, async () => {
         apply.disabled = file.disabled = true
         say('Importing…')
+        const bar = el('progress', {aria:{label:'Notes imported'}}), count = el('p')
+        out.append(bar, count)
+        const watch = setInterval(() => request('import_progress', {run}).then(({written, total}) => {
+          if (!total) return
+          bar.max = total
+          bar.value = written
+          count.textContent = `${written} of ${notes(total)}`
+        }, () => {}), 1000)
         try {
-          const made = await write('import', {text, apply:true}), before = wrote.length
-          wrote.push(...made.added)
-          const back = wrote.length > 0 && button(`Undo this import (${notes(wrote.length)})`, takeBack)
-          say(made.stopped ? 'The import stopped.' : `${notes(wrote.length)} imported.`)
+          const made = await write('import', {run, apply:true}), before = wrote
+          wrote = made.added
+          const back = wrote > 0 && button(`Undo this import (${notes(wrote)})`, takeBack)
+          say(made.stopped ? 'The import stopped.' : `${notes(wrote)} imported.`)
           if (!made.stopped) file.value = ''
           else apply.textContent = 'Continue the import'
           out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
-            : el('p', {}, `${notes(wrote.length)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
+            : el('p', {}, `${notes(wrote)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
             back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
           ;(made.stopped ? apply : back || file).focus()
         } catch (error) { say(sentence(error)) }
+        clearInterval(watch)
+        bar.remove()
+        count.remove()
         apply.disabled = file.disabled = false
         await load()
         refocus()
@@ -2047,8 +2109,8 @@ function backup() {
         event.target.disabled = true
         say('Undoing…')
         try {
-          const back = await write('take_back_import', {text, ids:wrote})
-          wrote.length = 0
+          const back = await write('take_back_import', {run})
+          wrote = 0
           file.value = ''
           out.replaceChildren(el('p', {}, `${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')))
           say('Import undone.')

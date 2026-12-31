@@ -390,38 +390,63 @@ def export(data):
         return dict(name=f"second-brain-{brain.today()}.json", text=path.read_text("utf-8"), count=made["count"], refused=made["refused"])
 
 
-@contextlib.contextmanager
-def uploaded(text):
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder, "notes.json")
-        path.write_bytes(text.encode())
-        yield path
+# Backup files hold private notes. This folder is only for this user, and it goes when the dashboard stops.
+UPLOADS = tempfile.TemporaryDirectory(prefix="second-brain-")
+RUNS = {}
+
+
+async def upload(request):
+    """Keep a backup file of any size for import_file. The answer names the run."""
+    if refused := stranger(request):
+        return refused
+    key = secrets.token_hex(16)
+    path = Path(UPLOADS.name, key)
+    with path.open("wb") as file:
+        async for chunk in request.stream():
+            file.write(chunk)
+    RUNS[key] = dict(path=path, wrote=set(), written=0, total=0)
+    return JSONResponse(dict(run=key))
+
+
+def run_of(data):
+    if data["run"] not in RUNS:
+        raise ValueError("This file is no longer here. Choose it again.")
+    return RUNS[data["run"]]
 
 
 IMPORT_SHOWN = 20
 
 
 def import_file(data):
-    """Compare a backup with the library, or import it with apply. Both are cli.py import.
+    """Compare an uploaded backup with the library, or import it with apply. Both are cli.py import.
 
-    added: the notes that this run wrote, for take_back_import. A run that stopped halfway has them too.
+    added: how many notes this run wrote, for take_back_import. A run that stopped halfway goes on with the same run.
     """
-    wrote = set()
-    with uploaded(data["text"]) as path:
-        try:
-            found = portability.import_notes(path, data.get("apply") is True, wrote=wrote)
-        except RuntimeError as error:
-            if not wrote:
-                raise
-            return dict(stopped=str(error), added=sorted(wrote))
+    run = run_of(data)
+    before = len(run["wrote"])
+    try:
+        found = portability.import_notes(run["path"], data.get("apply") is True, wrote=run["wrote"],
+                                         progress=lambda written, total: run.update(written=written, total=total))
+    except RuntimeError as error:
+        if len(run["wrote"]) == before:
+            raise
+        return dict(stopped=str(error), added=len(run["wrote"]))
+    finally:
+        run.update(written=0, total=0)
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
-                added=sorted(wrote))
+                added=len(run["wrote"]))
+
+
+def import_progress(data):
+    run = run_of(data)
+    return dict(written=run["written"], total=run["total"])
 
 
 def take_back_import(data):
-    with uploaded(data["text"]) as path:
-        found = finished(lambda: portability.rollback_import(path, True, set(data["ids"])))
+    run = run_of(data)
+    found = finished(lambda: portability.rollback_import(run["path"], True, run["wrote"]))
+    run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
 
@@ -464,7 +489,7 @@ ACTIONS = dict(
     move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
     export=export,
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
-    take_back_import=take_back_import,
+    take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: overview.changes(store.load(), d["project"]),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
@@ -495,12 +520,18 @@ def access_problem():
     return "github" if found.returncode == 0 else "signin"
 
 
-async def api(request):
+def stranger(request):
+    """Return the refusal for a request that did not come from this page, or None."""
     if (request.headers.get("origin") != f"http://{ADDRESS}"
             or request.headers.get("content-type") != "application/json"):
         return JSONResponse({}, 403)
     if not secrets.compare_digest(request.headers.get("x-brain-token", "").encode(), TOKEN.encode()):
         return JSONResponse(dict(error="This link is missing or old.", kind="token"), 401)
+
+
+async def api(request):
+    if refused := stranger(request):
+        return refused
     try:
         body = bytearray()
         async for chunk in request.stream():
@@ -539,7 +570,7 @@ def failure(error):
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"]), Route("/upload", upload, methods=["POST"])])
 
 
 async def protect(request, call_next):
