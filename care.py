@@ -1,11 +1,14 @@
 """Look after the files that this computer keeps: check the local copy, show and clear its space, test a backup."""
+import hashlib
 import os
 import re
+import shutil
 import stat
 import time
 from pathlib import Path
 
 import brain
+import portability
 import store
 
 # ---- the local copy ----
@@ -101,3 +104,41 @@ def disk_use(clear=False, apply=False):
     return dict(report, cleared=[p.name for p in chosen], bytes=freed,
                 status="cleared, the next read makes a new copy" if apply else
                 "preview, nothing was cleared. Pass --apply to clear")
+
+
+# ---- restore drill ----
+
+def restore_drill(backup, folder):
+    """Restore an export file into a new or empty folder and read it back. It asks GitHub for nothing."""
+    began, folder = time.monotonic(), Path(folder)
+    notes, refused = portability.read(backup)
+    if folder.is_symlink() or folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise ValueError("Choose a new or empty folder.")
+    files = {store.entry_path(key): store.dump(row) for key, row in notes.items()}
+    files[store.INDEX] = store.dump(dict(format=2))
+    needed, parent = sum(len(text.encode()) for text in files.values()), folder if folder.exists() else folder.parent
+    # Small files take more room than their bytes, so ask for a block of 4 KB on top of each.
+    if shutil.disk_usage(parent).free < needed + 4096 * len(files):
+        raise ValueError("There is not enough free space for this drill. Nothing was written.")
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        for name, text in files.items():
+            path = folder / name
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8",
+                           newline="") as file:
+                file.write(text)
+        found = {}
+        for name in files:
+            with (folder / name).open(encoding="utf-8", newline="") as file:
+                found[name] = file.read()
+    except OSError as error:
+        raise RuntimeError(f"The drill stopped: {error.strerror}. The files in {folder} are incomplete.") from None
+    restored = store.parse("drill/drill", "", "", found)
+    sums = [hashlib.sha256(portability.canonical(rows)).hexdigest()
+            for rows in (notes.values(), restored.entries.values())]
+    passed = sums[0] == sums[1] and not refused and not restored.skipped
+    return dict(status="passed" if passed else "failed", folder=str(folder), notes_in_backup=len(notes) + len(refused),
+                notes_restored=len(restored.entries), in_trash=sum(bool(r.get("deleted_at")) for r in notes.values()),
+                sha256=sums[0], restored_sha256=sums[1], bytes=needed, seconds=round(time.monotonic() - began, 2),
+                refused=[dict(id=k, reason=r) for k, r in refused.items()])

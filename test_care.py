@@ -1,11 +1,17 @@
+import contextlib
+import hashlib
+import io
 import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import brain
 import care
+import cli
+import portability
 import store
 from test_organize import BulkCase
 
@@ -95,6 +101,54 @@ class DiskTest(BulkCase):
         with patch.dict(os.environ, BRAIN_CACHE_DIR=str(link)), self.assertRaisesRegex(ValueError, "folder is a link"):
             care.disk_use(clear=True, apply=True)
         self.assertTrue(real.exists())
+
+
+class DrillTest(BulkCase):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.backup = self.root / "backup.json"
+        brain.append(brain.remember("a\r\nb", project="여행", tags=["t"])["id"], "more")
+        brain.forget(brain.remember("gone", project="p")["id"])
+        self.sum = portability.export_notes(self.backup)["sha256"]
+
+    def test_a_drill_touches_only_its_folder(self):
+        files, copy = dict(self.github.files), store.cache_path(store.repository()).read_bytes()
+        with patch.object(store, "api", side_effect=AssertionError):
+            report = care.restore_drill(self.backup, self.root / "drill")
+        self.assertEqual([report[k] for k in ("status", "notes_in_backup", "notes_restored", "in_trash", "sha256",
+                                              "restored_sha256")], ["passed", 2, 2, 1, self.sum, self.sum])
+        self.assertEqual((self.github.files, store.cache_path(store.repository()).read_bytes()), (files, copy))
+        before = {p: p.stat().st_mtime_ns for p in (self.root / "drill").rglob("*")}
+        with self.assertRaisesRegex(ValueError, "new or empty"):
+            care.restore_drill(self.backup, self.root / "drill")
+        self.assertEqual({p: p.stat().st_mtime_ns for p in (self.root / "drill").rglob("*")}, before)
+
+    def test_damage_and_low_space(self):
+        text = self.backup.read_text("utf-8")
+        for damaged in (text.replace("gone", "gome"), text[:-20]):
+            self.backup.write_text(damaged, "utf-8")
+            with self.assertRaises(ValueError):
+                care.restore_drill(self.backup, self.root / "drill")
+        self.backup.write_text(text, "utf-8")
+        with patch.object(care.shutil, "disk_usage") as usage, self.assertRaisesRegex(ValueError, "free space"):
+            usage.return_value.free = 5000
+            care.restore_drill(self.backup, self.root / "drill")
+        self.assertFalse((self.root / "drill").exists())
+        with patch.object(care.os, "fdopen", side_effect=OSError(28, "No space left on device")), \
+                self.assertRaisesRegex(RuntimeError, "No space left.*incomplete"):
+            care.restore_drill(self.backup, self.root / "drill")
+
+    def test_the_command_fails_when_a_note_is_refused(self):
+        document = json.loads(self.backup.read_text("utf-8"))
+        document["notes"][0]["status"] = "odd"
+        document["sha256"] = hashlib.sha256(portability.canonical(document["notes"])).hexdigest()
+        self.backup.write_text(json.dumps(document), "utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["drill", str(self.backup), str(self.root / "drill"), "--json"]), 3)
+        self.assertEqual(json.loads(out.getvalue())["status"], "failed")
 
 
 if __name__ == "__main__":

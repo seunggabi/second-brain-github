@@ -24,6 +24,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - When GitHub limits an account, every process that uses it waits together: up to 20 seconds, or it stops and names the time to try again. Identical reads at the same moment use one request.
 - `cli.py check_cache` compares the local copy of your notes with GitHub, and `--repair` reads damaged or missing files again.
 - `cli.py disk` shows the space used on this computer, and `--clear` clears the copy of the current repository after a preview.
+- `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
 - The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.
