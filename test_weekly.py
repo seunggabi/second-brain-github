@@ -142,6 +142,8 @@ class WeekTest(RepositoryTest):
         self.assertEqual((seen[0]["id"], seen[0]["key"]), (seen[1]["id"], seen[1]["key"]))
         self.assertGreater(len({s["id"] for s in seen}), 1)
         self.assertEqual(len({s["key"] for s in seen}), 4)
+        with patch.object(weekly.hook, "project_exclusion", side_effect=PermissionError):
+            self.assertIsNone(self.week("")["older"])
         self.settings("{")
         self.assertIsNone(self.week("")["older"])
 

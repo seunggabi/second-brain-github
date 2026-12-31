@@ -19,7 +19,7 @@ KINDS = ("dates", "digests", "links", "patterns", "stale", "summaries")
 
 
 def state_path():
-    return store.cache_path(store.repository()).with_suffix(".maintenance.json")
+    return store.cache_path(store.repository()).with_suffix(".maintenance")
 
 
 def is_day(value):

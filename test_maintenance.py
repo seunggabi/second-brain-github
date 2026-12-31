@@ -63,6 +63,13 @@ class MaintenanceTest(RepositoryTest):
             self.assertEqual(reminders.main(["--maintain"]), 1)
         self.assertIsNotNone(maintenance.summary())
 
+    def test_a_failure_in_it_does_not_hold_back_a_reminder(self):
+        brain.remember("pay", when=brain.today())
+        with patch.object(reminders.subprocess, "run") as shown, contextlib.redirect_stderr(io.StringIO()), \
+                patch.object(maintenance, "proposals", side_effect=ValueError("broken")):
+            self.assertEqual(reminders.main(["--maintain"]), 1)
+        shown.assert_called_once()
+
     def test_a_damaged_file_counts_as_none_and_a_removed_program_writes_none(self):
         self.assertIsNone(maintenance.summary())
         maintenance.state_path().parent.mkdir(parents=True, exist_ok=True)

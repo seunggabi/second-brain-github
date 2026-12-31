@@ -123,8 +123,8 @@ def shareable(rows):
     names = {name for r in rows for name in brain.projects_of(r)}
     try:
         closed = {name for name in names if True in hook.project_exclusion(name)}
-    except RuntimeError:
-        # The settings cannot be read, so nobody knows what is excluded.
+    except (RuntimeError, OSError):
+        # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
         return []
     return [r for r in rows if not store.from_others(r) and not closed.intersection(brain.projects_of(r))]
 

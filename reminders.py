@@ -203,12 +203,14 @@ def main(argv=None):
         if args.command:
             print(schedule(args.show_text, args.weekly, args.maintain))
         else:
-            # First, so that a notification that cannot be shown does not stop it.
-            if args.maintain:
-                maintenance.daily()
-            remind(args.show_text)
-            if args.weekly:
-                remind_weekly()
+            try:
+                remind(args.show_text)
+                if args.weekly:
+                    remind_weekly()
+            finally:
+                # Last, so that a problem here cannot hold back a reminder, and also after a notification that failed.
+                if args.maintain:
+                    maintenance.daily()
     except subprocess.SubprocessError:
         # The default message repeats the command, which holds the notification text.
         print("error: The notification could not be shown.", file=sys.stderr)
