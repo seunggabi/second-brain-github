@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -95,6 +96,16 @@ class PortabilityTest(RepositoryTest):
 
     def load(self, apply=True):
         return portability.import_notes(self.file, apply)
+
+    def test_a_decomposed_project_name_is_imported_composed(self):
+        name = unicodedata.normalize("NFD", "집")
+        note = dict(store.new_entry("x", "a"), project=name)
+        document = dict(format=portability.KIND, version=portability.VERSION, notes=[note])
+        self.write(document)
+        self.assertEqual(self.counts(self.load()), [1, 0, 0, 0])
+        self.assertEqual(json.loads(self.github.files[store.entry_path(note["id"])])["project"], "집")
+        self.assertEqual(self.counts(self.load()), [0, 1, 0, 0])
+        self.assertEqual(len(portability.rollback_import(self.file, True)["remove"]), 1)
 
     def counts(self, report):
         return [len(report[k]) for k in ("new", "identical", "conflicting", "refused")]

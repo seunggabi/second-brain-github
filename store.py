@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -68,8 +69,13 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def composed(name):
+    """Return a project name in NFC. macOS often gives Korean and accented folder names decomposed."""
+    return unicodedata.normalize("NFC", name)
+
+
 def new_entry(text, project, **fields):
-    return dict(id=uuid.uuid4().hex, revision=1, project=project, text=text, tags=[], status="active",
+    return dict(id=uuid.uuid4().hex, revision=1, project=composed(project), text=text, tags=[], status="active",
                 links=[], history=[], created_at=now(), **fields)
 
 
@@ -289,6 +295,42 @@ def note_in(path, text):
     return row if valid else None
 
 
+def renamed(row, project, sources=()):
+    """Return a note, or an earlier state of it, with everything in it that is bound to the project name.
+
+    sources: (before, after) pairs of the notes a digest was written from, when their project name changes too.
+    """
+    slot = f"capsule:project:{composed(row['project'])}"
+    out = dict(row, project=project)
+    if slot in map(composed, row["tags"]):
+        out["tags"] = list(dict.fromkeys(f"capsule:project:{project}" if composed(t) == slot else t
+                                         for t in row["tags"]))
+    if "approved" in row and row["approved"] == approval(row):
+        out["approved"] = approval(out)
+    if sources and digest.is_digest(row):
+        # Only marks that matched before the change follow it, so a source that was edited still counts as changed.
+        follow = {digest.fingerprint(a): digest.fingerprint(b) for a, b in sources}
+        start = digest.MARK.fullmatch(row["source"]).start(4)
+        marks = [row["source"][i:i + digest.MARK_CHARS] for i in range(start, len(row["source"]), digest.MARK_CHARS)]
+        out["source"] = row["source"][:start] + "".join(follow.get(m, m) for m in marks)
+    return out
+
+
+def compose_projects(entries):
+    """Read notes that were stored under a decomposed project name as if they had the composed one."""
+    old = {k: r for k, r in entries.items()
+           if isinstance(r.get("project"), str) and not unicodedata.is_normalized("NFC", r["project"])}
+    if not old:
+        return entries
+    new = {k: renamed(r, composed(r["project"])) for k, r in old.items()}
+
+    def fix(row, state):
+        return renamed(state, composed(state["project"]), [
+            (old[k], new[k]) for k in digest.drawn_from(row) if k in old])
+    return {k: dict(fix(r, r), history=[dict(h, before=fix(r, h["before"])) for h in r["history"]])
+            if k in old or digest.is_digest(r) else r for k, r in entries.items()}
+
+
 def require_complete(snapshot):
     """Refuse an operation that would silently leave out broken files."""
     if snapshot.skipped:
@@ -322,12 +364,12 @@ def parse(repo, branch, head, files):
         # Old rows may already carry some of these fields.
         entries = {r["id"]: {**dict(revision=1, tags=[], status="active", links=[], history=[]), **r}
                    for r in index}
-        return Snapshot(repo, branch, head, 1, files, entries, skipped)
+        return Snapshot(repo, branch, head, 1, files, compose_projects(entries), skipped)
     if not isinstance(index, dict) or index.get("format") != 2:
         raise ValueError("These notes were written by a newer version. Upgrade second-brain-github.")
     rows = [row for row in notes.values() if row]
     rows.sort(key=lambda r: r["created_at"], reverse=True)
-    return Snapshot(repo, branch, head, 2, files, {r["id"]: r for r in rows}, skipped)
+    return Snapshot(repo, branch, head, 2, files, compose_projects({r["id"]: r for r in rows}), skipped)
 
 
 COMMIT = """mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"""

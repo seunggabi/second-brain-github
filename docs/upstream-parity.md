@@ -53,7 +53,7 @@ MCP tools were compared by argument names and some routes by their request field
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
 | Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. Missing: actor and reason in history |
 | Forget, undo and restore | partial | `brain.forget`, `brain.undo`. Missing: undo of grouped actions |
-| Projects, tags and sources | partial | `brain.list_projects` counts notes. Missing: several projects per note, aliases, rename, merge, archive |
+| Projects, tags and sources | partial | `brain.list_projects` counts notes, `brain.move_project` renames and merges. Missing: several projects per note, aliases, archive |
 | Capture pipeline | partial | `guard.check` refuses secrets, `brain.duplicate` finds exact copies. Missing: classification, merge suggestions, review queue |
 | Recall | partial | `brain.rank` combines exact words, Korean particles and local vectors, `memo.embed` caches vectors in memory. Missing: full-text index, chunks, rank fusion, match reasons, stored index |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
