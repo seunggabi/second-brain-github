@@ -642,7 +642,7 @@ def stale_reasons(snapshot, row, on, guess=False):
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
         temporary_wording=not given and age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
         unchanged_for_a_year=not given and guessed != "durable" and age >= STALE_DAYS["unchanged"],
-        may_have_changed=limit is not None and age >= limit, 
+        may_have_changed=limit is not None and age >= limit,
         likely_to_change=likely is not None and age >= likely or sounds_outdated(row, on, age))
     return [name for name, found in checks.items() if found]
 
