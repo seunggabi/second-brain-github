@@ -1627,7 +1627,7 @@ def not_written(page):
     import dashboard
     toast, error = page.locator("#toast"), page.locator("#sheet .error")
     add = page.get_by_role("button", name="Add update")
-    # The first try is stored and its answer lost. The page forgets it when the note is closed or the page reloaded.
+    # The first try is stored and its answer lost. The page still knows of it after the note is closed or the page reloaded.
     for text, again in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
         open_note(page, "Morning walks")
         page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.abort())
@@ -1639,16 +1639,14 @@ def not_written(page):
         again()
         open_note(page, "Morning walks")
         page.fill(UPDATE, text)
-        nothing = "This try saved nothing. "
         world.offline = True
         add.click()
-        expect(error).to_contain_text(nothing + "GitHub could not be reached")
-        expect(error).to_contain_text("check the note before you try again")
+        expect(error).to_contain_text("It may have been saved. GitHub could not be reached")
         expect(error).not_to_contain_text("Not saved")
         world.offline = False
         with patch.object(dashboard, "TOKEN", "second-run"):
             add.click()
-            expect(error).to_contain_text(nothing + "This page needs the link")
+            expect(error).to_contain_text("This try saved nothing. This page needs the link")
         expect(page.locator(UPDATE)).to_have_value(text)
         page.fill(UPDATE, "")
         page.keyboard.press("Escape")
