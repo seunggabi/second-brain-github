@@ -342,7 +342,8 @@ def standing_instructions(project: str, prompt: str = "") -> dict:
     project, found, omitted = store.composed(project.strip()), [], []
     for row, _, _, reason in judge(brain.live(store.load()), project, prompt):
         if reason is None:
-            found.append(dict(id=row["id"], text=row["text"]))
+            mark = dict(from_others=brain.FROM_OTHERS) if store.from_others(row) else {}
+            found.append(dict(mark, id=row["id"], text=row["text"]))
         elif reason == "limit":
             omitted.append(row["id"])
     return dict(notice=NOTICE, project=project, instructions=found, omitted=len(omitted))

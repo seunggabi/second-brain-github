@@ -19,7 +19,7 @@ PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
-              "Import memories", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
+              "Import memories", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
               "Edit several memories", "Undo a bulk change", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest")

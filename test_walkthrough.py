@@ -51,6 +51,13 @@ class WalkthroughTest(RepositoryTest):
         with patch.object(walkthrough, "write", side_effect=OSError):
             self.client_calls(("get", dict(id=key)))
 
+    def test_the_record_is_private_and_survives_damage_and_other_text(self):
+        walkthrough.walkthrough("my first memory", apply=True)
+        self.assertEqual(walkthrough.path().stat().st_mode & 0o777, 0o600)
+        self.assertIn("Nothing was saved", walkthrough.walkthrough("another", apply=True)["next"])
+        walkthrough.path().write_text("[" * 100_000)
+        self.assertEqual(walkthrough.walkthrough()["step"], "not started")
+
 
 if __name__ == "__main__":
     unittest.main()

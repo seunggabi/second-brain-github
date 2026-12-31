@@ -1,6 +1,7 @@
 """Useful and irrelevant votes on search results, kept on this computer without any note or query text."""
 import hashlib
 import json
+import os
 import secrets
 
 import brain
@@ -14,11 +15,17 @@ def path():
 
 
 def read():
+    """Return the saved votes, or None when there are none. A damaged file is never overwritten without a word."""
     try:
         data = json.loads(path().read_text("utf-8"))
-        return data if isinstance(data["votes"], list) and isinstance(data["salt"], str) else None
-    except (OSError, ValueError, KeyError, TypeError):
+        if isinstance(data["salt"], str) and all(
+                isinstance(v[k], str) for v in data["votes"] for k in ("query", "id", "vote")):
+            return data
+    except FileNotFoundError:
         return None
+    except (ValueError, KeyError, TypeError, RecursionError):
+        pass
+    raise ValueError(f"{path()} is damaged. Nothing was changed. Run votes --reset to start again.")
 
 
 def fingerprint(salt, query):
@@ -35,7 +42,9 @@ def vote(id, verdict, query):
     data["votes"] = [v for v in data["votes"] if (v["query"], v["id"]) != (query, id)]
     data["votes"].append(dict(at=store.now(), query=query, id=id, vote=verdict))
     path().parent.mkdir(parents=True, exist_ok=True)
-    path().write_text(json.dumps(data), "utf-8")
+    with open(os.open(path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+        os.chmod(path(), 0o600)
+        file.write(json.dumps(data))
     return data["votes"][-1]
 
 

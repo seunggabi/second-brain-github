@@ -70,7 +70,7 @@ MCP tools were compared by argument names and some routes by their request field
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |
-| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. Missing: provider contract, sync, Notion, calendars, mail |
+| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Missing: real providers, so no command yet, Notion, calendars, mail |
 | Browser, phone and other client capture | partial | `hook.py` for three clients. Missing: extension, bookmarklet, shortcuts, other clients |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
@@ -383,11 +383,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | missing | - |
-| `gemini-cli-hooks` | missing | - |
+| `devin-hooks` | partial | `hook.py`, recall only |
+| `gemini-cli-hooks` | partial | `hook.py`, recall only |
 | `ios-shortcuts` | missing | - |
 | `opencode-plugin` | missing | - |
-| `vscode-copilot-hooks` | missing | - |
+| `vscode-copilot-hooks` | partial | `hook.py`, recall only |
 
 ### src
 

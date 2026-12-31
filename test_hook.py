@@ -152,11 +152,15 @@ class HookTest(RepositoryTest):
         (folder / "hooks.json").write_text(text, "utf-8")
 
     def context(self, client="claude", **fields):
-        out = self.call(client, "start", self.payload(client, **fields))
+        payload = self.payload(client, **fields)
+        with patch.dict(os.environ, {"DEVIN_PROJECT_DIR": payload.get("cwd", "")} if client == "devin" else {}):
+            out = self.call(client, "start", payload)
         if not out:
             return ""
         data = json.loads(out)
-        return data["additional_context"] if client == "cursor" else data["hookSpecificOutput"]["additionalContext"]
+        if client == "cursor":
+            return data["additional_context"]
+        return (data if client == "copilot" else data["hookSpecificOutput"])["additionalContext"]
 
 
 class RecallTest(HookTest):
@@ -1037,6 +1041,34 @@ class ProcessTest(HookTest):
             self.assertEqual((process.communicate(timeout=60), process.returncode), ((b"", b""), 0))
         self.assertIn("GitHub CLI was not found", self.log())
         self.assertNotIn("FileNotFoundError", self.log())
+
+class OtherClientsTest(HookTest):
+    def call(self, client, event="start", **payload):
+        return hook.run(client, event, io.BytesIO(json.dumps(payload).encode()))
+
+    def setUp(self):
+        super().setUp()
+        brain.remember("acme note for other clients", "acme")
+
+    def test_gemini_copilot_and_devin_get_recall_in_their_own_shape(self):
+        folder = str(self.project)
+        out = self.call("gemini", session_id="s", cwd=folder, source="startup")
+        self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
+        out = self.call("copilot", sessionId="s", cwd=folder, source="new")
+        self.assertIn("acme note", out["additionalContext"])
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=folder):
+            out = self.call("devin", session_id="s", source="startup")
+            self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
+            # The same session also runs the hook of Claude Code.
+            self.assertIsNone(self.call("claude", session_id="s", cwd=folder, source="startup"))
+        self.assertIsNone(self.call("devin", session_id="s", source="startup"), "no project folder")
+
+    def test_capture_events_of_these_clients_save_nothing(self):
+        commits = self.github.commits
+        for client in hook.RECALL_ONLY:
+            for event in ("stop", "end"):
+                self.assertIsNone(self.call(client, event, session_id="s", cwd=str(self.project)))
+        self.assertEqual(self.github.commits, commits)
 
 
 if __name__ == "__main__":

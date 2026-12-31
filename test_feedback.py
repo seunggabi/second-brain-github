@@ -35,6 +35,17 @@ class FeedbackTest(RepositoryTest):
         with self.assertRaises(ValueError):
             feedback.vote("0" * 32, "useful", query)
 
+    def test_a_damaged_file_is_reported_and_kept(self):
+        key = brain.remember("a note")["id"]
+        feedback.vote(key, "useful", "note")
+        self.assertEqual(feedback.path().stat().st_mode & 0o777, 0o600)
+        for damaged in ('{"salt": "s", "votes": [1]}', "[" * 100_000):
+            feedback.path().write_text(damaged)
+            with self.assertRaisesRegex(ValueError, "damaged"):
+                feedback.vote(key, "useful", "note")
+            self.assertEqual(feedback.path().read_text(), damaged)
+        self.assertEqual(feedback.votes(reset=True), [])
+
 
 if __name__ == "__main__":
     unittest.main()

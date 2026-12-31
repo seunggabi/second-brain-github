@@ -7,7 +7,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import decisions
+import explorer
 import hook
+import organize
 import portability
 import store
 from test_brain import RepositoryTest
@@ -79,6 +82,22 @@ class OthersTest(RepositoryTest):
         (self.home / ".second-brain-github" / "hooks.json").write_text('{"include_others": "yes"}')
         with self.assertRaisesRegex(RuntimeError, "hooks.json is not valid"):
             self.recalled()
+
+    def test_every_reader_marks_them_and_a_digest_of_them_keeps_the_mark(self):
+        theirs = self.save_both()[1]
+        found = brain.digest("acme")
+        sources = [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+        key = brain.save_digest("acme", "Summary of acme", found["start"], found["end"], sources)["id"]
+        self.assertEqual(brain.get(key)["from_others"], brain.FROM_OTHERS)
+        self.assertNotIn("Summary of acme", self.recalled())
+        self.assertTrue(explorer.card(store.load().entries[theirs], 100)["from_others"])
+        rule = brain.remember("always check acme", "acme", tags=["standing"], source="chat:1")["id"]
+        decisions.set_standing_instruction(rule, "resume")
+        self.assertIn(brain.FROM_OTHERS, str(decisions.standing_instructions("acme", "acme")))
+        self.assertIn(brain.FROM_OTHERS, str(organize.check_links("acme")))
+        export = self.home / "notes.json"
+        portability.export_notes(export)
+        portability.import_notes(export)
 
 
 if __name__ == "__main__":

@@ -31,7 +31,10 @@ import guard
 import profiles
 import store
 
-CLIENTS = dict(claude="Claude Code", codex="Codex", cursor="Cursor")
+CLIENTS = dict(claude="Claude Code", codex="Codex", cursor="Cursor", gemini="Gemini CLI", copilot="VS Code Copilot",
+               devin="Devin")
+# Their documentation names no transcript format, so there is nothing that capture could safely read.
+RECALL_ONLY = ("gemini", "copilot", "devin")
 SECONDS = dict(start=5, stop=2, end=2.5, save=60)
 OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000
@@ -430,6 +433,8 @@ def start(client, payload, folders):
     text += end
     if client == "cursor":
         return dict(additional_context=text)
+    if client == "copilot":
+        return dict(additionalContext=text)
     return dict(hookSpecificOutput=dict(hookEventName="SessionStart", additionalContext=text))
 
 
@@ -748,7 +753,15 @@ def run(client, event, stream):
         # Cursor also runs the hooks registered for Claude Code, which would recall everything twice.
         if client != "cursor" and ("cursor_version" in payload or "workspace_roots" in payload):
             return None
-        if not (payload.get("session_id") or payload.get("conversation_id")):
+        if client in RECALL_ONLY and event != "start":
+            return None
+        # Devin also runs the hooks of Claude Code, but unlike Claude Code it sends no transcript.
+        if client == "claude" and "DEVIN_PROJECT_DIR" in os.environ and "transcript_path" not in payload:
+            return None
+        if client == "devin":
+            # Devin names the project folder only here.
+            payload = dict(payload, cwd=os.environ.get("DEVIN_PROJECT_DIR"))
+        if not any(payload.get(key) for key in ("session_id", "conversation_id", "sessionId")):
             return None
         try:
             folders = workspaces(client, payload)
@@ -777,7 +790,7 @@ def main(arguments, stream):
         os.umask(0o077)
         options = dict(zip(arguments[::2], arguments[1::2]))
         if options.get("--client") not in CLIENTS or options.get("--event") not in SECONDS:
-            raise RuntimeError("Use --client claude|codex|cursor --event start|stop|end.")
+            raise RuntimeError(f"Use --client {'|'.join(CLIENTS)} --event start|stop|end.")
         client, event = options["--client"], options["--event"]
         output = run(client, event, stream)
         if output:

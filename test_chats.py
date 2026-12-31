@@ -88,6 +88,23 @@ class ChatTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "100 KB"):
             chats.chats(long, "t2", apply=True)
 
+    def test_hidden_messages_tool_prompts_and_broken_compression(self):
+        def node(parent, role, text, **extra):
+            return dict(parent=parent, message=dict(author=dict(role=role), content=dict(parts=[text]), **extra))
+        thread = dict(id="t", current_node="d", mapping=dict(
+            a=node(None, "user", "asked"), b=node("a", "user", "hidden", metadata=dict(is_visually_hidden_from_conversation=True)),
+            c=node("b", "assistant", "tool prompt", recipient="python"), d=node("c", "assistant", "answer", recipient="all")))
+        self.assertEqual(chats.messages(thread), [("User", "asked"), ("Assistant", "answer")])
+        broken = self.folder / "broken.zip"
+        with zipfile.ZipFile(broken, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("conversations.json", "[]" + " " * 100)
+        data = bytearray(broken.read_bytes())
+        start = 30 + len("conversations.json")
+        data[start:start + 4] = b"\xff" * 4
+        broken.write_bytes(bytes(data))
+        with self.assertRaisesRegex(ValueError, "no readable"):
+            chats.chats(broken)
+
 
 if __name__ == "__main__":
     unittest.main()

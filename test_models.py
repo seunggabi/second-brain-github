@@ -93,6 +93,11 @@ class ModelTest(RepositoryTest):
             bundle.install(out)
         self.assertFalse((self.folder / "hub").exists())
 
+    def test_an_export_into_the_model_folder_itself_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(brain, "cached_model", return_value=folder):
+            with self.assertRaisesRegex(ValueError, "already holds"):
+                bundle.export(folder)
+
 
 if __name__ == "__main__":
     unittest.main()

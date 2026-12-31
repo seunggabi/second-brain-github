@@ -42,6 +42,22 @@ Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under
 - **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
 - Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
 
+## Gemini CLI, VS Code Copilot and Devin
+
+These get **recall only**. Turn it on with `setup --recall-in gemini,copilot,devin` (any of them), and off with `setup --no-recall`, which turns recall off everywhere. Setup does not add the memory server to these clients. Recall sends your notes to the provider of that client.
+
+| Client | Recall | Capture | Settings file | Documentation read on 2026-12-31 |
+| --- | --- | --- | --- | --- |
+| Gemini CLI | `SessionStart` | not supported | `~/.gemini/settings.json` | [hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md), `main` branch, no version stated |
+| VS Code Copilot | `sessionStart` | not supported | `~/.copilot/hooks/second-brain.json` (or below `COPILOT_HOME`) | [hooks](https://code.visualstudio.com/docs/copilot/customization/hooks), dated 12/15/2026, and the [GitHub reference](https://docs.github.com/en/copilot/reference/hooks-reference), no version stated |
+| Devin | `SessionStart` | not supported | `~/.config/devin/config.json` | [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks), no version stated |
+| OpenCode | not supported | not supported | - | [plugin hooks](https://opencode.ai/docs/build/plugins/server/), no version stated: there is no session start event, only a hook before every model request inside a JavaScript plugin |
+
+- **No capture:** none of these pages describes the format of a transcript, so there is nothing that could be read safely.
+- **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there, so nothing is recalled twice.
+- **Not tried with the real clients.** The tests use example input built from the pages above.
+- **Without a hook**, add the memory server by hand (see the [README](../README.md)) and ask the client to use `recall` when a session starts.
+
 ## Leave projects out
 
 Create `~/.second-brain-github/hooks.json`. The list applies to the automatic recall and capture of these hooks. The `recall` tool and the other search tools still find notes of these projects when a client calls them.

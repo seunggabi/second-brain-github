@@ -47,6 +47,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
+| `node bin/second-brain-github.js repair` | Install the server again and point the clients that already use it at it. Automatic memory stays as it is. |
 | `node bin/second-brain-github.js uninstall` | Show what goes, then remove the server, its client settings and the local note cache. Your data repository stays. `disconnect` does the same, and `--export FILE` saves your notes first. |
 
 | Option | Meaning |
@@ -61,7 +62,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 ## What setup changes
 
-- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
+- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there. To go back, run `setup` of the older version: it points your clients at that version again and keeps the newer files.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
 - A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.

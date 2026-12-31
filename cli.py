@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import feed
 import walkthrough
 import bundle
 import care
@@ -137,6 +138,11 @@ def build_parser(tools):
     sub.add_argument("--apply", action="store_true", help="save the note")
     sub.add_argument("--finish", action="store_true", help="end it and remove the record of reads")
     sub.add_argument("--skip", action="store_true", help="the same, without finishing")
+    sub = command("feed", "Tell a local tool which notes of its projects changed. Events hold no note text.")
+    sub.add_argument("action", choices=("add", "read", "remove"))
+    sub.add_argument("consumer", help="a name for the tool: a-z, 0-9 and hyphens")
+    sub.add_argument("--project", action="append", default=[], help="a project the tool may see; repeat it (add)")
+    sub.add_argument("--after", default="", help="the cursor of the last batch you handled (read)")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -276,6 +282,13 @@ def run(name, arguments, confirmed):
         return github_capture.capture(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
+    if name == "feed":
+        action, consumer = arguments["action"], arguments["consumer"]
+        if action == "add":
+            if not arguments["project"]:
+                raise ValueError("Name at least one project with --project.")
+            return feed.add(consumer, arguments["project"])
+        return feed.read(consumer, arguments["after"]) if action == "read" else feed.remove(consumer)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

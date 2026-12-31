@@ -42,6 +42,8 @@ def export(folder):
         raise ValueError("The search model is not on this computer yet. Run a search with recall first.")
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    if folder.samefile(source):
+        raise ValueError("This folder already holds the search model. Choose another folder for the copy.")
     for name in brain.MODEL_FILES:
         shutil.copyfile(os.path.join(source, name), folder / name)
     (folder / MANIFEST).write_text(json.dumps(manifest(), indent=2) + "\n", "utf-8")
