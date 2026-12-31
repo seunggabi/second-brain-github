@@ -608,6 +608,7 @@ class ScenarioTest(TransportContract):
             await ok(server, dict(mode="keyword", compared=2,
                                   suggestions=[dict(type="relates_to", shared_words=["deploy", "key"])]),
                      "suggest_links", project="ops")
+            await ok(server, dict(total=1), "find_memories", query="deploy project:ops -checklist")
             await ok(server, dict(applied=False, notes=2, target_exists=False, same_titles=[]), "move_project",
                      source="ops", target="new ops")
             found = await ok(server, dict(project="ops", omitted=0, saved=[]), "digest", project="ops")

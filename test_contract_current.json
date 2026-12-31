@@ -179,6 +179,24 @@
   },
   "output": null
  },
+ "find_memories": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 10,
+     "type": "integer"
+    },
+    "query": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "forget": {
   "input": {
    "properties": {

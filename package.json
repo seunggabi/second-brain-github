@@ -27,6 +27,7 @@
     "http_api.py",
     "memo.py",
     "obsidian.py",
+    "organize.py",
     "portability.py",
     "reminders.py",
     "search_text.py",
