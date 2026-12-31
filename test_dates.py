@@ -1,3 +1,4 @@
+import time
 import unittest
 
 import dates
@@ -32,6 +33,37 @@ class DatesTest(unittest.TestCase):
                      "https://example.org/2027/01/05", "월요일" * 0, "in 999999 days", "마감일"):
             with self.subTest(text):
                 self.assertEqual(self.found(text), [])
+
+    def test_birthdays_ranges_and_versions_are_no_offer(self):
+        for text in ("Kim's birthday is June 5", "Mina: birthday on Jan. 5", "생일은 6월 5일", "born on June 5", "Pay tax every year on June 5", "every Friday", "매주 금요일",
+                     "Trip June 5-7", "Trip June 5 – June 9", "Trip June 5 to June 9", "from June 5 until June 9", "between June 5 and June 9",
+                     "5 to 7 June", "2027-06-05 - 2027-06-09", "6월 5일부터 7일까지", "6월 5일~7일", "6월 5일(토) ~ 6월 7일(월)", "6/5~6/7", "Monday to Friday", "월~금요일", "3~5일 뒤",
+                     "version 2027.6.5", "Python 2027.06.05", "Upgrade to 2027.6.5", "버전 2027.6.5 설치", "빌드 2027.6.5", "2027.6.5 버전 설치", "2027.6.5.1 설치", "2027.6.5rc1 설치",
+                     "API version 2027-06-05", "I may 5 times", "away since June 5"):
+            with self.subTest(text):
+                self.assertEqual(self.found(text), [])
+
+    def test_words_nearby_do_not_hide_a_clear_date(self):
+        for text in ("Mina has a birthday soon. Send the report by June 5", "Send the report by June 5. Her birthday was nice", "June 5 - call Kim", "June 5 - 14:00 dentist", "June 5 to call Kim",
+                     "2027.6.5까지 제출", "제출 ~6월 5일", "6월 5일부터 시작", "due 2027.6.5"):
+            with self.subTest(text):
+                self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])
+        self.assertEqual([days for _, days in self.found("pay May 3 and June 5")], [["2027-05-03"], ["2027-06-05"]])
+
+    def test_only_a_later_day_that_is_clear_is_told(self):
+        clear = lambda text: [(d["words"], d["date"]) for d in dates.clear(text, "2027-01-01")]
+        self.assertEqual(clear("Call Kim on June 5, then again tomorrow"), [("June 5", "2027-06-05"), ("tomorrow", "2027-01-02")])
+        self.assertEqual(clear("Pay on December 28, 2027"), [("December 28, 2027", "2027-12-28")])
+        for text in ("Met Kim today", "Met Kim on 2026-12-20", "Met Kim on December 28", "Lunch on 3/4", "next Friday"):
+            with self.subTest(text):
+                self.assertEqual(clear(text), [])
+
+    def test_a_long_text_of_dates_takes_no_time(self):
+        for text in ("every June 5 ", "born June 5 ", "2027.6.5 ", "June 5-7 ", "June 5. "):
+            with self.subTest(text):
+                start = time.process_time()
+                self.found(text * 2000)
+                self.assertLess(time.process_time() - start, 1)
 
     def test_the_past_days_that_a_question_names(self):
         # 2026-12-30 is a Wednesday.

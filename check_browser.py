@@ -3545,6 +3545,14 @@ def saved_receipt(page):
     box.locator(".item").click()
     expect(page.locator("#sheet .text")).to_contain_text("aint")
     page.get_by_role("button", name="Move to trash").click()
+    later = (day + timedelta(days=3)).isoformat()
+    for text in (f"The birthday of Mina is {day.isoformat()}", f"Trip {day.isoformat()} to {later}", f"Python {day.year}.{day.month}.{day.day}"):
+        # The answer for the note before must not count for this one.
+        if box.is_visible():
+            box.get_by_role("button", name="Close").click()
+        save(page, text)
+        expect(box).to_contain_text("Saved in the project")
+        expect(box.locator(".dates")).to_have_count(0)
     save(page, SCRIPT + " #<b>x</b>")
     expect(box).to_contain_text("Saved in the project")
     page.evaluate("load()")

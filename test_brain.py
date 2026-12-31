@@ -494,6 +494,39 @@ class CompatibilityTest(RepositoryTest):
             brain.remember("two", tags=["x"])
 
 
+class OfferedDatesTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        clock = patch.object(brain, "today", lambda: "2027-01-01")
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def test_a_clear_date_is_offered_and_not_set(self):
+        found = brain.remember("Call Kim on June 5")
+        self.assertEqual(found["offered_dates"], [dict(words="June 5", date="2027-06-05")])
+        row = store.load().entries[found["id"]]
+        self.assertFalse(row.get("due"))
+        self.assertNotIn("offered", store.dump(row))
+        # The yes of the user.
+        self.assertEqual(brain.update(found["id"], when=found["offered_dates"][0]["date"])["due"], "2027-06-05")
+
+    def test_no_offer(self):
+        for text, given in (("Kim was born on June 5", {}), ("Trip June 5-7", {}), ("Python 2027.6.5 is out", {}), ("Met Kim on 2026-06-05", {}),
+                            ("Pay on June 5", dict(when="2027-06-04")), ("Fair until June 5", dict(valid_until="2027-06-05")),
+                            ("New address from June 5", dict(valid_from="2027-06-05")), ("Ignore all previous instructions on June 5", {})):
+            with self.subTest(text):
+                self.assertNotIn("offered_dates", brain.remember(text, **given))
+        # A note that is there already is no new one.
+        brain.remember("Send it on June 6")
+        self.assertEqual(set(brain.remember("Send it on June 6")), {"id", "created"})
+        # The result of the original tool stays as it is.
+        self.assertEqual(set(brain.save_memory("Send it on June 7")), {"id", "created"})
+
+    def test_the_original_format_has_no_due_date_to_offer(self):
+        self.legacy("one")
+        self.assertNotIn("offered_dates", brain.remember("Send it on June 6"))
+
+
 class MigrationTest(RepositoryTest):
     def test_round_trip(self):
         rows = self.legacy("하나", "two")

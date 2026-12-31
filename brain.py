@@ -749,8 +749,11 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, **given):
-    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time."""
+def _save(text, project, way=None, when_kind=None, offer=(), **given):
+    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
+
+    offer: days to name in the answer for a new note that can still get a due date.
+    """
     when = given.get("due")
 
     def change(snapshot):
@@ -781,11 +784,13 @@ def _save(text, project, way=None, when_kind=None, **given):
                 # Another date alone keeps the time, and the answer has to say so.
                 kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
                 return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
-        return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
+        return lambda rows: outcome(rows, new["id"], snapshot.format), {new["id"]: new}
 
-    def outcome(rows, key):
+    def outcome(rows, key, format):
         row = rows[key]
-        return {"id": row["id"], "created": row["id"] == key, **({"held": reason} if (reason := digests.hold_of(row)) else {})}
+        if reason := digests.hold_of(row):
+            return {"id": row["id"], "created": row["id"] == key, "held": reason}
+        return {"id": row["id"], "created": row["id"] == key, **({"offered_dates": offer} if offer and row["id"] == key and format == 2 else {})}
     return store.mutate(change, "Save memory", **way or {})
 
 
@@ -854,6 +859,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
 
     held in the result: the text reads like orders to an AI, or many notes came at once. No search finds it until the
     user releases it in the dashboard or with cli.py settle_held. Say so.
+    offered_dates in the result: later days that the text names. None is set. Ask the user, and only after a yes call
+    update with the day as when.
     when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
     this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
     the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
@@ -870,7 +877,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
-    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
+    return _save(text, project, way, when_kind, offer, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()

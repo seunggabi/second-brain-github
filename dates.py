@@ -3,6 +3,7 @@
 Also the past days that a question names, which limit a recall.
 """
 import re
+from bisect import bisect
 from datetime import date, timedelta
 
 LIMIT = 5
@@ -27,6 +28,21 @@ PATTERN = re.compile(rf"""
     | (?P<konear>오늘|내일|모레)
     | (?:(?P<kowhich>다음|이번)\ ?주\ ?)?(?P<koweekday>[{KOREAN}])요일
     """, re.VERBOSE | re.IGNORECASE)
+# Words that make a date something else than a day to do something on: a day of every year, or the number of a version.
+YEARLY = re.compile(r"\b(?:birthdays?|anniversar(?:y|ies)|born|every\ year|each\ year)\b|생일|생신|기념일|출생|태어|매년|해마다", re.IGNORECASE)
+REPEATED = re.compile(r"(?:\b(?:every|each|since)|매주|매월|매달)\s*$", re.IGNORECASE)
+VERSION = re.compile(r"(?:\bv(?:er(?:sion)?)?\.?|버전)\s*$", re.IGNORECASE)
+# 2027.6.5 is how a date is written in Korean, and how many programs number their versions.
+DOTTED = re.compile(r"\d{4}\.\d")
+RELEASE = re.compile(r"(?:\b(?:release|build|tag|upgrade|update)(?:d?\ to)?|[=<>@]|릴리[스즈]|빌드|업데이트)\s*$", re.IGNORECASE)
+NUMBERED = re.compile(r"\.?[a-z0-9]|[+_]|\s*(?:버전|릴리[스즈]|빌드)", re.IGNORECASE)
+HANGUL = re.compile("[가-힣]")
+DEADLINE = re.compile(r"\b(?:due|by|until|till|on|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
+SENTENCE = re.compile(r"(?<!\bjan)(?<!\bfeb)(?<!\bmar)(?<!\bapr)(?<!\bjun)(?<!\bjul)(?<!\baug)(?<!\bsep)(?<!\bsept)(?<!\boct)(?<!\bnov)(?<!\bdec)[.!?;]\s", re.IGNORECASE)
+# "June 5 - call Kim" and "June 5 - 14:00" are one day. "June 5 - 7" is not.
+UP_TO = re.compile(rf"\s*(?:\([^)]{{1,12}}\)\s*)?(?:(?:[-–—~〜]|\b(?:to|through|until|till)\b|부터)\s*(?:the\ )?(?!\d{{1,2}}(?::\d|\s?[ap]\.?m\b))(?:\d|(?:{MONTH}|{'|'.join(WEEKDAYS)})\b|[{KOREAN}]요일)|부터.{{0,20}}까지)", re.IGNORECASE)
+UP_FROM = re.compile(r"(?:\d(?:st|nd|rd|th|일)?\s*(?:[-–—~〜]|\b(?:to|through|until|till)\b)|\w[~〜]|\bbetween)\s*$", re.IGNORECASE)
+BETWEEN = re.compile(r"\s*(?:\([^)]{1,12}\)\s*)?,?\s*(?:[-–—~〜]|to|through|until|till|부터|and)\s*(?:the\ )?", re.IGNORECASE)
 WRITTEN = re.compile(r"\[(\d{4}-\d\d-\d\d)\] ")
 
 
@@ -72,6 +88,37 @@ def meant(m, base):
     return [coming, coming + timedelta(days=7)] if m["which"] or coming == base else [coming]
 
 
+def to_do_on(part):
+    """Yield the matches that name one day to do something on: no birthday, no range, no version number."""
+    # Once for each part, because a long text can hold thousands of dates.
+    ends = [e.end() for e in SENTENCE.finditer(part)]
+    yearly, korean = {bisect(ends, y.start()) for y in YEARLY.finditer(part)}, HANGUL.search(part)
+    last = None
+    for m in PATTERN.finditer(part):
+        before, after = part[max(0, m.start() - 20):m.start()], part[m.end():m.end() + 40]
+        # The rest of a range whose first day was left out.
+        rest = last and last.end() <= m.start() and BETWEEN.fullmatch(part, last.end(), m.start())
+        last = None
+        if rest or UP_TO.match(after) or UP_FROM.search(before):
+            last = m
+            continue
+        if bisect(ends, m.start()) in yearly or REPEATED.search(before) or VERSION.search(before):
+            continue
+        if DOTTED.match(m[0]) and (not (korean or DEADLINE.search(before)) or RELEASE.search(before) or NUMBERED.match(after)):
+            continue
+        if m["name"] and not m["nameyear"] and COUNTED.match(after):
+            continue
+        yield m
+
+
+def clear(text, on):
+    """Return [{words, date}] for a text of today: later days that its words can only mean once. Nothing is set by this."""
+    found = [(d["words"], d["days"][0]) for d in proposed(text, on, on) if len(d["days"]) == 1]
+    # In January, "December 28" is more likely the last one than the next.
+    near = (date.fromisoformat(on) + timedelta(days=183)).isoformat()
+    return [dict(words=words, date=day) for words, day in found if on < day and (day <= near or re.search(r"\d{4}", words))]
+
+
 def proposed(text, written, on):
     """Return [{words, days}] for days from on. written: the day of the text, which "tomorrow" counts from."""
     out, seen, today = [], set(), date.fromisoformat(on)
@@ -79,7 +126,7 @@ def proposed(text, written, on):
         if stamp := WRITTEN.match(part):
             # An added line has its own date.
             written, part = stamp[1], part[stamp.end():]
-        for m in PATTERN.finditer(part):
+        for m in to_do_on(part):
             try:
                 days = sorted({d.isoformat() for d in meant(m, date.fromisoformat(written)) if d >= today})
             except (ValueError, OverflowError):
