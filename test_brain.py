@@ -587,6 +587,18 @@ class LifecycleTest(RepositoryTest):
         for bad in ("2026-02-30", "soon"):
             self.assertRaises(ValueError, brain.remember, "x", when=bad)
 
+    def test_update_removes_the_end_date(self):
+        key = brain.remember("lives in Boston", valid_from="2018", valid_until="2020-06")["id"]
+        self.assertRaisesRegex(ValueError, "Nothing to change", brain.update, key, valid_until="")
+        self.assertRaisesRegex(ValueError, "valid_until must be a real date", brain.update, key, valid_until="never")
+        row = brain.update(key, valid_until="none")
+        self.assertEqual((row.get("valid_until"), row["valid_from"], row["revision"]), (None, "2018-01-01", 2))
+        self.assertEqual(len(brain.recall("boston")["results"]), 1)
+        self.assertEqual(brain.undo(key)["valid_until"], "2020-06-01")
+        # With an end date before it, the new start would be refused.
+        row = brain.update(key, valid_from="2021", valid_until="none")
+        self.assertEqual((row["valid_from"], "valid_until" in row), ("2021-01-01", False))
+
     def test_a_date_range_limits_recall_and_lists(self):
         made = {}
         for text, at in (("rent may", "2026-05-31T12:00:00"), ("rent june", "2026-06-01T00:00:00"),

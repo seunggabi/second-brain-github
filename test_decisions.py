@@ -367,7 +367,12 @@ class StandingTest(RepositoryTest):
             clock[0] = date(2030, 1, 3)
             brain.update(key, valid_until="2031")
 
-        for name, step in (("status", lambda k: [brain.set_status(k, s) for s in ("deprecated", "active")]),
+        def endless(key):
+            brain.update(key, valid_until=(clock[0] + timedelta(days=1)).isoformat())
+            clock[0] += timedelta(days=2)
+            brain.update(key, valid_until="none")
+
+        for name, step in (("end date removed", endless), ("status", lambda k: [brain.set_status(k, s) for s in ("deprecated", "active")]),
                            ("link", relink),
                            ("text", lambda k: [brain.update(k, content=c) for c in ("other", "text")]),
                            ("expiry", expire)):

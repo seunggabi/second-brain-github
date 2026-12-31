@@ -775,12 +775,14 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
            volatility: HOLDS | None = None) -> dict:
     """Change the given fields of a memory. Pass expected_revision to reject a stale edit.
 
-    volatility: how long it holds, as in remember.
+    valid_until: none removes the end date. volatility: how long it holds, as in remember.
     """
+    # An empty text means that the argument was left out, so it cannot also mean to remove the date.
+    endless = valid_until.strip().lower() == "none"
     fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=day(when, "when"),
                   tags=None if tags is None else clean_tags(tags),
-                  valid_from=day(valid_from, "valid_from"), valid_until=day(valid_until, "valid_until"))
-    fields = {k: v for k, v in fields.items() if v is not None}
+                  valid_from=day(valid_from, "valid_from"), valid_until=day("" if endless else valid_until, "valid_until"))
+    fields = {k: v for k, v in fields.items() if v is not None or k == "valid_until" and endless}
     if not fields and not volatility:
         raise ValueError("Nothing to change.")
     seen = [expected_revision] if expected_revision else []
