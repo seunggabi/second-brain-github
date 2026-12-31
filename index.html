@@ -1434,10 +1434,13 @@ function heldNotes() {
   }
   grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
     el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || note.origin} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
+      !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
+      ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
+      ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
       el('div', {className:'row'}, button('Release', settle(note, 'release', 'Released. It can be found and recalled now.')),
         button('Reject', settle(note, 'reject', 'Moved to trash. Git history also keeps it.'))))), 10, unfolded('held'))
   box.replaceChildren(el('h2', {id:'held-title'}, `Held for review (${notes.length})`),
-    el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them. Read the whole text first.'), rows)
+    el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them, except those marked as in use. Read everything shown first.'), rows)
 }
 
 /* Automatic drafts and notes that may be out of date. */
@@ -1664,7 +1667,8 @@ function board() {
   const box = $('board')
   if (!upgraded()) return box.replaceChildren(el('p', {}, 'Tasks need the new format. See the note above.'))
   fill($('task-project'), 'All projects', [...new Set(data.tasks.flatMap(t => [t.project, ...(t.tags || []).filter(x => x.startsWith('in-project:')).map(x => x.slice(11))]))].sort())
-  fill($('task-tag'), 'All tags', [...new Set(data.tasks.flatMap(t => t.tags || []))].sort())
+  // A new task takes the chosen tag, and only the server sets these two.
+  fill($('task-tag'), 'All tags', [...new Set(data.tasks.flatMap(t => t.tags || []))].filter(t => !/^(in-project:|review:burst$)/.test(t)).sort())
   // The columns stay, so that a refresh does not take a half typed task or the focus away.
   if (!box.querySelector('.column')) box.replaceChildren(...Object.keys(STATES).map(column))
   const shown = filteredTasks(), filtered = $('task-words').value.trim() || $('task-project').value || $('task-tag').value

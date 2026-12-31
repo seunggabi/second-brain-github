@@ -526,6 +526,9 @@ def prepared(snapshot, changed):
         if any(row.get(f) != previous.get(f) and len(row.get(f) or "") > 200 for f in ("project", "source")):
             raise ValueError("Project and source can hold up to 200 characters.")
         guard.check(*written_text(row, previous))
+        # The original format has no tags, so remember could not hold the text there.
+        if snapshot.format == 2:
+            digest.refuse_orders(row, previous or None)
     return serialize(snapshot, changed)
 
 
@@ -715,7 +718,7 @@ def restore(apply):
     # A digest with an edited source is still readable, so leaving it out would look like a lost note.
     # The original format cannot hold the source, so a note of someone else would turn into one of the user's own.
     kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)
-            and not from_others(r)]
+            and not from_others(r) and not digest.is_held(r)]
     rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:

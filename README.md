@@ -102,7 +102,8 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `list_tags`, `rename_tag` | List tags with their other spellings, and [rename or merge](docs/cli.md#rename-or-merge-a-tag) them after a preview. |
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `set_project` | [Describe a project](docs/cli.md#describe-share-and-archive-projects), give it other names or archive it, after a preview. |
-| `review_held`, `settle_held` | [Release or reject](docs/cli.md#review-held-notes) automatic notes that look like orders to an AI or came in a burst. |
+| `review_held` | List automatic notes that look like orders to an AI or came in a burst. Only you can [release or reject](docs/cli.md#review-held-notes) them. |
+| `identity` | Name the repository, GitHub account and profile that saves go to. |
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |

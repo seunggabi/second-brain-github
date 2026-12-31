@@ -166,6 +166,9 @@ def build_parser(tools):
     sub.add_argument("name")
     sub.add_argument("repo", help="owner/repo")
     sub.add_argument("account", help="a GitHub account that gh is signed in to")
+    sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
+    sub.add_argument("action", choices=["release", "reject"])
+    sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
     sub = command("sources", "Show or set which sources may capture or import into which project.")
     sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
     sub.add_argument("--apply", action="store_true", help="write the rules")
@@ -220,7 +223,7 @@ def report_progress(done, total):
 
 def call(name, arguments):
     try:
-        result = asyncio.run(brain.server.call_tool(name, arguments))
+        result = asyncio.run(brain.server.call_tool(name, arguments, by_user=True))
     except ToolError as error:
         cause = error.__cause__
         # Only messages written for the user are shown. Other errors may quote a note or a credential.
@@ -298,7 +301,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("settle_held", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -312,6 +315,11 @@ def run(name, arguments, confirmed):
         if snapshot:
             return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
         return care.restore_drill(**arguments)
+    if name == "settle_held":
+        pairs = [item.partition(":") for item in arguments["items"]]
+        if not all(revision.isdecimal() for _, _, revision in pairs):
+            raise ValueError("Write each note as ID:REVISION, as review_held shows them.")
+        return brain.settle_held([brain.Source(id=key, revision=int(revision)) for key, _, revision in pairs], arguments["action"])
     if name == "sources":
         return sources.show(**arguments)
     if name == "disk":

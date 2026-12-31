@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import time
@@ -86,7 +87,9 @@ def disk_use(clear=False, apply=False):
     copy = store.cache_path(store.repository())
     root = copy.parent
     copies = {p.stem.replace("__", "/", 1): size_of(p) for p in sorted(root.glob("*__*.json"))}
-    report = dict(folder=str(root), note_copies=copies, vectors=0,
+    report = dict(folder=str(root), note_copies=copies,
+                  browser="Drafts, unsaved changes, saved searches and templates of the dashboard are in your browser. "
+                          "They cannot be measured from here.",
                   import_undo_files=size_of(root / "obsidian"), pending_captures=size_of(hook.home() / "hooks"),
                   search_model=size_of(Path(constants.HF_HUB_CACHE, f"models--{brain.MODEL.replace('/', '--')}")))
     if not clear:
@@ -118,6 +121,7 @@ RESTIC = ((10, b"unable to open config file", "restic found no repository. Check
           (12, b"wrong password", "The key of this restic repository is wrong."),
           (None, b"an empty password", "restic has no key. Set it in restic's own settings, such as RESTIC_PASSWORD_FILE."),
           (None, b"resolving password failed", "restic could not read its key. Check RESTIC_PASSWORD_FILE or _COMMAND."),
+          (None, b"please specify repository", "restic has no repository. Set RESTIC_REPOSITORY."),
           (None, b"no space left", "There was not enough free space for this drill."),
           (None, b"no matching id found", "This snapshot was not found."),
           (None, b"no snapshot found", "This snapshot was not found."))
@@ -162,6 +166,11 @@ def restic_drill(snapshot, path, folder):
     folder.mkdir(mode=0o700, exist_ok=True)
     backup = folder / "backup.json"
     try:
+        stopped = {s: signal.signal(s, stop) for s in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s}
+    except ValueError:
+        # Only the main thread can do this.
+        stopped = {}
+    try:
         with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
             restic("dump", snapshot, path, output=file)
         report = restore_drill(backup, folder / "notes")
@@ -172,7 +181,15 @@ def restic_drill(snapshot, path, folder):
             with contextlib.suppress(OSError):
                 folder.rmdir()
         raise
+    finally:
+        for number, handler in stopped.items():
+            signal.signal(number, handler)
     return dict(report, snapshot=snapshot, seconds=round(time.monotonic() - began, 2))
+
+
+def stop(number, _):
+    """End as an exception, so that the clean-up runs and restic is stopped too."""
+    raise SystemExit(128 + number)
 
 
 def check_folder(folder):
@@ -193,20 +210,31 @@ def restore_drill(backup, folder):
     # Small files take more room than their bytes, so ask for a block of 4 KB on top of each.
     if shutil.disk_usage(parent).free < needed + 4096 * len(files):
         raise ValueError(NO_SPACE)
+    made, written = not folder.exists(), []
     try:
         folder.mkdir(mode=0o700, exist_ok=True)
         for name, text in files.items():
             path = folder / name
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8",
-                           newline="") as file:
+            number = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            written.append(path)
+            with os.fdopen(number, "w", encoding="utf-8", newline="") as file:
                 file.write(text)
         found = {}
         for name in files:
             with (folder / name).open(encoding="utf-8", newline="") as file:
                 found[name] = file.read()
-    except OSError as error:
-        raise RuntimeError(f"The drill stopped: {error.strerror}. The files in {folder} are incomplete.") from None
+    except BaseException as error:
+        # Only what this run wrote. A folder with anything else in it stays.
+        with contextlib.suppress(OSError):
+            for path in written:
+                path.unlink(missing_ok=True)
+            for place in [*sorted({p.parent for p in written} - {folder}), folder / "entries", *([folder] if made else [])]:
+                if place.exists():
+                    place.rmdir()
+        if not isinstance(error, OSError):
+            raise
+        raise RuntimeError(f"The drill stopped: {error.strerror}. The files it had written were deleted.") from None
     restored = store.parse("drill/drill", "", "", found)
     sums = [hashlib.sha256(portability.canonical(rows)).hexdigest()
             for rows in (notes.values(), restored.entries.values())]

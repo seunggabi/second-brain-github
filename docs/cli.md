@@ -145,14 +145,20 @@ The dashboard lists them under **Held for review**, each with its whole text, **
 
 Some notes wait for you before any search, digest, link view, recall or session hook can use them:
 
-- `instructions`: the text reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
+- `instructions`: the text, tags, source or project reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
 - `burst`: 30 or more notes were created in the last 10 minutes.
 
 A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
 
-`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. `save_memory`, the walkthrough, edits and the original format are never held.
+`remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. What you type in the dashboard, on the command line or in the walkthrough and the original format are never held. A new version of a synced note or a GitHub thread waits whenever it reads like orders, unless you released exactly that text. `undo` checks a version that it brings back in the same way, unless you released that note.
 
-`settle_held` releases notes or moves them to the trash, all in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions do not know the queue and show these notes.
+AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update` and every other tool refuse a line with orders that the note did not have, and name `remember`. Lines that were there before do not block an edit. The check compares whole lines, with the next line after a colon. Other orders that go on in the next line are not seen as changed.
+
+`save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
+
+The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
+
+Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 
 ## Change several notes
 
@@ -291,6 +297,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
 
 - `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, and copies that a stopped run left half written.
+- Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
 - Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
 
@@ -308,7 +315,7 @@ BRAIN_PROFILE=work .venv/bin/python cli.py list_recent
 - Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one.
 - For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
 - A program keeps the profile it started with. To switch, restart it with another one.
-- Before its first write, a program with a profile prints the repository and the account on its error output.
+- Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.
 
 ## Confirm a permanent delete
 
@@ -492,7 +499,7 @@ restic backup ~/backup.json
 This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/restic-drill/notes`. Give the full path of the file as `restic ls latest` shows it.
 
 - restic finds its repository and key in its own settings, such as `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`. This program never reads, stores or asks for the key.
-- The drill does not change the restic repository. If it fails, the file it took out is deleted again.
+- The drill does not change the restic repository. If it fails or is stopped, everything it wrote is deleted again.
 
 ## Import
 
