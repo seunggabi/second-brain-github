@@ -66,7 +66,7 @@ class OutageTest(StoreTest):
             brain.save_memory("one")
         self.assertEqual(self.github.files, {"README.md": "x"})
 
-    def test_rate_limits_are_not_retried_and_say_what_to_check(self):
+    def test_rate_limits_are_refusals_and_are_not_retried(self):
         cases = dict(rest=dict(stderr=b"gh: API rate limit exceeded (HTTP 403)"),
                      secondary=dict(stderr=b"gh: You have exceeded a secondary rate limit (HTTP 429)"),
                      graphql=dict(stdout=b'{"errors":[{"type":"RATE_LIMITED"}]}'))
