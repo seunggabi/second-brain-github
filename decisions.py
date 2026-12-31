@@ -178,9 +178,8 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
     def adopt(row, rows):
         if is_active(row, project):
             raise ValueError("This standing instruction already exists.")
-        # Adding a snoozed instruction again without triggers must not widen it to every request.
-        snoozed = (row.get("snoozed_until") or "") > brain.today()
-        kept = [t for t in row["tags"] if snoozed and not phrases or not t.startswith("trigger:")]
+        # Adding an instruction again without triggers must not widen it to every request.
+        kept = [t for t in row["tags"] if not phrases or not t.startswith("trigger:")]
         result.clear()
         result.update(created=False)
         if row.get("valid_until"):

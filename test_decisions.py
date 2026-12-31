@@ -64,6 +64,15 @@ class StandingAgainTest(RepositoryTest):
         self.assertIn("trigger:deploy", again["tags"])
         self.assertIn("2999-01-01", again["message"])
 
+    def test_added_again_as_a_draft_keeps_triggers_unless_new_ones_are_given(self):
+        key = decisions.add_standing_instruction("Check the runbook", "a", ["deploy"])["id"]
+        brain.set_status(key, "draft")
+        self.assertIn("trigger:deploy", decisions.add_standing_instruction("Check the runbook", "a")["tags"])
+        self.assertEqual(decisions.standing_instructions("a", "lunch")["instructions"], [])
+        brain.set_status(key, "draft")
+        tags = decisions.add_standing_instruction("Check the runbook", "a", ["release"])["tags"]
+        self.assertEqual([t for t in tags if t.startswith("trigger:")], ["trigger:release"])
+
     def test_resume_makes_no_duplicate(self):
         old = decisions.add_standing_instruction("Write tests", "a")["id"]
         decisions.set_standing_instruction(old, "stop")
