@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, wraps
 from importlib import metadata
@@ -1516,6 +1517,21 @@ def lost_exclusion(source, target):
         f'"exclude" in {file} first. Otherwise the hooks could send these notes to an AI client.'))
 
 
+def spread_exclusion(snapshot, changed, target):
+    """Say that a merge also hides what target has, because another name of the source that hooks.json excludes goes along."""
+    if not any(target in projects_of(r) for r in snapshot.entries.values()):
+        return {}
+    try:
+        if organize.excluded({target}, snapshot) or not organize.excluded({target}, replace(snapshot, entries={**snapshot.entries, **changed})):
+            return {}
+    except ValueError:
+        # lost_exclusion says so when a place cannot be read.
+        return {}
+    return dict(exclusion_spreads=(
+        "~/.second-brain-github/hooks.json on this computer excludes another name of the source project. That name goes along, so the notes "
+        "that the target has already are left out too. If you do not want that, keep the two projects apart."))
+
+
 @server.tool()
 def move_project(source: str, target: str, apply: bool = False, reason: str = "") -> dict:
     """Rename a project, or merge it into one that exists. Read-only without apply: it then only reports.
@@ -1528,7 +1544,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     A standing instruction that moves to "default" would reach every project, so it is then off until it is resumed.
 
     exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
-    target. exclusion_limit says what was not checked. refused gives any other reason. damaged_files_not_moved counts
+    target. exclusion_limit says what was not checked. exclusion_spreads says that a merge also hides what target has. refused gives any other reason. damaged_files_not_moved counts
     note files that cannot be read, of any project. Every other computer has its own hooks.json, which this tool cannot
     check. Tell the user to update those too. standing_instructions_over_limit and capsule_slots_used_twice say what recall
     and the prompt capsule leave out after a merge, until the user stops an instruction or retires a memory.
@@ -1583,7 +1599,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         snapshot = store.load()
         shown = dict(report(snapshot), **exclusion)
         try:
-            renames(snapshot)
+            shown.update(spread_exclusion(snapshot, renames(snapshot), target))
         except ValueError as error:
             shown["refused"] = str(error)
         return shown
@@ -1593,14 +1609,14 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
     def change(snapshot):
         changed = renames(snapshot)
-        total = len(changed)
+        total, spreads = len(changed), spread_exclusion(snapshot, changed, target)
         if snapshot.format == 2 and not proposals.active():
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         if operation := operations.CURRENT.get():
             operation.resumes = True
             if not changed and operation.tries is None:
                 operation.refuse_repeat(snapshot)
-        return (report(snapshot), len(changed), total - len(changed)), changed
+        return (dict(report(snapshot), **spreads), len(changed), total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project", reason, owns=MOVED)
     step = found

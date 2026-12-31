@@ -1640,7 +1640,7 @@ function projectbook(chosen) {
     projectPlan(move, 'move_project', {source:name, target}, () => move.isConnected && to.value.trim() === target,
       r => [`Moves ${notes(r.notes)} from ${r.source} to ${r.target}.`, r.target_exists && `${r.target} exists already, so the two become one. That cannot be undone in one step.`,
         r.target_archived && `${r.target} is archived.`, r.same_titles.length > 0 && `Both have notes that begin with: ${r.same_titles.join(' · ')}`,
-        r.damaged_files_not_moved && `${r.damaged_files_not_moved} damaged files do not move.`].filter(Boolean),
+        r.exclusion_spreads, r.damaged_files_not_moved && `${r.damaged_files_not_moved} damaged files do not move.`].filter(Boolean),
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
