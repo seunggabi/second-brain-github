@@ -2944,6 +2944,37 @@ def hints(page):
     expect(hint).to_have_count(3)
 
 
+def damaged_dates(page):
+    """A date that is none is named as unknown in the list, the sheet, the history and the week. The rest still works."""
+    import json
+    key = brain.remember("Damaged date", "home", when="2030-01-01")["id"]
+    brain.append(key, "More")
+    row = json.loads(world.github.files[store.entry_path(key)])
+    row["created_at"] = row["updated_at"] = row["due"] = "not a date"
+    for old in row["history"]:
+        old["at"] = old["before"]["created_at"] = "not a date"
+    world.github.files[store.entry_path(key)] = store.dump(row)
+    world.github.commits += 1
+    page.reload()
+    expect(page.locator("#status")).to_have_text("43 memories")
+    page.select_option("#sort", "old")
+    first = page.locator("#list .note").first
+    expect(first).to_contain_text("Damaged date")
+    expect(first).to_contain_text("Due date unknown")
+    open_note(page, "Damaged date")
+    sheet = page.locator("#sheet")
+    expect(sheet).to_contain_text("Saved date unknown")
+    sheet.get_by_text("History (1)").click()
+    expect(sheet.locator("ol time")).to_have_text("date unknown")
+    assert "Invalid" not in page.locator("body").inner_text()
+    page.keyboard.press("Escape")
+    # The week shows an older note with the same function.
+    assert page.evaluate("[show('x'), minute('x'), moment('x')].every(s => s === 'date unknown')")
+    page.click("nav a[href='#overview']")
+    expect(page.locator("#numbers svg.bars")).to_be_visible()
+    assert "Invalid" not in page.locator("body").inner_text()
+
+
 def library_map(page):
     """The map shows the linked notes, and its lists name the same ones and open them with the keyboard."""
     keys = [brain.remember(t, "maps")["id"] for t in ("Hub " + SCRIPT, "Beta", "Gamma", "Lonely map note")]
@@ -3202,7 +3233,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(focus_after_refresh=focus_after_refresh, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

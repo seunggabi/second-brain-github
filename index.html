@@ -436,8 +436,9 @@ function el(tag, props = {}, ...children) {
 const button = (text, onclick, className = '') => el('button', {type:'button', className, onclick}, text)
 const options = (items, value) => Object.entries(items).map(([k, v]) => new Option(v, k, false, k === value))
 const shorten = (text, size = 400) => text.length > size ? text.slice(0, size) + '…' : text
-const show = date => new Date(date.length === 10 ? date + 'T00:00' : date)
-  .toLocaleDateString('en-US', {year:'numeric', month:'short', day:'numeric'})
+// A file edited by hand can hold any text as a date.
+const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).toLocaleString('en-US', how)
+const show = date => dated(date.length === 10 ? date + 'T00:00' : date, {year:'numeric', month:'short', day:'numeric'})
 const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
 
@@ -1070,7 +1071,7 @@ function templates(chosen) {
 
 /* Results in the order that the reader chose. The usual order puts the best match or the newest note first. */
 function ordered(rows) {
-  const sort = $('sort').value, at = n => Date.parse(sort === 'changed' && n.updated_at || n.created_at)
+  const sort = $('sort').value, at = n => Date.parse(sort === 'changed' && n.updated_at || n.created_at) || 0
   return sort ? rows.toSorted((a, b) => (sort === 'old' ? 1 : -1) * (at(a) - at(b))) : rows
 }
 
@@ -1886,7 +1887,7 @@ function overview(opened = true) {
 $('map').ontoggle = () => overview(false)
 $('overview-project').onchange = overview
 
-const minute = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})
+const minute = at => dated(at, {dateStyle:'medium', timeStyle:'short'})
 const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash', earlier:'goes back to its earlier version'}
 // The groups that the reader opened, by the time they began.
 const unfoldedGroups = new Set()
@@ -2940,7 +2941,7 @@ function mergePanel(field, base, theirs, used) {
   return box
 }
 
-const moment = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})
+const moment = at => dated(at, {dateStyle:'medium', timeStyle:'long'})
 
 /* Show two versions side by side: words inside changed lines, and long equal parts folded. */
 function compare(a, b) {
@@ -2977,7 +2978,7 @@ function past(note, history, by) {
   const missing = note.revision - 1 - history.length
   const list = el('ol')
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
-    el('time', {dateTime:h.at}, new Date(h.at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})),
+    el('time', {dateTime:h.at}, minute(h.at)),
     h.by && el('small', {}, ` · by: ${h.by}`),
     h.outcome && el('small', {}, ` · Outcome before: ${h.outcome.map(o => OUTCOMES[o] || 'Not resolved').join('. After: ')}.`),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),

@@ -25,6 +25,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - The task board filters by words, project and tag, hides done tasks and adds a task to a column.
 - After saving, the dashboard says where the note went, offers dates from the text and names a similar note. Words such as `#garden` are offered as tags.
 - The history of a note in the dashboard names the program that made each change on this computer.
+- A note with a damaged date shows "date unknown" in the dashboard, and no longer stops the statistics.
 - **Settings** in the dashboard is one place for the theme, unsaved changes, the capture of sessions, projects and backup. A backup of any size can be imported there, with progress. A project can be made before its first note.
 - **Change projects** in the dashboard describes, archives, renames and merges projects after a preview.
 - The dashboard has a **Refresh** button, reads your notes again when you come back to it, and shows three short hints until you close them.

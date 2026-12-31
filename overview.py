@@ -223,7 +223,7 @@ def statistics(snapshot, project="", period="days"):
     starts = bins(period, brain.today())
     counts, before = [[0] * len(SOURCES) for _ in starts[1:]], 0
     for row in notes.values():
-        made = datetime.fromisoformat(row["created_at"]).astimezone().date().isoformat()
+        made = digest.local_day(row["created_at"])
         if made < starts[0]:
             before += 1
         elif made < starts[-1]:
