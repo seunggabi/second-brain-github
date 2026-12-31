@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py phone_form` adds an issue form to your private data repository, and `cli.py phone_import` turns the issues you write with it on a phone into notes and closes them. `--on` does this whenever the dashboard or an AI client starts.
 - `cli.py github_capture` stops with `changed here` when the copied part of a note was edited or its end cannot be found, so your own text is never replaced.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.

@@ -133,6 +133,7 @@ In the dashboard, **Show formatted** displays the Markdown of a note: headings, 
 More ways to use your notes:
 
 - **[Command line](docs/cli.md).** Run every tool from a shell, and export or import your notes. `cli.py rollback FILE` previews moving the notes an import added to the trash. Add `--apply` to do it.
+- **[Notes from a phone](docs/cli.md#notes-from-a-phone).** Write a note as an issue in your data repository. The next import saves it and closes the issue. Off until you add the form.
 - **[Obsidian import](docs/cli.md#obsidian).** Turn the Markdown files of a vault into notes. macOS and Linux only.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
