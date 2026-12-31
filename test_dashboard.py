@@ -156,12 +156,57 @@ class ActionTest(RepositoryTest):
         self.assertEqual(brain.get(key)["text"].count("twice"), 1)
         self.assertEqual(self.said(key, "b"), (True, True))
 
+    @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
+    def test_an_update_and_an_edit_are_saved_when_the_cache_folder_cannot_be_written(self):
+        key = brain.remember("walk", "p")["id"]
+        folder = operations.path().parent
+        unclear = patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it."))
+        # This one has a record, and the note changed since. The same key is then saved without one.
+        with unclear:
+            self.call("append", 502, id=key, text="again", operation="old")
+        brain.append(key, "between")
+        self.addCleanup(folder.chmod, 0o700)
+        for path in folder.iterdir():
+            # A file that is there already stays writable in such a folder, and the lock is one.
+            path.unlink() if path.suffix == ".lock" else None
+        folder.chmod(0o500)
+        self.call("append", id=key, text="ok", operation="a")
+        self.call("append", id=key, text="again", operation="old")
+        note = brain.get(key)
+        self.assertEqual([note["text"].count(w) for w in ("ok", "again")], [1, 1])
+        self.edit(note, text="run", operation="b")
+        self.assertEqual(brain.get(key)["text"], "run")
+        with unclear:
+            self.call("append", 502, id=key, text="lost", operation="c")
+        brain.append(key, "later")
+        self.assertEqual([self.said(key, name) for name in ("a", "b", "c", "old")], [(None, False)] * 4)
+
+    def test_a_try_older_than_the_history_is_not_called_unsaved(self):
+        key = brain.remember("walk", "p")["id"]
+        self.call("append", id=key, text="ok", operation="a")
+        with patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it.")):
+            self.call("append", 502, id=key, text="lost", operation="b")
+
+        def fill(snapshot):
+            row = snapshot.entries[key]
+            for _ in range(52):
+                row = store.revise(row, "status")
+            return None, {key: row}
+        store.mutate(fill)
+        self.assertEqual([self.said(key, name) for name in "ab"], [(None, False)] * 2)
+        # Sending it again must not store it twice.
+        self.assertIn("Read the note", self.call("append", 502, id=key, text="ok", operation="a")["error"])
+        self.assertEqual(brain.get(key)["text"].count("ok"), 1)
+
     def test_a_try_in_the_original_format_is_found_below_the_text_before_it(self):
         key = self.legacy("walk")[0]["id"]
         self.call("append", id=key, text="ok", operation="a")
         brain.append(key, "more")
         self.assertEqual(self.said(key, "a"), (True, False))
         self.assertEqual(self.said(key, "b", "other"), (None, False))
+        # The text before it was edited, so the original format cannot tell any more.
+        brain.update(key, content="ran, then ok")
+        self.assertEqual(self.said(key, "a"), (None, False))
 
     def test_load(self):
         late = (date.today() - timedelta(days=1)).isoformat()
