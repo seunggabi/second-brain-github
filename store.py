@@ -71,9 +71,9 @@ def now():
 
 
 def from_others(row):
-    """Tell whether another person wrote the text: it came from a chat archive or a GitHub thread."""
+    """Tell whether another person wrote the text: it came from a chat archive, a GitHub thread or a synced service."""
     # A note in the original format can hold any type here.
-    return str(row.get("source") or "").startswith(("chat:", "github-thread:"))
+    return str(row.get("source") or "").startswith(("chat:", "github-thread:", "sync:"))
 
 
 def composed(name):

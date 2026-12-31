@@ -42,6 +42,7 @@
     "reminders.py",
     "search_text.py",
     "store.py",
+    "sync.py",
     "tasks.py",
     "vault.py",
     "index.html",
