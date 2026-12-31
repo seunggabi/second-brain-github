@@ -66,7 +66,7 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. Missing: match by meaning, and `recall` does not bring one up |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
-| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme. Missing: written answers, settings, localization |
+| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, one view for the settings. Missing: written answers, localization |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |

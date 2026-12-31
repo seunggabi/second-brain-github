@@ -152,9 +152,12 @@ def parse(text):
 
 
 def read(path, compose=True):
-    """Return the well-formed notes by ID, and why each note that cannot be imported is refused."""
+    """Return the well-formed notes by ID, and why each note that cannot be imported is refused.
+
+    path: a file, or its bytes.
+    """
     try:
-        document = parse(Path(path).read_text("utf-8-sig"))
+        document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise ValueError("This file is not valid JSON.") from None
     if not isinstance(document, dict) or document.get("format") != KIND:
@@ -378,14 +381,20 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
 
 # ---- rollback ----
 
+def receipts_of(path):
+    """Return the names of the records of importing this file."""
+    # Imports from before project names were composed have their record under the spelling in the file.
+    return {receipt_path(read(path, compose)[0]) for compose in (True, False)}
+
+
 def rollback_import(path, apply=False, only=None):
     """Move the notes that importing this file added to the trash. Writes only when apply is set.
 
     Only notes in the import's record are touched, and only if unchanged and no remaining note links to them.
     The record adds up every import of the file. only: the IDs that one of them wrote.
+    path: the file, or what receipts_of returned for it.
     """
-    # Imports from before project names were composed have their record under the spelling in the file.
-    receipts, moved = {receipt_path(read(path, compose)[0]) for compose in (True, False)}, set()
+    receipts, moved = path if isinstance(path, set) else receipts_of(path), set()
 
     def plan(snapshot):
         records = {} if snapshot.format == 1 else {

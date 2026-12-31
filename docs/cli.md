@@ -113,7 +113,7 @@ Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
 - **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
-- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them there under **Change projects**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Make and change them there under **Settings**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
@@ -168,7 +168,7 @@ Only you can release or reject a note, in the dashboard or with `cli.py settle_h
 .venv/bin/python cli.py proposals off
 ```
 
-This is off until you turn it on, here or in the dashboard under **Large changes by AI clients**. Each profile has its own switch, and AI clients have no tool for it.
+This is off until you turn it on, here or in the dashboard under **Settings**. Each profile has its own switch, and AI clients have no tool for it.
 
 While it is on, a large change by an AI client is not saved. It becomes one pull request in your private data repository, and the client gets its link to show you:
 
@@ -559,7 +559,7 @@ The file is checked before it is saved. Notes that `import` would refuse are sti
 
 Repositories in the original format can be exported too.
 
-**Backup** under **Overview** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
+**Backup** under **Settings** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
 
 ## Test a backup
 
@@ -604,7 +604,7 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, but only for files up to about 1.7 MB. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
