@@ -8,10 +8,12 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py github_capture` stops with `changed here` when the copied part of a note was edited or its end cannot be found, so your own text is never replaced.
+- `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.
 - Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
-- **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts those projects.
+- **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts only projects that already have a digest.
 - **This week** in the dashboard brings back one note a week that nobody touched for 60 days.
 - `setup --recall-in` turns on recall in Gemini CLI, VS Code Copilot, Devin and OpenCode.
 - The `repair` command installs the server again for the clients that already use it, without creating a repository.
