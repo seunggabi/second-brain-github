@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -54,9 +55,12 @@ class CliTest(RepositoryTest):
     def test_one_interrupt_ends_the_wait_for_the_download(self):
         # Like huggingface_hub, the download runs in pool threads that a normal exit waits for.
         script = """
-import threading, time
+import signal, threading, time
 from concurrent.futures import ThreadPoolExecutor
 import brain, cli
+
+# A test run in the background ignores SIGINT, and a child process inherits that.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 
 def download():
     with ThreadPoolExecutor(1) as pool:
@@ -67,9 +71,14 @@ brain._download["thread"].start()
 print("saved")
 cli.wait_for_download()
 """
+        # The same as in a background run, also when this test runs in the foreground.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.SIG_IGN))
         with subprocess.Popen([sys.executable, "-c", script], cwd=Path(__file__).parent, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            self.addCleanup(process.kill)
+            # Ends every wait below, including the one on leaving this block.
+            watchdog = threading.Timer(30, process.kill)
+            watchdog.start()
+            self.addCleanup(watchdog.cancel)
             self.assertIn("Press Ctrl+C", process.stderr.readline())
             time.sleep(0.5)
             process.send_signal(signal.SIGINT)

@@ -1,8 +1,11 @@
 import importlib.util
+import io
+import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -106,6 +109,33 @@ class GuardTest(unittest.TestCase):
         script.claim()
         self.assertEqual(self.github.commits, 0)
 
+    def test_rollback_in_a_repository_without_a_readme(self):
+        script = self.load()
+        self.github.files = {}
+        script.claim()
+        a, b = script.multi_file("live-1")
+        script.rollback_later("live-1", a, b)
+        self.assertNotIn("FAIL", script.results)
+
+    def test_first_read_fails(self):
+        script = self.load()
+        with patch.object(self.github, "api", side_effect=RuntimeError("GitHub request failed.")):
+            self.refused(script.main)
+
+    def test_failed_save_is_reported(self):
+        script = self.load()
+        key = script.brain.save_memory("Synthetic", "live-1")["id"]
+        outcomes = [dict(ids=[key], error="GitHub did not respond", conflicts=1), dict(ids=[], error="", conflicts=0)]
+        with patch.object(script, "race", return_value=outcomes), redirect_stdout(io.StringIO()) as out:
+            script.concurrent_saves("two", "live-1")
+        self.assertIn("FAIL [two] two writers, no lost notes 1 saves, 1 conflicts retried; GitHub did not respond", out.getvalue())
+
+    def test_writer_counts_the_saves_before_a_failure(self):
+        script = self.load()
+        saves = [dict(id="a"), RuntimeError("GitHub did not respond")]
+        with patch.object(script.brain, "save_memory", side_effect=saves), redirect_stdout(io.StringIO()) as out:
+            script.writer("save", "live-1-a", "0", "live-1")
+        self.assertEqual(json.loads(out.getvalue()), dict(ids=["a"], error="GitHub did not respond", conflicts=0))
 
 if __name__ == "__main__":
     unittest.main()

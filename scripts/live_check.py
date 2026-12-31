@@ -160,7 +160,8 @@ def writer(mode, tag, start, extra):
     outcome = dict(ids=[], error="")
     try:
         if mode == "save":
-            outcome["ids"] = [brain.save_memory(f"Synthetic writer {tag} note {i}", extra)["id"] for i in range(3)]
+            for i in range(3):
+                outcome["ids"].append(brain.save_memory(f"Synthetic writer {tag} note {i}", extra)["id"])
         else:
             project = tag[:-2]
             brain.update_memory(extra, f"Synthetic edit by {tag}", project, f"Synthetic shared {project}", project)
@@ -182,10 +183,12 @@ def concurrent_saves(item, run):
     one, two = race("save", run, run)
     snapshot = store.load()
     ids = one["ids"] + two["ids"]
-    safe = len(set(ids)) == 6 and set(ids) <= set(snapshot.entries) and not one["error"] + two["error"]
+    errors = [e for e in (one["error"], two["error"]) if e]
+    safe = len(set(ids)) == 6 and set(ids) <= set(snapshot.entries) and not errors
+    saved = len(set(ids) & set(snapshot.entries))
     met = one["conflicts"] + two["conflicts"]
     # Without a conflict the writers never overlapped, so nothing about concurrency was shown.
-    check(item, "two writers, no lost notes", safe and met, f"6 saves, {met} conflicts retried",
+    check(item, "two writers, no lost notes", safe and met, "; ".join([f"{saved} saves, {met} conflicts retried", *errors]),
           "NOT EXERCISED" if safe else "FAIL")
 
 
@@ -239,7 +242,8 @@ def rollback_later(run, a, b):
     saved = json.loads(store.fetch_blobs(REPO, {files[new[0]]: 0})[files[new[0]]]) if new else []
     saved = {r["id"]: r for r in saved}
     check(item, "backup keeps trash and links", new and b in saved and saved[a]["links"], ", ".join(new))
-    check(item, "no note files left", not any(p.startswith("entries/") for p in files) and "README.md" in files)
+    check(item, "no note files left",
+          not any(p.startswith("entries/") for p in files) and ("README.md" in files) == ("README.md" in before[1]))
 
 
 def legacy_crud(run, old):
@@ -365,10 +369,13 @@ def large(run):
 
 
 def main():
-    guard()
+    try:
+        guard()
+        start = tree()[0]
+    except Exception as error:
+        sys.exit(f"Refused: {REPO} could not be read ({error}). Nothing was written.")
     run = f"live-{int(time.time()) % 100000}"
     began = time.time()
-    start = tree()[0]
     old = legacy_client()
     claim()
     snapshot = store.load()
