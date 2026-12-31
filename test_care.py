@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -90,6 +91,12 @@ class DiskTest(BulkCase):
         self.assertEqual([r["text"] for r in store.load().entries.values()], ["a"])
         self.assertTrue(copy.exists())
 
+    def test_the_report_names_what_only_the_browser_keeps(self):
+        brain.remember("a", project="p")
+        report = care.disk_use()
+        self.assertIn("cannot be measured", report["browser"])
+        self.assertNotIn("vectors", report)
+
     def test_links_and_a_lost_repository_stop_it(self):
         brain.remember("a", project="p")
         copy = store.cache_path(store.repository())
@@ -144,8 +151,11 @@ class DrillTest(DrillCase):
             care.restore_drill(self.backup, self.root / "drill")
         self.assertFalse((self.root / "drill").exists())
         with patch.object(care.os, "fdopen", side_effect=OSError(28, "No space left on device")), \
-                self.assertRaisesRegex(RuntimeError, "No space left.*incomplete"):
+                self.assertRaisesRegex(RuntimeError, "No space left.*were deleted"):
             care.restore_drill(self.backup, self.root / "drill")
+        self.assertFalse((self.root / "drill").exists())
+        with self.assertRaisesRegex(ValueError, "The folder .*missing does not exist"):
+            care.restore_drill(self.backup, self.root / "missing" / "drill")
 
     def test_the_command_fails_when_a_note_is_refused(self):
         document = json.loads(self.backup.read_text("utf-8"))
@@ -163,11 +173,13 @@ env >> "$FAKE/env"
 case "$FAKE_MODE" in
 nokey) echo 'Fatal: an empty password is not a password at https://me:hunter2@server' >&2; exit 1;;
 nofile) echo 'Resolving password failed: Fatal: /keys/hunter2 does not exist' >&2; exit 1;;
+norepo) echo 'Fatal: Please specify repository location (-r or --repository-file)' >&2; exit 1;;
 wrong) echo 'Fatal: wrong password or no key found at https://me:hunter2@server' >&2; exit 12;;
 esac
 case "$3" in
 ls) printf '{"struct_type":"snapshot"}\\n{"path":"/home/backup.json","type":"file","size":%s}\\n' "${FAKE_SIZE:-100}";;
-dump) if [ "$FAKE_MODE" = damaged ]; then head -c 50 "$FAKE/backup.json"; echo 'ciphertext verification failed' >&2; exit 1; fi
+dump) if [ "$FAKE_MODE" = stopped ]; then printf half; kill -TERM $PPID; exec sleep 5; fi
+  if [ "$FAKE_MODE" = damaged ]; then head -c 50 "$FAKE/backup.json"; echo 'ciphertext verification failed' >&2; exit 1; fi
   if [ "$FAKE_MODE" = short ]; then head -c 50 "$FAKE/backup.json"; else cat "$FAKE/backup.json"; fi;;
 esac
 """
@@ -207,6 +219,7 @@ class ResticTest(DrillCase):
 
     def test_problems_leave_nothing_and_repeat_no_secret(self):
         for env, problem in ((dict(FAKE_MODE="nokey"), "has no key"), (dict(FAKE_MODE="nofile"), "read its key"),
+                             (dict(FAKE_MODE="norepo"), "Set RESTIC_REPOSITORY"),
                              (dict(FAKE_MODE="wrong"), "key.*is wrong"),
                              (dict(FAKE_MODE="damaged"), "may be damaged"), (dict(FAKE_MODE="short"), "not valid JSON"),
                              (dict(FAKE_SIZE=str(10 ** 18)), "free space"), (dict(PATH="/nowhere"), "not installed")):
@@ -214,6 +227,8 @@ class ResticTest(DrillCase):
                 self.drill(**env)
             self.assertNotIn("hunter2", str(caught.exception))
             self.assertFalse((self.root / "out").exists())
+        with self.assertRaisesRegex(ValueError, "The folder .*missing does not exist"):
+            self.drill("missing/out")
         (self.root / "used").mkdir()
         (self.root / "used" / "mine").write_text("mine", "utf-8")
         with self.assertRaisesRegex(ValueError, "new or empty"):
@@ -221,6 +236,26 @@ class ResticTest(DrillCase):
         for snapshot in ("--help", "", "latest;x"):
             with self.assertRaisesRegex(ValueError, "Name a snapshot"):
                 self.drill(snapshot=snapshot)
+
+
+    def test_a_stop_and_a_full_disk_leave_nothing(self):
+        handler = signal.getsignal(signal.SIGTERM)
+        with self.assertRaises(SystemExit) as stopped:
+            self.drill(FAKE_MODE="stopped")
+        self.assertEqual((stopped.exception.code, signal.getsignal(signal.SIGTERM)), (143, handler))
+        self.assertFalse((self.root / "out").exists())
+        real, calls = os.fdopen, []
+
+        def full(number, *arguments, **options):
+            calls.append(number)
+            if len(calls) == 3:
+                os.close(number)
+                raise OSError(28, "No space left on device")
+            return real(number, *arguments, **options)
+        (self.root / "out").mkdir()
+        with patch.object(care.os, "fdopen", full), self.assertRaisesRegex(RuntimeError, "No space left"):
+            self.drill()
+        self.assertEqual(list((self.root / "out").iterdir()), [])
 
 
 @unittest.skipUnless(REAL, "restic is not installed")

@@ -11,7 +11,7 @@ from search_text import PARTICLE, exact_match, fold, phrase_match
 # ---- search filters ----
 
 FIELDS = ("project", "tag", "source", "status", "after", "before")
-STATUSES = ("active", "canonical", "draft", "deprecated")
+STATUSES = digests.STATUSES
 
 
 def parse(query):
@@ -181,16 +181,20 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 
 SHOWN = 50
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
-                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held):")
+                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from):|review:burst$")
 
 
 def left_out(snapshot):
     """Return the projects that the session hooks leave out. A bulk change never mentions them."""
+    return excluded({p for r in snapshot.entries.values() for p in brain.projects_of(r)})
+
+
+def excluded(names):
+    """Return the names that hooks.json leaves out, in any spelling."""
     import hook
 
     try:
-        return {name for name in {p for r in snapshot.entries.values() for p in brain.projects_of(r)}
-                  if True in hook.project_exclusion(name)}
+        return {name for name in names if True in hook.project_exclusion(name)}
     except (RuntimeError, OSError, ValueError):
         raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "
                          "projects to leave out. Fix the file first.") from None

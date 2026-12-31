@@ -441,6 +441,13 @@
    "type": "object"
   }
  },
+ "identity": {
+  "input": {
+   "properties": {},
+   "type": "object"
+  },
+  "output": null
+ },
  "keep": {
   "input": {
    "properties": {
@@ -1129,50 +1136,6 @@
    "required": [
     "id",
     "status"
-   ],
-   "type": "object"
-  },
-  "output": null
- },
- "settle_held": {
-  "input": {
-   "$defs": {
-    "Source": {
-     "properties": {
-      "id": {
-       "type": "string"
-      },
-      "revision": {
-       "type": "integer"
-      }
-     },
-     "required": [
-      "id",
-      "revision"
-     ],
-     "type": "object"
-    }
-   },
-   "properties": {
-    "action": {
-     "enum": [
-      "release",
-      "reject"
-     ],
-     "type": "string"
-    },
-    "items": {
-     "items": {
-      "$ref": "#/$defs/Source"
-     },
-     "maxItems": 100,
-     "minItems": 1,
-     "type": "array"
-    }
-   },
-   "required": [
-    "items",
-    "action"
    ],
    "type": "object"
   },
