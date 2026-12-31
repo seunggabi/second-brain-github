@@ -663,7 +663,7 @@ test("the package holds every product file and nothing else", () => {
   const result = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: REPO, encoding: "utf8" });
   const output = JSON.parse(result.stdout), [{ files }] = Array.isArray(output) ? output : Object.values(output);
   const packed = files.map((file) => file.path).filter((file) => !/^(bin|lib)\//.test(file)).sort();
-  assert.deepEqual(packed, [...product, "LICENSE", "README.md", "korean.json", "package.json", "pyproject.toml", "uv.lock"].sort());
+  assert.deepEqual(packed, [...product, "CHANGELOG.md", "LICENSE", "README.md", "korean.json", "package.json", "pyproject.toml", "uv.lock"].sort());
 });
 
 test("setup from the unpacked package starts the server", (t) => {
@@ -874,6 +874,8 @@ test("a setup profile carries choices to a second computer and nothing private",
 
 test("disconnect shows what goes, refuses links and can export first", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
+  // The export runs the real cli.py, which needs the real hook.py of the package.
+  fs.copyFileSync(path.join(REPO, "hook.py"), path.join(box.app, "hook.py"));
   box.ok(["--yes"]);
   const cache = box.file(".cache", "second-brain-github"), elsewhere = path.join(box.base, "elsewhere");
   fs.mkdirSync(elsewhere);
