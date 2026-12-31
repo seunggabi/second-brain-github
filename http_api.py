@@ -163,7 +163,9 @@ def trashed(**given):
 
 def config():
     return dict(repo=store.repository(), semantic_model=brain.model_state(), mcp_path="/mcp",
-                note_limit_bytes=store.NOTE_LIMIT, body_limit_bytes=BODY_LIMIT, page_limit=100, settings=preferences.listed())
+                note_limit_bytes=store.NOTE_LIMIT, body_limit_bytes=BODY_LIMIT, page_limit=100, settings=preferences.listed(),
+                settings_change="Change a setting in the dashboard or with cli.py settings. This server only reads them, because "
+                                "every program that calls it counts as an AI client, which must not change what is kept or hidden.")
 
 
 def quota():

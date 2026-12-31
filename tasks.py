@@ -58,17 +58,25 @@ def following(rule, on=""):
     """Return the first occurrence after this one that is not before the day on, by default today where the task lives."""
     last = date.fromisoformat(rule["occurrence"])
     today = date.fromisoformat(on) if on else now().astimezone(zone(rule["timezone"])).date()
+    try:
+        return after_day(rule, last, today).isoformat()
+    # A date near the year 9999 has no later one. It can come from a file that was written by hand or imported.
+    except (OverflowError, ValueError):
+        raise ValueError("There is no later date. Stop the task with set_repeat never.") from None
+
+
+def after_day(rule, last, today):
     after = max(last, today - timedelta(days=1))
     if rule["every"] == "daily":
-        return (after + timedelta(days=1)).isoformat()
+        return after + timedelta(days=1)
     if rule["every"] == "weekly":
-        return (last + timedelta(days=7 * ((after - last).days // 7 + 1))).isoformat()
+        return last + timedelta(days=7 * ((after - last).days // 7 + 1))
     year, month, found = after.year, after.month, last
     while found <= after:
         # The chosen day stays in the rule, so a short month does not move the ones after it.
         found = date(year, month, min(rule["day"], calendar.monthrange(year, month)[1]))
         year, month = year + month // 12, month % 12 + 1
-    return found.isoformat()
+    return found
 
 
 def upcoming(row, on):
@@ -76,8 +84,22 @@ def upcoming(row, on):
     rule = repeats(row)
     if not rule or not brain.is_event(row) or row["due"] >= on:
         return row
-    day = following(rule, on)
+    try:
+        day = following(rule, on)
+    except ValueError:
+        # One such note must not stop every read, so it keeps its stored date.
+        return row
     return {**row, "due": day, "repeat": {k: v for k, v in {**rule, "occurrence": day}.items() if k != "note"}}
+
+
+def current(row):
+    """Return a note as a person or a client reads it today. The trash keeps the stored date."""
+    return row if row.get("deleted_at") else upcoming(row, brain.today())
+
+
+def unmoved(row, due):
+    """Return the date to store. A shown date that a caller sends back does not move the occurrence."""
+    return row.get("due") if due and due == current(row).get("due") else due
 
 
 @brain.server.tool()
@@ -85,8 +107,8 @@ def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], t
     """Make a task with a due date repeat from that date, or stop it with never. Completed dates are kept.
     The same call again changes only the timezone. To start from a new date, stop the task and set it again.
 
-    timezone: where the task lives, such as Asia/Seoul. It decides when a day ends. A monthly task on day 31 falls on
-    the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
+    timezone: where the task lives, such as Asia/Seoul. It decides when a day of a task ends. An event passes by the
+    clock of this computer. A monthly task on day 31 falls on the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
     """
     if every != "never":
         zone(timezone)
@@ -108,7 +130,13 @@ def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], t
         else:
             rule = dict(every=every, timezone=timezone, occurrence=row["due"], done=(old or {}).get("done", {}))
             if every == "monthly":
-                rule["day"] = int(row["due"][8:])
+                # A damaged date is refused below.
+                rule["day"] = int(row["due"][8:]) if row["due"][8:].isdigit() else 0
+        if every != "never":
+            try:
+                following(rule)
+            except (TypeError, ValueError):
+                raise ValueError("No next date can be worked out from this due date, so the task cannot repeat.") from None
         if rule == old:
             return brain.shown(snapshot, row), {}
         new = store.revise(row, "repeat", repeat=rule)
@@ -133,23 +161,26 @@ def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", 
         rule = repeats(row)
         if not rule:
             raise ValueError("This is not a repeating task.")
-        # brief shows an event on its next date, other tools the stored one. Both can be finished.
-        shown = upcoming(row, brain.today())
-        shown = shown if wanted == shown["repeat"]["occurrence"] else row
+        # An event whose day passed is shown on its next date. That date and every one before it can be finished.
+        next_one = upcoming(row, brain.today())["repeat"]["occurrence"]
+        day = wanted
+        shown = row
+        # No loop: a rule that started long ago has very many dates between.
+        if wanted and rule["occurrence"] < wanted <= next_one and following(rule, wanted) == wanted:
+            shown = {**row, "due": day, "repeat": {k: v for k, v in {**rule, "occurrence": day}.items() if k != "note"}}
         rule = shown["repeat"]
         done = wanted and int(wanted[8:]) in rule["done"].get(wanted[:7], [])
         if wanted != rule["occurrence"]:
             if wanted and wanted < rule["occurrence"] and action != "edit":
                 return dict(brain.shown(snapshot, row), changed=False, completed=done), {}
-            raise ValueError(f"The current occurrence is {rule['occurrence']}.")
+            raise ValueError(f"The current occurrence is {next_one if shown is row else wanted}.")
         if action == "edit":
             new = store.revise(row, "edit_occurrence", due=due or shown.get("due"),
                                repeat={**rule, **(dict(note=note.strip()) if note.strip() else {})})
         else:
-            try:
-                rule = {k: v for k, v in {**rule, "occurrence": following(rule)}.items() if k != "note"}
-            except OverflowError:
-                raise ValueError("There is no later date. Stop the task with set_repeat never.") from None
+            # brief moves an event on by the clock of this computer, so finishing one does too.
+            after = following(rule, brain.today() if brain.is_event(row) else "")
+            rule = {k: v for k, v in {**rule, "occurrence": after}.items() if k != "note"}
             if action == "done":
                 month = wanted[:7]
                 rule["done"] = {**rule["done"], month: sorted({*rule["done"].get(month, []), int(wanted[8:])})}
@@ -201,7 +232,7 @@ def blocked_tasks(project: str = "") -> list[dict]:
 
     def about(row):
         return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"], **brain.store.mark(row),
-                    **(dict(due=row["due"]) if row.get("due") else {}))
+                    **(dict(due=current(row)["due"]) if row.get("due") else {}))
 
     for row in notes.values():
         needs = prerequisites(row)

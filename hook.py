@@ -249,7 +249,7 @@ def raw_settings():
 def configure(exclude=None, include=None, review=None, include_others=None, excluded=None):
     """Add or remove one excluded project, replace them all, or turn a switch on or off."""
     # Two programs that change different keys at once must keep both.
-    with store.locked(home() / "hooks" / "settings"):
+    with store.locked(home() / "hooks.json"):
         write_settings(exclude, include, review, include_others, excluded)
 
 

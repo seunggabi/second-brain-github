@@ -650,6 +650,21 @@ def small_screen(page):
     expect(page.locator("#detail")).to_be_hidden()
 
 
+def large_screen(page):
+    page.set_viewport_size(dict(width=1000, height=600))
+    save(page, "A large screen note")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    expect(article(page, "A large screen note")).to_be_visible()
+    page.locator("#list article button").first.focus()
+    # The focused control goes under the message, still inside the window. uncover() is what redraws call.
+    page.evaluate("""() => {
+      scrollBy(0, document.activeElement.getBoundingClientRect().top - document.querySelector('#toast').getBoundingClientRect().top)
+    }""")
+    assert page.evaluate("covered()"), page.evaluate("[document.activeElement.outerHTML, scrollY, document.body.scrollHeight]")
+    page.evaluate("uncover()")
+    becomes(page, "!covered()")
+
+
 def names(page):
     open_note(page, "Use one commit")
     page.get_by_role("button", name="Undo last edit").click()
@@ -2101,6 +2116,7 @@ def explained_order(page):
 
 def day_plan(page):
     import dashboard
+    import tasks
 
     today = date.today()
     at = lambda hour, days=0, page=page: page.clock.set_fixed_time(datetime(today.year, today.month, today.day, hour, 30) + timedelta(days=days))
@@ -2113,6 +2129,15 @@ def day_plan(page):
     expect(page.get_by_label("My day starts at")).to_be_focused()
     # At 02:30 it is still yesterday, so the call is not due yet.
     assert titles("Due, not planned") == ["Renew the library card"]
+    # The choir of yesterday has its next date in a week, and is still an event of the day.
+    choir = brain.remember("Choir practice", "home", when=(today - timedelta(days=1)).isoformat(), when_kind="event", task=True)["id"]
+    tasks.set_repeat(choir, "weekly", "UTC")
+    page.reload()
+    expect(page.locator("#plan h2:has-text('Events')")).to_have_text("Events (1)")
+    assert titles("Events") == ["Choir practice"]
+    brain.delete_memory(choir)
+    page.reload()
+    expect(page.locator("#plan h2:has-text('Events')")).to_have_count(0)
     at(5)
     page.reload()
     expect(page.locator("#plan h2").first).to_have_text("Due, not planned (2)")
@@ -2199,7 +2224,7 @@ def repeating_task(page):
     today = date.today()
     key = brain.remember("Water the plants", "home", when=today.isoformat(), task="todo")["id"]
     tasks.set_repeat(key, "daily", "UTC")
-    with patch.object(tasks, "following", lambda rule: (date.fromisoformat(rule["occurrence"]) + timedelta(days=1)).isoformat()):
+    with patch.object(tasks, "following", lambda rule, on="": (date.fromisoformat(rule["occurrence"]) + timedelta(days=1)).isoformat()):
         row = lambda: store.load().entries[key]
         page.reload()
         open_note(page, "Water the plants")
@@ -3793,6 +3818,25 @@ def all_settings(page):
     fits(page)
 
 
+def trash_rows(page):
+    """A note in the trash says who deleted it, and how long it stays once the retention period is on."""
+    import trash
+    # The history names the program that runs, and the check itself has no name.
+    with patch.object(sys, "argv", ["cli.py"]):
+        brain.forget(brain.remember("Old rubbish", "home")["id"])
+    page.reload()
+    page.click("nav a[href='#trash']")
+    row = page.locator("#bin .note").first
+    expect(row).to_contain_text("by Command line")
+    expect(row).not_to_contain_text("left")
+    trash.retention(3650, True)
+    page.reload()
+    expect(row).to_contain_text("days left")
+    fits(page)
+    # Other checks must start without a retention period.
+    trash.path().unlink()
+
+
 def what_is_new(page):
     """One line says once that the version changed."""
     import dashboard
@@ -3806,7 +3850,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(all_settings=all_settings, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
@@ -3824,7 +3868,7 @@ CHECKS = dict(all_settings=all_settings, what_is_new=what_is_new, trash_for_good
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

@@ -255,7 +255,7 @@ nav{flex-wrap:wrap}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
 }
 /* Scrolling to a focused control stops above the message instead of under it. */
-@media(max-width:680px),(max-height:500px){html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}}
+html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation:none!important;transition:none!important}}
 </style>
 <header>
@@ -1801,7 +1801,8 @@ function plan() {
   const saved = keptPlan(), {start, picks} = saved
   const day = planned_for = planDay(start), {overdue, upcoming, open_tasks} = data.agenda
   // A snooze ends when the planned day starts, not at midnight.
-  const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
+  const earlier = day < data.today ? data.earlier_events : []
+  const open = [...earlier, ...[...overdue, ...upcoming, ...open_tasks].filter(n => !earlier.some(e => e.id === n.id))].filter(n => !(n.snoozed_until > day))
   // A pick that is done, snoozed or filtered out is only not shown, so that it comes back to its place.
   const shown = picks.map(p => ({...p, note:open.find(n => n.id === p.id)})).filter(p => p.note)
   const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day && !isEvent(n)),
@@ -2618,7 +2619,9 @@ function reviewForm(note, decision) {
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   grow($('bin'), data.trash, note => el('article', {className:'note'},
-    el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
+    el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
+      note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),
+      note.days_left != null && el('p', {}, note.days_left ? `${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left` : 'Deleted for good at the next start')),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&

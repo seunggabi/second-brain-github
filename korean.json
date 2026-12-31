@@ -872,7 +872,10 @@
   "'Let every source add notes again?'": "'모든 출처가 다시 기억을 추가할 수 있게 할까요?'",
   "'Allow no source to add notes? Captures and imports then save nothing.'": "'어떤 출처도 기억을 추가하지 못하게 할까요? 수집과 가져오기가 아무것도 저장하지 않습니다.'",
   "'No rules: every source is allowed'": "'규칙 없음: 모든 출처 허용'",
-  "'Nothing to save.'": "'저장할 변경이 없습니다.'"
+  "'Nothing to save.'": "'저장할 변경이 없습니다.'",
+  "`by ${who(note.deleted_by)}`": "`지운 곳: ${who(note.deleted_by)}`",
+  "`${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left`": "`${note.days_left}일 남음`",
+  "'Deleted for good at the next start'": "'다음에 시작할 때 영구 삭제'"
  },
  "server": {
   "memory ID": "기억의 ID",

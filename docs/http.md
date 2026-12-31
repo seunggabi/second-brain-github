@@ -64,7 +64,7 @@ Routes without an MCP tool:
 | `GET /stats` | Counts of notes by day and source, projects, open tasks, links and the most linked notes, as in the Overview of the dashboard. Optional: `project`, `period` (`days`, `weeks` or `months`). Notes that are held or belong to excluded projects are left out. |
 | `GET /stats/recalled` | The notes that `recall` returned most often on this computer. Optional: `limit` (1 to 100, default 10), `project`. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
-| `GET /config` | Repository, search model state, limits and the settings with their ranges, without the lists that name projects or accounts. Read only: change them in the dashboard or with `cli.py settings`. |
+| `GET /config` | Repository, search model state, limits and the settings with their ranges, without the lists that name projects or accounts. Read only: change them or set them back in the dashboard or with `cli.py settings`. There is no `PATCH` here, because every program that calls this server counts as an AI client, and an AI client must not change what is kept or hidden. |
 | `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
 
 ### Ask again for a capsule

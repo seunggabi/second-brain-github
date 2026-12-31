@@ -18,7 +18,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Today** in the dashboard lists what others owe you and what you owe, with the name and the due date.
 - A note can link to a person or a project: `link` has the types `about_person` and `part_of_project`, and the dashboard finds or makes the note that stands for them.
 - `recall`, `list_recent`, `brief` and the other tools that read one project say when the project does not exist, and name the known ones.
-- `update` with `valid_until` set to `none` removes the end date of a note.
+- `update` with `valid_from` or `valid_until` set to `none` removes that date from a note.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions or only other notes.
 - A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
 - The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.

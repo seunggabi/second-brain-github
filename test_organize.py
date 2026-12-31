@@ -280,7 +280,8 @@ class ProjectTest(BulkCase):
             brain.remember("note of " + name, project=name)
         organize.set_project("App", aliases=["shared"], apply=True)
         self.assertEqual([r["text"] for r in brain.list_recent(project="app")], ["note of app"])
-        for alias in ("b", "SHARED", "a" * 32):
+        brain.forget(brain.remember("Gone", "trashed plan")["id"])
+        for alias in ("b", "SHARED", "a" * 32, "trashed plan"):
             with self.subTest(alias), self.assertRaisesRegex(ValueError, "already"):
                 organize.set_project("app", aliases=[alias])
         # Another computer or an import can still bring the same alias.

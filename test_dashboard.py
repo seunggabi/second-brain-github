@@ -1,3 +1,4 @@
+import contextlib
 import contextvars
 import io
 import json
@@ -566,7 +567,8 @@ class ActionTest(RepositoryTest):
             for text in (None, good[:200], "{}", "[]", '{"page": {}, "server": {}}', '{"page": {">Save memory<": ">x<"}}', json.dumps(wrong)):
                 if text is not None:
                     Path(folder, "korean.json").write_text(text, "utf-8")
-                self.assertEqual(self.client.get("/").text.count(">Save memory<"), 1, text)
+                with self.assertLogs("dashboard", "WARNING") if text is None or text == good[:200] else contextlib.nullcontext():
+                    self.assertEqual(self.client.get("/").text.count(">Save memory<"), 1, text)
         # The page tells some errors apart by their first words, which stay English.
         first = re.compile(r"startsWith\(([^)]*)\)")
         self.assertEqual(first.findall(dashboard.in_korean(source)), first.findall(source))

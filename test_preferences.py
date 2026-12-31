@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import json
 import threading
 import unittest
@@ -12,6 +13,7 @@ import http_api
 import preferences
 import store
 import trash
+from starlette.testclient import TestClient
 from test_history import HistoryCase
 
 
@@ -61,12 +63,24 @@ class SettingsTest(HistoryCase):
             brain.unlink(other, key, "supersedes")
         brain.undo(key)
         self.assertEqual(self.row(key)["text"], "v11")
-        dashboard.perform(dict(action="append", id=key, text="once", operation="o" * 32))
+        # perform leaves the operation in its context, which in the server ends with the request.
+        contextvars.copy_context().run(dashboard.perform, dict(action="append", id=key, text="once", operation="o" * 32))
         for n in range(9):
             brain.update(key, content=f"later {n}")
         self.assertTrue(dashboard.landed(dict({"try": "o" * 32}, id=key))["saved"])
         brain.update(key, content="one more")
         self.assertIsNot(dashboard.landed(dict({"try": "o" * 32}, id=key))["saved"], False)
+
+    def test_the_http_app_refuses_every_change(self):
+        app = http_api.create_app("secret", "127.0.0.1:8899")
+        preferences.change("versions_kept", 20, apply=True)
+        with TestClient(app, base_url="http://127.0.0.1:8899", headers={"Authorization": "Bearer secret"}) as client:
+            self.assertIn("cli.py settings", client.get("/config").json()["settings_change"])
+            for method in ("PATCH", "PUT", "POST", "DELETE"):
+                for path, status in (("/config", 405), ("/config/versions_kept", 404)):
+                    body = dict(name="versions_kept", value=10, apply=True, versions_kept=10)
+                    self.assertEqual(client.request(method, path, json=body).status_code, status, (method, path))
+        self.assertEqual(store.versions_kept(), 20)
 
     def test_an_ai_client_cannot_change_and_does_not_see_names(self):
         preferences.change("excluded", ["secret"], apply=True)
@@ -129,6 +143,20 @@ class SettingsTest(HistoryCase):
         self.assertIsNone(http_api.trashed()["delete_after_days"])
         trash.retention(30, True)
         self.assertEqual(http_api.trashed()["delete_after_days"], 30)
+
+    def test_the_trash_says_who_deleted_a_note_and_how_long_it_stays(self):
+        key = self.notes("gone")[0]
+
+        def listed():
+            return dashboard.load(dict(query="", mode="keyword", tag="", project=""))["trash"][0]
+        self.by("cli", brain.forget, key)
+        row = listed()
+        self.assertEqual((row["deleted_by"], row["days_left"]), ("Command line", None))
+        trash.retention(30, True)
+        self.assertEqual(listed()["days_left"], 30)
+        self.assertEqual(trash.days_left(dict(deleted_at="2000-01-01T00:00:00+00:00"), 30), 0)
+        self.assertIsNone(trash.days_left(dict(deleted_at="soon"), 30))
+        self.assertEqual(trash.deleted_by(dict(history=[])), "")
 
     def test_what_is_new_comes_from_the_changelog_of_this_version(self):
         text = f"# Changelog\n\n## [{dashboard.VERSION}] - 2026-01-01\n\n### Added\n\n- **One** line.\n- Two.\n\n## [0.0.1]\n\n- Old.\n"
