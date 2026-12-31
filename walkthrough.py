@@ -35,11 +35,14 @@ def write(data):
 def record(client, tool, result):
     """Note that a client read the note of an open walkthrough. Never fails the read."""
     try:
-        data = state() if tool in READS else None
-        if data and data["id"] in str(result):
-            name = re.sub(r"[^\w .()/-]", "", str(client))[:64] or "unnamed"
-            data["reads"] = [*data["reads"], dict(reported_by_the_client=name, at=store.now())][-KEEP:]
-            write(data)
+        if tool not in READS or not path().exists():
+            return
+        with store.locked(path()):
+            data = state()
+            if data and data["id"] in str(result):
+                name = re.sub(r"[^\w .()/-]", "", str(client))[:64] or "unnamed"
+                data["reads"] = [*data["reads"], dict(reported_by_the_client=name, at=store.now())][-KEEP:]
+                write(data)
     except (OSError, ValueError):
         pass
 
@@ -50,8 +53,9 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
     import brain
 
     if finish or skip:
-        was_open = bool(state())
-        path().unlink(missing_ok=True)
+        with store.locked(path()):
+            was_open = bool(state())
+            path().unlink(missing_ok=True)
         return dict(step="finished" if finish else "skipped", record_removed=was_open)
     data = state()
     if not data:
@@ -61,8 +65,11 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
             return dict(step="not started", would_save=text.strip(), project=project,
                         next="Nothing was saved. Add --apply to save this note.")
         # The same text and project give the same note, so starting again after a skip makes no copy.
-        data = dict(id=brain._save(*brain.clean(text, project))["id"], reads=[])
-        write(data)
+        key = brain._save(*brain.clean(text, project))["id"]
+        with store.locked(path()):
+            # Another start may have written the record meanwhile, with reads already counted.
+            data = state() or dict(id=key, reads=[])
+            write(data)
     row = store.load().entries.get(data["id"])
     if not row or row.get("deleted_at"):
         return dict(step="the note is gone", next="Run walkthrough --skip and start again.")

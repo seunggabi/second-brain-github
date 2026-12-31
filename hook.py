@@ -248,18 +248,19 @@ def raw_settings():
 
 def configure(exclude=None, include=None, review=None):
     """Add or remove one excluded project, or turn the review of captures on or off."""
-    data = raw_settings()
-    if exclude is not None and exclude not in data.get("exclude", []):
-        data["exclude"] = [*data.get("exclude", []), exclude]
-    if include is not None:
-        data["exclude"] = [e for e in data.get("exclude", []) if e != include]
-    if review is not None:
-        data["review"] = review
-    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    # The missing paths come fourth. One that is already in the file does not stop another change.
-    if exclude is not None and exclude in parsed(text)[3]:
-        raise ValueError("This folder does not exist, so it would exclude nothing.")
-    replace(home() / "hooks.json", text)
+    with store.locked(home() / "hooks.json"):
+        data = raw_settings()
+        if exclude is not None and exclude not in data.get("exclude", []):
+            data["exclude"] = [*data.get("exclude", []), exclude]
+        if include is not None:
+            data["exclude"] = [e for e in data.get("exclude", []) if e != include]
+        if review is not None:
+            data["review"] = review
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        # The missing paths come fourth. One that is already in the file does not stop another change.
+        if exclude is not None and exclude in parsed(text)[3]:
+            raise ValueError("This folder does not exist, so it would exclude nothing.")
+        replace(home() / "hooks.json", text)
 
 
 def replace(file, text):

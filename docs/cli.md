@@ -300,7 +300,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
 
-- Due dates are days without a time. The time zone decides when a day ends, also when clocks change.
+- Due dates are days without a time. The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer.
 - A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
 - The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
 - `edit` changes one occurrence. The dates after it stay as they were.

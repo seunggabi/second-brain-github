@@ -423,7 +423,7 @@ def listed(snapshot, project, tag, in_trash, after="", before="", kind=None):
     rows = [r for r in snapshot.entries.values() if bool(r.get("deleted_at")) == in_trash
             and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
     project = named_project(snapshot, project)
-    return [shown(snapshot, r) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
+    return [shown(snapshot, tasks.current(r)) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
             and of_kind(r, kind)]
 
 
@@ -786,7 +786,7 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
     # An empty list would read as "no such memory", although meaning was never compared.
     if not found and rows and used != mode:
         raise ValueError(NOTHING_FOUND + (model_help() or MODEL_WAIT))
-    return [view(r) for r in found[:limit]]
+    return [view(tasks.current(r)) for r in found[:limit]]
 
 
 @server.tool()
@@ -863,9 +863,10 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
     def change(snapshot):
         before = pick(snapshot, id)
         tags = replacing(before["tags"], holding(volatility)) if volatility else before["tags"]
-        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}",
-                           tags=dated(before, tags, when_kind) if due else tags,
-                           **(dict(due=due) if due else {}), **(dict(valid_until=until) if until else {}))
+        tags = dated(before, tags, when_kind) if due else tags
+        when_on = tasks.unmoved(before, due, dict(tags=tags))
+        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}", tags=tags,
+                           **(dict(due=when_on) if due else {}), **(dict(valid_until=until) if until else {}))
         refuse_duplicate(snapshot, {}, before, row)
         if until:
             check_period(row)
@@ -907,6 +908,11 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
         if due:
             given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind))
+            given["due"] = tasks.unmoved(row, due, given)
+        # Nothing is left to change after a shown date comes back or a missing end date is removed.
+        empty = endless and not row.get("valid_until") or due and given["due"] != due
+        if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
+            return shown(snapshot, row), {}
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
@@ -1059,7 +1065,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     rows.sort(key=lambda r: r["status"] == "draft")
     ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    results = [dict(view(r), **evidence(r, query, by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
+    results = [dict(view(tasks.current(r)), **evidence(r, query, by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
@@ -1067,7 +1073,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
                 if n["id"] in allowed and in_project(allowed[n["id"]], project)]
         edge = sorted((k for k in dict.fromkeys(edge) if k not in seen), key=lambda k: allowed[k]["status"] == "draft")
         seen.update(edge)
-        results += [dict(view(allowed[k]), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
+        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
                          reason="linked to a result") for k in edge]
     for row in results:
         if row["status"] == "draft":
@@ -1117,7 +1123,7 @@ def get(id: str, revision: int = 0) -> dict:
             if item["before"]["revision"] == revision:
                 return dict(shown(snapshot, row, item["before"], asked=True), id=id)
         raise ValueError("That revision is not available.")
-    return shown(snapshot, row, asked=True)
+    return shown(snapshot, tasks.current(row), asked=True)
 
 
 @server.tool()
