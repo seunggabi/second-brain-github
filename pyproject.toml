@@ -14,3 +14,7 @@ dependencies = [
 dev = [
     "playwright>=1.66.1",
 ]
+
+[tool.uv]
+# mcp asks for it to sign requests of its OAuth client, which this server never uses. It is about 4 MB to download.
+override-dependencies = ["cryptography; sys_platform == 'never'"]
