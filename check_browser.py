@@ -2472,7 +2472,7 @@ def this_week(page):
     box.get_by_role("button", name="Save as a summary").click()
     expect(toast).to_contain_text("Saved as a summary")
     title("Patterns (0)")
-    kept = note_with("notes of this week share")
+    kept = note_with("share: kiln")
     assert kept["status"] == "active" and {e["target"] for e in kept["links"]} == set(keys)
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("Undone.")
