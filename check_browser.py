@@ -1907,7 +1907,7 @@ def not_written(page):
     expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.click("nav a[href='#tasks']")
     card = page.locator(".card").filter(has_text="Renew")
-    card.locator("summary").click()
+    card.get_by_text("Move", exact=True).click()
     card.get_by_role("button", name="Blocked").click()
     expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.click("nav a[href='#library']")
@@ -2623,7 +2623,7 @@ def repeating_task(page):
         expect(page.locator("#sheet")).to_contain_text("Repeating changed")
         page.keyboard.press("Escape")
         page.click("nav a[href='#tasks']")
-        page.locator(f"[data-card='{key}'] summary").click()
+        page.locator(f"[data-card='{key}']").get_by_text("Move", exact=True).click()
         page.locator(f"[data-card='{key}']").get_by_role("button", name="Done for").click()
         expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(1)
         answered(page)
@@ -5022,7 +5022,7 @@ def draft_of_days_ago(page):
     """A draft that is sent days later counts tomorrow from the day it was written, and offers no day that has passed."""
     later = page.get_by_role("button", name="Keep in this browser and send later")
     world.offline = True
-    for text in ("See the dentist tomorrow", "See the baker in 10 days"):
+    for text in ("Visit the dentist tomorrow", "Visit the baker in 10 days"):
         save(page, text)
         later.click()
         expect(page.locator("#text")).to_have_value("")
@@ -5041,12 +5041,12 @@ def draft_of_days_ago(page):
     finally:
         # The checks share one folder for settings.
         brain.dates.set_due(False)
-    found = {r["text"].split()[2]: r for r in store.load().entries.values() if r["text"].startswith("See the")}
+    found = {r["text"].split()[2]: r for r in store.load().entries.values() if r["text"].startswith("Visit the")}
     assert "due" not in found["dentist"] and found["baker"]["due"] == (date.today() + timedelta(days=7)).isoformat(), found
     page.fill("#query", "dentist")
     page.press("#query", "Enter")
-    open_note(page, "See the dentist")
-    expect(page.locator("#sheet")).to_contain_text("See the dentist tomorrow")
+    open_note(page, "Visit the dentist")
+    expect(page.locator("#sheet")).to_contain_text("Visit the dentist tomorrow")
     expect(page.locator("#sheet .dates")).to_have_count(0)
 
 
@@ -5198,8 +5198,9 @@ def main():
             for name in args.checks or [c for c in CHECKS if args.browser == "chromium" or c not in CHROMIUM_ONLY]:
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
-                Path(cache, "example__notes.json").unlink(missing_ok=True)
-                Path(cache, "hooks.json").unlink(missing_ok=True)
+                # The settings of one check must not change the next one either.
+                for left in Path(cache).glob("*.json"):
+                    left.unlink()
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
                 page, problems = context.new_page(), []
