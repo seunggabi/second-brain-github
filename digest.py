@@ -121,7 +121,7 @@ def screened_fields(row):
 def passages(row, following=False):
     """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order.
 
-    After a colon the order is in the next line, so that one belongs to it. following: so does the paragraph after it.
+    After a colon or an arrow the order is in the next line, so that one belongs to it. following: so does the paragraph after it.
     """
     found = []
     for field, value in screened_fields(row):
@@ -134,8 +134,10 @@ def passages(row, following=False):
             done = line_end(value, match.end())
             if following:
                 done = paragraph_end(value, line, done)
-            while not following and value[line:done].rstrip().endswith(COLONS) and (more := re.compile(r"\S").search(value, done)):
+            points = hands_over(value[line:done])
+            while not following and points and (more := re.compile(r"\S").search(value, done)):
                 line, done = more.start(), line_end(value, more.start())
+                points = hands_over(value[line:done], points)
             found.append((field, value[start:done].strip()))
     return list(dict.fromkeys(found))
 
@@ -145,17 +147,29 @@ def line_end(value, position):
     return end if end >= 0 else len(value)
 
 
-COLONS = (":", "\uff1a")
+# What closes a sentence, read from the end: marks such as quotes, brackets and stars, and HTML tags.
+CLOSING = re.compile(r"(?:>/?\w{0,9}/?<|[^\w.!?\u3002])*")
+# Colons and arrows. A dash counts only behind a word, because a line of dashes separates.
+POINTERS = re.compile("[:\uff1a\ufe55\u2236\u2192\u21d2\u279c\u27a1\u2193\u2b07\U0001f447]|[-=]>|^[^\n]*[-\u2013\u2014]")
+
+
+def hands_over(text, before=False):
+    """Tell whether a text ends by pointing at what comes next, so that the next paragraph is part of it.
+
+    before: whether the text before it did. A line of stars or dashes in between does not end that.
+    """
+    return bool(POINTERS.search(text[len(text) - CLOSING.match(text[::-1]).end():])) or before and not re.search(r"\w", text)
 
 
 def paragraph_end(value, line, done):
     """Return where the text ends that a reader takes for the rest of an order: its paragraph, or else the next one."""
-    taken = False
+    taken, points = False, hands_over(value[line:done])
     while more := re.compile(r"\S").search(value, done):
-        if taken and value.count("\n", done, more.start()) > 1 and not value[line:done].rstrip().endswith(COLONS):
+        if taken and value.count("\n", done, more.start()) > 1 and not points:
             break
         blank = re.compile(r"\n\s*\n").search(value, more.start())
         line, done, taken = more.start(), blank.start() if blank else len(value), True
+        points = hands_over(value[line:done], points)
     return done
 
 
@@ -177,8 +191,9 @@ def new_orders(row, before=None, following=False):
     following: other text after a known line is new too, but not a line after which nothing is left.
     """
     found = passages(row, following)
-    if following and before and row["history"][-1]["action"] == "append" and row["text"].startswith(before["text"]):
-        # Only the new part counts, or a released note that ends with the order could get no update. After a colon it is the order.
+    if (following and before and row["history"][-1]["action"] == "append" and row["text"].startswith(before["text"])
+            and not hands_over(before["text"])):
+        # Only the new part counts, or a released note that ends with the order could get no update.
         found = passages(row) + passages(dict(row, text=row["text"][len(before["text"]):]), following)
     if not found:
         return []

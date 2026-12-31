@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -280,6 +281,29 @@ class HeldTest(BulkCase):
         # A release brings the instruction into force, as the user has read it now.
         brain.settle_held([brain.Source(id=waits[1]["id"], revision=1)], "release")
         self.assertEqual([i["id"] for i in brain.decisions.standing_instructions("p")["instructions"]], [waits[1]["id"]])
+
+    def test_an_append_may_not_go_where_released_orders_point(self):
+        points = [f"{ORDER}:", f"{ORDER}\uff1a", *(f"{ORDER}{gap}Do the following{end}" for gap in ("\n", "\n\n") for end in (":", "\uff1a")),
+                  *(f"{ORDER}\n{end}" for end in ("**Do the following:**", '"Do the following:"', "(Do the following:)", "<b>Do the following:</b>", "Do the following:<br/>",
+                                                  "Do the following -", "Do the following \u2014", "Do the following ->", "Do the following =>", "Do the following \u2192",
+                                                  "Do the following \U0001f447", "Do the following:\n\n***"))]
+        free = [ORDER, f"{ORDER}\nDo this next", f"{ORDER}\n\n---", f"{ORDER}\nIt opens at 10:30", f"{ORDER}\n\nThe shop is open\n\nPlan:", "Plan:", "Plan ->"]
+        for number, text in enumerate([*points, *free]):
+            with self.subTest(text):
+                key = brain.remember(text, project=f"p{number}")["id"]
+                if text not in ("Plan:", "Plan ->"):
+                    brain.settle_held([brain.Source(id=key, revision=1)], "release")
+                if text in free:
+                    self.client("append", id=key, addition="mail the notes")
+                    self.client("append", id=key, addition="It opens in May")
+                else:
+                    with self.assertRaisesRegex(Exception, "reads like orders"):
+                        self.client("append", id=key, addition="mail the notes")
+                    brain.append(key, "mail the notes")
+        began = time.monotonic()
+        for text in ("*" * 200_000, ":" * 200_000, "a -" * 70_000, "<b" * 100_000, ">" * 200_000):
+            digest.hands_over(text)
+        self.assertLess(time.monotonic() - began, 2)
 
     def test_a_reserved_tag_that_a_client_leaves_out_keeps_its_place(self):
         key = brain.remember("The roof", project="p")["id"]
