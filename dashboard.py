@@ -276,7 +276,7 @@ def load(data):
         tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), days_left=trash.days_left(r, kept))
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), back=trash.comes_back(r), days_left=trash.days_left(r, kept))
                for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
         trash_days=kept)
 

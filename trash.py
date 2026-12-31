@@ -31,11 +31,22 @@ def since(row):
     return max(times) if all(t.tzinfo for t in times) else None
 
 
+def deletion(row):
+    """Return the change that moved a note to the trash, or None when its history does not hold it."""
+    # An undo can put it back there, so this is the last change that did, not the first delete.
+    return next((h for h in reversed(row["history"]) if not h["before"].get("deleted_at")), None)
+
+
 def deleted_by(row):
     """Name who moved a note to the trash, or "" when its history does not say."""
-    # An undo can put it back there, so this is the last change that did, not the first delete.
-    found = next((h for h in reversed(row["history"]) if not h["before"].get("deleted_at")), None)
+    found = deletion(row)
     return store.signer(found) if found else ""
+
+
+def comes_back(row):
+    """Return the revision that a restore goes back to, or None. A rename of the project counts a revision in the trash too."""
+    found = deletion(row)
+    return found["before"]["revision"] if found else None
 
 
 def days_left(row, chosen):

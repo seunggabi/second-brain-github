@@ -2710,6 +2710,9 @@ def project_summary(page):
     # The way back stays in the trash after a reload. One that stops on the way offers to go on.
     box.get_by_role("button", name="Move all notes to the trash").click()
     expect(toast).to_contain_text(f"{count} memories moved to the trash.")
+    # A rename counts a revision of each note in the trash, and leads back to the same version.
+    brain.move_project("barn", "shed", apply=True)
+    brain.move_project("shed", "barn", apply=True)
     page.reload()
     page.click("nav a[href='#trash']")
     real, calls = store.commit, []

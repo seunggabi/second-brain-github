@@ -9,6 +9,7 @@ import organize
 import overview
 import projects
 import store
+import trash
 from test_brain import RepositoryTest
 
 
@@ -133,6 +134,19 @@ class ProjectsTest(RepositoryTest):
         self.assertEqual(self.in_use(), {*profile, other, *plain, held})
         self.assertTrue(digest.is_held(after[held]))
         self.assertEqual({k: after[k]["status"] for k in plain}, {k: before[k]["status"] for k in plain})
+
+    def test_what_was_moved_together_comes_back_after_the_project_got_another_name(self):
+        for name, target in (("rename", "fresh"), ("merge", "taken")):
+            keys = {brain.remember(f"{name} {i}", name)["id"] for i in range(3)}
+            kept = brain.remember("own note", "taken")["id"] if target == "taken" else None
+            self.emptied(name)
+            brain.move_project(name, target, apply=True)
+            shown = [dict(id=r["id"], revision=r["revision"], to=trash.comes_back(r)) for r in store.load().entries.values() if r["id"] in keys]
+            back = projects.restore(shown)
+            self.assertEqual((back["count"], back["kept"], self.in_use() & {*keys, kept}), (3, [], keys | ({kept} if kept else set())))
+            self.assertEqual({store.load().entries[k]["project"] for k in keys}, {target})
+        # A history that does not hold the delete names no version.
+        self.assertIsNone(trash.comes_back(dict(history=[])))
 
     def test_a_note_that_changes_meanwhile_stays_and_a_stop_reports_what_was_moved(self):
         keys = [brain.remember(f"note {i}", "a")["id"] for i in range(4)]
