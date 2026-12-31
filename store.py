@@ -720,6 +720,11 @@ def signature(message, reason=""):
     return {k: v for k, v in found.items() if v}
 
 
+def only_for_user(entries):
+    """Tell whether an AI client runs this call and one of these changes was made by the user, who alone takes it back."""
+    return WRITER.get() == CLIENT and any(h.get("by") in ("dashboard", "cli", "phone") for h in entries)
+
+
 def is_signature(entry):
     """Tell whether the fields of SIGNED in an entry are ones that signature could have written."""
     by, client, reason = (entry.get(k) for k in SIGNED)
