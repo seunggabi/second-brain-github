@@ -27,8 +27,8 @@ score has no accuracy. Resolved decisions without a usable confidence or source 
   difference that chance explains well counts as about as often (the 80% Wilson interval).
 - The Brier score is the mean squared distance between confidence and outcome: 0 is best, and always saying 50% gives 0.25.
 - `tags` names up to five tags whose decisions were right less or more often than you expected, from 5 decisions with the tag on.
-  Tags that the program or an import sets do not count. Tags of projects that `hooks.json` excludes never appear, and those of
-  archived projects only when you name the project. When `hooks.json` cannot be read, no tag appears.
+  Tags that the program sets do not count, nor those of a decision that someone else wrote. Tags of archived projects and of projects that
+  `hooks.json` excludes never appear, also when you name the project. When `hooks.json` cannot be read, no tag appears.
 - A confidence below 50% counts as that sure of the opposite: 10% for something that did not happen was right.
 
 ## Standing instructions

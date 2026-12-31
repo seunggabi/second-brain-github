@@ -30,8 +30,6 @@ EVERYWHERE = "default"
 RECALL_MOST = 2
 # How many decisions with an outcome it takes to say something about all of them, and about those with one tag.
 SCORED_LEAST, TAG_LEAST, TAGS_MOST = 10, 5, 5
-# Imports set these beside the tags that sync names.
-IMPORTED = {"imported-chat", "github", "web"}
 # With search_text.FILLER, words that nearly every question holds. A Korean one also counts inside a word.
 COMMON = FILLER | set("i me my we you your it its this that these those there and or but not no yes on at by from as be are was were am do does did "
                       "have has had can will would should what when where which who why if so all any some "
@@ -265,7 +263,7 @@ def calibration(project: str = "") -> dict:
     """
     snapshot = store.load()
     project = brain.known_project(snapshot, project)
-    return calibrate(decisions(project, snapshot), snapshot, project)
+    return calibrate(decisions(project, snapshot), snapshot)
 
 
 def measured(rows):
@@ -283,15 +281,17 @@ def measured(rows):
     return dict(sure=round(sure * 100), right=round(right * 100)), often, sure - right
 
 
-def striking_tags(rows, snapshot, project):
+def striking_tags(rows, snapshot):
     """Return the tags whose decisions were right less or more often than expected, the widest gap first."""
+    # Imports set tags of their own, and what others wrote is no judgment of the user.
+    rows = [r for r in rows if "from_others" not in r]
+
     def gather(rows):
         found = {}
         for row in rows:
-            imported = "from_others" in row
             for name in row.get("tags", ()):
                 key = brain.fold(name)
-                if not (brain.digests.RESERVED.match(key) or key.startswith("sync:") or imported and key in IMPORTED):
+                if not brain.digests.RESERVED.match(key):
                     spelled, same = found.setdefault(key, (Counter(), {}))
                     spelled[name] += 1
                     same[row["id"]] = row
@@ -306,11 +306,11 @@ def striking_tags(rows, snapshot, project):
         return []
     shown = [r for r in rows if not hidden & set(brain.projects_of(r))]
     found = [(dict(tag=name, decisions=len(same), **numbers, right_than_expected=often), gap) for name, same in
-             gather(shown if project else brain.unarchived(snapshot, shown)).items() for numbers, often, gap in [measured(same)] if often]
+             gather(brain.unarchived(snapshot, shown)).items() for numbers, often, gap in [measured(same)] if often]
     return [item for item, _ in sorted(found, key=lambda f: (-abs(f[1]), -f[0]["decisions"], f[0]["tag"]))[:TAGS_MOST]]
 
 
-def whole(rows, snapshot, project):
+def whole(rows, snapshot):
     n = len(rows)
     if n < SCORED_LEAST:
         return dict(decisions=n, summary=f"Too few decisions with an outcome to compare: {n} of the {SCORED_LEAST} that it takes.")
@@ -322,10 +322,10 @@ def whole(rows, snapshot, project):
                if often else
                f"You were right about as often as you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far.")
     return dict(decisions=n, summary=summary, brier=round(sum((r["confidence"] / 100 - HITS[r["outcome"]]) ** 2 for r in rows) / n, 3),
-                tags=striking_tags(rows, snapshot, project))
+                tags=striking_tags(rows, snapshot))
 
 
-def calibrate(rows, snapshot, project=""):
+def calibrate(rows, snapshot):
     resolved = [r for r in rows if r["outcome"]]
     usable = [r for r in resolved if r["confidence"] is not None and r.get("source") in SOURCES]
     out = {}
@@ -338,7 +338,7 @@ def calibrate(rows, snapshot, project=""):
             accuracy = round((counts["right"] + counts["mixed"] / 2) / scored, 3) if scored else None
             out[source].append(dict(confidence=f"{low}-{high}", count=len(found), **counts, accuracy=accuracy))
     return dict(out, left_out=len(resolved) - len(usable),
-                whole=whole([r for r in usable if r["outcome"] in HITS], snapshot, project))
+                whole=whole([r for r in usable if r["outcome"] in HITS], snapshot))
 
 
 # ---- standing instructions ----

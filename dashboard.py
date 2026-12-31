@@ -282,7 +282,7 @@ def load(data):
                if brain.is_event(e) and tasks.day_here(e) == before]
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
-        calibration=decisions.calibrate(decided, snapshot, brain.named_project(snapshot, data.get("decision_project", ""))),
+        calibration=decisions.calibrate(decided, snapshot),
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
