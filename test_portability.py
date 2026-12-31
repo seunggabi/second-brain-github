@@ -662,6 +662,7 @@ class CommandLineTest(PortabilityTest):
 
     def test_model_download_can_finish(self):
         thread = Mock()
+        thread.is_alive.side_effect = lambda: not thread.join.called
         with patch.dict(brain._download, thread=thread):
             code, out, err = self.run_cli("recall", "x", "--json")
         self.assertEqual((code, json.loads(out)["results"]), (0, []))
