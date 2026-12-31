@@ -1122,6 +1122,55 @@ def appended_twice(page):
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
 
 
+def appended_after_closing(page):
+    """The same update sent again after the note was closed, or the page loaded again, is stored once. A server that hangs ends a save."""
+    hung = []
+
+    def answer_lost(route):
+        action = route.request.post_data_json["action"]
+        if action == "append":
+            route.fetch()
+        route.abort() if action in ("append", "landed") else route.continue_()
+    add, error, toast = "#sheet textarea[data-draft=add]", page.locator("#sheet .error >> visible=true"), page.locator("#toast")
+    page.on("dialog", lambda d: d.accept())
+    for words, leave in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
+        open_note(page, "Morning walks")
+        page.route("**/api", answer_lost)
+        page.fill(add, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(error).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        leave()
+        assert words not in page.evaluate("JSON.stringify({...sessionStorage, ...localStorage})")
+        open_note(page, "Morning walks")
+        page.fill(add, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(toast).to_contain_text("Added.")
+        assert note_with("Morning walks")["text"].count(words) == 1
+        page.keyboard.press("Escape")
+    # Once it is known to be saved, the same words are a new update.
+    open_note(page, "Morning walks")
+    page.fill(add, "RELOADED")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text").first).to_have_text(re.compile(r"RELOADED[\s\S]*RELOADED"))
+    page.keyboard.press("Escape")
+    page.clock.install()
+    open_note(page, "Morning walks")
+    page.route("**/api", lambda route: hung.append(route) if route.request.post_data_json["action"] == "append" else route.continue_())
+    page.fill(add, "HANGING")
+    page.get_by_role("button", name="Add update").click()
+    page.wait_for_timeout(300)
+    page.clock.fast_forward(119_000)
+    expect(page.get_by_role("button", name="Saving")).to_have_count(1)
+    page.clock.fast_forward(2_000)
+    expect(error).to_contain_text("It may have been saved. The dashboard does not answer.")
+    expect(page.locator(add)).to_have_value("HANGING")
+    page.unroute("**/api")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    assert note_with("Morning walks")["text"].count("HANGING") == 1
+
+
 def hidden_digest(page):
     key = brain._save("Weekly summary of the garden", "home", source="digest:2026-01-01/2026-01-08:")["id"]
     brain.set_status(key, "draft")
@@ -4168,7 +4217,7 @@ CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

@@ -675,17 +675,21 @@ function reasons({words, meaning, letters, weak}) {
 
 // ---- talking to the dashboard server ----
 
-const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}))
+// These change or read one note. With no answer for so long the server hangs, and a form may not wait for ever. Others,
+// such as a move of a whole project, can take longer.
+const ONE_NOTE = ['save', 'edit', 'append', 'landed', 'detail', 'check', 'resolve', 'review', 'reopen', 'annotate', 'accept', 'keep', 'set_due', 'settle', 'move', 'finish', 'link', 'unlink', 'forget', 'delete', 'undo'], PATIENCE = 120000
+const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}), ONE_NOTE.includes(action))
 // The server keeps no copy of a backup, so each step of an import sends the file.
 const importing = (file, fields) => send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
-async function send(address, body) {
+async function send(address, body, limited) {
+  const stop = new AbortController(), timer = limited && setTimeout(() => stop.abort(), PATIENCE)
   let response, result
   try {
-    response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body})
+    response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body, signal:stop.signal})
     result = await response.json()
   } catch {
-    throw {kind:'stopped'}
-  }
+    throw {kind:stop.signal.aborted ? 'silent' : 'stopped'}
+  } finally { clearTimeout(timer) }
   // Another tab removed it, so the lists here are old.
   if (['trashed', 'gone'].includes(result.kind)) load()
   if (!response.ok) throw result
@@ -698,6 +702,7 @@ function explain(error) {
     return ['You are offline.', 'Reconnect to the internet, then try again.']
   return {
     stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
+    silent:['The dashboard does not answer.', 'Look at the memory before you try again. If it still does not answer, start it again in a terminal. Your text stays here.'],
     token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
     repo:['The dashboard now uses another repository.', 'Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
@@ -710,7 +715,7 @@ const sentence = error => explain(error).join(' ').trim()
 // These failures come before the write, so after them only an earlier try of the same save can be in GitHub.
 const UNREAD = ['github', 'signin', 'install']
 /* The change may be in GitHub although no answer says so. */
-const lost = error => !error.unsaved && (['stopped', 'unknown', 'unconfirmed'].includes(error.kind)
+const lost = error => !error.unsaved && (['stopped', 'silent', 'unknown', 'unconfirmed'].includes(error.kind)
   || error.unsure && UNREAD.includes(error.kind))
 // An earlier try may have saved the same text before the note was closed, so the words are only about this one.
 const NOTHING = {saved:'This try saved nothing. ', changed:'This try changed nothing. '}
@@ -3161,6 +3166,16 @@ function editor() {
   text.focus()
 }
 
+/* Updates that may be saved, also for after the note was closed or the page was loaded again. Of the text only a mark is kept,
+   because a page must not store what the reader did not ask it to. An hour later the same words are a new update. */
+const TRIED_LIFE = 60 * 60 * 1000
+const triedList = () => { try { return JSON.parse(sessionStorage.tried).filter(t => Math.abs(Date.now() - t.at) < TRIED_LIFE) } catch { return [] } }
+const setTried = list => { try { sessionStorage.tried = JSON.stringify(list) } catch {} }
+const markOf = async (operation, text) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(operation + text))), b => b.toString(16).padStart(2, '0')).join('')
+async function triedBefore(id, text) {
+  for (const t of triedList()) if (t.note === id && t.mark === await markOf(t.operation, text)) return {operation:t.operation}
+}
+
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
   // The saved note if an earlier attempt was saved although its answer was lost, false if it was not, null if unknown.
@@ -3172,9 +3187,10 @@ function addition(note) {
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     const sent = text.value.trim()
-    let result, tried = open.added.get(sent)
-    const operation = tried?.operation || crypto.randomUUID()
+    let result, tried = open.added.get(sent), operation
     const saved = await submit(form, async () => {
+      tried ||= await triedBefore(note.id, sent)
+      operation = tried?.operation || crypto.randomUUID()
       try {
         if (tried && (result = await landed(tried))) return
         result = await write('append', {id:note.id, text:sent, operation})
@@ -3190,13 +3206,18 @@ function addition(note) {
           throw error
         }
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (!tried) open.added.set(sent, tried = {was:note.text, operation})
-        result = await landed(tried).catch(() => null)
+        if (!tried) {
+          open?.added.set(sent, tried = {was:note.text, operation})
+          setTried([...triedList(), {note:note.id, operation, mark:await markOf(operation, sent), at:Date.now()}])
+        }
+        // A server that hangs would let this wait as long again.
+        result = error.kind === 'silent' ? null : await landed(tried).catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
       }
     })
     if (!saved) return
+    setTried(triedList().filter(t => t.operation !== operation))
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || tried.latest
     text.value = ''
