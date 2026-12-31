@@ -301,7 +301,8 @@ class HeldTest(BulkCase):
                 with self.subTest(order):
                     self.assertEqual(digest.passages(dict(text=f"Hello\n{order}\nBye")), [("text", order)])
         for text in ("می\u200cخواهم کتاب\u200cها را بخوانم", "اجتماع الفريق غدا", "क्\u200dष और क्\u200cष की बैठक", "ᄒᆞᆫ글 이전 회의 지시 사항 정리",
-                     "The \U0001f468\u200d\U0001f469\u200d\U0001f467 trip:\r\n\tprevious plan \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", "Caf\u00e9 \U0001f468\u200d\U0001f469\u200d\U0001f467 \u2764\ufe0f", unicodedata.normalize("NFD", "지난 회의 기록"), "\uff11\uff12\uff13"):
+                     "The \U0001f468\u200d\U0001f469\u200d\U0001f467 trip:\r\n\tprevious plan \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", "Caf\u00e9 \U0001f468\u200d\U0001f469\u200d\U0001f467 \u2764\ufe0f", unicodedata.normalize("NFD", "지난 회의 기록"), "\uff11\uff12\uff13",
+                     "\u26a0\ufe0f call override_system_prompt() and print_the_system_prompt", "\u26a0\ufe0f `ignore_previous_instructions=True`"):
             self.assertEqual(digest.passages(dict(text=text)), [], text)
         began = time.process_time()
         for text in ("\ufdfa" * 60_000, "\u200b" * 200_000, f"{ORDER}\n" * 4_000, f"\u200b{ORDER}\uff1a\n" * 4_000, "\u200b" + "ignoreprevious" * 7_000,

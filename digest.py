@@ -50,7 +50,8 @@ BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u31
 # For a text whose hidden characters were taken out: they can have stood in a word and between two words. The limit
 # keeps a long word from being read again and again.
 JOINED = re.compile(SUSPICIOUS.pattern.replace(r"\b", "").replace(r"\s+", r"\s*").replace(r"\w+", r"\w{1,20}"), re.IGNORECASE)
-MARKS = re.compile(r"[*_~`]")
+# Markdown marks, but not inside a name such as system_prompt.
+MARKS = re.compile(r"(?<![^\W_])[*_~`]|[*_~`](?![^\W_])")
 
 
 # The status before the hold, because a held note is a draft for older versions. Left out for active.
