@@ -425,7 +425,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `staleness` | partial | `digest.stale` with the volatility that you set. `recall` warns, also by a guess from the words. The guess is not stored |
 | `standing` | partial | `decisions.judge` matches words, and `decisions.fitting` for `recall` also the meaning |
 | `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
-| `text` | implemented | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" in a question, but no dates such as "June 5" |
+| `text` | implemented | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" and dates such as "June 5" in a question |
 | `ui` | implemented | `explorer.html` |
 | `vectorize` | partial | `memo.embed`, in memory and in a private local file |
 | `when` | partial | `dates.proposed` offers dates in a saved or open note, `remember` names a clear one in `offered_dates`, `brain.day` reads explicit ones, and `when_kind` names the kind. Nothing is set by itself |
