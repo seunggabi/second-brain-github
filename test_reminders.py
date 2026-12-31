@@ -48,6 +48,15 @@ class ReminderTest(RepositoryTest):
         self.assertEqual(self.bodies(), ["2 notes are due or overdue."])
         self.assertNotIn("quoted", repr(self.run_mock.call_args) + self.state().read_text())
 
+    def test_a_weekly_event_is_announced_each_week(self):
+        key = brain.remember("choir", when=day(0), when_kind="event", task=True)["id"]
+        brain.tasks.set_repeat(key, "weekly", "UTC")
+        said = []
+        for on in (0, 1, 7, 8, 14):
+            brain.today.return_value = day(on)
+            said.append(reminders.remind())
+        self.assertEqual(said, [1, 0, 1, 0, 1])
+
     def test_an_event_is_announced_on_its_day_and_never_late(self):
         brain.remember("concert", when=day(0), when_kind="event")
         brain.remember("dentist", when=day(-1), when_kind="event")

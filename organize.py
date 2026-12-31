@@ -443,7 +443,7 @@ def list_tags(project: str = "") -> list[dict]:
     """
     counts, alike, snapshot = {}, {}, store.load()
     notes = permitted(snapshot).values()
-    project = brain.known_project(snapshot, project, notes)
+    project = brain.known_project(snapshot, project)
     for row in notes:
         for tag in row["tags"] if brain.in_project(row, project) else ():
             if not digests.RESERVED.match(fold(tag)):
@@ -511,7 +511,7 @@ def check_links(project: str = "", limit: int = 50) -> dict:
         raise ValueError("Limit must be between 1 and 200.")
     snapshot = store.load()
     notes, hidden, named = permitted(snapshot), left_out(snapshot), {}
-    project = brain.known_project(snapshot, project, notes.values())
+    project = brain.known_project(snapshot, project)
     for row in notes.values():
         for name in names_of(row):
             named.setdefault((row["project"], name), []).append(row["id"])

@@ -219,6 +219,15 @@ class ActionsTest(RepositoryTest):
         self.cloud()
         self.assertEqual([i["state"] for i in self.github.issues], ["CLOSED"])
 
+    def test_a_weekly_event_gets_an_issue_each_week(self):
+        self.on()
+        key = brain.remember("choir", when=brain.today(), when_kind="event", task=True)["id"]
+        brain.tasks.set_repeat(key, "weekly", "UTC")
+        for days, states in ((0, ["OPEN"]), (1, ["CLOSED"]), (6, ["CLOSED", "OPEN"]), (0, ["CLOSED", "OPEN"])):
+            self.at += timedelta(days=days)
+            self.cloud()
+            self.assertEqual([i["state"] for i in self.github.issues if key in i["body"]], states)
+
     def test_a_note_that_comes_back_is_announced_again(self):
         self.on()
         key = brain.remember("pay", when=brain.today(), task=True)["id"]

@@ -2573,7 +2573,7 @@ function proposedDates(note, found, title = 'Dates in the text') {
   }
   return el('section', {className:'dates'}, title && el('h3', {}, title), el('ul', {}, found.map(f => el('li', {},
     el('p', {}, `“${f.around}”`, f.days.length > 1 && ` “${f.words}” can mean more than one day. Which one is it?`),
-    el('div', {className:'row'}, f.days.flatMap(d => [button(`Due ${day(d)}`, set(d, 'due')), button(`Event ${day(d)}`, set(d, 'event'))]))))))
+    el('div', {className:'row'}, f.days.flatMap(d => [button(`Due ${day(d)}`, set(d, 'due')), ...note.tags?.includes('decision') ? [] : [button(`Event ${day(d)}`, set(d, 'event'))]]))))))
 }
 
 const NOTED = {Correction:'Correction', Unsupported:'Not supported by its source', Checked:'Checked, supported'}

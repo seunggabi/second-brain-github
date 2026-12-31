@@ -145,7 +145,7 @@ def close_resolved():
     if not still:
         return
     on, snapshot = brain.today(), store.load()
-    wanted = {reminders.revision(r).strip() for r in brain.unarchived(snapshot, brain.live(snapshot))
+    wanted = {reminders.revision(r).strip() for r in (brain.tasks.upcoming(r, on) for r in brain.unarchived(snapshot, brain.live(snapshot)))
               if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)
               and not (brain.is_event(r) and r["due"] < on)}
     wanted.add(jobs.key("weekly", jobs.now()))

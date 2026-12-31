@@ -256,7 +256,7 @@ class ProjectTest(BulkCase):
         brain.remember("First note", "new plan")
 
     def test_an_unknown_project_when_there_are_none_or_many(self):
-        self.assertRaisesRegex(ValueError, "There is no project 'x'. No project exists yet.", brain.recall, "a", project="x")
+        self.assertRaisesRegex(ValueError, "There is no project 'x'. No project exists yet. Saving a note creates its project.$", brain.recall, "a", project="x")
         rows = [store.new_entry("note", f"p{i:02}") for i in range(32)]
         store.mutate(lambda s: (None, {r["id"]: r for r in rows}))
         self.assertRaisesRegex(ValueError, "'p29' and 2 more, see list_projects.$", brain.recall, "a", project="x")
@@ -264,10 +264,16 @@ class ProjectTest(BulkCase):
     def test_a_project_that_the_hooks_leave_out_is_not_named(self):
         for project in ("garden", "secret"):
             brain.remember("Paint the fence", project, ["yard"])
-        with patch.object(organize, "left_out", return_value={"secret"}):
-            for read in (organize.list_tags, organize.check_links, tasks.blocked_tasks):
-                self.assertRaisesRegex(ValueError, "Known projects: 'garden'.$", read, "gardn")
-                read("secret")
+        reads = (organize.list_tags, organize.check_links, tasks.blocked_tasks, brain.brief, brain.digest, brain.review_stale,
+                 lambda p: brain.recall("fence", project=p), lambda p: brain.list_recent(project=p), decisions.list_decisions)
+        for hidden, said in (({"secret"}, " Known projects: 'garden'."), ({"secret", "garden"}, "")):
+            with patch.object(organize, "left_out", return_value=hidden):
+                for number, read in enumerate(reads):
+                    with self.subTest(number, hidden=hidden):
+                        self.assertRaisesRegex(ValueError, f"^There is no project 'gardn'.{said}$", read, "gardn")
+                        read("secret")
+        with patch.object(organize, "left_out", side_effect=ValueError("not readable")):
+            self.assertRaisesRegex(ValueError, "^There is no project 'gardn'.$", brain.brief, "gardn")
 
     def test_aliases_that_could_mean_two_projects(self):
         for name in ("App", "app", "b"):

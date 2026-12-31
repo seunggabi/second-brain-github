@@ -54,10 +54,11 @@ def now():
     return datetime.now(utc.utc)
 
 
-def following(rule):
-    """Return the first occurrence after this one that is not in the past where the task lives."""
+def following(rule, on=""):
+    """Return the first occurrence after this one that is not before the day on, by default today where the task lives."""
     last = date.fromisoformat(rule["occurrence"])
-    after = max(last, now().astimezone(zone(rule["timezone"])).date() - timedelta(days=1))
+    today = date.fromisoformat(on) if on else now().astimezone(zone(rule["timezone"])).date()
+    after = max(last, today - timedelta(days=1))
     if rule["every"] == "daily":
         return (after + timedelta(days=1)).isoformat()
     if rule["every"] == "weekly":
@@ -68,6 +69,15 @@ def following(rule):
         found = date(year, month, min(rule["day"], calendar.monthrange(year, month)[1]))
         year, month = year + month // 12, month % 12 + 1
     return found.isoformat()
+
+
+def upcoming(row, on):
+    """Return a repeating event whose day has passed as it is on its next date. Reading it writes nothing."""
+    rule = repeats(row)
+    if not rule or not brain.is_event(row) or row["due"] >= on:
+        return row
+    day = following(rule, on)
+    return {**row, "due": day, "repeat": {k: v for k, v in {**rule, "occurrence": day}.items() if k != "note"}}
 
 
 @brain.server.tool()
@@ -123,13 +133,17 @@ def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", 
         rule = repeats(row)
         if not rule:
             raise ValueError("This is not a repeating task.")
+        # brief shows an event on its next date, other tools the stored one. Both can be finished.
+        shown = upcoming(row, brain.today())
+        shown = shown if wanted == shown["repeat"]["occurrence"] else row
+        rule = shown["repeat"]
         done = wanted and int(wanted[8:]) in rule["done"].get(wanted[:7], [])
         if wanted != rule["occurrence"]:
             if wanted and wanted < rule["occurrence"] and action != "edit":
                 return dict(brain.shown(snapshot, row), changed=False, completed=done), {}
             raise ValueError(f"The current occurrence is {rule['occurrence']}.")
         if action == "edit":
-            new = store.revise(row, "edit_occurrence", due=due or row.get("due"),
+            new = store.revise(row, "edit_occurrence", due=due or shown.get("due"),
                                repeat={**rule, **(dict(note=note.strip()) if note.strip() else {})})
         else:
             try:
@@ -171,7 +185,7 @@ def is_open(row):
     """Say whether a task holds up those that depend on it. A repeating one does so until its due occurrence is done."""
     if not row.get("task") or row["task"] == "done" or row["status"] == "deprecated":
         return False
-    return not repeats(row) or (row.get("due") or "") <= brain.today()
+    return not repeats(row) or (upcoming(row, brain.today()).get("due") or "") <= brain.today()
 
 
 @brain.server.tool()
@@ -183,7 +197,7 @@ def blocked_tasks(project: str = "") -> list[dict]:
     """
     snapshot = store.load()
     notes, found = organize.permitted(snapshot), []
-    project = brain.known_project(snapshot, project, notes.values())
+    project = brain.known_project(snapshot, project)
 
     def about(row):
         return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"], **brain.store.mark(row),
