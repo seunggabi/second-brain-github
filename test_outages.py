@@ -1,6 +1,8 @@
 """Provider failures from local fixtures: bounded retries, no duplicate writes and messages that say what to do."""
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 from datetime import datetime
 from unittest.mock import patch
@@ -74,7 +76,9 @@ class OutageTest(StoreTest):
             if args[-1] == "rate_limit":
                 return subprocess.CompletedProcess(args, 0, json.dumps(dict(resources=limits)).encode(), b"")
             return subprocess.CompletedProcess(args, 1, output.get("stdout", b""), output.get("stderr", b""))
-        with patch.object(store.subprocess, "run", side_effect=run) as calls, \
+        # A limit is remembered on purpose, so each case needs its own memory of it.
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, BRAIN_CACHE_DIR=folder), \
+                patch.dict(store.limits._until, clear=True), patch.object(store.subprocess, "run", side_effect=run) as calls, \
                 self.assertRaisesRegex(RuntimeError, "rate limit is reached") as caught:
             REAL_API("graphql", dict(query="mutation"))
         # Refused, so nothing was saved: not the "may or may not" kind. And the write is sent once.
