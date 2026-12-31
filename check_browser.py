@@ -1285,6 +1285,32 @@ def ledger(page):
             expect(open_decision).to_be_focused()
     page.get_by_label("Project of decisions").select_option("reading")
     expect(page.locator("#decided")).to_contain_text("No resolved decisions yet")
+    # With enough of them, the whole and the tags that stand out.
+    expect(panel.get_by_role("list", name="Tags that stand out")).to_have_count(0)
+    odd = "<b>" + "x" * 90
+    made = [dict(store.new_entry(f"Trip {i}", "trips"), source="stated", task="done", tags=["decision", "confidence:90", f"outcome:{o}", *tags])
+            for i, (o, tags) in enumerate([("wrong", ["travel", odd])] * 6 + [("right", ["home"])] * 6)]
+    store.mutate(lambda s: (None, {r["id"]: r for r in made}))
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    page.get_by_label("Show").select_option("resolved")
+    page.get_by_label("Project of decisions").select_option("trips")
+    expect(panel).to_contain_text("You were right less often than you expected: 90% sure on average and right 50% of the time, in 12 decisions so far.")
+    expect(panel).to_contain_text("Brier score 0.41.")
+    tags = panel.get_by_role("list", name="Tags that stand out").get_by_role("listitem")
+    expect(tags).to_have_text([f"#{t} Right less often than you expected: 90% sure on average, right 0% of the time, in 6 decisions." for t in (odd, "travel")])
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    page.click("nav a[href='#settings']")
+    page.locator("#language").select_option("ko")
+    expect(page.locator("#settings h1")).to_have_text("설정")
+    page.click("nav a[href='#decisions']")
+    page.locator("#decision-state").select_option("resolved")
+    page.locator("#decision-project").select_option("trips")
+    expect(page.locator("#decided")).to_contain_text("예상보다 덜 맞았습니다. 지금까지 결정 12건에서 평균 확신은 90%, 실제로 맞은 비율은 50%입니다.")
+    words = page.locator("#decided section").inner_text().replace(odd, "").replace("travel", "")
+    assert not re.search("[A-Za-z]", words), words
+    fits(page)
 
 
 def undone_outcome(page):
@@ -2249,6 +2275,24 @@ def formatted(page):
                           ("https://example.org/a?b=1", "https://example.org/a?b=1"),
                           ("[https://evil.example/\u202emoc.elpmaxe.knab](https://evil.example/)", "https://evil.example/\u202emoc.elpmaxe.knab (evil.example)")):
         assert page.evaluate("t => [...formatted(t).querySelectorAll('a')].map(a => a.textContent)", source) == [words], source
+    # An address ends where its sentence goes on, and nothing of the text is lost.
+    wiki = "https://en.wikipedia.org/wiki/Foo_(bar)"
+    for source, found in (
+            *((f"See https://example.org/a{end}", ["https://example.org/a"]) for end in (
+                ",", ".", "?", "!", "...", ").", "'.", '" x', "。", "、b", "，然后", "？", "）", "」", "”", "를 보세요", "에서는", "입니다.", "', b")),
+            ("https://example.org를 열고 https://example.org/로 가기", ["https://example.org", "https://example.org/"]),
+            ("'https://example.org/a'을", ["https://example.org/a"]), ("https://example.org/a(참고)를", ["https://example.org/a"]),
+            *((f"{a}{wiki}{b}", [wiki]) for a, b in (("", ""), ("(see ", ")"), ("", "."), ("", "는 옛 이름"), ("<", ">"), ("[x](", ")"), ("**", "**"))),
+            ("https://ko.wikipedia.org/wiki/서울_(영화), https://ko.wikipedia.org/wiki/서울", ["https://ko.wikipedia.org/wiki/서울_(영화)", "https://ko.wikipedia.org/wiki/서울"]),
+            ("https://example.org/entry/React에서-상태관리 끝", ["https://example.org/entry/React에서-상태관리"]),
+            ("https://example.org/It's?a=1,2&b=c.d#e", ["https://example.org/It's?a=1,2&b=c.d#e"]), ("<https://example.org/a.>", ["https://example.org/a."]),
+            ("https://example.org/a)[x](https://example.org/b)", ["https://example.org/a", "https://example.org/b"]),
+            ("https://example.org/a,**b**", ["https://example.org/a,**b**"]), ("https://... https://(a) https://", []),
+            ("[a](javascript:alert(1)) javascript:alert(1), data:text/html,(x)", []), ("https://example.org/<img/src=x>", ["https://example.org/"])):
+        shown = page.evaluate("t => { const d = formatted(t); return [[...d.querySelectorAll('a')].map(a => a.getAttribute('href')), d.querySelectorAll('img').length, d.textContent] }", source)
+        assert shown[:2] == [found, 0], (source, shown)
+        if not {"[", "<", "*"} & set(source) or "<img" in source:
+            assert shown[2] == source, (source, shown)
     # Text cannot turn the letters of that site around: its first letter stays left of its last one.
     for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)",
                    "\u202e https://evil.example/", "\u202e [https://evil.example/](https://evil.example/)"):
@@ -2268,7 +2312,8 @@ def formatted(page):
     run = "x " + "`" * 40 + "a" + "`" * 40
     assert page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('code').length, d.textContent] }", run) == [0, run]
     # Hostile text must not hold up the page.
-    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
+    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000,
+                "https://a" + "." * 90000, "https://a(" * 9000, "https://a" + "_(b)" * 20000, "[a](b(" * 15000, "https://a" + "(" * 90000, "https://a.를" * 10000):
         assert page.evaluate("t => (formatted(t), true)", bad)
     page.get_by_role("button", name="Show as written").click()
     assert page.locator("#sheet p.text").inner_text() == raw

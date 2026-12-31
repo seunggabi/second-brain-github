@@ -589,7 +589,10 @@ function labels(note, project = true, on = data.today) {
 // Longer notes stay as written, because reading their marks would hold up the page.
 const MARKDOWN_LIMIT = 100000, CELL_LIMIT = 5000
 let cellsLeft = 0
-const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?([^\s<>()]{1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<?(https?:\/\/[^\s<>()\]]{1,2000})>?/g
+const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?((?:[^\s<>()]|\([^\s<>()]{0,500}\)){1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<(https?:\/\/[^\s<>]{1,2000})>|(https?:\/\/(?!\()(?:[^\s<>()\]"\u2018-\u201f\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff61-\uff64]|\((?:[!#-'*-;=?-~]{0,500}|(?<=[\/_-]\()[^\s<>()\]"\u2018-\u201f\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff61-\uff64]{0,500})\)){1,2000}(?<![.,;:!?']))/g
+// An address without < > ends before the punctuation of its sentence and holds brackets only in pairs, one level deep.
+// Korean puts a particle right behind it. shortcut: one behind a Korean letter, as in /wiki/서울을, stays, because it can be a part of the name, and a path of only one such syllable, as in /wiki/이, loses it.
+const PARTICLE = /([a-z0-9\/)#%&~+])[.,;:!?']{0,9}(?:(?:에서|에게|에|으?로|까지|부터)(?:는|도|만|의|부터|까지)?|[은는이가을를의와과도만]|이?나|이?랑|하고|처럼|보다|이?라[고는]|입니다|이에요|예요|이[다고며]|인데)$/i
 
 /* Text with marks as nodes. It makes elements itself and never reads HTML, so tags in a note stay text. */
 function inline(text, depth = 0, linked = false) {
@@ -598,9 +601,9 @@ function inline(text, depth = 0, linked = false) {
   const out = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {
-    const [all, escaped, , code, image, label, target, mark, inner, bare] = m
+    const [all, escaped, , code, image, label, target, mark, inner, given, found] = m, bare = given || found?.replace(PARTICLE, '$1')
     out.push(text.slice(at, m.index))
-    at = m.index + all.length
+    at = m.index + (found ? bare.length : all.length)
     // The words of a link can name another site than the one it opens, so that site is said beside them.
     const link = (to, words, said = to) => {
       let host = to
@@ -2818,11 +2821,15 @@ $('instructions').querySelector('form').onsubmit = async event => {
 
 /* The numbers come from the same function as the MCP calibration tool. */
 function calibration() {
-  const {left_out, ...sources} = data.calibration
+  const {left_out, whole, ...sources} = data.calibration
   const line = b => el('li', {}, b.count ? `${b.confidence}%: ${b.count} ${b.count === 1 ? 'decision' : 'decisions'}. `
     + Object.entries(OUTCOMES).map(([k, name]) => `${b[k]} ${name.toLowerCase()}`).join(', ') + '. '
     + (b.accuracy == null ? 'No accuracy.' : `Accuracy ${Math.round(b.accuracy * 100)}%.`) : `${b.confidence}%: no decisions.`)
-  return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'),
+  return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'), el('p', {}, worded(whole.summary)),
+    whole.tags?.length > 0 && el('ul', {aria:{label:'Tags that stand out'}}, whole.tags.map(t => el('li', {}, el('span', {className:'tag'}, '#' + t.tag),
+      t.right_than_expected === 'less' ? ' Right less often than you expected: ' : ' Right more often than you expected: ',
+      `${t.sure}% sure on average, right ${t.right}% of the time, in ${t.decisions} decisions.`))),
+    whole.brier != null && el('p', {className:'hint'}, `Brier score ${whole.brier.toFixed(2)}. 0 is best, and always saying 50% gives 0.25. A confidence below 50% counts as that sure of the opposite.`),
     el('p', {className:'hint'}, 'Accuracy counts a mixed result as half right. Unknown results are counted but not scored.'),
     Object.entries(sources).flatMap(([source, buckets]) => [
       el('h3', {}, source === 'stated' ? 'Stated confidence' : 'Inferred confidence'), el('ul', {}, buckets.map(line))]),

@@ -17,8 +17,8 @@ Of the 155 items that make sense for a local program with one user, **86.5 of 10
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 11 | 16 | 2 | 1 | 30 |
-| MCP tools | 15 | 4 | 2 | 0 | 21 |
+| Plan items | 12 | 15 | 2 | 1 | 30 |
+| MCP tools | 16 | 3 | 2 | 0 | 21 |
 | src/routes/admin.ts | 3 | 5 | 14 | 11 | 33 |
 | src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
 | src/routes/capture.ts | 3 | 1 | 0 | 0 | 4 |
@@ -33,13 +33,13 @@ Of the 155 items that make sense for a local program with one user, **86.5 of 10
 | src/routes/projects.ts | 0 | 1 | 0 | 2 | 3 |
 | src/routes/prompt-capsule.ts | 2 | 1 | 0 | 0 | 3 |
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
-| src/routes/recall.ts | 1 | 2 | 1 | 0 | 4 |
+| src/routes/recall.ts | 2 | 1 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
-| public/js | 23 | 12 | 7 | 3 | 45 |
+| public/js | 26 | 9 | 7 | 3 | 45 |
 | integrations | 8 | 1 | 0 | 1 | 10 |
-| src | 11 | 16 | 4 | 3 | 34 |
+| src | 13 | 14 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 85 | 61 | 58 | 37 | 241 |
+| **All** | 93 | 53 | 58 | 37 | 241 |
 
 ### Plan items
 
@@ -62,8 +62,8 @@ Of the 155 items that make sense for a local program with one user, **86.5 of 10
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
 | Task board | implemented | `brain.move_task` and `board` in `index.html`, with filters by words, project and tag, and a new task in a column |
-| Decision ledger | implemented | `decisions.py` with reviews, and the Decisions view of the dashboard |
-| Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. `recall` brings one up, by its words or by meaning |
+| Decision ledger | implemented | `decisions.py` with reviews, and the Decisions view of the dashboard. `calibration` gives the accuracy by source, one sentence, the Brier score and the tags that stand out |
+| Standing instructions | implemented | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. `recall` brings up to two of the project, or of `default` without one, by their words or by meaning, and up to two of `default` beside a project |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English and Korean, all settings in one view. Missing: written answers |
@@ -150,7 +150,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
 | `get_prompt_capsule` | implemented | `brain.get_prompt_capsule` with `duplicate_slots`, `too_long` and `invalid_entries`. The argument is `project`, not `project_id` |
-| `recall` | partial | `brain.recall` with `after`, `before` and `kind` (`task`, `decision`, `event`, `fact` or `note`). Each result has a reason, and `may_be_outdated` or `likely_to_change` if it may no longer be true. It reads dates and words such as "yesterday", and brings up a standing instruction by its words or by meaning. The kinds are read from the note, not chosen by a model |
+| `recall` | implemented | `brain.recall` with `after`, `before` and `kind` (`task`, `decision`, `event`, `fact` or `note`). Each result has a reason, and `may_be_outdated` or `likely_to_change` if it may no longer be true. It reads dates and words such as "yesterday", and brings up to two standing instructions of a project by their words or by meaning. The kinds are read from the note, not chosen by a model |
 | `list_recent` | implemented | `brain.list_recent` with `after` and `before` |
 | `explore_memory` | implemented | `explorer.register` |
 | `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
@@ -266,7 +266,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/decisions` | replaced | `decisions.list_decisions`, and the Decisions view |
-| `/decisions/calibration` | replaced | `decisions.calibration`, and the Decisions view |
+| `/decisions/calibration` | replaced | `decisions.calibration`, and the Decisions view, with one sentence, the Brier score and the tags that were right less or more often than expected |
 | `/decisions/outcome` | replaced | `decisions.resolve_decision`, and the Decisions view |
 
 ### src/routes/migration.ts
@@ -317,7 +317,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/chat` | missing | Upstream writes an answer from notes that it is given. **Ask** in the dashboard (`dashboard.ask`) only finds the notes |
 | `/digest` | partial | `GET /digest` returns sources and saved digests. No summary written by the program |
 | `/list` | implemented | `GET /list` with pages, `after` and `before` |
-| `/recall` | partial | `GET /recall`. Same limits as `recall` |
+| `/recall` | implemented | `GET /recall`. The same answer as `recall` |
 
 ### src/routes/standing.ts
 
@@ -331,14 +331,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them, except captured sessions |
+| `ai-changes.js` | implemented | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them, except captured sessions. Status, tags, deletes and undos are listed too |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot. The capsule of a project is under **Settings** |
+| `board.js` | implemented | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot, and an empty slot sets the tags of a new note. The capsule of a project is under **Settings** |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
-| `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`) |
+| `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`). An address ends before the punctuation or the Korean particle behind it and keeps its brackets |
 | `coach.js` | implemented | Hints in the page that stay closed, and `walkthrough.py` |
 | `confirm-sheet.js` | replaced | Browser dialog (`confirm` in `index.html`) |
 | `daily-limit-banner.js` | missing | - |
@@ -351,14 +351,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
-| `ledger.js` | implemented | `decided`, `calibration` and `outcomeForm` in `index.html` |
+| `ledger.js` | implemented | `decided`, `calibration` and `outcomeForm` in `index.html`, with the sentence, the tags and the Brier score |
 | `loops.js` | implemented | Open tasks, each with who owes it to whom. **Today** lists what others owe you and what you owe |
 | `memory-crud.js` | implemented | Add, edit, append, delete, compare after a conflict, held notes |
 | `nav.js` | implemented | Project and tag filters, `tagbook` renames and merges tags |
 | `notifications.js` | missing | - |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. **Preview the delete** removes the project and moves its notes to another one, with one undo |
+| `projects.js` | implemented | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. **Preview the delete** removes the project and moves its notes to another one, with one undo |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
 | `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |
@@ -403,7 +403,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `config.ts` | partial | `preferences.py` has 12 settings with default and range, two of them for search. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models |
 | `constants.ts` | partial | Constants in each module |
 | `db` | replaced | GitHub files and a local cache in `store.py` |
-| `decisions` | implemented | `decisions.py` |
+| `decisions` | implemented | `decisions.py`. `whole`, `measured` and `striking_tags` compare confidence and outcome |
 | `entries` | implemented | `portability.import_notes`, in `cli.py` and under **Backup** in the dashboard |
 | `env.ts` | replaced | Environment variables |
 | `graph` | implemented | `brain.link`, `brain.neighbors`, `dashboard.graph`. `links.automatic` links sure pairs when the dashboard starts, off until you turn it on |
@@ -423,12 +423,12 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `routes` | partial | `http_api.py` |
 | `runtime` | missing | - |
 | `staleness` | partial | `digest.stale` with the volatility that you set. `recall` warns, also by a guess from the words. The guess is not stored |
-| `standing` | partial | `decisions.judge` matches words, and `decisions.fitting` for `recall` also the meaning |
+| `standing` | implemented | `decisions.judge` matches words, and `decisions.fitting` for `recall` also the meaning. Up to two of a project come |
 | `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
 | `text` | implemented | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" and dates such as "June 5" in a question |
 | `ui` | implemented | `explorer.html` |
 | `vectorize` | partial | `memo.embed`, in memory and in a private local file |
-| `when` | partial | `dates.proposed` offers dates in a saved or open note, `remember` names a clear one in `offered_dates`, `brain.day` reads explicit ones, and `when_kind` names the kind. Nothing is set by itself |
+| `when` | implemented | `dates.proposed` offers dates in a saved or open note, `remember` names a clear one in `offered_dates`, `brain.day` reads explicit ones, and `when_kind` names the kind. With `set_clear_dates` on, the one clear later day of a new note becomes its due date. It is off by default |
 
 ### installer/src
 
