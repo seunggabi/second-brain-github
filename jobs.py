@@ -24,7 +24,8 @@ DAYS = dict(day=1, week=7)
 LEASE = timedelta(minutes=30)
 RETRIES = 3
 # After that a job is tried less often instead of never: what fails all night can work in the morning.
-PAUSE = timedelta(hours=3)
+# Less than 3 hours, because it counts from the end of a run and would miss the hourly call by seconds.
+PAUSE = timedelta(hours=2, minutes=45)
 # A failure must not silence what only announces something.
 NOTICES = ("reminders", "weekly")
 LONGEST_WAIT = timedelta(days=1)
