@@ -138,6 +138,11 @@ dialog[open]{animation:enter .22s ease-out}
 #sheet section,#sheet>details{border-top:1px solid var(--line);padding-top:16px}
 #sheet section>*+*,#sheet form>*+*{margin-top:12px}
 .old{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:14px;margin:6px 0;max-height:260px;overflow:auto}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+.compare>*{white-space:pre-wrap;min-width:0;margin:0}
+.compare>small{grid-column:1/-1}
+del,ins{background:var(--tint);color:var(--tint-ink)}
+del{background:none;color:var(--red)}
 ol,ul{list-style:none;margin:0;padding:0}
 li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 
@@ -1053,7 +1058,69 @@ function connections(note, links) {
     el('details', {}, el('summary', {}, 'Link to another memory'), form))
 }
 
+/* Compare two lists. Returns runs of [same, items of a, items of b]. */
+function runs(a, b) {
+  let start = 0, end = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) start++
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
+  const x = a.slice(start, a.length - end), y = b.slice(start, b.length - end), wide = y.length + 1, out = []
+  const add = (same, left, right) => {
+    const last = out.at(-1)
+    if (last?.[0] === same) { last[1].push(...left); last[2].push(...right) } else out.push([same, [...left], [...right]])
+  }
+  if (start) out.push([true, a.slice(0, start), b.slice(0, start)])
+  if (x.length * y.length > 2e7) out.push([false, x, y]) // shortcut: huge changes show as one block, a linear-space diff if that is too coarse
+  else {
+    // The longest common part of what is left of both lists at each point.
+    const best = new Uint16Array((x.length + 1) * wide)
+    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--)
+      best[i * wide + j] = x[i] === y[j] ? best[(i + 1) * wide + j + 1] + 1 : Math.max(best[(i + 1) * wide + j], best[i * wide + j + 1])
+    let i = 0, j = 0
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) add(true, [x[i++]], [y[j++]])
+      else if (j === y.length || i < x.length && best[(i + 1) * wide + j] >= best[i * wide + j + 1]) add(false, [x[i++]], [])
+      else add(false, [], [y[j++]])
+    }
+  }
+  if (end) out.push([true, a.slice(a.length - end), b.slice(b.length - end)])
+  return out
+}
+
+const moment = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})
+
+/* Show two versions side by side: words inside changed lines, and long equal parts folded. */
+function compare(a, b) {
+  const lines = text => text.split(/\r\n?|\n/), told = v => v == null ? 'none' : [v].flat().map(x => STATES[x] || STATUSES[x] || x).join(', ')
+  // Korean and languages without spaces need the word rules of the browser.
+  const words = list => [...new Intl.Segmenter(undefined, {granularity:'word'}).segment(list.join('\n'))].map(s => s.segment)
+  const changed = [...new Set([...Object.keys(a.facts), ...Object.keys(b.facts)])].filter(k => told(a.facts[k]) !== told(b.facts[k]))
+  const cells = runs(lines(a.text), lines(b.text)).flatMap(([same, left, right], n, all) => {
+    if (!same) {
+      const parts = runs(words(left), words(right)), side = (at, tag) => el('p', {},
+        parts.filter(p => p[at].length).map(p => p[0] ? p[at].join('') : el(tag, {}, p[at].join(''))))
+      return [side(1, 'del'), side(2, 'ins')]
+    }
+    const head = n ? 2 : 0, tail = n < all.length - 1 ? 2 : 0, hidden = left.length - head - tail
+    const pair = list => list.length ? [el('p', {}, list.join('\n')), el('p', {}, list.join('\n'))] : []
+    return hidden < 2 ? pair(left) : [...pair(left.slice(0, head)), el('small', {}, `${hidden} equal lines`), ...pair(left.slice(left.length - tail))]
+  })
+  return [el('ul', {}, changed.map(k => el('li', {}, `${k.replaceAll('_', ' ')}: `, el('del', {}, told(a.facts[k])), ' → ', el('ins', {}, told(b.facts[k]))))),
+    a.text === b.text ? el('p', {}, 'The text is the same.') : el('div', {className:'compare'}, cells)]
+}
+
+function comparison(note, history) {
+  const versions = [{revision:note.revision, text:note.text, facts:open.facts, saved:note.updated_at || note.created_at}, ...history]
+  const pick = (label, at) => el('select', {aria:{label}, onchange:() => draw()}, versions.map((v, i) =>
+    new Option(`Version ${v.revision}${i ? '' : ' (now)'}, ${moment(v.saved)}`, i, false, i === at)))
+  const left = pick('First version', 1), right = pick('Second version', 0), out = el('div')
+  const draw = () => out.replaceChildren(...compare(versions[left.value], versions[right.value]))
+  return el('details', {ontoggle:event => event.target.open && draw()}, el('summary', {}, 'Compare two versions'),
+    el('div', {className:'fields'}, left, right), out)
+}
+
 function past(note, history) {
+  // Notes that moved from another repository or have many changes do not have every version here.
+  const missing = note.revision - 1 - history.length
   const list = el('ol')
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, new Date(h.at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})),
@@ -1066,7 +1133,9 @@ function past(note, history) {
         catch { say('Not copied. Select the text and copy it yourself.') }
       }, 'link')
       : button('Restore this version', event => undo(note, event.target, h.revision), 'link')), 10)
-  return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? list : el('small', {}, 'No changes yet.'))
+  return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? [comparison(note, history), list]
+    : missing > 0 ? null : el('small', {}, 'No changes yet.'),
+    missing > 0 && el('small', {}, `${missing} earlier ${missing === 1 ? 'version is' : 'versions are'} not available here. The Git history of the repository that held the note then may have more.`))
 }
 
 async function remove(event) {

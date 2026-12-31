@@ -1437,7 +1437,40 @@ def errors_after_redraw(page):
     expect(failure).to_be_empty()
 
 
-CHECKS = dict(errors_after_redraw=errors_after_redraw,
+def compare_versions(page):
+    long = [f"줄 {i} stays" for i in range(3000)]
+    note = brain.remember("\n".join(long + ["숙소는 바다 근처 <b>old</b>"]), "alpha", tags=["one"])
+    changed = "\n".join(["A new first line", *long, "숙소는 산 근처 <b>new</b>"])
+    brain.update(note["id"], changed)
+    brain.set_status(note["id"], "canonical")
+    row = next(r for r in store.load().entries.values() if r["id"] == note["id"])
+    page.reload()
+    open_note(page, "A new first line")
+    page.get_by_text("History (2)").click()
+    page.get_by_text("Compare two versions").click()
+    expect(page.locator("#sheet")).to_contain_text("The text is the same.")
+    expect(page.locator("#sheet details li").first).to_have_text("status: Active → Confirmed")
+    first = page.get_by_label("First version")
+    first.select_option("2")
+    compared = page.locator(".compare")
+    expect(compared.locator("del")).to_have_text(["바다", "old"])
+    expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
+    expect(compared).to_contain_text("2996 equal lines")
+    assert compared.locator("b").count() == 0
+    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})", row["created_at"])
+    expect(first.locator("option").nth(2)).to_have_text(f"Version 1, {zone}")
+    page.keyboard.press("Escape")
+    # A note that came from another workspace without its first versions.
+    with patch.object(store, "revise", lambda entry, action, **fields: dict(entry, **fields, history=[], revision=9)):
+        brain.set_status(note["id"], "active")
+    page.reload()
+    open_note(page, "A new first line")
+    page.get_by_text("History (0)").click()
+    expect(page.locator("#sheet")).to_contain_text("8 earlier versions are not available here.")
+
+
+CHECKS = dict(compare_versions=compare_versions,
+              errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
