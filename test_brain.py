@@ -569,6 +569,8 @@ class MigrationTest(RepositoryTest):
             self.assertEqual(self.github.files["memories.json"], original)
             brain.delete_memory(f"{0:032x}")
             brain.save_memory("written in between", "a")
+            # The copy of the note that was deleted since can not be told from one that a merged proposal added, so it is kept.
+            self.assertEqual(store.migrate()["only_in_backup"], [f"{0:032x}"])
             self.assertEqual(store.migrate(apply=True)["memories"], 3)
             self.assertEqual({r["text"] for r in brain.list_recent()}, {"two", "three", "written in between"})
             store.rollback(apply=True)

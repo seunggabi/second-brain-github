@@ -29,7 +29,9 @@ PATTERN = re.compile(rf"""
     | (?:(?P<kowhich>다음|이번)\ ?주\ ?)?(?P<koweekday>[{KOREAN}])요일
     """, re.VERBOSE | re.IGNORECASE)
 # Words that make a date something else than a day to do something on: a day of every year, or the number of a version.
-YEARLY = re.compile(r"\b(?:birthdays?|anniversar(?:y|ies)|born|every\ year|each\ year)\b|생일|생신|기념일|출생|태어|매년|해마다", re.IGNORECASE)
+YEARLY = re.compile(r"\b(?:(?:birthdays?|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|cards?|cakes?|dinner|lunch|trip)\b)|born|every\ year|each\ year)\b"
+                    r"|(?:생일|생신|기념일)(?!\ ?(?:선물|파티|잔치|카드|케이크|여행))|출생|태어|매년|해마다", re.IGNORECASE)
+LATEST = re.compile(r"\b(?:due|by|until|till|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
 REPEATED = re.compile(r"(?:\b(?:every|each|since)|매주|매월|매달)\s*$", re.IGNORECASE)
 VERSION = re.compile(r"(?:\bv(?:er(?:sion)?)?\.?|버전)\s*$", re.IGNORECASE)
 # 2027.6.5 is how a date is written in Korean, and how many programs number their versions.
@@ -102,7 +104,7 @@ def to_do_on(part):
         if rest or UP_TO.match(after) or UP_FROM.search(before):
             last = m
             continue
-        if bisect(ends, m.start()) in yearly or REPEATED.search(before) or VERSION.search(before):
+        if bisect(ends, m.start()) in yearly and not (LATEST.search(before) or re.match(r"\s*까지", after)) or REPEATED.search(before) or VERSION.search(before):
             continue
         if DOTTED.match(m[0]) and (not (korean or DEADLINE.search(before)) or RELEASE.search(before) or NUMBERED.match(after)):
             continue

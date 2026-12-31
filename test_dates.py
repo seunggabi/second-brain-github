@@ -44,7 +44,7 @@ class DatesTest(unittest.TestCase):
                 self.assertEqual(self.found(text), [])
 
     def test_words_nearby_do_not_hide_a_clear_date(self):
-        for text in ("Mina has a birthday soon. Send the report by June 5", "Send the report by June 5. Her birthday was nice", "June 5 - call Kim", "June 5 - 14:00 dentist", "June 5 to call Kim",
+        for text in ("Mina has a birthday soon. Send the report by June 5", "Send the report by June 5. Her birthday was nice", "Buy a birthday gift by June 5", "Birthday party on June 5", "Order flowers for her birthday by June 5", "생일 선물 6월 5일까지 사기", "June 5 - call Kim", "June 5 - 14:00 dentist", "June 5 to call Kim",
                      "2027.6.5까지 제출", "제출 ~6월 5일", "6월 5일부터 시작", "due 2027.6.5"):
             with self.subTest(text):
                 self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])

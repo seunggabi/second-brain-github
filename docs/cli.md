@@ -814,10 +814,10 @@ Without `--apply` each one only shows what it would do. With `--apply` the same 
 
 - The estimate names memories, commits, requests and minutes. The minutes are the longest case, not a measured speed: GitHub ends a request after about 10 seconds. A slow connection or a wait for the request limit can add to it.
 - A rollback writes the list from the notes as they are now, so notes and changes from after the migration stay.
-- What the original format cannot hold is named by ID: notes that are left out with the reason, and for the other notes each field that goes, such as `tags`, `links`, `history` or `due_time`. After 50 IDs for one field, only the number of the others is shown.
+- What the original format cannot hold is named by ID: notes that are left out with the reason, and for the other notes each field that goes, such as `tags`, `links`, `history` or `due_time`. After 50 IDs in one list, only the number of the others is shown.
 - All of it stays in `backup/memories.v2.json`, or in a file with a longer name if that one exists. No backup is ever replaced. Migrating again does not bring these fields back.
 - If another computer writes at the same moment, the run stops and changes nothing. Run it again.
-- If a run stops halfway, run the same command again. A note that only a left-over file holds, for example from a proposal that was merged in between, goes to another backup before the file is removed, and its ID is shown.
+- If a run stops halfway, run the same command again. A note that only a left-over file holds, for example from a proposal that was merged in between, goes to another backup before the file is removed, and its ID is shown. After a migration that stopped, this can also be the earlier text of a note that you changed or deleted since. Remove that backup file on GitHub if you do not want it. The Git history has the text in any case.
 
 ## Roll back an import
 
