@@ -654,7 +654,7 @@ javascript:(()=>{const a='http://127.0.0.1:8765',d={title:document.title,url:loc
 
 Keep the [dashboard](../README.md) open in a tab of the same browser. Select text on a page and click the bookmark. A small page shows what would be saved. Choose the project and click **Save this note**. If you set `BRAIN_PORT`, change 8765 in the bookmark.
 
-- **Nothing is saved without your click.** The button works one second after the text or the window appears, so that a page cannot put it under a double click.
+- **Nothing is saved without your click.** The button works one second after the text appears or the window opens, moves or comes to the front, so that a page cannot put it under a double click.
 - **The bookmark holds no token.** The small page asks an open dashboard tab, which only pages of the dashboard's own address can do. It takes one text, only from the page that opened it, and only with an address of that same site.
 - The text goes from page to page inside the browser. It is not part of an address, because an address stays in the browser history and may be synced to other devices.
 - Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window.

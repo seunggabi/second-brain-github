@@ -1094,6 +1094,8 @@ test("the OpenCode plugin hands over the typed messages of a finished session on
   assert.equal(quiet.ends.length, 1);
   // A turn that runs for long is not a quiet session.
   assert.equal((await run([[done, "one", one], ["execution.started", "one"]], 600)).early, false);
+  assert.equal((await run([[done, "one", one], ["execution.started", "one"], ["compaction.started", "one"]], 600)).early, false);
+  assert.equal((await run([[done, "one", one], ["compaction.started", "one"]], 900)).early, true);
   assert.equal((await run([[done, "one", one], ["archived", "one"]], 300)).early, true);
   assert.deepEqual(texts(await run([["compaction.started", "one", one], [done, "one", [other("compaction"), user("b", "second"), user("c", "third")]]])),
     [["one", "/work", ["first", "second", "third"]]]);

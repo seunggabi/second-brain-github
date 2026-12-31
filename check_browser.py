@@ -3009,7 +3009,7 @@ ENGLISH = """() => {
 def clip(page):
     """The bookmark brings the selected part of a page of another site, and only a click saves it."""
     context, here = page.context, page.url.split("/#")[0].rstrip("/")
-    code = next(line for line in Path("docs/cli.md").read_text("utf-8").splitlines() if line.startswith("javascript:"))[11:]
+    code = next(line for line in Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8").splitlines() if line.startswith("javascript:"))[11:]
     code = code.replace("http://127.0.0.1:8765", here)
     article = "<title>How to paint</title><p>Use &lt;img src=x onerror=alert(1)&gt; two coats.</p>"
     context.route("https://*.example.org/**", lambda route: route.fulfill(
@@ -3032,6 +3032,9 @@ def clip(page):
     small.evaluate("dispatchEvent(new Event('focus'))")
     expect(small.locator("#save")).to_be_disabled()
     expect(small.locator("#save")).to_be_enabled()
+    size = small.viewport_size
+    small.set_viewport_size(dict(size, width=size["width"] - 40))
+    expect(small.locator("#save")).to_be_disabled()
     small.close()
     assert world.github.commits == commits, "a closed preview saved something"
     small = opened(code)

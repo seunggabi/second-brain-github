@@ -381,7 +381,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `agent-hooks-core` | implemented | `hook.py` |
-| `bookmarklet.js` | implemented | A bookmark opens a small page of the dashboard with a preview and a Save button. It holds no token, unlike upstream, so a dashboard tab must be open |
+| `bookmarklet.js` | partial | A bookmark opens a small page of the dashboard with a preview and a Save button. It holds no token, unlike upstream, so a dashboard tab must be open |
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |

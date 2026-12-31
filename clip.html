@@ -57,13 +57,17 @@ async function clip(apply) {
   throw result
 }
 
-/* A page could open this one right below a double click, so a click counts only a second after the text or the window appears. */
+/* A page could open or move this window right below a double click, so a click counts only a second after the text or the window appears. */
+const place = () => [screenX, screenY, innerWidth, innerHeight].join()
+let stood = place()
 function arm() {
   clearTimeout(armed)
+  stood = place()
   $('save').disabled = true
   if (shown && !busy && !saved) armed = setTimeout(() => { $('save').disabled = false }, 1000)
 }
 addEventListener('focus', arm)
+setInterval(() => { if (stood !== place()) arm() }, 100)
 
 async function preview() {
   if (busy) return
@@ -83,6 +87,7 @@ async function preview() {
 
 $('save').onclick = async () => {
   if (busy || saved) return
+  if (stood !== place()) return arm()
   busy = true
   arm()
   try {
