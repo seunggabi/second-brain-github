@@ -133,6 +133,69 @@ class CaptureTest(RepositoryTest):
             github_capture.capture("acme/tools", 5, apply=True)
         self.assertTrue(brain.get(key)["text"].endswith(quoted), brain.get(key)["text"])
 
+    def edit(self, key, text):
+        brain.update_memory(key, text, "default", brain.get(key)["text"], "default")
+
+    def newer(self, body, month):
+        self.thread.update(body=body, updated_at=f"2026-{month:02}-01T00:00:00Z")
+
+    def test_notes_and_a_second_source_stay_and_the_preview_is_what_is_saved(self):
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        # The same thread is quoted, so only the checksum tells the two ends apart.
+        mine = ("\n\nMy remark\n\nSource: https://github.com/acme/tools/issues/5\nRevision: 2020\nMore of mine"
+                "\n\nSource: https://github.com/other/repo/issues/9\nRevision: 2021\nThe end")
+        self.edit(key, brain.get(key)["text"] + mine)
+        self.newer("New body", 3)
+        preview = github_capture.capture("acme/tools", 5)
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+        text = brain.get(key)["text"]
+        self.assertEqual((preview["status"], preview["text"]), ("changed", text))
+        self.assertEqual(text, "Issue: Printer is slow\n\nState: open\n\nNew body\n\nSource: https://github.com/acme/tools/issues/5"
+                               "\nRevision: 2026-03-01T00:00:00Z" + mine)
+        commits = self.github.commits
+        again = github_capture.capture("acme/tools", 5, apply=True)
+        self.assertEqual((again["status"], again["saved"], brain.get(key)["text"], self.github.commits),
+                         ("unchanged", False, text, commits))
+
+    def refused(self, key):
+        text, commits = brain.get(key)["text"], self.github.commits
+        for apply in (False, True):
+            result = github_capture.capture("acme/tools", 5, apply=apply)
+            self.assertEqual((result["status"], result["saved"], result["id"]), ("changed here", False, key))
+            self.assertIn(key, result["next"])
+            self.assertIn("undo", result["next"])
+        self.assertEqual((brain.get(key)["text"], self.github.commits), (text, commits))
+
+    def test_a_copy_that_was_edited_here_is_not_replaced(self):
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        copy = brain.get(key)["text"]
+        self.newer("New body", 3)
+        for text in (copy.replace("slow", "slow, and I know why"), "Only my own words",
+                     "Mine\n\nSource: https://github.com/other/repo/issues/9\nRevision: 2020\nAlso mine"):
+            with self.subTest(text):
+                self.edit(key, text)
+                self.refused(key)
+        # What the message says works.
+        brain.undo(key, to_revision=1)
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+
+    def test_notes_of_an_earlier_version_have_no_checksum(self):
+        def old(number, *later):
+            self.thread["id"] = number
+            text = f"Issue: {number}\n\nSource: https://github.com/acme/tools/issues/5\nRevision: 2025"
+            key = brain._save(text, "default", tags=["github"], source=f"github-thread:{number}")["id"]
+            for change in later:
+                self.edit(key, change(text))
+            return key
+        quoted = "\nMine\nSource: https://github.com/other/repo/issues/9\nRevision: 2020"
+        key = old(1, lambda text: text + quoted)
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["status"], "changed")
+        self.assertTrue(brain.get(key)["text"].endswith(quoted))
+        self.assertIn("source_checksum", store.load().entries[key])
+        self.refused(old(2, lambda text: text + quoted.replace("other/repo/issues/9", "acme/tools/issues/5")))
+        self.refused(old(3, lambda text: text.replace("Issue: 3", "Issue: 3, and what I think")))
+        self.refused(old(4, lambda text: "Only my own words"))
+
 
 if __name__ == "__main__":
     unittest.main()
