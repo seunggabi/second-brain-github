@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import tempfile
@@ -352,6 +353,66 @@ class DecisionTest(RepositoryTest):
         decisions.set_standing_instruction(moved, "stop")
         brain.update(moved, project="default")
         self.assertRaisesRegex(ValueError, "nearly every question", decisions.set_standing_instruction, moved, "resume")
+
+    def test_only_a_version_that_was_on_counts_as_approved(self):
+        common, resume = "nearly every question", lambda key: decisions.set_standing_instruction(key, "resume")
+        stop = lambda key: decisions.set_standing_instruction(key, "stop")
+        client = lambda name, **given: asyncio.run(brain.server.call_tool(name, given))
+        add = lambda text, project: decisions.add_standing_instruction(text, project, ["알려줘"])["id"]
+        row = lambda key: store.load().entries[key]
+
+        def edited():
+            key = add("Edited often", "a")
+            stop(key)
+            brain.update(key, project="default")
+            for n in range(store.VERSIONS_KEPT + 1):
+                brain.update(key, tags=["standing", "trigger:알려줘", f"n{n}"])
+            return key
+
+        def trashed(again):
+            key = add(f"Trashed {again}", f"b{again}")
+            brain.remember("stays", f"b{again}")
+            if again:
+                stop(key)
+                resume(key)
+            brain.forget(key)
+            brain.move_project(f"b{again}", "default", apply=True)
+            brain.undo(key)
+            return key
+
+        def tagged(stopped):
+            client("remember", content=f"Only tagged {stopped}", project="default", tags=["standing", "trigger:알려줘"])
+            key = next(r["id"] for r in store.load().entries.values() if r["text"] == f"Only tagged {stopped}")
+            if stopped:
+                client("set_standing_instruction", id=key, action="stop")
+            return key
+
+        for name, make in dict(edited=edited, trashed=lambda: trashed(0), resumed_and_trashed=lambda: trashed(1), tagged=lambda: tagged(0), tagged_and_stopped=lambda: tagged(1)).items():
+            with self.subTest(name):
+                key = make()
+                self.assertEqual(row(key)["project"], "default")
+                self.assertRaisesRegex(ValueError, common, resume, key)
+                self.assertFalse(store.in_force(row(key)))
+        self.assertRaisesRegex(ValueError, common, decisions.add_standing_instruction, "Only tagged 0", "default")
+
+    def test_an_old_instruction_works_without_its_first_versions(self):
+        with patch.object(decisions, "refuse_common"):
+            key = decisions.add_standing_instruction("Answer in Korean", "default", ["알려줘"])["id"]
+            dated = decisions.add_standing_instruction("Be short", "default", ["알려줘"])["id"]
+        for n in range(store.VERSIONS_KEPT + 1):
+            brain.update(key, tags=["standing", "trigger:알려줘", f"n{n}"])
+        on = lambda: store.in_force(store.load().entries[key])
+        self.assertTrue(on())
+        for action, until in (("snooze", "2999-01-01"), ("stop", "")):
+            decisions.set_standing_instruction(key, action, until)
+            decisions.set_standing_instruction(key, "resume")
+            self.assertTrue(on())
+            self.assertIsNone(store.load().entries[key].get("snoozed_until"))
+        # Its approval still fits when only its dates have passed.
+        brain.update(dated, valid_until=(date.today() + timedelta(days=1)).isoformat())
+        with patch.object(store, "today", return_value="2999-01-01"):
+            decisions.set_standing_instruction(dated, "stop")
+        decisions.set_standing_instruction(dated, "resume")
 
     def test_capitals_count_only_for_every_recall(self):
         same = lambda texts: __import__("numpy").ones((len(texts), 1))

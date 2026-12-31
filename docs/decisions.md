@@ -42,7 +42,8 @@ matching triggers, as `standing_instruction`. When no trigger is in the question
 instruction whose trigger is closest in meaning comes, if it is close enough, with `matched: "similar meaning"`: a question
 about plane tickets brings up the one for `flight`. Without a project, `recall` looks only at the instructions of the project
 `default`, where notes without a project are, so save one there if it applies everywhere. A trigger there
-cannot consist only of common words such as "the" or `이`. When `recall` names another project, up to two instructions of `default` that
+cannot consist only of common words such as "the" or `이`. One that was confirmed in `default` before this rule keeps its trigger, also after a snooze or a stop. If its text or triggers
+change, it needs another trigger, unless its history still shows a stop or a resume in `default`. When `recall` names another project, up to two instructions of `default` that
 fit come too, as `general_instructions`: those with the most matching triggers first, or the closest in meaning when no trigger is in the question, and the
 older one of equal ones. None comes when `default` is archived or excluded in `hooks.json`. They are your own confirmed rules for all projects. Where one disagrees with the instruction of the named project, that one counts. Instructions of a third project never come. `recall` leaves out instructions without a trigger, because those would come with
 every answer, and texts that someone else wrote.
