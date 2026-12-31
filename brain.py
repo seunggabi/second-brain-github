@@ -1144,8 +1144,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     plan or a version. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
     general_instructions: with another project, up to two of the project "default", whose trigger is in the query, or close to
-    it in meaning, as matched then says. Both are the user's own confirmed rules, these for all projects. Where they disagree,
-    standing_instruction and the notes of the named project count.
+    it in meaning, as matched then says. Both are the user's own confirmed rules, these for all projects. When one disagrees
+    with the instruction of the named project, the one of the named project counts.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
