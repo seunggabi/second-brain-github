@@ -16,7 +16,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Settings** in the dashboard deletes a project and keeps its notes: they move to the project you pick or to `default`, after a preview, and one **Undo** brings all of it back.
 - **Changed by AI tools** in the Overview is read from the history of the notes, so edits from your other computers are listed too. A new note is listed only on the computer that saved it, except for a captured session.
 - The dashboard shows the core capsule beside the tasks and the decisions: its four slots, the note behind each, and why a note is not used. A note opens from there, and an empty slot sets the tags of a new note.
-- An exclusion in `hooks.json` now reaches further: to Git repositories further down in an excluded folder, to a project that was renamed on another computer, and from the common file to profiles that have their own list. A place that cannot be read counts as left out or unknown, never as allowed.
+- An exclusion in `hooks.json` now reaches further: to Git repositories further down in an excluded folder, to a project that was renamed on another computer, and from the common file to profiles that have their own list. A folder that `hooks.json` names itself and that cannot be read never counts as allowed. A closed folder further down hides only its own name and the names mapped into it: a project inside it can still be visible, and Settings says that a folder could not be read.
 - Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
 - `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
 - `migrate` shows before it starts about how many commits, requests and minutes it takes. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
@@ -126,6 +126,11 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Changed
 
+- A standing instruction with a common trigger can be resumed in `default` only if it was switched on there before. A tag, an old version or a move through the trash is not enough. Give an older one that you edited another trigger.
+- The preview of a merge says under `exclusion_spreads` when `hooks.json` excludes another name of the old project, because the notes of the target are then left out too.
+- An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It also cannot write a line break into a tag, a source or a project name.
+- `proposals` and the dashboard name notes with the same text that a merge on GitHub left.
+- A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there.
 - A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.

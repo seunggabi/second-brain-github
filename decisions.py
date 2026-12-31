@@ -305,14 +305,21 @@ def refuse_common(project, tags, stored=()):
                              "up in every recall without a project. Use a word that only the requests you mean hold.")
 
 
-def approved_tags(row):
-    """Return the tags that an instruction had when it was switched on. update can put in a trigger that nobody approved.
+def is_approved(row):
+    return row.get("approved") == store.approval(row)
 
-    The oldest version that is kept counts too: it is what add wrote, or older than the history.
+
+def approved_tags(row):
+    """Return the tags that an instruction had while it was switched on in this project. update can put in a trigger that nobody approved.
+
+    It is on after a resume, before a stop, and as long as its approval fits. A tag alone, or the oldest version that is kept, says nothing.
     """
-    versions = [*(h["before"] for h in row["history"]), row]
-    on = [after for change, after in zip(row["history"], versions[1:]) if change["action"] == "resume"]
-    return {t for v in (*versions[:1], *on) if "standing" in v["tags"] and v["project"] == row["project"] for t in v["tags"]}
+    versions, on = [*(h["before"] for h in row["history"]), row], [row] if is_approved(row) else []
+    for change, after in zip(row["history"], versions[1:]):
+        # A move of a note in the trash gives its last version the new project too, so the one before the change has to tell.
+        if change["action"] in ("resume", "stop") and change["before"]["project"] == row["project"]:
+            on.append(after if change["action"] == "resume" else change["before"])
+    return {t for v in on if "standing" in v["tags"] for t in v["tags"]}
 
 
 def approve(row, rows, **fields):
@@ -497,8 +504,11 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
             raise ValueError("This memory is not a standing instruction.")
         if brain.digests.text_withheld(snapshot, row):
             raise ValueError(brain.digests.WITHHELD)
+        done = action
         if action == "stop":
             fields = dict(status="deprecated")
+            # approved_tags reads a stop as proof that the instruction was on, so one that never was gets the other name.
+            done = "stop" if is_approved(row) else "status"
         elif action == "snooze":
             fields = dict(snoozed_until=value)
         elif action == "resume":
@@ -506,6 +516,6 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
             return brain.view(row), {id: row}
         else:
             raise ValueError("Unknown action.")
-        row = store.revise(row, action, **fields)
+        row = store.revise(row, done, **fields)
         return brain.view(row), {id: row}
     return store.mutate(change, "Change standing instruction")

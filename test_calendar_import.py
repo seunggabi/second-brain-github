@@ -85,6 +85,11 @@ class CalendarImportTest(RepositoryTest):
         self.assertEqual([x["title"] for x in report["not_in_selection"]], ["Gone"])
         self.assertEqual(sorted(self.notes()), ["Edited", "Gone", "Moved"])
         self.assertEqual(self.notes()["Moved"]["due"], "2027-01-20")
+        # It is on again, on another day. One that the user deleted stays in the trash.
+        brain.forget(self.notes()["Gone"]["id"])
+        report = self.bring(event("1", day("20270112"), "Plain"), event("4", day("20270108"), "Gone"))
+        self.assertEqual(([x["title"] for x in report["updated"]], [x["title"] for x in report["unchanged"]]), (["Plain"], ["Gone"]))
+        self.assertEqual((self.notes()["Plain"]["due"], "Gone" in self.notes()), ("2027-01-12", False))
 
     def test_window_private_and_limit(self):
         report = self.bring(event("old", day("20261201")), event("far", day("20270601")),

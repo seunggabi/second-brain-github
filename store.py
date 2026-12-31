@@ -617,8 +617,17 @@ REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remem
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
 UNCONFIRMED = ("Only the user can confirm this digest, in the dashboard or with cli.py set_status ID active.")
-RELEASED = ("The text of this note holds orders to an AI that the user wrote or released, so only the user can change it, "
-            "in the dashboard or on the command line.")
+RELEASED = ("This note holds orders to an AI that the user wrote or released, in its text, its source or a tag, so only the user can "
+            "change it, in the dashboard or on the command line. With orders in the source or a tag this also holds for every ordinary tag.")
+
+
+ONE_LINE = "A tag, a source and a project name must be on one line, without control characters."
+
+
+def broken_lines(row):
+    """Return the tags, the source and the project name with a line break or another control character. Only the text has lines."""
+    return {value for name, value in digest.screened_fields(row) if name in ("tag", "source", "project")
+            and any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value)}
 
 
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
@@ -633,6 +642,10 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     """
     writer = writer or WRITER.get()
     strict = checked or writer == CLIENT
+    states = [before, *(h["before"] for h in before["history"])] if before else []
+    # One that is stored already stays, so that the rest of such a note can change.
+    if writer == CLIENT and broken_lines(row) - {value for state in states for value in broken_lines(state)}:
+        raise ValueError(ONE_LINE)
     if snapshot.format == 1:
         # The original format has no tags, so nothing can wait there.
         if checked and orders == "refuse" and digest.new_orders(row, before):
@@ -665,7 +678,8 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         # The user has seen a preview, so many notes at once are no reason to wait.
         reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
     elif writer == CLIENT and before and digest.changed_orders(row, before):
-        raise ValueError(RELEASED if digest.passages(dict(text=before["text"])) else REFUSED)
+        # With the ID, because a change to many notes names no single one.
+        raise ValueError(f"{RELEASED} Memory: {row['id']}" if digest.passages(before) else REFUSED)
     elif strict and digest.new_orders(row, before):
         if orders == "refuse":
             raise ValueError(REFUSED)

@@ -625,6 +625,18 @@ class StaleTest(DigestCase):
         call("set_status", id=key, status="deprecated")
         with self.assertRaisesRegex(Exception, "Only the user can confirm"):
             call("set_status", id=key, status="active")
+        # Also when no kept version shows that it was a draft, and through the HTTP API.
+        for n in range(store.VERSIONS_KEPT + 1):
+            call("update", id=key, tags=["standing", f"n{n}"])
+        self.assertNotIn("draft", [h["before"]["status"] for h in store.load().entries[key]["history"]])
+        with self.assertRaisesRegex(Exception, "Only the user can confirm"):
+            call("set_status", id=key, status="canonical")
+        from starlette.testclient import TestClient
+        import http_api
+        with TestClient(http_api.create_app("s" * 32, "127.0.0.1:1"), base_url="http://127.0.0.1:1") as http:
+            answer = http.post("/status", json=dict(id=key, status="active"), headers={"Authorization": "Bearer " + "s" * 32})
+        self.assertIn("Only the user can confirm", answer.text)
+        self.assertEqual(answer.status_code, 400)
         self.assertNotIn(key, [r["id"] for r in brain.recall("roof")["results"]])
         brain.set_status(key, "active")
         brain.set_status(key, "draft")

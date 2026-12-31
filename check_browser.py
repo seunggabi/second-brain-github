@@ -4425,6 +4425,21 @@ def change_projects(page):
     box.get_by_role("button", name="Apply").click()
     expect(page.locator("#toast")).to_contain_text("1 memory moved to home.")
     assert note_with("Morning walks")["project"] == "home"
+    # Another name of the project is excluded, and a merge takes that name along.
+    import hook
+    import organize
+    brain.remember("Prune the pear tree", "orchard")
+    organize.set_project("orchard", aliases=["client"], apply=True)
+    (hook.home() / "hooks.json").write_text('{"exclude": ["client"]}')
+    page.reload()
+    page.click("#projectbook summary")
+    box.locator("select").first.select_option("orchard")
+    for target, times in (("grove", 0), ("home", 1)):
+        box.get_by_label("New name").fill(target)
+        box.get_by_role("button", name="Preview the move").click()
+        expect(box).to_contain_text(f"from orchard to {target}.")
+        expect(box.get_by_text("so the notes that the target has already are left out too")).to_have_count(times)
+    expect(box.get_by_role("button", name="Apply")).to_be_enabled()
 
 
 def backup_file(page):
@@ -4659,6 +4674,13 @@ def proposed_changes(page):
     page.reload()
     expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
     expect(box).to_have_count(0)
+    # As a merge on GitHub leaves it.
+    with patch.object(brain, "duplicate", return_value=None):
+        brain.update(keys[1], content="Edited after the proposal", project=brain.get(keys[0])["project"])
+    page.reload()
+    expect(box.get_by_role("heading")).to_have_text("Notes with the same text (1)")
+    box.get_by_role("button", name="Open the second").click()
+    expect(page.locator("dialog[open]")).to_contain_text("Edited after the proposal")
 
 
 def date_set_at_save(page):
