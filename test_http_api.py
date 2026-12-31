@@ -190,7 +190,7 @@ class RestTest(ServerTest):
         self.post("/undo", id=key)
         self.assertEqual(self.get("/trash")["entries"], [])
         self.assertEqual(self.get("/projects"), [dict(project="a", memories=1), dict(project="b", memories=1)])
-        self.assertEqual(set(self.get("/brief")), {"overdue", "upcoming", "open_tasks", "waiting", "changed_by_ai"})
+        self.assertEqual(set(self.get("/brief")), {"overdue", "upcoming", "open_tasks", "owed_to_you", "you_owe", "waiting", "changed_by_ai"})
         self.assertEqual(self.get("/recall", query="new", topK="1")["results"][0]["id"], key)
         self.assertFalse(self.get("/prompt-capsules/core")["complete"])
         self.get("/prompt-capsules/project", 400)

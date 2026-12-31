@@ -577,6 +577,35 @@ class LifecycleTest(RepositoryTest):
         found = brain.brief()
         self.assertEqual([len(found[k]) for k in ("overdue", "upcoming", "open_tasks")], [0, 1, 0])
 
+    def tagged(self, text, *tags, **fields):
+        """Save a note with tags that only a tool sets, as an import or another version does."""
+        key = brain.remember(text, **fields)["id"]
+        store.mutate(lambda s: (None, {key: dict(s.entries[key], tags=list(tags))}))
+        return key
+
+    def test_who_owes_what_to_whom(self):
+        soon = (date.fromisoformat(brain.today()) + timedelta(days=30)).isoformat()
+        theirs = self.tagged("The signed contract\ndetails", "owed-by:Robin", task=True, project="p")
+        first = self.tagged("The photos", "owed-by:Sam", task=True, when=soon)
+        mine = self.tagged("The invoice", "owed-to:Robin", task=True)
+        self.tagged("Not a task", "owed-by:Sam")
+        plain = brain.remember("Water the plants", task=True)["id"]
+        found = brain.brief()
+        self.assertEqual(found["owed_to_you"], [dict(id=first, title="The photos", person="Sam", project="default", due=soon),
+                                                dict(id=theirs, title="The signed contract", person="Robin", project="p")])
+        self.assertEqual([(r["id"], r["person"]) for r in found["you_owe"]], [(mine, "Robin")])
+        # They stay in the lists that older clients read.
+        self.assertEqual({r["id"] for r in found["open_tasks"]}, {theirs, first, mine, plain})
+        for key in (mine, plain):
+            self.assertRaisesRegex(ValueError, "Nobody owes", brain.resolve, key, "received")
+        self.assertEqual(brain.resolve(theirs, "received")["task"], "done")
+        self.assertEqual([r["id"] for r in brain.brief()["owed_to_you"]], [first])
+        self.assertEqual([r["id"] for r in brain.brief("p")["owed_to_you"]], [])
+        self.assertEqual(brain.undo(theirs)["task"], "todo")
+        # Names are personal, so they are in no list of tags and no write log.
+        self.assertEqual(organize.list_tags(), [])
+        self.assertNotIn("Robin", store.activity_path().read_text())
+
     def test_brief_names_what_waits_for_a_decision(self):
         def aged(key, days):
             row = store.load().entries[key]

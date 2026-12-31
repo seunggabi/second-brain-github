@@ -876,7 +876,8 @@
       "reopen",
       "not_a_task",
       "snooze",
-      "clear_date"
+      "clear_date",
+      "received"
      ],
      "type": "string"
     },

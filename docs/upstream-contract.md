@@ -27,15 +27,15 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `update` | partial | write; author or admin | missing arguments: volatility; own arguments: expected_revision, project, when; behavior: missing-id |
 | `set_status` | partial | write; author or admin | status adds active |
 | `get_prompt_capsule` | partial | read | missing arguments: project_id, workspace, team; own arguments: project; behavior: capsule-two-targets; behavior: capsule-null-tags; behavior: capsule-core-project |
-| `recall` | partial | read | missing arguments: after, before, kind, workspace, team, explain |
-| `list_recent` | partial | read | missing arguments: after, before, workspace, team, actor |
+| `recall` | partial | read | missing arguments: kind, workspace, team, explain; after: type integer upstream, string here; before: type integer upstream, string here |
+| `list_recent` | partial | read | missing arguments: workspace, team, actor; after: type integer upstream, string here; before: type integer upstream, string here |
 | `explore_memory` | partial | read | own arguments: id, page, project, query, tag |
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
 | `forget` | partial | destructive; author or admin | behavior: missing-id |
 | `undo` | partial | write; author or admin for shared entries | missing arguments: to_version, group; own arguments: expected_revision, to_revision; id: required differs |
 | `link` | partial | write | type lacks about_person, part_of_project; adds depends_on; behavior: missing-id |
 | `unlink` | partial | write | type lacks about_person, part_of_project; adds depends_on |
-| `connections` | partial | read | missing arguments: type |
+| `connections` | partial | read | type lacks about_person, part_of_project; adds depends_on |
 
 Value types and defaults are compared. Limits such as lengths and ranges are not.
 

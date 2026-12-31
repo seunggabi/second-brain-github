@@ -53,6 +53,7 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
+| `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 

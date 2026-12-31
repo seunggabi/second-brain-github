@@ -462,6 +462,14 @@ class StaleTest(DigestCase):
         self.assertEqual(brain.review_stale("a", 2)["omitted"], 3)
         self.assertEqual(set(self.reasons("b")), {"elsewhere"})
 
+    def test_the_given_volatility_sets_when_a_note_is_stale(self):
+        for text, given, days in (("birthday", "durable", 2000), ("currently lives here", "durable", 40),
+                                  ("phone plan", "state", 179), ("old plan", "state", 180),
+                                  ("fresh price", "volatile", 29), ("price", "volatile", 30), ("odd", "other", 400)):
+            self.edit(self.save(text, days=days), tags=["volatility:" + given])
+        self.assertEqual(self.reasons(), {"old plan": ["may_have_changed"], "price": ["may_have_changed"],
+                                          "odd": ["unchanged_for_a_year"]})
+
     def test_keep_update_and_retire(self):
         past = (date.today() - timedelta(days=1)).isoformat()
         keys = [self.save(t, days=400) for t in ("one", "two", "three")]

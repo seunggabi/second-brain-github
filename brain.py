@@ -1170,13 +1170,26 @@ def agenda(rows, on):
     due = sorted((r for r in waiting if r.get("due")), key=lambda r: r["due"])
     return dict(overdue=[view(r) for r in due if r["due"] < on],
                 upcoming=[view(r) for r in due if on <= r["due"] <= soon],
-                open_tasks=[view(r) for r in waiting if r.get("task") and (r.get("due") or "9999") > soon])
+                open_tasks=[view(r) for r in waiting if r.get("task") and (r.get("due") or "9999") > soon],
+                owed_to_you=owed(waiting, OWED_BY), you_owe=owed(waiting, OWED_TO))
+
+
+# The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
+OWED_BY, OWED_TO = "owed-by:", "owed-to:"
+
+
+def owed(rows, prefix):
+    rows = [(r, person) for r in rows if r.get("task") for person in tagged(r, prefix)[:1]]
+    return [dict(id=r["id"], title=organize.title(r), person=person, project=r["project"],
+                 **(dict(due=r["due"]) if r.get("due") else {}), **store.mark(r))
+            for r, person in sorted(rows, key=lambda pair: pair[0].get("due") or "9999")]
 
 
 @server.tool()
 def brief(project: str = "") -> dict:
     """Show overdue items, items due within a week and open tasks. Mention only what matters now.
 
+    owed_to_you lists open tasks that another person owes the user, and you_owe those the user owes someone.
     waiting names what the user has not decided on: stale notes (review_stale) and drafts, with a count and three titles
     each, and only the number of unconfirmed digests (digest) and held memories (review_held). changed_by_ai counts the
     memories that AI tools on this computer changed in the last 7 days.
@@ -1211,21 +1224,30 @@ def refuse_repeating(row):
 
 
 @server.tool()
-def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "clear_date"],
+def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "clear_date", "received"],
             until: str = "") -> dict:
-    """Settle one tracked item on the user's clear signal. snooze needs a future until date."""
+    """Settle one tracked item on the user's clear signal. snooze needs a future until date.
+
+    received: the user got what another person owed them.
+    """
     def keep_snooze(row):
         if action in ("snooze", "reopen", "clear_date") and "approved" in row:
             raise ValueError("This is a standing instruction. Use set_standing_instruction.")
+
+    def owed_to_user(row):
+        if not row.get("task") or not tagged(row, OWED_BY):
+            raise ValueError("Nobody owes this to the user. Use done.")
+        refuse_repeating(row)
 
     if action == "snooze":
         value = day(until, "until")
         if not value or value <= today():
             raise ValueError("Snooze needs a future date.")
         return edit(id, "snooze", "Snooze item", keep_snooze, snoozed_until=value)
-    fields = dict(done=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
+    fields = dict(done=dict(task="done"), received=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
                   not_a_task=dict(task=None), clear_date=dict(due=None, snoozed_until=None))[action]
-    return edit(id, action, "Resolve item", refuse_repeating if action == "done" else keep_snooze, **fields)
+    check = dict(done=refuse_repeating, received=owed_to_user).get(action, keep_snooze)
+    return edit(id, action, "Resolve item", check, **fields)
 
 
 @server.tool()
