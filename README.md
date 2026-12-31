@@ -208,7 +208,7 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 
 <!-- /benchmark -->
 
-Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. The probe questions in other words were in view when Korean words got their weight, so those rows do not prove a better search: of 40 new Korean questions, 14 were found before and 16 after. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
 
 ## Development
 
