@@ -2449,18 +2449,26 @@ async function part(name, action, fields, render) {
     return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', overview))
   }
   if (box.mine !== mine) return
-  box.draw = () => drawPart(box, fields, found, render)
-  box.draw()
+  box.draw = again => drawPart(box, fields, found, render, again)
+  box.draw(true)
 }
-function drawPart(box, fields, found, render) {
+/* A preview that is open or being read stays with its change. It is read again after a new answer, because another undo can change what it says. */
+function drawPart(box, fields, found, render, again) {
+  // One whose undo runs now is not offered a second time.
+  const plans = [...box.querySelectorAll('[data-plan]:not(:empty):not(:has(:disabled))')], opener = plan => plan.previousElementSibling.dataset.press
   // The changes by AI tools also show the notes that wait, which come with the library and not with this answer.
   const key = JSON.stringify([fields, found, render === aiChanges && data.held.filter(n => !going.has(n.id)).map(n => [n.id, n.revision])])
-  if (box.key === key) return
+  if (box.key === key && !(again && plans.length)) return
   box.key = key
-  const focused = box.contains(document.activeElement) && document.activeElement.dataset.press
-  const lost = box.contains(document.activeElement)
+  const old = box.contains(document.activeElement) && document.activeElement, inside = old && plans.find(p => p.contains(old))
+  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press
+  const find = press => press && box.querySelector(`[data-press="${press}"]`), label = n => n.getAttribute('aria-label') || n.className || n.textContent
   box.replaceChildren(...render(found).filter(Boolean))
-  if (lost) (focused && box.querySelector(`[data-press="${focused}"]`) || heading()).focus()
+  if (old) (find(focused) || heading()).focus()
+  for (const preview of open.map(find).filter(Boolean)) preview.onclick().then(() => {
+    // Back to the same control, unless the reader went on meanwhile.
+    if (inside && preview.dataset.press === focused && document.activeElement === preview) [...preview.nextElementSibling.querySelectorAll('button,[tabindex]')].find(n => label(n) === label(old))?.focus()
+  })
 }
 
 /* The parts are read only while the page shows them. */
@@ -2540,7 +2548,7 @@ function aiChanges({groups, more}) {
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
       unnamed > 0 && el('p', {className:'hint'}, `${notes(unnamed)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
       open.length > 1 && preview, plan)
-  }, 10)
+  }, 10, Math.max(10, +$('ai-changes').querySelector('[data-shown]')?.dataset.shown || 0))
   return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
 }
 
@@ -2574,7 +2582,7 @@ function largeChanges({changes: rows, not_shown}) {
       } catch (error) { plan.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
     }}, 'Preview undo')
     return el('li', {}, el('div', {}, el('p', {}, title), el('small', {}, minute(change.at) + (!change.target || !change.count ? '' : ` · ${notes(change.count)}`) + (change.stopped ? ' · It stopped halfway' : ''))), preview, plan)
-  }, 20)
+  }, 20, Math.max(20, +$('large-changes').querySelector('[data-shown]')?.dataset.shown || 0))
   return [box, others]
 }
 async function takeLarge(key, pressed) {
