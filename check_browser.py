@@ -2435,6 +2435,10 @@ def formatted(page):
             *((f"{a}{wiki}{b}", [wiki]) for a, b in (("", ""), ("(see ", ")"), ("", "."), ("", "는 옛 이름"), ("<", ">"), ("[x](", ")"), ("**", "**"))),
             ("https://ko.wikipedia.org/wiki/서울_(영화), https://ko.wikipedia.org/wiki/서울", ["https://ko.wikipedia.org/wiki/서울_(영화)", "https://ko.wikipedia.org/wiki/서울"]),
             ("https://example.org/entry/React에서-상태관리 끝", ["https://example.org/entry/React에서-상태관리"]),
+            *((f"{a} x", [a]) for a in ("https://namu.wiki/w/은", "https://ko.wikipedia.org/wiki/이", "https://example.org/path/하고", "https://example.org/page#가",
+                                         'https://example.org/?q="foo"', 'https://example.org/?q=a+"b,c"&d=e')),
+            ('{"a":"https://example.org/a","b":"https://example.org/b"}', ["https://example.org/a", "https://example.org/b"]),
+            ('"https://example.org/a"를 "b"', ["https://example.org/a"]), ("https://example.org/?q=\"b", ["https://example.org/?q="]),
             ("https://example.org/It's?a=1,2&b=c.d#e", ["https://example.org/It's?a=1,2&b=c.d#e"]), ("<https://example.org/a.>", ["https://example.org/a."]),
             ("https://example.org/a)[x](https://example.org/b)", ["https://example.org/a", "https://example.org/b"]),
             ("https://example.org/a,**b**", ["https://example.org/a,**b**"]), ("https://... https://(a) https://", []),
@@ -2463,7 +2467,7 @@ def formatted(page):
     assert page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('code').length, d.textContent] }", run) == [0, run]
     # Hostile text must not hold up the page.
     for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000,
-                "https://a" + "." * 90000, "https://a(" * 9000, "https://a" + "_(b)" * 20000, "[a](b(" * 15000, "https://a" + "(" * 90000, "https://a.를" * 10000):
+                "https://a" + "." * 90000, "https://a(" * 9000, "https://a" + "_(b)" * 20000, "[a](b(" * 15000, "https://a" + "(" * 90000, "https://a.를" * 10000, 'https://a=' + '"b"=' * 20000, 'https://a="' * 9000):
         assert page.evaluate("t => (formatted(t), true)", bad)
     page.get_by_role("button", name="Show as written").click()
     assert page.locator("#sheet p.text").inner_text() == raw

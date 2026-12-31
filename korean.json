@@ -1275,6 +1275,7 @@
   "Too few decisions with an outcome to compare: {} of the {} that it takes.": "비교하기에는 결과가 있는 결정이 적습니다: 필요한 {2}건 중 {1}건.",
   "You were right less often than you expected: {}% sure on average and right {}% of the time, in {} decisions so far.": "예상보다 덜 맞았습니다. 지금까지 결정 {3}건에서 평균 확신은 {1}%, 실제로 맞은 비율은 {2}%입니다.",
   "You were right more often than you expected: {}% sure on average and right {}% of the time, in {} decisions so far.": "예상보다 더 맞았습니다. 지금까지 결정 {3}건에서 평균 확신은 {1}%, 실제로 맞은 비율은 {2}%입니다.",
+  "These are too few decisions to tell whether you were right as often as you expected: {}% sure on average and right {}% of the time, in {} decisions so far.": "예상만큼 맞았는지 말하기에는 결정이 적습니다. 지금까지 결정 {3}건에서 평균 확신은 {1}%, 실제로 맞은 비율은 {2}%입니다.",
   "You were right about as often as you expected: {}% sure on average and right {}% of the time, in {} decisions so far.": "예상한 만큼 맞았습니다. 지금까지 결정 {3}건에서 평균 확신은 {1}%, 실제로 맞은 비율은 {2}%입니다.",
   "This project has no notes of your own from the last {} days.": "최근 {1}일 동안 직접 쓴 기억이 이 프로젝트에 없습니다.",
   "Chat archive": "대화 기록 파일",
