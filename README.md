@@ -166,7 +166,7 @@ npm test
 
 The tests use temporary home directories and a fake GitHub CLI. They use Claude Code and Codex if installed, and small stand-ins otherwise. Set `FAKE_CLIENTS=1` to always use the stand-ins.
 
-The browser test uses an in-memory repository and made-up notes. It needs no GitHub account.
+The browser test uses an in-memory repository and made-up notes. It needs no GitHub account. [Dashboard with many notes](docs/performance.md) has the size limits and a baseline.
 
 ```sh
 uv run playwright install chromium

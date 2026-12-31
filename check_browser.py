@@ -3,6 +3,7 @@
 Usage: check_browser.py [check ...] [--shots DIR]. Without names every check runs.
 """
 import argparse
+import hashlib
 import os
 import socket
 import tempfile
@@ -2176,6 +2177,80 @@ def graph(page):
     expect(lines).to_have_count(3)
 
 
+# Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
+ELEMENTS = 3500
+
+
+def library(size):
+    """The same notes on every run: tasks, late dates, drafts, decisions and trash in fixed shares."""
+    words = "garden budget travel recipe meeting invoice paint rental 회의 여행 숙소 예산".split()
+    for i in range(size):
+        key = hashlib.md5(str(i).encode()).hexdigest()
+        row = {**store.new_entry(f"Note {i}: {words[i % 12]} {words[i // 12 % 12]} " + "with some more words " * (i % 9 + 1), f"project-{i % 20}"),
+               "id": key, "created_at": f"2026-01-{i % 28 + 1:02}T{i % 24:02}:00:00+00:00", "tags": [f"tag-{i % 30}"]}
+        if i % 5 == 0:
+            row.update(task=("todo", "in_progress", "blocked", "done")[i // 5 % 4], due=f"2026-02-{i % 28 + 1:02}")
+        if i % 11 == 0:
+            row.update(status="draft", tags=["auto-capture"])
+        if i % 13 == 0:
+            row.update(tags=["decision", "confidence:60"], due="2026-03-01", source="stated")
+        if i % 17 == 0:
+            row.update(deleted_at="2026-04-01T00:00:00+00:00")
+        world.github.files[store.entry_path(key)] = store.dump(row)
+    world.github.commits += 1
+
+
+def large_library(page):
+    """The page keeps its size with more notes. Times and memory are printed to compare by hand, never checked."""
+    probe = page.context.new_cdp_session(page)
+    probe.send("Performance.enable")
+    count = lambda: page.evaluate("document.querySelectorAll('*').length")
+    counts = {}
+    for size in (200, 1000, 5000):
+        library(size)
+        began = time.perf_counter()
+        page.reload()
+        total = sum("deleted_at" not in r for r in store.load().entries.values())
+        expect(page.locator("#status")).to_have_text(f"{total} memories", timeout=60000)
+        first = time.perf_counter() - began
+        counts[size] = [count()]
+        began = time.perf_counter()
+        page.fill("#query", "garden")
+        page.press("#query", "Enter")
+        expect(page.locator("#status")).to_contain_text(f"of {total} memories", timeout=60000)
+        found = time.perf_counter() - began
+        counts[size].append(count())
+        page.fill("#query", "")
+        page.press("#query", "Enter")
+        expect(page.locator("#status")).to_have_text(f"{total} memories", timeout=60000)
+        began = time.perf_counter()
+        page.evaluate("scrollTo(0, document.body.scrollHeight)")
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        scrolled = time.perf_counter() - began
+        for view in ("tasks", "decisions", "trash"):
+            page.click(f"nav a[href='#{view}']")
+            counts[size].append(count())
+        page.click("nav a[href='#library']")
+        heap = next(m["value"] for m in probe.send("Performance.getMetrics")["metrics"] if m["name"] == "JSHeapUsedSize")
+        print(f"     {size} notes: open {first:.2f} s, search {found:.2f} s, scroll {scrolled * 1000:.0f} ms, "
+              f"{heap / 1e6:.0f} MB, {max(counts[size])} elements", flush=True)
+    assert max(map(max, counts.values())) <= ELEMENTS, counts
+    # The next batch keeps the choice and takes the focus to its first note.
+    page.get_by_role("button", name="Select notes").click()
+    boxes, before = page.locator("#list input[type=checkbox]"), page.locator("#list .item").count()
+    boxes.first.check()
+    page.locator("#list").get_by_role("button", name="Show more").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#list .item")).not_to_have_count(before)
+    expect(boxes.first).to_be_checked()
+    expect(page.locator("#bulk")).to_contain_text("1 selected")
+    expect(page.locator("#list .item").nth(before)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#detail-title")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#list .item").nth(before)).to_be_focused()
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2237,7 +2312,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
