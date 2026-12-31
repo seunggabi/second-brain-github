@@ -6,6 +6,7 @@ import json
 import math
 import sys
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import brain
@@ -66,6 +67,13 @@ def expired(row, before):
     return bool(at) and at < before
 
 
+def check_clock():
+    """Refuse to count days when the clock of this computer is far ahead, because every note would look old."""
+    # The limit starts again within an hour, by the clock of GitHub.
+    if time.time() - store.api("rate_limit")["resources"]["core"]["reset"] > 24 * 60 * 60:
+        raise ValueError("The clock of this computer is more than a day ahead. Correct it first. Nothing was deleted.")
+
+
 def purge(items=(), apply=False, days=None):
     """Delete notes in the trash for good, in one commit. Read-only without apply.
 
@@ -84,6 +92,8 @@ def purge(items=(), apply=False, days=None):
         else:
             before = datetime.now(timezone.utc) - timedelta(days=days)
             chosen = [r for r in gone.values() if expired(r, before)]
+            if apply and chosen:
+                check_clock()
         chosen, left = chosen[:store.FILES_PER_COMMIT], len(chosen) - store.FILES_PER_COMMIT
         links = [{e["target"] for e in r["links"]} for r in snapshot.entries.values() if not r.get("deleted_at")]
         notes = [dict(id=r["id"], title=digest.HELD_TEXT if digest.is_held(r) else organize.title(r), project=r["project"],

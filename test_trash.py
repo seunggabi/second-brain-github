@@ -251,6 +251,16 @@ class RetentionTest(TrashTest):
             trash.retention(30, True)
         self.assertIsNone(trash.days())
 
+    def test_a_clock_that_is_far_ahead_deletes_nothing(self):
+        key = self.trashed("not old at all")[0]
+        ahead = datetime.now(timezone.utc) + timedelta(days=90)
+        with patch.object(trash, "datetime", wraps=datetime) as clock, patch.object(trash.time, "time", return_value=ahead.timestamp()), \
+                patch.object(store, "api", lambda path, *a: dict(resources=dict(core=dict(reset=datetime.now().timestamp()))) if path == "rate_limit" else self.github.api(path, *a)):
+            clock.now.return_value = ahead
+            with self.assertRaisesRegex(ValueError, "clock of this computer.*Nothing was deleted"):
+                trash.retention(30, True)
+        self.assertEqual((self.there(key), trash.days()), ([True], None))
+
     def test_it_belongs_to_one_repository(self):
         trash.retention(30, True)
         with patch.dict("os.environ", BRAIN_REPO="user/other"):

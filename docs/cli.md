@@ -273,7 +273,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 **This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow GitHub's guide on [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 
-- The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`.
+- The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`. It deletes nothing while the clock of the computer is more than a day ahead.
 - Only you can do this. AI clients and programs over HTTP have no tool or route for it.
 - A note goes only if it is still in the trash with the revision you saw. If one of the named notes changed or was restored, none is deleted. The retention period skips a restored note, and one whose dates cannot be read or are in the future.
 - Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
