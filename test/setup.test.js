@@ -474,11 +474,11 @@ test("migrate is a dry run by default", (t) => {
   fs.writeFileSync(path.join(runtime(box), "store.py"),
     "def migrate(apply): return dict(status=f'apply={apply}', memories=3)\n"
     + "def rollback(apply=False):\n    if apply: raise ValueError('no room')\n"
-    + "    return dict(status='dry run', memories=3, trashed_left_out=2, deprecated_active_again=1)\n");
+    + "    return dict(status='dry run', memories=3, trashed_left_out=2, digests_left_out=4, from_others_left_out=5, deprecated_active_again=1)\n");
   assert.match(box.ok(["migrate"]), /apply=False: 3/);
   assert.match(box.ok(["migrate", "--apply"]), /apply=True: 3/);
   assert.match(box.ok(["migrate", "--apply", "--dry-run"]), /apply=False: 3/);
-  assert.match(box.ok(["migrate", "--rollback", "--yes"]), /dry run: 3[^]*2 in the trash[^]*1 deprecated[^]*--apply/);
+  assert.match(box.ok(["migrate", "--rollback", "--yes"]), /dry run: 3[^]*2 in the trash[^]*4 digests[^]*5 written by someone else[^]*1 deprecated[^]*--apply/);
   assert.match(box.ok(["migrate", "--rollback", "--apply", "--dry-run"]), /dry run: 3/);
   const result = box.run(["migrate", "--rollback", "--apply"]);
   assert.equal(result.code, 1);

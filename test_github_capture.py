@@ -42,12 +42,15 @@ class CaptureTest(RepositoryTest):
         self.assertIn("Source: https://github.com/acme/tools/issues/5\nRevision: 2026-01-02",
                       brain.get(saved["id"])["text"])
         self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["saved"], False)
+        brain.append(saved["id"], "My own remark")
+        self.assertEqual(github_capture.capture("acme/tools", 5)["status"], "unchanged")
         self.name, self.thread["state"], self.thread["updated_at"] = "acme/kit", "closed", "2026-02-01T00:00:00Z"
         again = github_capture.capture("acme/tools", 5, fields="title,state,body,comments,labels", apply=True)
         self.assertEqual((again["status"], again["id"]), ("changed", saved["id"]))
         self.assertEqual(len(brain.search_memories()), 1)
         self.assertIn("acme/kit/issues/5", brain.get(saved["id"])["text"])
         self.assertIn("Comment: Restart it", brain.get(saved["id"])["text"])
+        self.assertRegex(brain.get(saved["id"])["text"], r"Revision: 2026-02-01T00:00:00Z\n\n\[.*\] My own remark$")
         self.assertNotIn("someone", brain.get(saved["id"])["text"])
         brain.forget(saved["id"])
         self.assertEqual(github_capture.capture("acme/kit", 5, apply=True),

@@ -58,7 +58,7 @@ class DemoTest(unittest.TestCase):
             self.assertIn("only at the roots", load("tomatoes")[0]["text"])
             call("undo", id=note["id"], expected=load("tomatoes")[0]["revision"])
             self.assertNotIn("only at the roots", load("tomatoes")[0]["text"])
-            process.send_signal(signal.SIGINT)
+            process.send_signal(signal.SIGHUP)
             process.wait()
             self.assertFalse(marker.exists())
             self.assertEqual(list(temporary.glob("second-brain-demo-*")), [])

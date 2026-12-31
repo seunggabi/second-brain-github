@@ -16,6 +16,7 @@ import brain
 import feed
 import walkthrough
 import bundle
+import care
 import chats
 import compare
 import completions
@@ -24,6 +25,7 @@ import github_capture
 import obsidian
 import portability
 import privacy
+import profiles
 import store
 import tasks
 import vault
@@ -149,6 +151,20 @@ def build_parser(tools):
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
+    sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
+    sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
+    sub = command("disk", "Show the space this program uses on this computer.")
+    sub.add_argument("--clear", action="store_true", help="show what can be cleared")
+    sub.add_argument("--apply", action="store_true", help="clear it, together with --clear")
+    sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
+    sub.add_argument("backup", help="a file that export wrote")
+    sub.add_argument("folder", help="a new or empty folder")
+    sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
+    command("profile", "Show the repository and account in use, and the profiles on this computer.")
+    sub = command("profile_add", "Create a profile with its own repository, account, local copy and settings.")
+    sub.add_argument("name")
+    sub.add_argument("repo", help="owner/repo")
+    sub.add_argument("account", help="a GitHub account that gh is signed in to")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -278,13 +294,22 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
     if name == "export":
         return portability.export_notes(**arguments)
+    if name == "check_cache":
+        return care.check_cache(**arguments)
+    if name == "drill":
+        snapshot = arguments.pop("restic")
+        if snapshot:
+            return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
+        return care.restore_drill(**arguments)
+    if name == "disk":
+        return care.disk_use(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
     if name == "calendar":
@@ -323,6 +348,10 @@ def main(argv=None):
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
     confirmed = arguments.pop("_yes", False)
     try:
+        if name in ("profile", "profile_add"):
+            found = profiles.show() if name == "profile" else profiles.add(**arguments)
+            print(json.dumps(found, ensure_ascii=False) if as_json else render(found))
+            return 0
         if name in ("completions", "help_json"):
             about = completions.describe(parser)
             print(json.dumps(about, ensure_ascii=False, indent=2) if name == "help_json"
@@ -354,7 +383,7 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
-    return 3 if name in ("export", "import", "obsidian") and result["refused"] else 0
+    return 3 if name in ("export", "drill", "import", "obsidian") and result["refused"] else 0
 
 
 if __name__ == "__main__":

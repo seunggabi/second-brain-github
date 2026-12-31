@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import profiles
+
 KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
@@ -19,8 +21,8 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
-              "Edit several memories", "Undo a bulk change", "Rename tag",
-              "Set repeating task", "Change one occurrence of a task")
+              "Edit several memories", "Undo a bulk change", "Rename tag", "Set repeating task",
+              "Change one occurrence of a task", "Note on a digest")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
@@ -62,6 +64,8 @@ def replace(path, rows):
 
 
 def add(path, operation, result, ids):
+    if profiles.removed():
+        return
     program = Path(sys.argv[0]).stem
     row = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                actor=program if program in PROGRAMS else "other",

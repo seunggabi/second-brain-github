@@ -8,6 +8,7 @@ import store
 LIMIT = 100
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
+COPY = re.compile(r".*\nSource: https://github\.com/\S+\nRevision: \S+", re.DOTALL)
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
@@ -44,12 +45,15 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
         content = guard.redact(content)
     # The address comes from GitHub, so a renamed repository gets its current name.
     text = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
-    if len(text.encode()) > store.NOTE_LIMIT:
-        raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
     # The ID stays the same when the repository is renamed or moved.
     source = f"github-thread:{item['id']}"
     snapshot = store.load()
     found = next((r for r in snapshot.entries.values() if r.get("source") == source), None)
+    if found:
+        # What the user added below the copy stays.
+        text += COPY.sub("", found["text"], count=1) if COPY.match(found["text"]) else ""
+    if len(text.encode()) > store.NOTE_LIMIT:
+        raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
     if found and found.get("deleted_at"):
         status = "in the trash"
     elif found:

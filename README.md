@@ -64,6 +64,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 - The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there. To go back, run `setup` of the older version: it points your clients at that version again and keeps the newer files.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
+- A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
 - After it adds the server to a client, setup starts the server and reads your project list. If that fails, it restores the server settings. This does not test hooks.
 - An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.
@@ -136,9 +137,14 @@ A repository in the original format accepts plain notes only and has no trash, s
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
 - The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form. Do not leave it on in a browser that others use.
+- When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, only for that account and repository. It is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
-- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
+- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
+
+### When GitHub limits requests
+
+A short limit is waited out, up to 20 seconds. After that the request stops with the time to try again, and nothing is saved by it. All programs on this computer that use the same account share that pause through a small file in `~/.cache/second-brain-github`. It holds only the time.
 
 ## Connect another MCP client
 
@@ -169,7 +175,7 @@ npm test
 
 The tests use temporary home directories and a fake GitHub CLI. They use Claude Code and Codex if installed, and small stand-ins otherwise. Set `FAKE_CLIENTS=1` to always use the stand-ins.
 
-The browser test uses an in-memory repository and made-up notes. It needs no GitHub account.
+The browser test uses an in-memory repository and made-up notes. It needs no GitHub account. [Dashboard with many notes](docs/performance.md) has the size limits and a baseline.
 
 ```sh
 uv run playwright install chromium

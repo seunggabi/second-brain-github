@@ -63,8 +63,10 @@ def free_port():
 
 
 def main():
-    # SIGTERM must unwind too, so that the temporary folder is removed.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    # A stop and a closed terminal must unwind too, so that the temporary folder is removed. Windows has no SIGHUP.
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda *_: sys.exit(0))
     with tempfile.TemporaryDirectory(prefix="second-brain-demo-") as folder:
         os.environ.update(BRAIN_REPO="demo/notes", BRAIN_CACHE_DIR=str(Path(folder, "cache")), HOME=folder,
                           HF_HUB_OFFLINE="1", BRAIN_PORT=os.environ.get("BRAIN_DEMO_PORT") or str(free_port()))
