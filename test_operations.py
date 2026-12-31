@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import json
 import os
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -118,6 +120,28 @@ class OperationTest(RepositoryTest):
         with patch.object(store, "commit", lost):
             self.assertIn("no network", move()[1])
         self.assertIn("saved already", move()[1])
+
+    def test_two_programs_that_write_at_the_same_moment_keep_both_records(self):
+        both, real = threading.Barrier(2), operations.read
+
+        def read():
+            found = real()
+            # Without a lock both read before one of them writes.
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both.wait(0.5)
+            return found
+
+        def write(key):
+            operation = operations.Operation(key, "append")
+            operation.notes = {}
+            operation.write(None)
+        with patch.object(operations, "read", read):
+            threads = [threading.Thread(target=write, args=(key,)) for key in "ab"]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(len(operations.read()), 2)
 
     def test_old_records_go_and_the_file_goes_with_the_local_copy(self):
         self.call("a", "save_memory", text="The zebra", project="p")

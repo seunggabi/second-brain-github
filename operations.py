@@ -78,7 +78,7 @@ class Operation:
     def write(self, result):
         import hook
 
-        # shortcut: two programs that write at once can lose one record. Lock the file if several run with IDs.
-        records = {k: v for k, v in read().items() if k != self.key}
-        records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, notes=self.notes, result=result)
-        hook.replace(path(), json.dumps(dict(list(records.items())[-KEPT:])))
+        with store.locked(path()):
+            records = {k: v for k, v in read().items() if k != self.key}
+            records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, notes=self.notes, result=result)
+            hook.replace(path(), json.dumps(dict(list(records.items())[-KEPT:])))
