@@ -147,6 +147,8 @@ def library(page):
     expect(page.locator("#list article")).to_have_count(1)
     page.select_option("#in-kind", "event")
     expect(page.locator("#status")).to_have_text("0 of 42 memories")
+    page.select_option("#in-kind", "fact")
+    expect(page.locator("#status")).to_have_text("0 of 42 memories")
     page.select_option("#in-kind", "")
     page.select_option("#in-project", "home")
     expect(page.locator("#status")).to_have_text("3 of 42 memories")

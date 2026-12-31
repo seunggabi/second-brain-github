@@ -209,6 +209,19 @@ def other_words():
         print(f"other words {language} {half}  recall@{TOP}={sum(hits) / len(hits):.3f}  ({sum(hits)} of {len(hits)})")
 
 
+def triggers():
+    """Count which questions of standing.txt bring up an instruction by meaning, as recall does when no trigger is in the question."""
+    import decisions
+
+    for part in Path(__file__).with_name("standing.txt").read_text("utf-8").split("\n[")[1:]:
+        half, *lines = part.strip().splitlines()
+        found = {True: [], False: []}
+        for trigger, *asked in (line.split("|") for line in lines if line):
+            for wanted, questions in zip((True, False), asked):
+                found[wanted] += [bool(decisions.closeness(q, [trigger], brain.embed)[trigger]) for q in questions.split(";")]
+        print(f"triggers by meaning {half[:-1]}  found={sum(found[True])} of {len(found[True])}  wrong={sum(found[False])} of {len(found[False])}")
+
+
 def speed(count=5000):
     random.seed(count)
     words = sorted({w for r in rows() for w in r["text"].split()})
@@ -248,3 +261,6 @@ if __name__ == "__main__":
         for mode in ("keyword", "semantic", "hybrid", "recall"):
             quality(mode)
         other_words()
+        # Older checkouts match triggers by words only.
+        if (Path(brain.__file__).parent / "benchmarks/standing.txt").exists():
+            triggers()

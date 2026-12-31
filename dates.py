@@ -163,19 +163,15 @@ def written(question, on):
         return None
     coming = None if year or lead and lead["last"] else next((p for p in period(range(today.year, today.year + 9)) if p["after"] > on), None)
     start, end = m.start() - len(lead[0] if lead else ""), m.end() + (korean.end() if korean else 0)
-    return dict(words=(start, end), **past, **(dict(coming=coming) if coming else {}), named=m[0])
-
-
-def names(text, day):
-    """Tell whether a text holds the date in the words of the question."""
-    return bool(re.search(r"(?<!\d)" + r"\s*".join(map(re.escape, day.split())) + r"(?!\d)", text, re.IGNORECASE))
+    return dict(words=(start, end), **past, **(dict(coming=coming) if coming else {}),
+                named=re.compile(r"(?<!\d)" + r"\s*".join(map(re.escape, m[0].split())) + r"(?!\d)", re.IGNORECASE))
 
 
 def asked(question, on):
     """Return dict(words, after, before, rest) for the past days that a question names, or None.
 
     after is the first day and before the one after the last. rest: the question without the words. on: today.
-    A written date also has named, the date alone, and without a year coming: the next such day, for what is due then.
+    A written date also has named, a pattern that finds it in a text, and without a year coming: the next such day, for what is due then.
     """
     # Words in quotes are to be found as written.
     plain = re.sub(r'"[^"]*"', lambda m: " " * len(m[0]), question)

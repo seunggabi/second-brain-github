@@ -330,8 +330,9 @@ def in_project(row, project):
 
 def of_kind(row, kind):
     # An event is a task or a note as well, and a lasting fact is a note, so both filters find them.
-    more = dict(event=is_event, fact=digests.is_fact)
-    return not kind or (more[kind](row) if kind in more else digests.kind_of(row) == kind)
+    if kind in ("event", "fact"):
+        return is_event(row) if kind == "event" else digests.is_fact(row)
+    return not kind or digests.kind_of(row) == kind
 
 
 def about_projects(snapshot):
@@ -1044,11 +1045,12 @@ def evidence(row, query, by_id=False):
 
 def in_period(row, period):
     """Tell whether a note was made, last changed or due on these days, or names the date. Any can be what the question means."""
+    def within(days, among):
+        return any(among["after"] <= d < among["before"] for d in days)
     # A repeating event also happens on its next date, which is not stored.
-    due = row.get("due") or "", tasks.current(row).get("due") or ""
-    days, within = (digests.local_day(row["created_at"]), digests.changed_on(row), *due), lambda d, p: p["after"] <= d < p["before"]
-    return (any(within(d, period) for d in days) or "coming" in period and any(within(d, period["coming"]) for d in due)
-            or "named" in period and dates.names(row["text"], period["named"]))
+    due = [row["due"], tasks.current(row).get("due") or ""] if row.get("due") else []
+    return bool(within([digests.local_day(row["created_at"]), digests.changed_on(row), *due], period)
+                or "coming" in period and within(due, period["coming"]) or "named" in period and period["named"].search(row["text"]))
 
 
 def search_days(rows, query, project, period, limit):
@@ -1100,7 +1102,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     if not project:
         rows = unarchived(snapshot, rows)
     # Ranking keeps this order between equal matches: reviewed before draft, the user's own words before those of others and
-    # of a session, then the last change first. More weight than this found fewer answers, see docs/search.md.
+    # of a session, then the last change first. More weight for age did not help, see docs/search.md.
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
     rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
     period, asked = None if after or before or as_of else dates.asked(query, on), {}

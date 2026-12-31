@@ -32,13 +32,13 @@ _MONEY = r"(?:[$€£₩]\s?\d|(?<![\d,.])\d[\d,.]{0,15}\s?(?:(?:천|만|억)?\s
 _PRICE = r"(?:\b(?:prices?|priced|costs?|fares?|exchange rate)\b|가격|시세|환율|값[은이])"
 _VERSION = r"(?:\bv\d+(?:\.\d+)+|\bversion \d|(?<![\d.])\d{1,4}(?:\.\d{1,6}){0,3} ?버전|버전[은이]? ?\d)"
 _IN_USE = r"(?:\b(?:uses?|using|runs?|running|current|latest|default|now on)\b|쓰고|쓴다|사용|기본|최신|현재)"
-# How long a note holds, guessed from words that nearly always mean it. The first match counts, on one line of the note.
+# How long a note holds, guessed from words that nearly always mean it. The first match counts, so what changes soonest wins.
 GUESSED = {name: re.compile(words, re.IGNORECASE) for name, words in dict(
-    durable=r"\b(?:birthday|anniversary)(?: is (?!at\b)|:| on )|\b(?:born (?:on|in)|blood type is|maiden name|allergic to)\b"
-            r"|(?:생일|기념일|혈액형)(?:은|:| ?\d)|태어났|(?:알레르기|알러지)(?:가|는)? ?있",
+    volatile=rf"{_PRICE}.{{0,80}}{_MONEY}|{_MONEY}.{{0,80}}{_PRICE}",
     state=r"\b(?:(?:phone|data|mobile|subscription|insurance) plan|subscri(?:bes?|bed|ption) to|(?:lives?|living) in|works? (?:at|for)|working (?:at|for))\b"
           rf"|요금제|구독 ?중|에 ?살고|에 ?산다|에 ?다닌다|{_VERSION}.{{0,80}}{_IN_USE}|{_IN_USE}.{{0,80}}{_VERSION}",
-    volatile=rf"{_PRICE}.{{0,80}}{_MONEY}|{_MONEY}.{{0,80}}{_PRICE}").items()}
+    durable=r"\b(?:birthday|anniversary)(?: is (?!at\b)|:| on )|\b(?:born (?:on|in)|blood type is|maiden name|allergic to)\b"
+            r"|(?:생일|기념일|혈액형)(?:은|:| ?\d)|태어났|(?:알레르기|알러지)(?:가|는)? ?있").items()}
 
 
 # ---- writes that wait for the user ----
@@ -534,7 +534,10 @@ def holds_for(row):
 
 def is_fact(row):
     """Tell whether a note is a lasting fact. A task, a decision and an event are about one moment."""
-    return kind_of(row) == "note" and not (row.get("due") and EVENT in row["tags"]) and holds_for(row) == "durable"
+    if kind_of(row) != "note" or row.get("due") and EVENT in row["tags"]:
+        return False
+    # The one pattern first: every note goes through this.
+    return volatility(row) == "durable" or bool(GUESSED["durable"].search(row["text"])) and holds_for(row) == "durable"
 
 
 def stale_reasons(snapshot, row, on, guess=False):

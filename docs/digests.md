@@ -55,9 +55,15 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unchanged_for_a_year` | Untouched for 365 days |
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
 
-Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state` and is never guessed.
+Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state`.
 
-`recall` names the same reasons in `may_be_outdated` of a result.
+`recall` names the same reasons in `may_be_outdated` of a result. Only there, a rule guesses from the words how long a note without a volatility holds. Nothing is stored, and the guess puts no note on a list to review.
+
+| Words such as | Guess | In `recall` |
+| --- | --- | --- |
+| "costs $40", `가격은 3만원` | `volatile` | `likely_to_change` after 30 days |
+| "phone plan", "works at", `요금제`, a version that is in use | `state` | `likely_to_change` after 180 days |
+| "birthday is", "allergic to", `생일은` | `durable` | No `unchanged_for_a_year` |
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 

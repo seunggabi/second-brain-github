@@ -34,12 +34,19 @@ Adding the text of an existing note of that project turns that note into the ins
 its own. Review what `standing_instructions` returns, and use your client's tool permissions to require
 confirmation.
 
-**Triggers** match by words only, on purpose. A match by meaning brought up instructions that did not fit, and an instruction
+**Triggers** match by words only in `standing_instructions`, on purpose. A match by meaning brought up instructions that did not fit, and an instruction
 in the wrong place can allow something you never meant. Add the words you use as triggers.
 
 `recall` with a project also returns one instruction when a trigger of it is in the question, the one with the most
-matching triggers, as `standing_instruction`. It leaves out instructions without a trigger, because those would come with
+matching triggers, as `standing_instruction`. When no trigger is in the question and the local search model is ready, the
+instruction whose trigger is closest in meaning comes, if it is close enough, with `matched: "similar meaning"`: a question
+about plane tickets brings up the one for `flight`. Without a project, `recall` looks only at the instructions of the project
+`default`, where notes without a project are, so save one there if it applies everywhere. With a project, those of `default` stay out. It leaves out instructions without a trigger, because those would come with
 every answer, and texts that someone else wrote.
+
+The match by meaning misses more than it finds, so that few wrong ones come. On made-up questions that mean a trigger in other
+words, it found 11 of 33, on which its two limits were chosen, and then 7 of 20 others. Of 74 questions that do not fit it took
+one, which holds the trigger as a part of a word, so it also matches by words. `python benchmarks/search.py` repeats this.
 
 The Decisions page of the dashboard has **Try standing instructions**. It shows which instructions of one project a sample
 request would bring up, how many trigger phrases match and why the others are left out, also for one that is not saved yet.

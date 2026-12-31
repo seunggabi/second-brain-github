@@ -781,6 +781,8 @@ class LifecycleTest(RepositoryTest):
                 ("Robin's birthday is 3 May", 800, None), ("민지 생일은 5월 3일", 800, None), ("Plain old fence", 800, ["unchanged_for_a_year"])):
             with self.subTest(text):
                 self.assertEqual(warned(text, days), expected)
+        # What changes soonest wins.
+        self.assertEqual(warned("Kim was born in Busan and lives in Seoul", 181), likely)
         # What the user said comes first.
         self.assertIsNone(warned("The lifetime ticket costs $900", 800, tags=["volatility:durable"]))
         self.assertEqual(warned("Sam's birthday is 9 May", 200, tags=["volatility:state"]), ["may_have_changed"])

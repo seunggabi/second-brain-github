@@ -24,22 +24,27 @@ The vectors of all notes and parts are kept in a private file next to the local 
 
 In the dashboard, **Explain the order of search results** shows the values that placed each result: word match, similarity of meaning, and shared letters and words. It names no other note and no place in a list, because a place would tell how many other notes there are.
 
-Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. A draft has "unreviewed draft" in its reason and comes after a reviewed note that matches equally well. A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
+Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. Among notes that match equally well, `recall` puts a reviewed note before a draft, then your own words before text by someone else and before what a session capture wrote, and then the last change first. The reason names the first three: "unreviewed draft", "written by someone else", "captured from a session". A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
 
 Words for past days in a question put the notes of these days first in `recall`: `yesterday`, `today`, `last` or `this` with `week` or `month`, `last 3 days`, and in Korean `어제`, `오늘`, `지난주`, `이번 주`, `지난달`, `이번 달`, `최근 3일`. These are notes that were made, last changed or due then, and `dates` in the answer names the words and the days. The first day counts and the last one, `before`, does not. A week starts on Monday, and `last week` in English also covers the days of this week up to today, because it can mean the last seven days.
 
 - Other notes that match the whole question fill the places that are left. Each has `outside_dates`, also when it is only linked to a result.
 - The two best matches of the search without days always have a place, if need be the last ones. With `topK` below 4 it is only the best one. So a note about the "last week report" is found in any week.
 - A repeating event counts with its first and its next date, not with the ones between.
+- A date that the question writes out works the same way: `June 5`, `5 June`, `the 5th of June`, `June 5, 2026`, `June 2026`, `6월 5일`, `2026년 6월`. `around June 5`, `6월 5일쯤` and `6월 5일 전후` also take three days before and after. A note that holds the date as the question writes it belongs to these days too.
+- Without a year it is the last such day. `coming` in `dates` is the next one, and only what is due then counts for it.
+- A month without a day or a year means nothing special, because "may", "march on" and `3월의 라이온` are no dates. The same goes for `the 5 June bugs`, numbers such as `6.5` or `6/5`, a range such as `June 5-7`, and two dates in one question.
 - `after`, `before` or `as_of` in the call come first. Then the words mean nothing special.
-- Words in quotes and words that mean another period, such as `since last week` or `지난주부터`, mean nothing special either.
+- Words in quotes and words that mean another period, such as `since last week`, `before June 5` or `지난주부터`, mean nothing special either.
 - `search_memories` and the dashboard do not read days from a question.
 
 A project that does not exist is an error that names the known ones, in `recall` and in the other tools that read one project. `search_memories` still returns an empty list. A project with only notes in the trash or held for review counts as one that does not exist, except where a tool lists or counts those notes.
 
-`kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. `event` finds what happens on its date, and such a note is a task or another note as well. It is read from the note itself, so notes of any age have a kind. These are not the kinds of upstream, `episodic` and `semantic`, which a language model chooses.
+`kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. `event` finds what happens on its date, and such a note is a task or another note as well. `fact` finds lasting facts, which are notes as well: those with `volatility: durable`, and those without a volatility whose words nearly always mean one, such as "birthday is", "allergic to" or `생일은`. A task, a decision or an event is never one. The kind is read from the note itself, so notes of any age have one. These are close to the kinds of upstream, `episodic` and `semantic`, but there a language model chooses them.
 
 ## Benchmark
+
+These questions go to the ranking, which `recall` shares with the other searches. What `recall` adds, such as dates, kinds and warnings, is covered by tests with made-up notes. Of the 500 LongMemEval questions one writes out a day, and its result is the same with and without that.
 
 ```sh
 python benchmarks/search.py              # quality
@@ -68,7 +73,17 @@ The queries include English questions about Korean notes, which only the similar
 
 The limits in steps 2 and 3 were chosen with both halves in view, so the second half is not an untouched check.
 
-Search uses no freshness, link or reranking boost. Freshness boosts lowered the scores. Link and reranking boosts were not measured, so there is no evidence that they help. An old note, such as one with an old ticket number, ranks by its words and meaning only. Newer notes come first only when notes match equally well. An identifier also matches inside a longer one, so `v2.1` finds `v2.10` too.
+Search uses no freshness, link or reranking boost, and origin and age decide only between equal matches in `recall`. More weight for age did not help. This was measured on 2027-01-01 with LongMemEval, where the choice was made on the 50 questions of the sample:
+
+| Order | 50 questions, first 5 / first 10 | Other 450, first 5 / first 10 |
+| --- | --- | --- |
+| As it is | 0.907 / 0.960 | 0.853 / 0.882 |
+| Age as a third ranking, a tenth of the weight | 0.917 / 0.960 | 0.855 / 0.883 |
+| Age as a third ranking, half of the weight | 0.897 / 0.933 | 0.848 / 0.882 |
+| Age as a third ranking, full weight | 0.862 / 0.927 | 0.808 / 0.881 |
+| Older notes lose up to 40% of their score | 0.887 / 0.960 | 0.836 / 0.883 |
+
+The small gain in the second row comes from few questions, so it is no reason to change the order. All notes of these questions have the same origin, so a weight for the origin cannot be measured there. Link and reranking boosts were not measured, so there is no evidence that they help. An old note, such as one with an old ticket number, ranks by its words and meaning only. Newer notes come first only when notes match equally well. An identifier also matches inside a longer one, so `v2.1` finds `v2.10` too.
 
 ## Filters
 

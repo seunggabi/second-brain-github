@@ -57,13 +57,13 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. `trash.purge` and `trash.retention` delete for good, only for the user |
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
-| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Long notes are compared in parts, with stored vectors. `kind` shows only tasks, decisions or other notes |
+| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Long notes are compared in parts, with stored vectors. `kind` shows only tasks, decisions, events, lasting facts or other notes. Dates in a question put notes of these days first. Origin and age decide only between equal matches |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
 | Task board | implemented | `brain.move_task` and `board` in `index.html`, with filters by words, project and tag, and a new task in a column |
 | Decision ledger | implemented | `decisions.py` with reviews, and the Decisions view of the dashboard |
-| Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. Missing: match by meaning, and `recall` does not bring one up |
+| Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. `recall` brings one up, by its words or by meaning |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, one view for the settings. Missing: written answers |
@@ -150,7 +150,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
 | `get_prompt_capsule` | implemented | `brain.get_prompt_capsule` with `duplicate_slots`, `too_long` and `invalid_entries`. The argument is `project`, not `project_id` |
-| `recall` | partial | `brain.recall` with `after` and `before`. Each result has a reason. No kind |
+| `recall` | partial | `brain.recall` with `after`, `before` and `kind`. Each result has a reason. The kinds are read from the note, not chosen by a model |
 | `list_recent` | implemented | `brain.list_recent` with `after` and `before` |
 | `explore_memory` | implemented | `explorer.register` |
 | `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
@@ -412,18 +412,18 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `integrations` | partial | `obsidian.py` only |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
-| `memory` | partial | Status, trash, history, validity, volatility and an undo of groups and a retention period. No kind |
+| `memory` | partial | Status, trash, history, validity, volatility, an undo of groups, a retention period and a kind that is read from the note |
 | `migration` | partial | `store.migrate`. No stored embeddings to rebuild |
 | `oauth` | missing | - |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
 | `prompt-capsule` | partial | `brain.get_prompt_capsule`, with an `ETag` over HTTP |
 | `push` | missing | - |
 | `quarantine` | implemented | `digest.hold_reason`, `brain.review_held`, `brain.settle_held`, and **Held for review** in the dashboard |
-| `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`. No filter by date or kind, no source trust in the order |
+| `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`, `dates.asked`. Filters by date and kind. The origin of a note decides only between equal matches |
 | `routes` | partial | `http_api.py` |
 | `runtime` | missing | - |
-| `staleness` | partial | `digest.stale` with the volatility that you set. Volatility is not guessed, and recall does not warn |
-| `standing` | partial | `decisions.judge` matches words, not meaning. `recall` does not bring one up |
+| `staleness` | partial | `digest.stale` with the volatility that you set. `recall` warns, also by a guess from the words. The guess is not stored |
+| `standing` | partial | `decisions.judge` matches words, and `decisions.fitting` for `recall` also the meaning |
 | `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
 | `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes |
 | `ui` | implemented | `explorer.html` |

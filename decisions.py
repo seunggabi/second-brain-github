@@ -349,12 +349,18 @@ def judge(rows, project, prompt):
         yield row, phrases, hits, reason
 
 
-def closeness(query, phrase, embed):
-    """Return how close a trigger is to a question by meaning, or 0 when it does not fit."""
-    asked, parts = query.split()[:64], phrase.split()
-    whole, wanted, *words = embed([query, phrase, *asked, *parts])
-    fits = len(parts) < 2 or all(max(part @ word for word in words[:len(asked)]) >= WORD_SIMILARITY for part in words[len(asked):])
-    return float(whole @ wanted) if fits and whole @ wanted >= TRIGGER_SIMILARITY else 0
+def closeness(query, phrases, embed):
+    """Return {trigger: how close it is to a question by meaning, or 0 when it does not fit}."""
+    asked, texts = query.split()[:64], list(dict.fromkeys(t for p in phrases for t in (p, *p.split())))
+    # One call, because a pasted page as the question takes long to read.
+    whole, *rows = embed([query, *asked, *texts])
+    words, found = rows[:len(asked)], dict(zip(texts, rows[len(asked):]))
+
+    def close(phrase):
+        parts, score = phrase.split(), float(whole @ found[phrase])
+        fits = len(parts) < 2 or all(max(found[part] @ word for word in words) >= WORD_SIMILARITY for part in parts)
+        return score if fits and score >= TRIGGER_SIMILARITY else 0
+    return {p: close(p) for p in phrases}
 
 
 def fitting(rows, project, query, embed=None):
@@ -366,9 +372,10 @@ def fitting(rows, project, query, embed=None):
     judged = [item for item in judge(rows, project, query) if not store.from_others(item[0])]
     found, how = [(len(hits), row) for row, _, hits, reason in judged if hits and reason is None], {}
     if not found and embed:
-        found = [(max(closeness(query, p, embed) for p in phrases), row) for row, phrases, _, reason in judged
-                 if reason == "no_match" and len(row["text"]) <= INSTRUCTION_LIMIT]
-        found, how = [pair for pair in found if pair[0]], dict(matched="similar meaning")
+        near = [(row, phrases) for row, phrases, _, reason in judged if reason == "no_match" and len(row["text"]) <= INSTRUCTION_LIMIT]
+        scores = closeness(query, [p for _, phrases in near for p in phrases], embed) if near else {}
+        found = [(score, row) for row, phrases in near if (score := max(scores[p] for p in phrases))]
+        how = dict(matched="similar meaning")
     if not found:
         return None
     row = max(found, key=lambda pair: pair[0])[1]
