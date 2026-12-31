@@ -2052,6 +2052,25 @@ def repeating_task(page):
         expect(page.locator(f"#board [data-state=todo] [data-card='{key}']")).to_have_count(1)
 
 
+def try_instructions(page):
+    """The preview shows matches and reasons, and only reads."""
+    import decisions
+    decisions.add_standing_instruction("Run the checks first", "work", ["ship"])
+    decisions.add_standing_instruction("Private to home", "home")
+    before = store.load().entries
+    page.click("nav a[href='#decisions']")
+    page.get_by_text("Try standing instructions").click()
+    page.get_by_label("Project", exact=True).last.fill("work")
+    page.get_by_label("Sample request").fill("ship the page")
+    page.get_by_label("New instruction (optional)").fill("Tag <b>it</b>")
+    page.get_by_label("Its trigger phrases").fill("tag, label")
+    page.get_by_role("button", name="Try it").click()
+    lines = page.locator("#instructions li")
+    expect(lines).to_have_text(["Brought up: Run the checks first 1 of 1 phrases match: ship",
+        "Left out: New: Tag <b>it</b> 0 of 2 phrases match. Reason: no trigger phrase is in the request"])
+    assert store.load().entries == before
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2113,7 +2132,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

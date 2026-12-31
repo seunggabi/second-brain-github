@@ -273,6 +273,13 @@ h1{margin-top:32px}
 <select id="decision-project" aria-label="Project of decisions"><option value="">All projects</option></select>
 </div>
 <div id="decided"></div>
+<details id="instructions"><summary>Try standing instructions</summary>
+<p class="hint">See which reminders of one project a request would bring up, also with one you have not saved. Nothing is saved or sent to an AI client.</p>
+<form><div class="fields"><label>Project<input id="try-project" required list="projects"></label>
+<label>Sample request<textarea id="try-prompt" rows="2"></textarea></label>
+<label>New instruction (optional)<textarea id="try-text" rows="2"></textarea></label>
+<label>Its trigger phrases, separated by commas<input id="try-triggers"></label></div>
+<button>Try it</button></form><div role="status"></div></details>
 </section>
 
 <section id="trash" hidden>
@@ -1285,6 +1292,23 @@ function decided() {
       el('h2', {}, state === 'open' ? 'No open decisions' : 'No resolved decisions yet'),
       el('p', {}, state === 'open' ? 'Ask your AI client to record a decision, with how sure you are and when to check it.'
         : 'Open a decision and record how it turned out.'))].filter(Boolean))
+}
+
+const LEFT_OUT = {stopped:'it is stopped or a draft', dates:'today is outside its dates', not_approved:'it is not approved, or it changed since',
+  no_match:'no trigger phrase is in the request', limit:'the project already brings up as much as fits', full:'the project already has 10 active instructions'}
+$('instructions').querySelector('form').onsubmit = async event => {
+  event.preventDefault()
+  const box = $('instructions').lastElementChild, sent = {project:$('try-project').value, prompt:$('try-prompt').value, text:$('try-text').value, triggers:split($('try-triggers').value)}
+  const mine = box.mine = {}
+  box.replaceChildren(el('p', {}, 'Checking…'))
+  try {
+    const rows = await request('instructions', sent)
+    if (box.mine !== mine) return
+    const line = r => el('li', {}, el('strong', {}, r.reason ? 'Left out: ' : 'Brought up: '), r.id ? shorten(r.text) : `New: ${shorten(r.text)}`,
+      el('small', {}, ' ' + [r.phrases.length ? `${r.hits.length} of ${r.phrases.length} phrases match${r.hits.length ? ': ' + r.hits.join(', ') : ''}` : 'Applies to every request',
+        r.reason && `Reason: ${r.reason === 'snoozed' ? 'it is snoozed until ' + show(r.snoozed_until) : LEFT_OUT[r.reason]}`].filter(Boolean).join('. ')))
+    box.replaceChildren(rows.length ? el('ul', {}, rows.map(line)) : el('p', {}, `No standing instructions in the project ${sent.project.trim()}. Other projects are not looked at.`))
+  } catch (error) { if (box.mine === mine) box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
 }
 
 /* The numbers come from the same function as the MCP calibration tool. */

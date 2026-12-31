@@ -202,6 +202,7 @@ ACTIONS = dict(
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
     reopen=lambda d: decisions.reopen(d["id"]),
+    instructions=lambda d: decisions.preview_instructions(d["project"], d["prompt"], d["text"], d["triggers"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
     tags=lambda d: organize.list_tags(),
