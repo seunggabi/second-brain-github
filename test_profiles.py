@@ -29,6 +29,10 @@ with mock.patch.object(store.subprocess, "run", run):
 
 
 SERVE = """import json, sys, threading, unittest.mock as mock
+import uvicorn
+# The first connection must stay open for as long as a busy computer needs to start the second server.
+config = uvicorn.Config
+uvicorn.Config = lambda *args, **options: config(*args, timeout_keep_alive=600, **options)
 import brain, hook, http_api, store
 from test_brain import FakeGitHub
 github, seen = FakeGitHub(), set()
