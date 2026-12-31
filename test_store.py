@@ -408,5 +408,11 @@ class ChildInputTest(unittest.TestCase):
             store.api("repos/a/b")
         self.assertEqual(run.call_args.kwargs.get("stdin"), subprocess.DEVNULL)
 
+    def test_the_token_lookup_never_reads_it_either(self):
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "token", "")) as run:
+            # Without the cache, so that no token stays for another test.
+            store.account_token.__wrapped__("u")
+        self.assertEqual(run.call_args.kwargs.get("stdin"), subprocess.DEVNULL)
+
 if __name__ == "__main__":
     unittest.main()

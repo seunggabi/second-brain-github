@@ -20,7 +20,7 @@ def run(args, **options):
         return mock.Mock(returncode=0, stdout="token-of-" + args[-1])
     import json
     sent.append(options["env"]["GH_TOKEN"])
-    body = json.dumps(github.api(args[4], json.loads(options.get("input")) if options.get("input") else None))
+    body = json.dumps(github.api(args[4], json.loads(options["input"]) if options["input"] else None))
     return mock.Mock(returncode=0, stdout=body.encode(), stderr=b"")
 with mock.patch.object(store.subprocess, "run", run):
     for text in sys.argv[1:]:
@@ -39,7 +39,7 @@ github, seen = FakeGitHub(), set()
 def run(args, **options):
     if "token" in args:
         return mock.Mock(returncode=0, stdout="token-of-" + args[-1])
-    sent = json.loads(options.get("input")) if options.get("input") else None
+    sent = json.loads(options["input"]) if options["input"] else None
     target = (sent or {}).get("variables", {})
     seen.add((options["env"]["GH_TOKEN"], target.get("name") or target.get("input", {}).get("branch", {}).get(
         "repositoryNameWithOwner") or args[4]))

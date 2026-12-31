@@ -168,8 +168,8 @@ def api(path, payload=None):
 
         def send():
             # The stdin of the server carries the protocol. A child that inherits it can hang on Windows.
-            source = dict(stdin=subprocess.DEVNULL) if data is None else dict(input=data)
-            result = subprocess.run(args, capture_output=True, timeout=60, env=env, **source)
+            result = subprocess.run(args, input=data, stdin=subprocess.DEVNULL if data is None else None,
+                                    capture_output=True, timeout=60, env=env)
             status, headers, result.stdout = limits.split(result.stdout)
             # Another failure of the last allowed request, such as a 502, can hide a write that was saved.
             return result, *limits.next_time(status, headers, result.stdout, result.returncode)
