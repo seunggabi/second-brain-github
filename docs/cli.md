@@ -340,6 +340,27 @@ This writes every task with a due date as an all-day event. Import the file into
 - `--redact` writes `Task` instead of titles and leaves out notes. Titles of deleted tasks are never written.
 - An existing file is replaced only if this command made it.
 
+## Events from a calendar file
+
+Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network.
+
+```sh
+.venv/bin/python cli.py calendar_import ~/events.ics
+.venv/bin/python cli.py calendar_import ~/events.ics --project work --days 30 --past 0 --apply
+```
+
+The first command only lists what would happen, the text that would be saved and which field goes where. Each event becomes a note with its day as the due date, so it is never late. The window is the last 7 and the next 60 days (`--past`, `--days`, at most 366 each), and one run takes at most 200 events, coming ones first.
+
+- Days and times are those of the clock of this computer. An all-day event keeps its date.
+- An event of several days that began before the window and still runs is included, with the day it began.
+- An event with a broken line is left out and listed under `unsupported`, with the line number. Its title is shown only with `--include-private`, because the broken line may be the one that marks it private. A file that is no calendar, or whose `BEGIN` and `END` do not match, is refused.
+- A repeating event is one note on its next date in the window, with its rule shown as text. It does not repeat as a task. Run the command again to move it on. Rules that cannot be worked out exactly, such as `BYSETPOS` or `RDATE`, are listed under `unsupported`, and so are unknown time zones.
+- The same file again changes nothing. A changed event updates its note, and a cancelled one moves it to the trash. A note whose text or date you changed is left alone (`conflicts`). An event that is deleted from the calendar or has left the window keeps its note (`not_in_selection`).
+- Saved are the title, date, time, place and description. Attendees, the organizer, alarms, attachments, links, e-mail addresses and phone numbers are left out, and so is each line of a place or description that holds a link, a number to call or an access code. Labels of access codes are known in English and Korean, so look through the preview for other ones. Names that are written in a title or description stay, so read the preview.
+- Events marked private or confidential are left out unless you pass `--include-private`.
+- Capture source rules apply as to any import (`import:PROJECT`).
+- The text was written by others: it is marked so, orders to an AI wait for your review, and text that looks like a secret is refused (exit code 3). The report shows `[withheld]` in place of both, also in the preview, because an AI may read it. The file itself shows the text.
+
 ## Tasks that wait for others
 
 ```sh
@@ -478,7 +499,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
+| 3 | `export`, `import`, `obsidian`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
