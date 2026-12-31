@@ -761,7 +761,8 @@ def _save(text, project, way=None, when_kind=None, offer=(), **given):
     when = given.get("due")
 
     def change(snapshot):
-        fields = {**given, **(tasks.due_of(when) if when else {})}
+        # A note that has this text can hold such a year already.
+        fields = {**given, **(tasks.due_of(when, any_year=True) if when else {})}
         new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
         # The same text may be a note the user released, but orders in new tags or a new source must not reach it.
         repeat = not way or not digests.passages(dict(new, text="", project=""))
@@ -788,6 +789,13 @@ def _save(text, project, way=None, when_kind=None, offer=(), **given):
                 # Another date alone keeps the time, and the answer has to say so.
                 kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
                 return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
+        # Text by others, or text that waits for another reason than its words, would get a second note here.
+        # save_memory cannot say that a note waits.
+        if way and way.get("burst") != "list" and (twin := next(
+                (r for r in digests.waiting(snapshot) if digests.is_held(r) and store.same_request(r, new)), None)):
+            return outcome({new["id"]: twin}, new["id"], snapshot.format), {}
+        if when:
+            tasks.due_of(when)
         return lambda rows: outcome(rows, new["id"], snapshot.format), {new["id"]: new}
 
     def outcome(rows, key, format):

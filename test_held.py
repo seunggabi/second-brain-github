@@ -108,6 +108,14 @@ class HeldTest(BulkCase):
         brain.settle_held([brain.Source(id=late["id"], revision=1)], "release")
         self.assertEqual(len(brain.search_memories("late", "p")), 1)
 
+    def test_a_note_of_a_burst_that_waits_is_not_saved_again_after_the_burst(self):
+        with patch.object(digest, "burst", return_value=True):
+            first = brain.remember("fact", project="p")
+        self.assertEqual(brain.remember("fact", project="p"), dict(id=first["id"], created=False, held="burst"))
+        self.assertEqual(len(store.load().entries), 1)
+        # The original tool has no words for a note that waits, and what the user types is in use at once.
+        self.assertTrue(brain.save_memory("fact", "p")["created"])
+
     def test_save_memory_refuses_orders_and_names_the_way_out(self):
         for given in ((ORDER, "p"), ("plain", ORDER)):
             with self.assertRaisesRegex(ValueError, "Use remember"):

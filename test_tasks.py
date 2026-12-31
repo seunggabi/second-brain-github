@@ -451,6 +451,8 @@ class DueTimeTest(TaskCase):
             key = brain.remember(f"far {due}", when="2026-06-01T09:00 UTC")["id"]
             self.github.files[store.entry_path(key)] = store.dump(dict(self.row(key), due=due, due_time=zoned))
             self.github.commits += 1
+            self.assertEqual(brain.remember(f"far {due}", when=f"{due}T{zoned}"), dict(id=key, created=False))
+            self.assertEqual(self.due(key), (due, zoned))
             for change in (lambda: brain.update(key, content=f"later {due}", when=f"{due}T{zoned}"), lambda: brain.update(key, tags=["x"], when=f"{due}T09:00"),
                            lambda: brain.append(key, "more", when=f"{due}T{zoned}")):
                 change()

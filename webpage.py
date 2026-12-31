@@ -35,6 +35,37 @@ def is_private(name):
             or any(before in dict(key=BEFORE_KEY, keys=BEFORE_KEY, code=BEFORE_CODE, response=("saml",)).get(last, ()) for words in (parts, whole) for before, last in zip(words, words[1:])))
 
 
+def holds_private(text):
+    """Tell whether a value is an address, or the end of one, that has a private field. It can be encoded more than once."""
+    for _ in range(5):
+        plain = unquote(text)
+        if plain == text:
+            return any(is_private(name) for name in re.findall(r"[?&;#]([^?&;#=/]+)=", text))
+        text = plain
+    # Nobody encodes an address so often, and each time costs as much as the first one.
+    return True
+
+
+def query_of(query):
+    """Return a query without its private fields and without those that hold an address with one."""
+    out = []
+    for mark, field in re.findall("(^|[&;])([^&;]*)", query):
+        name, _, value = field.partition("=")
+        if not is_private(name) and not holds_private(value):
+            out.append((mark if out else "") + field)
+    return "".join(out)
+
+
+def path_of(path):
+    """Return a path without private parameters, as in /a;jsessionid=1, and without the fields of an address inside it."""
+    parts = []
+    for part in path.split("/"):
+        name, *fields = part.split(";")
+        part = ";".join([name, *(f for f in fields if not is_private(f.split("=")[0]))])
+        parts.append(re.split("%(?:25)*(?:3f|3b|23|26)", part, flags=re.IGNORECASE)[0] if holds_private(part) else part)
+    return "/".join(parts)
+
+
 def parsed(page, origin=None):
     """Return (title, address, host, text). origin: the site that sent the page, as the browser named it."""
     if len(page) > INPUT_LIMIT:
@@ -66,8 +97,8 @@ def parsed(page, origin=None):
     if origin is not None and origin != f"{address.scheme}://{where}":
         raise ValueError("The page named an address of another site, so nothing was taken.")
     # Private fields and the part after #, which can hold an access token, are left out.
-    query = "&".join(f for f in address.query.split("&") if not is_private(f.split("=")[0]))
-    return " ".join(title.split()), urlunsplit((address.scheme, where, address.path, query, "")), host, text.strip()
+    query = query_of(address.query)
+    return " ".join(title.split()), urlunsplit((address.scheme, where, path_of(address.path), query, "")), host, text.strip()
 
 
 def save_page(page, project="default", apply=False, origin=None):
