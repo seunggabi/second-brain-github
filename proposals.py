@@ -115,12 +115,29 @@ def show():
             for p in items]
 
 
+def equal_notes():
+    """Return each pair of notes in one project that have the same text, unless a project move brought one of them, which may do that.
+
+    Every change here refuses the second one. GitHub compares files only, so its merge button can leave both.
+    """
+    import brain
+
+    first, found = {}, []
+    for key, row in store.load().entries.items():
+        came = brain.arrived(row)
+        if (content := brain.in_use(row)) and not (came and came["action"] == "move"):
+            if (other := first.setdefault(content, key)) != key:
+                found.append(dict(ids=[other, key], title=brain.organize.title(row)))
+    return found
+
+
 def page():
     """Return what the dashboard shows. While the review is off, GitHub is not asked."""
     found = dict(on=False, items=[], problem="")
     try:
         found["on"] = on()
         found["items"] = show() if found["on"] else []
+        found.update(dict(same_text=same) if found["on"] and (same := equal_notes()) else {})
     except ValueError as error:
         found["problem"] = str(error)
     return found
@@ -559,7 +576,7 @@ def command(action, number=None, ids=None, apply=False):
     if action in ("on", "off"):
         return switch(action == "on")
     if action == "list":
-        return dict(on=on(), proposals=show())
+        return dict(on=on(), proposals=show(), **(dict(same_text=same) if (same := equal_notes()) else {}))
     if number is None:
         raise ValueError("Enter the number of the proposal.")
     return pick(number, ids, apply) if action == "pick" else dict(merge=merge, close=close, again=again)[action](number)

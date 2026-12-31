@@ -4659,6 +4659,13 @@ def proposed_changes(page):
     page.reload()
     expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
     expect(box).to_have_count(0)
+    # As a merge on GitHub leaves it.
+    with patch.object(brain, "duplicate", return_value=None):
+        brain.update(keys[1], content="Edited after the proposal", project=brain.get(keys[0])["project"])
+    page.reload()
+    expect(box.get_by_role("heading")).to_have_text("Notes with the same text (1)")
+    box.get_by_role("button", name="Open the second").click()
+    expect(page.locator("dialog[open]")).to_contain_text("Edited after the proposal")
 
 
 def date_set_at_save(page):

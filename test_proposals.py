@@ -747,6 +747,22 @@ class MergeTest(ProposalTest):
         store.graphql(proposals.MERGE, input=dict(pullRequestId=pull["id"], expectedHeadOid=self.github.refs[pull["headRefName"]]))
         return pull["headRefName"]
 
+    def test_the_next_list_names_equal_notes_after_a_merge_on_github(self):
+        first, second = self.notes("one", "two")
+        moved = self.notes("one", project="old")[0]
+        self.ai("bulk_edit", ids=[first, second], project="q", apply=True)
+        twin = brain.remember("one", "q")["id"]
+        self.assertNotIn("same_text", {**proposals.command("list"), **proposals.page()})
+        self.merge_on_github(1)
+        for found in (proposals.command("list"), proposals.page(), proposals.page()):
+            self.assertEqual([(sorted(p["ids"]), p["title"]) for p in found["same_text"]], [(sorted([first, twin]), "one")])
+        # A move may leave equal notes, and its preview named them.
+        brain.move_project("old", "q", apply=True)
+        self.assertEqual(brain.get(moved)["project"], "q")
+        self.assertEqual(len(proposals.page()["same_text"]), 1)
+        brain.forget(twin)
+        self.assertNotIn("same_text", {**proposals.command("list"), **proposals.page()})
+
     def test_the_branch_of_a_merge_on_github_goes_with_the_next_list(self):
         keys = self.notes("one", "two")
         for number, tag in enumerate(("first", "open", "fork", "pushed"), 1):
