@@ -9,7 +9,6 @@ import sys
 from datetime import date
 
 import brain
-import guard
 import jobs
 import maintenance
 import reminders
@@ -104,9 +103,8 @@ def weekly_review():
     key = jobs.key("weekly", jobs.now())
     repo, known = issues()
     if key not in known:
-        lines = [f"- {guard.redact(d['project'])}: {d['start']} to {d['end']}" for d in due]
-        open_issue(repo, key, text, "\n".join(["Digests that are due. Ask your AI client to write them:", *lines] if lines
-                                             else ["Open the dashboard to review."]))
+        # No project names: GitHub mails this text.
+        open_issue(repo, key, text, "Open the dashboard and look at **This week** and **Needs a look**.")
     return True, count + len(due)
 
 

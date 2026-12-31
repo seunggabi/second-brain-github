@@ -324,7 +324,7 @@ class ActionsTest(RepositoryTest):
         self.github.lost = {"put"}
         self.assertEqual((self.here()[0], self.shown.call_count, self.row()["lease"]), (0, 1, None))
 
-    def test_the_weekly_review_names_what_is_due_and_writes_none(self):
+    def test_the_weekly_review_shows_only_how_many_and_writes_no_digest(self):
         self.on()
         self.assertIn("weekly: ran", self.cloud()[1])
         self.assertEqual((self.github.issues, self.row("weekly")["done"]), ([], ""))
@@ -334,7 +334,9 @@ class ActionsTest(RepositoryTest):
             self.at += timedelta(hours=1)
             self.cloud()
         self.assertEqual((len(self.github.issues), self.github.commits), (1, commits))
-        self.assertIn("- garden: 2026-06-01 to 2026-06-08", self.github.issues[0]["body"])
+        self.assertIn("1 project has enough changes", self.github.issues[0]["title"])
+        self.assertIn("This week", self.github.issues[0]["body"])
+        self.assertNotIn("garden", json.dumps(self.github.issues) + self.github.text)
         self.at += timedelta(days=7)
         self.cloud()
         self.assertEqual(self.github.issues[0]["state"], "CLOSED")
