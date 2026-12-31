@@ -1,0 +1,36 @@
+# Triggers of standing instructions, and questions that mean them or do not. Made up. Trigger|questions that mean it|questions that do not.
+# The limits in decisions.py were chosen on [tune] only. [held] was scored once, after that. Do not tune with it.
+
+[tune]
+flight|plane tickets to Osaka;book a plane;which airline is cheapest|table reservation tonight;how do I fix the sink;light bulbs for the kitchen
+deploy|release the new version;roll out the service;배포 언제 하지|write a poem;order more coffee;delay the meeting
+invoice|the bill from the plumber;send a receipt to the client|voice memo from yesterday;which vegetables to plant
+restaurant|where should we eat tonight;book a table for dinner|rest day after running;run the tests
+code review|check my pull request;look over this diff|review of the film;book club notes
+항공권|비행기 표 예약;오사카 비행기|회의실 예약;현관 도어록 건전지
+배포|서버에 올리기;새 버전 릴리스;deploy the server|배달 음식 주문;배경 화면 바꾸기
+식당|저녁 먹을 곳 추천;맛집 찾아줘|식물 물주기;세탁기 필터
+병원|의사 진료 예약;치과 언제 가지|병뚜껑 재활용;원고 마감
+영어 메일|write an email in English;해외 고객에게 이메일 쓰기|영화 예매;택배 주소
+flight|plane tickets|train tickets to Berlin;ferry timetable;parking at the station;visa for Japan
+deploy|ship it to production|restart the server;database backups;software licence renewal
+invoice|unpaid bills|phone plan costs;salary this month;bank opening hours
+restaurant|dinner reservation|lemon cake recipe;kitchen sink leaks;shopping list for lunch
+code review|pull request approval|hire a developer;python version;coding course
+항공권|비행기 티켓|기차표 예매;여권 갱신;호텔 숙소
+배포|프로덕션 릴리스|서버 비밀번호;로그 보관 기간;코드 검토 규칙
+식당|점심 어디서 먹지|된장국 레시피;냉장고 정리;커피 원두 주문
+병원|건강 검진 예약|혈압약 먹는 시간;헬스장 회원권;보험 갱신
+영어 메일|영문 이메일 답장|영어 공부 계획;메일 비밀번호;우편 번호
+
+[held]
+hotel|a room for two nights in Busan;where do we stay in Rome|hot soup recipe;motel sign broken neon;how to label boxes
+database migration|change the schema of the orders table;move data to the new tables|bird migration in autumn;weekend plans
+salary|how much do I earn;pay raise request|salad for lunch;salt for the road
+medicine|which pills does dad take;painkillers for a headache|medieval history book;machine for coffee
+birthday gift|a present for mum;what to buy for his birthday|birth rate statistics;git rebase help
+회의록|미팅 내용 정리;meeting notes from monday|회색 페인트;의자 조립
+환불|돈을 돌려받고 싶어;refund the order|환기 시키는 법;불 켜기
+운동|헬스장 가는 날;조깅 코스|운동화 끈이 풀렸다;동전 지갑
+보안|비밀번호 유출 대응;security incident|보온병 세척;안경 닦기
+세금|연말정산 서류;tax return|세탁소 위치;금요일 약속

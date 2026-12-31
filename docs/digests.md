@@ -55,9 +55,15 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unchanged_for_a_year` | Untouched for 365 days |
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
 
-Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state` and is never guessed.
+Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state`.
 
-`recall` names the same reasons in `may_be_outdated` of a result.
+`recall` names the same reasons in `may_be_outdated` of a result. Only there, a rule guesses from the words how long a note without a volatility holds. Nothing is stored, and the guess puts no note on a list to review.
+
+| Words such as | Guess | In `recall` |
+| --- | --- | --- |
+| "costs $40", `가격은 3만원` | `volatile` | `likely_to_change` after 30 days |
+| "phone plan", "works at", `요금제`, a version that is in use | `state` | `likely_to_change` after 180 days |
+| "birthday is", "allergic to", `생일은` | `durable` | No `unchanged_for_a_year` |
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 
@@ -75,7 +81,9 @@ Open **This week** below the task lists. It follows the project filter.
 - **Projects that need a digest**: five or more notes changed since the last digest, or in the last 30 days when there is none. Ask your AI client to write it with `digest` and the period shown. Digests of a tag are not counted.
 - **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
 - **Patterns**: groups of three or more notes of one project that belong together. With the local search model they are compared by meaning over the last 90 days. Without it, they are the notes of this week that share words. The page never starts the download. Notes by other people are left out. A group can be wrong: the limit for "close enough" was checked on only 49 made-up notes, so read the notes before you save. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes. For a written summary, ask your AI client to use `digest` with the same period.
-- **Links to consider**: the pairs of `suggest_links`, compared by words.
+- **Links to consider**: the pairs of `suggest_links` with a confidence, by meaning when the model is there and by shared words otherwise. Nothing is linked before you accept a pair, one or several at once. `cli.py proposed_links PROJECT` lists the same pairs, and `--accept ID:ID` with `--apply` links them. A pair that is not proposed any more is refused, and the others are linked.
+- A link that began as a proposal says so in `connections` and in the note, with its confidence. A link by hand has none. **Remove link**, `unlink` and `undo --group` take it back. The history of the note holds this, so a link older than the kept versions no longer shows it.
+- `cli.py settings auto_link_confidence 90` lets the program link pairs from that confidence without asking. It is off until you set it. It runs when the dashboard starts, only by meaning, with at most 50 links each time, and never for notes that others wrote, that wait for review, or in archived or excluded projects. A pair that you dismissed is left alone: **Dismiss** tells the server, and a pair that was dismissed before is told when you turn the setting on in the page. A link that was taken away is not made again as long as the history of the note shows it. A note keeps 10 to 50 earlier versions, so dismiss the pair to be sure. An automatic link leaves the date of the note as it is, so an old note still comes up for review.
 - **Maintenance**: the last [daily check](reminders.md#daily-check), the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
 
-Dismissed proposals are remembered in the browser by a code, without their text. A pattern comes back when its notes are others.
+Dismissed proposals are remembered in the browser by a code, without their text. Those of links are kept on this computer too. A pattern comes back when its notes are others.

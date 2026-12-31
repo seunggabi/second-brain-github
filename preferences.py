@@ -7,6 +7,7 @@ import json
 from typing import NamedTuple
 
 import hook
+import links
 import phone
 import profiles
 import proposals
@@ -96,6 +97,8 @@ TABLE = dict(
     trash_days=Setting(0, f"0 to {trash.LONGEST} days, and 0 keeps notes in the trash", lambda: trash.days() or 0,
                        lambda value: counted(trash.retention(value, True)), ALWAYS, lambda value: counted(trash.retention(value))),
     versions_kept=Setting(store.VERSIONS_KEPT, f"{store.FEWEST_VERSIONS} to {store.VERSIONS_KEPT}", store.versions_kept, keep_versions, ALWAYS),
+    auto_link_confidence=Setting(0, f"{links.LOWEST} to 100, and 0 links nothing without you", links.lowest, links.set_lowest,
+                                 lambda old, new: new > 0 and not 0 < (old or 0) <= new),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: hook.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, hook.include_others, configure("include_others"), TURNED_ON),
@@ -182,7 +185,8 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
         if wanted is None and not reset:
             raise ValueError(invalid)
         if name == "versions_kept" and not store.FEWEST_VERSIONS <= wanted <= store.VERSIONS_KEPT or (
-                name == "trash_days" and not 0 <= wanted <= trash.LONGEST):
+                name == "trash_days" and not 0 <= wanted <= trash.LONGEST) or (
+                name == "auto_link_confidence" and wanted and not links.LOWEST <= wanted <= 100):
             raise ValueError(invalid)
         found = setting.check(wanted)
         if is_list(name):

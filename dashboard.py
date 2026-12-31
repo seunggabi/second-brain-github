@@ -28,7 +28,9 @@ import brain
 import dates
 import decisions
 import hook
+import jobs
 import limits
+import links as proposed_links
 import operations
 import organize
 import overview
@@ -40,6 +42,7 @@ import tasks
 import trash
 import weekly
 import preferences
+import projects as whole_projects
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -110,9 +113,32 @@ def held(snapshot, project):
             for r in sorted(rows, key=lambda r: r["created_at"])]
 
 
+def accept_links(pairs):
+    made = proposed_links.accept([(p["source"], p["target"]) for p in pairs], True)
+    return dict(made, changed=made["applied"])
+
+
+def ai_changes(snapshot, project):
+    """Add the held notes to the changes of AI tools, because the user can release them there."""
+    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)])
+
+
 def settle_held(data):
     brain.settle_held([brain.Source(id=data["id"], revision=data["revision"])], known(data["how"], ("release", "reject")))
     return dict(id=data["id"], revision=data["revision"] + 1)
+
+
+def due_text(data, row=None):
+    """Return the due date of a form with its time. A page that was opened before an update sends no time."""
+    clock, _, place = (data.get("due_time") or "").partition(" ")
+    if not clock:
+        return data["due"]
+    if not data["due"]:
+        raise ValueError("A time needs a due date.")
+    # Without a zone in the note this computer names it. A browser can use an old name that other systems do not have.
+    if not tasks.is_clock((row or {}).get("due_time")) and jobs.zone_name()[0] not in "+-":
+        place = ""
+    return f"{data['due']}T{clock} {place}"
 
 
 def save(data):
@@ -122,8 +148,7 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
-                       task=task)
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=due_text(data) or None, task=task)
 
 
 def named_dates(snapshot, row):
@@ -240,7 +265,7 @@ def load(data):
     # A day that starts after midnight still shows the events of the date before.
     before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
     earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
-               if brain.is_event(e) and e["due"] == before]
+               if brain.is_event(e) and tasks.day_here(e) == before]
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
@@ -269,8 +294,7 @@ def ask(data):
         raise ValueError("Choose a project and enter a question.")
     snapshot, on = store.load(), brain.today()
     rows = [r for r in brain.live(snapshot) if brain.is_current(r, on) and brain.in_project(r, project)]
-    # As in recall: between equal matches a reviewed note comes first.
-    rows.sort(key=lambda r: r["status"] == "draft")
+    brain.settle_ties(rows)
     found, used, _ = searched(rows, question, project, "hybrid", drop_weak=True)
     by_id = brain.named(rows, question) is not None
     return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), evidence=[
@@ -302,7 +326,7 @@ def newest(data):
 
 def facts(snapshot, version):
     """Everything about one version of a note but its text, with links in words."""
-    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at", "due_at")}
     if tasks.is_repeat(found.get("repeat")):
         rule = found["repeat"]
         found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
@@ -333,7 +357,10 @@ def detail(key):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
+    def origin(n):
+        source, target = (key, n["id"]) if n["direction"] == "outgoing" else (n["id"], key)
+        return proposed_links.origin(brain.made(snapshot.entries[source], target, n["type"]))
+    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **origin(n), **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(tasks.current(row)), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
@@ -499,12 +526,17 @@ def edit(data):
     """Save the whole edit form in one commit, so one undo reverses it."""
     text, project = brain.clean(data["text"], data["project"])
     fields = dict(text=text, project=project, tags=brain.clean_tags(data["tags"]),
-                  due=brain.day(data["due"], "Due date"), status=known(data["status"], STATUSES),
+                  status=known(data["status"], STATUSES),
                   task=known(data["task"], (None, *brain.TASKS)))
+
 
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
+        # The form shows a time that can be read, so an empty one was removed. Any other stays.
+        removed = data.get("due_time") == "" and tasks.is_clock(row.get("due_time"))
+        fields["due_time"] = row.get("due_time") if row.get("due") and not removed else None
+        fields.update(tasks.due_of(due_text(data, row), row, "Due date"))
         fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
@@ -648,10 +680,16 @@ ACTIONS = dict(
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
-    ai_changes=lambda d: overview.changes(store.load(), d["project"]),
+    ai_changes=lambda d: ai_changes(store.load(), d["project"]),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    project_summary=lambda d: whole_projects.shown(d["project"]),
+    write_digest=lambda d: whole_projects.write_digest(d["project"]),
+    restore_project=lambda d: whole_projects.restore(d["items"]),
+    empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
+    dismiss_links=lambda d: proposed_links.dismiss(d["keys"], d.get("back") is True),
+    accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
 
@@ -753,4 +791,5 @@ if __name__ == "__main__":
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
     trash.start()
+    proposed_links.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

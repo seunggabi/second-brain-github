@@ -20,7 +20,7 @@ DAYS, GROUPS, NOTES = 30, 20, 100
 PAUSE = timedelta(minutes=30)
 # A change gets its time before the commit, and the log gets its row after it.
 COMMIT = timedelta(minutes=1)
-SAME = ("text", "project", "tags", "status", "links", "due", "task", "repeat", "source", "valid_from", "valid_until",
+SAME = ("text", "project", "tags", "status", "links", "due", "due_time", "task", "repeat", "source", "valid_from", "valid_until",
         "snoozed_until", "deleted_at")
 
 
@@ -103,8 +103,11 @@ def state(note, changes):
     return before["revision"] if before else 0, None
 
 
-def changes(snapshot, project=""):
-    """Return the writes of AI tools from this computer in groups, newest first, with what an undo would need."""
+def changes(snapshot, project="", waiting=()):
+    """Return the writes of AI tools from this computer in groups, newest first, with what an undo would need.
+
+    waiting: IDs of held notes that only the page of the user may name. Without them, held notes are only counted.
+    """
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     # Every program takes its own changes out, so that none of them is taken for one of an AI tool.
     log = list(enumerate(log_of_writes()))
@@ -122,9 +125,11 @@ def changes(snapshot, project=""):
             continue
         group = open_ones.get(row["actor"])
         if not group or written(row) - written(group["last"]) > PAUSE:
-            group = open_ones[row["actor"]] = dict(tool=AI_TOOLS[row["actor"]], first=row, last=row, notes={}, other=set())
+            group = open_ones[row["actor"]] = dict(tool=AI_TOOLS[row["actor"]], first=row, last=row, notes={}, other=set(), clients={})
             groups.append(group)
         group["last"] = row
+        if row.get("client"):
+            group["clients"][row["client"]] = True
         for key in row["ids"]:
             if key in notes:
                 group["notes"].setdefault(key, []).append(found[key].get(place, []))
@@ -140,9 +145,10 @@ def changes(snapshot, project=""):
             rows.append(dict(id=key, title=organize.title(note), project=note["project"], kinds=list(kinds), revision=note["revision"],
                              **store.mark(note), **(dict(trashed=True) if note.get("deleted_at") else {}),
                              **(dict(kept=why) if why else dict(to=to))))
-        if rows:
-            out.append(dict(tool=group["tool"], start=group["first"]["at"], end=group["last"]["at"],
-                            notes=rows[:NOTES], omitted=max(0, len(rows) - NOTES), not_shown=len(group["other"])))
+        held = [k for k in waiting if k in group["other"]]
+        if rows or held:
+            out.append(dict(tool=group["tool"], clients=list(group["clients"]), waiting=held, start=group["first"]["at"], end=group["last"]["at"],
+                            notes=rows[:NOTES], omitted=max(0, len(rows) - NOTES), not_shown=len(group["other"]) - len(held)))
     return dict(days=DAYS, groups=out[:GROUPS], more=max(0, len(out) - GROUPS))
 
 
@@ -246,7 +252,7 @@ def undo_changes(items, apply=False, reason="", most=NOTES):
 # The order never changes, so that a colour always means the same source.
 SOURCES = ("Saved directly", "Session capture", "Imported", "Summaries and other sources")
 PERIODS = dict(days=30, weeks=12, months=12)
-TOP = 5
+TOP, TOP_TAGS = 5, 10
 
 
 def source_of(row):
@@ -257,6 +263,22 @@ def source_of(row):
     if source.startswith(("obsidian/", "notion/", "chat:", "github-thread:", "sync:")):
         return 2
     return 3 if source else 0
+
+
+# What brings notes in, by how the source of its notes begins.
+CONNECTED = {"chat:": "Chat archive", "github-thread:": "GitHub threads", "obsidian/": "Obsidian", "notion/": "Notion", "phone:": "Phone", "web:": "Saved web pages",
+             "sync:ics:": "Calendar file", "sync:mail-file:": "Mail file"}
+
+
+def connected(rows):
+    """Return where notes came from, the most first, with their number and the day of the newest one."""
+    found = {}
+    for row in rows:
+        source = str(row.get("source") or "")
+        name = "Session capture" if source_of(row) == 1 else next((n for start, n in CONNECTED.items() if source.startswith(start)), "")
+        if name:
+            found.setdefault(name, []).append(digest.local_day(row["created_at"]))
+    return sorted((dict(name=n, memories=len(days), last=max(days)) for n, days in found.items()), key=lambda c: (-c["memories"], c["name"]))
 
 
 def bins(period, on):
@@ -287,6 +309,11 @@ def statistics(snapshot, project="", period="days"):
     ends = Counter(end for source, target, _ in links for end in (source, target))
     return dict(total=len(notes), before=before, sources=SOURCES, bins=[dict(start=s, counts=c) for s, c in zip(starts, counts)],
                 projects=len({p for r in notes.values() for p in brain.projects_of(r)}), open_tasks=sum(bool(r.get("task")) and r["task"] != "done" for r in notes.values()),
+                # The tags of a connected source name the source and not a subject.
+                tags=[dict(tag=t, memories=n) for t, n in sorted(Counter(
+                    t for r in notes.values() for t in r["tags"] if not digest.RESERVED.match(organize.fold(t)) and not t.startswith("sync:")
+                ).items(), key=lambda pair: (-pair[1], pair[0]))[:TOP_TAGS]],
+                connected=connected(notes.values()),
                 links=dict(Counter(kind for _, _, kind in links).most_common()), unlinked=len(notes) - len(ends),
                 most_linked=[dict(id=k, project=notes[k]["project"], links=n, **brain.glimpse(notes[k]))
                              for k, n in sorted(ends.items(), key=lambda pair: (-pair[1], pair[0]))[:TOP]])
@@ -294,34 +321,53 @@ def statistics(snapshot, project="", period="days"):
 
 # ---- map ----
 
-# With 1,500, moving the map was no longer smooth in Safari, and opening it took over two seconds on a slow computer.
-MAP_NOTES, ALONE = 1000, 100
+# With 1,500, dragging the enlarged map took 0.4 s per frame in WebKit, and opening it took over two seconds on a slow
+# computer. Only answers over HTTP, which draw nothing, may be larger.
+MAP_NOTES, MAP_LIMIT, ALONE = 1000, 1500, 100
 
 
-def library_map(snapshot, project=""):
-    """Return the linked notes in groups that hang together, largest first, and the notes without a link."""
-    notes = {r["id"]: r for r in in_view(snapshot, organize.permitted(snapshot).values(), project)}
+def around(start, beside, steps=None):
+    """Return the notes that hang together with this one, nearest first."""
+    group, edge, seen = [], [start], {start}
+    while edge:
+        group += edge
+        if steps == 0:
+            break
+        steps = steps and steps - 1
+        edge = [k for k in dict.fromkeys(t for key in edge for t in sorted(beside[key])) if k not in seen]
+        seen.update(edge)
+    return group
+
+
+def library_map(snapshot, project="", seed="", limit=None):
+    """Return the linked notes in groups that hang together, largest first, and the notes without a link.
+
+    seed: the ID of a note. The answer is then that note and those up to two links away, nearest first, whatever their project.
+    """
+    notes = organize.permitted(snapshot).values()
+    notes = {r["id"]: r for r in (notes if seed else in_view(snapshot, notes, project))}
+    if seed and seed not in notes:
+        raise ValueError("Memory not found.")
     links = sorted({(r["id"], e["target"], e["type"]) for r in notes.values() for e in r["links"] if e["target"] in notes and e["target"] != r["id"]})
     beside = {}
     for source, target, _ in links:
         beside.setdefault(source, set()).add(target)
         beside.setdefault(target, set()).add(source)
-    seen, groups = set(), []
-    for start in beside:
-        if start in seen:
-            continue
-        # The most linked notes come first, so a limit cuts at the edge of a group and not through its middle.
-        group, edge = [], [start]
-        seen.add(start)
-        while edge:
-            group += edge
-            edge = [k for k in dict.fromkeys(t for key in edge for t in sorted(beside[key])) if k not in seen]
-            seen.update(edge)
-        groups.append(sorted(group, key=lambda k: (-len(beside[k]), k)))
-    groups.sort(key=lambda g: (-len(g), g))
-    shown, room = [], MAP_NOTES
+    if seed:
+        groups = [around(seed, beside, 2)] if seed in beside else []
+        notes = {k: notes[k] for k in (groups[0] if groups else [seed])}
+    else:
+        seen, groups = set(), []
+        for start in beside:
+            if start not in seen:
+                group = around(start, beside)
+                seen.update(group)
+                # The most linked notes come first, so a limit cuts at the edge of a group and not through its middle.
+                groups.append(sorted(group, key=lambda k: (-len(beside[k]), k)))
+        groups.sort(key=lambda g: (-len(g), g))
+    shown, room = [], min(limit or MAP_NOTES, MAP_LIMIT)
     for group in groups:
-        if room > 1:
+        if room > 1 or not shown:
             shown.append(group[:room])
             room -= len(shown[-1])
     kept = {k for group in shown for k in group}
@@ -329,4 +375,4 @@ def library_map(snapshot, project=""):
     about = lambda row: dict(id=row["id"], project=row["project"], **brain.glimpse(row))
     return dict(groups=[[dict(about(notes[k]), links=len(beside[k])) for k in group] for group in shown],
                 links=[dict(source=s, target=t, type=kind) for s, t, kind in links if s in kept and t in kept],
-                linked=len(beside), alone=[about(r) for r in alone[:ALONE]], alone_total=len(alone))
+                linked=sum(map(len, groups)), alone=[about(r) for r in alone[:ALONE]], alone_total=len(alone))

@@ -17,7 +17,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 8 | 19 | 2 | 1 | 30 |
+| Plan items | 9 | 18 | 2 | 1 | 30 |
 | MCP tools | 13 | 6 | 2 | 0 | 21 |
 | src/routes/admin.ts | 3 | 5 | 14 | 11 | 33 |
 | src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
@@ -39,7 +39,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | integrations | 6 | 4 | 0 | 0 | 10 |
 | src | 8 | 19 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 73 | 74 | 58 | 36 | 241 |
+| **All** | 74 | 73 | 58 | 36 | 241 |
 
 ### Plan items
 
@@ -57,13 +57,13 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Forget, undo and restore | implemented | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. `trash.purge` and `trash.retention` delete for good, only for the user |
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
-| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date, `kind` and words such as "last week". Long notes are compared in parts, with stored vectors. Missing: source trust and freshness in the order |
-| Links | partial | `brain.link`, `brain.unlink`, `brain.suggest_links`, and `brain.connections` with the date and the origin of each link. Missing: confidence |
+| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date and `kind`, and dates and words such as "last week" in a question put notes of these days first. Long notes are compared in parts, with stored vectors. Origin and age decide only between equal matches |
+| Links | implemented | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`, `links.accept` and `links.automatic` for proposed links with a confidence, which the history of the note holds |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
 | Task board | implemented | `brain.move_task` and `board` in `index.html`, with filters by words, project and tag, and a new task in a column |
 | Decision ledger | implemented | `decisions.py` with reviews, and the Decisions view of the dashboard |
-| Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. `recall` with a project brings one up. Missing: match by meaning |
+| Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. `recall` brings one up, by its words or by meaning |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English and Korean, all settings in one view. Missing: written answers |
@@ -144,13 +144,13 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `resolve` | partial | `brain.resolve` with `received`. Decisions, stale notes and standing instructions have their own tools. No insights |
 | `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. No automatic summary, always needs a project |
 | `history` | implemented | `brain.history` with the program, the AI client and the reason of each change |
-| `remember` | partial | `brain.remember` with `volatility`, `owed_by`, `owed_to` and `when_kind` (`due`, `event` or `valid_until`). No time of day in `when` and no `wake`. Decisions and standing instructions have their own tools |
-| `append` | partial | `brain.append` with `when`, `when_kind` and `volatility`. Same limits as `remember` |
+| `remember` | partial | `brain.remember` with `volatility`, `owed_by`, `owed_to` and `when_kind` (`due`, `event` or `valid_until`), where `wake` is stored as `due`. `when` takes a time of day. Decisions and standing instructions have their own tools |
+| `append` | partial | `brain.append` with `when`, `when_kind` and `volatility` |
 | `update` | implemented | `brain.update` with `volatility` and `when_kind`. `none` removes `valid_from` or `valid_until` |
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
 | `get_prompt_capsule` | implemented | `brain.get_prompt_capsule` with `duplicate_slots`, `too_long` and `invalid_entries`. The argument is `project`, not `project_id` |
-| `recall` | partial | `brain.recall` with `after`, `before` and `kind` (`task`, `decision`, `event` or `note`). Each result has a reason, and `may_be_outdated` if it may no longer be true. It reads words such as "yesterday" and brings up a standing instruction by its words. No lasting facts as a kind, no dates such as "June 5" |
+| `recall` | partial | `brain.recall` with `after`, `before` and `kind` (`task`, `decision`, `event`, `fact` or `note`). Each result has a reason, and `may_be_outdated` or `likely_to_change` if it may no longer be true. It reads dates and words such as "yesterday", and brings up a standing instruction by its words or by meaning. The kinds are read from the note, not chosen by a model |
 | `list_recent` | implemented | `brain.list_recent` with `after` and `before` |
 | `explore_memory` | implemented | `explorer.register` |
 | `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
@@ -244,7 +244,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/connections` | implemented | `GET /connections` with `type`, as `connections` |
-| `/graph` | partial | `GET /graph` and `overview.library_map` give up to 1,000 linked notes, `dashboard.graph` up to 40 around one note. Upstream gives up to 1,500, and takes `seed` and `limit` |
+| `/graph` | partial | `overview.library_map` with `seed` and `limit` as upstream, up to 1,500 linked notes over HTTP. Without `limit` it gives 1,000, as the map of the dashboard does, because moving 1,500 was not smooth in WebKit. The answer has another shape |
 | `/link` | implemented | `POST /link`, as `link` |
 | `/unlink` | implemented | `POST /unlink`, as `unlink` |
 
@@ -331,11 +331,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client in the list, no release of a held note there, and only writes from this computer in 30 days |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics and the most recalled notes. No panels for the capsule, top tags or connected sources |
+| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The capsule of a project is under **Settings**, not on the board |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
 | `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`) |
@@ -344,10 +344,10 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `daily-limit-banner.js` | missing | - |
 | `download-app.js` | missing | - |
 | `due.js` | implemented | The Today view (`plan`) with done, snooze and edit |
-| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 1,000 linked notes, with zoom, buttons and keyboard, and `graph` one note. Upstream shows up to 1,500 |
+| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups with zoom, up to 1,000 notes, and `graph` one note. 1,500 were not smooth in WebKit |
 | `history-view.js` | implemented | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean. Server messages with a value in them stay English |
+| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean, also for server messages with a value in them |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
@@ -358,7 +358,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `notifications.js` | missing | - |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | partial | `aboutProjects` and `projectbook` create, describe, archive, rename and merge projects. No capsule or digest of a project, no delete |
+| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. No delete of the project itself |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
 | `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |
@@ -412,18 +412,18 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `integrations` | partial | `obsidian.py`, and `sync.py` without a real provider yet |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
-| `memory` | partial | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events. No lasting facts as a kind |
+| `memory` | partial | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
 | `migration` | partial | `store.migrate`. The local file of embeddings is rebuilt by a search, not by a migration |
 | `oauth` | missing | - |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
 | `prompt-capsule` | implemented | `brain.get_prompt_capsule`, with an `ETag` over HTTP |
 | `push` | missing | - |
 | `quarantine` | implemented | `digest.hold_reason`, `brain.review_held`, `brain.settle_held`, and **Held for review** in the dashboard |
-| `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`. Same limits as `recall`, and no source trust in the order |
+| `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`, `dates.asked`. Filters by date and kind. The origin of a note decides only between equal matches |
 | `routes` | partial | `http_api.py` |
 | `runtime` | missing | - |
-| `staleness` | partial | `digest.stale` with the volatility that you set, and `recall` warns. Volatility is not guessed |
-| `standing` | partial | `decisions.judge` matches words, not meaning. `decisions.fitting` brings one up in `recall` |
+| `staleness` | partial | `digest.stale` with the volatility that you set. `recall` warns, also by a guess from the words. The guess is not stored |
+| `standing` | partial | `decisions.judge` matches words, and `decisions.fitting` for `recall` also the meaning |
 | `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
 | `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" in a question, but no dates such as "June 5" |
 | `ui` | implemented | `explorer.html` |

@@ -118,6 +118,7 @@ Without `--apply` each command only shows what it would change.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
 - The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
+- **Settings** also shows the summary of a project: its capsule notes and its newest digest. **List the first lines as a digest** saves the first lines of your own notes of the last 30 days as a proposal. It is a list and no written summary, and it stays out of recall until you confirm it. **Move all notes to the trash** asks first, says how many, and has an Undo. After a reload, **Restore N moved together** in the trash does the same. The note with the description stays, and so do standing instructions, because no undo switches one on again, and notes of other projects that were added to this one.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
@@ -253,6 +254,7 @@ Without `--apply` you see each note with its added and removed tags and its new 
 The first command shows every setting of this computer with its range and default. **Settings** in the dashboard has the same. AI clients cannot change them.
 
 - A setting that can delete notes or versions, or open what is left out, only shows the change without `--apply`.
+- `auto_link_confidence` lets the program [link notes without asking](digests.md) from that percentage, 60 to 100. 0 turns it off.
 - `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
@@ -304,6 +306,27 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
 
+## Due dates with a time
+
+```sh
+.venv/bin/python cli.py remember "Call the bank" --when 2026-06-15T14:00
+.venv/bin/python cli.py remember "Call the office" --when "2026-06-15T14:00 America/New_York"
+.venv/bin/python cli.py update ID --when 2026-06-16
+.venv/bin/python cli.py update ID --when "2026-06-16 none"
+```
+
+`when` of `remember`, `append` and `update` takes a day, or a day with a time. Hours go from 00 to 23, and seconds are dropped.
+
+- Without a zone the time is in the zone that the note has already, or else in that of this computer. Windows does not tell its name, so write it there. With an offset, such as `2026-06-15T18:00Z`, the same moment is stored in that zone.
+- `due` stays the day. `due_time` holds the time with its zone, such as `14:00 Asia/Seoul`, and `due_at` in an answer is the moment with its offset.
+- A task is overdue only after its moment. An event passes when its day ends on this computer.
+- Lists, reminders and the dashboard sort a time into the day that it has on this computer. Near midnight that can be another day than `due`.
+- A new day without a time keeps the time, and the answer shows it in `due_time`. To remove only the time, write `none` after the day or empty **Due time** in the dashboard.
+- A time without a day, or one that cannot be read, counts as none and is not shown. The next change of a note without a day removes the first. The second stays in the file until you set another time or `none`.
+- A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time.
+- `valid_from`, `valid_until`, a snooze, the review date of a decision and the form for a phone take days only.
+- Older versions show the day and keep the time, but refuse the note when they import an export file.
+
 ## Tasks that repeat
 
 ```sh
@@ -316,7 +339,8 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
 
-- Due dates are days without a time. The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer.
+- The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer. If the due date has a [time](#due-dates-with-a-time), the zone of that time wins everywhere, also in the calendar file.
+- A due date with a time keeps the time on every date, also when clocks change. `set_repeat --timezone` does not change the zone of the time. `edit --when` takes a day only, because another time would count for all dates.
 - A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
 - The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
 - `edit` changes one occurrence. The dates after it stay as they were.
@@ -332,11 +356,11 @@ The task needs a due date, which is the first occurrence. `done` and `skip` move
 .venv/bin/python cli.py calendar ~/tasks.ics --redact
 ```
 
-This writes every task with a due date as an all-day event. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
+This writes every task with a due date as an all-day event, or at its time if it has one. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
 
 - Each task keeps its event ID, so a calendar that supports updates moves the event instead of adding another one.
 - Finished and deleted tasks are marked as cancelled. A task that lost its due date, or whose project `hooks.json` excludes, is not in the file, so remove its event yourself.
-- A repeating task is one event with a rule, starting at its current date. All-day events have no time zone in this format, so the zone of the task is only added as `X-SECOND-BRAIN-TIMEZONE`.
+- A repeating task is one event with a rule, starting at its current date. All-day events have no time zone in this format, so the zone of the task is only added as `X-SECOND-BRAIN-TIMEZONE`. With a time the event names its zone, such as `Asia/Seoul`, without the rules of that zone.
 - `--redact` writes `Task` instead of titles and leaves out notes. Titles of deleted tasks are never written.
 - An existing file is replaced only if this command made it.
 
@@ -505,7 +529,7 @@ Standard error can also hold progress and model download messages, even when the
 
 ## Activity log
 
-Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
+Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs, the result and the name that an AI client gave itself. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
 
 ```sh
 .venv/bin/python cli.py activity
@@ -516,7 +540,7 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
-**Overview** in the dashboard uses this log to show what AI tools changed, and takes a group back in one commit. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+**Overview** in the dashboard uses this log to show what AI tools changed and which client it was, and takes a group back in one commit. A note of the group that is held for review is shown there with its text, and you can release or reject it. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
 
 ## Most recalled notes
 

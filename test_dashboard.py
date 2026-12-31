@@ -1,3 +1,4 @@
+import ast
 import contextlib
 import contextvars
 import io
@@ -23,6 +24,17 @@ import operations
 import store
 import tasks
 from test_brain import RepositoryTest
+
+
+# How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
+NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client changed", "The folder {}", "{} already exists", "{} is not a list", "Give entries to add",
+           "The branch of proposal", "A note changed after proposal", "After this merge", "Choose notes of this proposal", "Note {} cannot be",
+           "The reason can hold", "invalid JSON at line", "row {}")
+
+
+def shapes(nodes):
+    """Return the texts with values among these nodes, with {} for each value."""
+    return {"".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values) for n in nodes if isinstance(n, ast.JoinedStr)}
 
 
 class DashboardTest(unittest.TestCase):
@@ -437,6 +449,53 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
 
+    def test_the_time_of_a_due_date(self):
+        send = lambda expect=200, **more: self.call("save", expect, **{**dict(text="call", project="a", tags=[], due="2030-06-15", task=False), **more})
+        self.assertIn("needs a due date", send(400, due="", due_time="14:00 Asia/Seoul")["error"])
+        # The browser may call the zone of this computer by an old name. Without a name here, that of the browser counts.
+        for here, sent, kept in (("Asia/Kolkata", "Asia/Calcutta", "Asia/Kolkata"), ("+0530", "Asia/Kolkata", "Asia/Kolkata")):
+            with patch.object(dashboard.jobs, "zone_name", return_value=here):
+                made = send(text=here, due_time=f"14:00 {sent}")["id"]
+                self.assertEqual(store.load().entries[made]["due_time"], f"14:00 {kept}")
+        with patch.object(dashboard.jobs, "zone_name", return_value="America/New_York"):
+            key = send(due_time="14:00 America/New_York")["id"]
+        times = lambda: {k: v for k, v in self.call("detail", id=key)["note"].items() if k.startswith("due")}
+        self.assertEqual(times(), dict(due="2030-06-15", due_time="14:00 America/New_York", due_at="2030-06-15T14:00:00-04:00"))
+        # A page that was opened before an update knows no time.
+        note = self.edit(self.call("detail", id=key)["note"], due="2030-12-15")
+        self.assertEqual(times(), dict(due="2030-12-15", due_time="14:00 America/New_York", due_at="2030-12-15T14:00:00-05:00"))
+        same = self.edit(note, due_time=note["due_time"])
+        self.assertEqual(same["revision"], note["revision"])
+        note = self.edit(note, due_time="")
+        self.assertEqual(times(), dict(due="2030-12-15"))
+        self.assertEqual(self.call("detail", id=key)["history"][0]["facts"]["due_time"], "14:00 America/New_York")
+        self.assertNotIn("due_at", self.call("detail", id=key)["history"][0]["facts"])
+        note = self.edit(note, due_time="09:00 Asia/Seoul")
+        self.assertEqual(self.edit(note, due="", due_time="").get("due_time"), None)
+        self.assertEqual(times(), {})
+        # An older version removed the day alone. A new day does not get the old time.
+        self.github.files[store.entry_path(key)] = store.dump(dict(store.load().entries[key], due_time="09:00 Asia/Seoul"))
+        self.github.commits += 1
+        self.assertEqual(times(), {})
+        note = self.edit(self.call("detail", id=key)["note"], due="2030-06-15", due_time="")
+        self.assertEqual(store.load().entries[key].get("due_time"), None)
+        # A zone that only another computer knows counts as no time. The form does not show it, and an edit keeps it.
+        row = dict(store.load().entries[key], due="2030-06-15", due_time="14:00 Mars/Base")
+        self.github.files[store.entry_path(key)] = store.dump(row)
+        self.github.commits += 1
+        self.assertEqual(times(), dict(due="2030-06-15"))
+        note = self.edit(row, text="call again", due_time="")
+        self.assertEqual((note["text"], store.load().entries[key]["due_time"]), ("call again", "14:00 Mars/Base"))
+        with patch.object(dashboard.jobs, "zone_name", return_value="Asia/Seoul"):
+            note = self.edit(note, due_time="15:00 Asia/Seoul")
+        self.assertEqual(note["due_time"], "15:00 Asia/Seoul")
+        self.assertIn("Unknown time zone", self.edit(note, 400, due_time="16:00 Mars/Base")["error"])
+        # A form of another version is not shown, so an empty field does not remove it.
+        self.github.files[store.entry_path(key)] = store.dump(dict(store.load().entries[key], due_time="noon"))
+        self.github.commits += 1
+        self.edit(note, text="call once more", due_time="")
+        self.assertEqual(store.load().entries[key]["due_time"], "noon")
+
     def test_the_edit_form_does_not_end_a_repeating_task(self):
         key = self.save("water", due="2026-01-01", task=True)
         tasks.set_repeat(key, "daily", "UTC")
@@ -520,6 +579,10 @@ class ActionTest(RepositoryTest):
             self.save(f"roof tile {i}", "c")
         found = self.call("ask", question="roof", project="c")
         self.assertEqual((len(found["evidence"]), found["more"]), (10, 2))
+        # Equal matches come in the order of recall, so the newest text by someone else is last.
+        own = self.save("fence", "d")
+        theirs = brain.save_approved("fence of them", "d", source="chat:1")["id"]
+        self.assertEqual([n["id"] for n in self.call("ask", question="fence", project="d")["evidence"]], [own, theirs])
 
     def test_the_newest_release_is_asked_for_without_anything_about_the_user(self):
         def answer(value):
@@ -557,8 +620,10 @@ class ActionTest(RepositoryTest):
         self.assertEqual([k for k in words["page"] if k not in source], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
-        dated = {"valid from", "valid until", "snoozed until", "deleted at"}
-        self.assertEqual([k for k in words["server"] if k not in dated and k not in python], [])
+        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
+        with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py") if not path.name.startswith("test_")
+                       for shape in shapes(ast.walk(ast.parse(path.read_text("utf-8"))))}
+        self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values], [])
         # Without its words the page is English, so that Settings can still be opened.
         self.client.cookies.set("brain_lang", "ko")
         good, wrong = json.dumps(words), dict(words, page={"English": 1})
@@ -572,6 +637,21 @@ class ActionTest(RepositoryTest):
         # The page tells some errors apart by their first words, which stay English.
         first = re.compile(r"startsWith\(([^)]*)\)")
         self.assertEqual(first.findall(dashboard.in_korean(source)), first.findall(source))
+
+    def test_every_error_with_a_value_has_korean_words(self):
+        words = json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))["server"]
+        missing = {}
+        for name in ("brain", "dashboard", "decisions", "digest", "guard", "links", "organize", "overview", "portability", "preferences", "projects", "proposals",
+                     "sources", "store", "tasks", "trash", "weekly"):
+            tree = ast.parse(dashboard.PAGE.with_name(f"{name}.py").read_text("utf-8"))
+            raised = [n.exc for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call)]
+            found = shapes(c.args[0] for c in raised if getattr(c.func, "id", "") == "ValueError" and c.args)
+            if left := {s for s in found if s not in words and not s.startswith(NO_PAGE)}:
+                missing[name] = left
+        self.assertEqual(missing, {})
+        # A value that the Korean text leaves out would be lost.
+        for english, korean in words.items():
+            self.assertEqual(sorted(set(re.findall(r"\{(\d)", korean))), [str(n + 1) for n in range(english.count("{}"))], english)
 
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]

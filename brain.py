@@ -120,8 +120,8 @@ CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
 HOLDS = Literal["durable", "state", "volatile"]
-KINDS = Literal["task", "decision", "event", "note"]
-WHEN_KINDS = Literal["due", "event", "valid_until"]
+KINDS = Literal["task", "decision", "event", "fact", "note"]
+WHEN_KINDS = Literal["due", "event", "wake", "valid_until"]
 # The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
 OWED_BY, OWED_TO = "owed-by:", "owed-to:"
 
@@ -160,7 +160,9 @@ def tagging(volatility, owed=(), due=None):
 
 def dates_of(when, kind, valid_until=""):
     """Return the due date and the end date that a call sets. An event has a due date too, with a tag for its kind."""
-    found, until = day(when, "when"), day(valid_until, "valid_until")
+    # Any zone will do to see whether there is a date. The one that counts can be that of the note.
+    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due="2000-01-01", due_time="00:00 UTC"))["due"]
+    until = day(valid_until, "valid_until")
     if kind and not found:
         raise ValueError("when_kind needs when.")
     if kind != "valid_until":
@@ -211,7 +213,7 @@ def day(value, name):
     if value in (None, ""):
         return None
     if re.match(r"\d{4}-\d{2}-\d{2}[Tt ]+\d", value):
-        raise ValueError(f"{name} must be a date without a time, such as 2026-06-15. A note keeps only the day.")
+        raise ValueError(f"{name} must be a date without a time, such as 2026-06-15.")
     match = re.fullmatch(r"(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?", value)
     try:
         return date(int(match[1]), int(match[2] or 1), int(match[3] or 1)).isoformat()
@@ -329,8 +331,15 @@ def in_project(row, project):
 
 
 def of_kind(row, kind):
-    # An event is a task or a note as well, so both filters find it.
-    return not kind or (is_event(row) if kind == "event" else digests.kind_of(row) == kind)
+    # An event is a task or a note as well, and a lasting fact is a note, so both filters find them.
+    if kind in ("event", "fact"):
+        return is_event(row) if kind == "event" else digests.is_fact(row)
+    return not kind or digests.kind_of(row) == kind
+
+
+def guessed(row, kind):
+    """Say of a lasting fact when only its words suggest that it is one."""
+    return dict(kind_is_a_guess=True) if kind == "fact" and not digests.volatility(row) else {}
 
 
 def about_projects(snapshot):
@@ -393,6 +402,10 @@ FROM_OTHERS = store.FROM_OTHERS
 def view(row):
     # part is for the server: search_memories has a fixed result.
     out = {k: v for k, v in row.items() if k not in ("history", "part") and v not in ([], None)}
+    # A time without a day, or one that cannot be read, counts as none.
+    out.pop("due_time", None)
+    if at := tasks.due_at(row):
+        out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
     return out
@@ -427,7 +440,7 @@ def listed(snapshot, project, tag, in_trash, after="", before="", kind=None):
     rows = [r for r in snapshot.entries.values() if bool(r.get("deleted_at")) == in_trash
             and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
     project = named_project(snapshot, project)
-    return [shown(snapshot, tasks.current(r)) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
+    return [dict(shown(snapshot, tasks.current(r)), **guessed(r, kind)) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
             and of_kind(r, kind)]
 
 
@@ -736,15 +749,18 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, **fields):
-    """way: how the text comes in, see store.admit. Without one it is what the user typed."""
+def _save(text, project, way=None, when_kind=None, **given):
+    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time."""
+    when = given.get("due")
 
     def change(snapshot):
+        fields = {**given, **(tasks.due_of(when) if when else {})}
         new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
         # The same text may be a note the user released, but orders in new tags or a new source must not reach it.
         repeat = not way or not digests.passages(dict(new, text="", project=""))
         for row in live(snapshot) if repeat else ():
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
+                fields.update(tasks.due_of(when, row) if when else {})
                 # Saving the same text again must not turn the words of someone else into the user's own.
                 added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
                          and not (k == "source" and store.from_others(row))
@@ -759,8 +775,12 @@ def _save(text, project, way=None, when_kind=None, **fields):
                     tags = dated(row, added.get("tags", row["tags"]), when_kind)
                     if set(tags) != set(row["tags"]):
                         added["tags"] = tags
-                return {"id": row["id"], "created": False}, {
-                    row["id"]: store.revise(row, "update", **added)} if added else {}
+                if row.get("due_time") and fields.get("due_time", "") is None:
+                    added["due_time"] = None
+                after = store.revise(row, "update", **added) if added else row
+                # Another date alone keeps the time, and the answer has to say so.
+                kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
+                return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
         return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
 
     def outcome(rows, key):
@@ -834,8 +854,9 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
 
     held in the result: the text reads like orders to an AI, or many notes came at once. No search finds it until the
     user releases it in the dashboard or with cli.py settle_held. Say so.
-    when: due date. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
-    the fact stops being true then. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
+    when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
+    this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
+    the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
     volatility: how long it holds: durable (a birthday), state (a phone plan) or volatile (a price). review_stale asks
     again after that. Leave it out if the user did not make it clear.
     owed_by: the person who owes this to the user. owed_to: the person the user owes it to. Both make it a task. Saving
@@ -849,7 +870,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
-    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=due, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -857,8 +878,9 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
            when_kind: WHEN_KINDS | None = None, reason: str = "") -> dict:
     """Add a dated update to an existing memory without replacing it.
 
-    when: also set the due date. when_kind: as in remember. Left out, an event stays one. volatility: also set how long
-    it holds, as in remember.
+    when: also set the due date, as in remember. A date without a time keeps the time that the memory has, and the answer
+    shows it in due_time. To remove only the time, add none, as in "2026-06-15 none". when_kind: as in remember. Left out,
+    an event stays one. volatility: also set how long it holds, as in remember.
     """
     if not addition.strip():
         raise ValueError("Enter the text to add.")
@@ -868,9 +890,11 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
         before = pick(snapshot, id)
         tags = replacing(before["tags"], holding(volatility)) if volatility else before["tags"]
         tags = dated(before, tags, when_kind) if due else tags
-        when_on = tasks.unmoved(before, due, dict(tags=tags))
+        found = tasks.due_of(when, before) if due else {}
+        if due:
+            found["due"] = tasks.unmoved(before, found["due"], dict(tags=tags))
         row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}", tags=tags,
-                           **(dict(due=when_on) if due else {}), **(dict(valid_until=until) if until else {}))
+                           **found, **(dict(valid_until=until) if until else {}))
         refuse_duplicate(snapshot, {}, before, row)
         if until:
             check_period(row)
@@ -884,7 +908,7 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
            volatility: HOLDS | None = None, when_kind: WHEN_KINDS | None = None, reason: str = "") -> dict:
     """Change the given fields of a memory. Pass expected_revision to reject a stale edit.
 
-    valid_from and valid_until: none removes the date. when_kind: the kind of the date in when, as in remember. Left out, an event
+    when: as in append. valid_from and valid_until: none removes the date. when_kind: the kind of the date in when, as in remember. Left out, an event
     stays one. volatility: how long it holds, as in remember.
     """
     # An empty text means that the argument was left out, so it cannot also mean to remove the date.
@@ -913,10 +937,10 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
         if due:
-            given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind))
-            given["due"] = tasks.unmoved(row, due, given)
+            given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind), **tasks.due_of(when, row))
+            shown_day, given["due"] = given["due"], tasks.unmoved(row, given["due"], given)
         # Nothing is left to change after a shown date comes back or a missing end date is removed.
-        empty = any(not row.get(k) for k in cleared) or due and given["due"] != due
+        empty = any(not row.get(k) for k in cleared) or due and given["due"] != shown_day
         if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
             return shown(snapshot, row), {}
         before, row = row, store.revise(row, "update", **given)
@@ -1042,10 +1066,23 @@ def evidence(row, query, by_id=False):
 
 
 def in_period(row, period):
-    """Tell whether a note was made, last changed or due on these days. Any of them can be what the question means."""
+    """Tell whether a note was made, last changed or due on these days, or names the date. Any can be what the question means."""
+    def within(days, among):
+        return any(among["after"] <= d < among["before"] for d in days)
     # A repeating event also happens on its next date, which is not stored.
-    days = digests.local_day(row["created_at"]), digests.changed_on(row), row.get("due") or "", tasks.current(row).get("due") or ""
-    return any(period["after"] <= d < period["before"] for d in days)
+    due = [tasks.day_here(r) for r in (row, tasks.current(row)) if r.get("due")]
+    return bool(within([digests.local_day(row["created_at"]), digests.changed_on(row), *due], period)
+                or "coming" in period and within(due, period["coming"]) or "named" in period and period["named"].search(row["text"]))
+
+
+def settle_ties(rows):
+    """Sort notes for ranking, which keeps this order between equal matches.
+
+    Reviewed before draft, the user's own words before those of others and of a session, then the last change first.
+    More weight for age did not help, see docs/search.md.
+    """
+    rows.sort(key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
+    rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
 
 
 def search_days(rows, query, project, period, limit):
@@ -1075,12 +1112,14 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
     are searched only by name. One that does not exist is an error that names the known ones. after and before: only memories created from after up to but not including before, as
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
-    kind: only tasks, only decisions, only notes that are neither, or only events, which can be tasks or notes. With
-    hops, linked memories too.
-    dates: words such as "yesterday", "last week" or 지난주 in the query put memories made, last changed or due then first,
+    kind: only tasks, only decisions, only notes that are neither, only events, which can be tasks or notes, or only
+    lasting facts: notes with volatility durable, or without one but with words such as "birthday is", which kind_is_a_guess
+    then says. With hops, linked memories too.
+    dates: words such as "yesterday", "last week", "June 5" or 지난주 in the query put memories made, last changed or due then first,
     unless after, before or as_of is given. It names the days. Results with outside_dates are from other days.
-    may_be_outdated: why a result may no longer be true, as in review_stale. standing_instruction: with a project, one
-    saved for it whose trigger is in the query.
+    may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
+    plan or a version. standing_instruction: one of the project, or
+    without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -1089,14 +1128,14 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     on, created = day(as_of, "as_of") or today(), created_within(after, before)
     snapshot = store.load()
     project = known_project(snapshot, project)
+    usable = live(snapshot)
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
-    replaced = {k for r in live(snapshot) for k in supersedes(r)} if as_of else set()
-    rows = [r for r in live(snapshot) if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
+    replaced = {k for r in usable for k in supersedes(r)} if as_of else set()
+    rows = [r for r in usable if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
         r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on)))]
     if not project:
         rows = unarchived(snapshot, rows)
-    # Ranking keeps this order between equal matches, so a reviewed note comes before a draft.
-    rows.sort(key=lambda r: r["status"] == "draft")
+    settle_ties(rows)
     period, asked = None if after or before or as_of else dates.asked(query, on), {}
     if period:
         ranked, used, asked = search_days(rows, query, project, period, topK)
@@ -1116,21 +1155,28 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     for row in results:
         if row["status"] == "draft":
             row["reason"] += ", unreviewed draft"
+        if "from_others" in row:
+            row["reason"] += ", written by someone else"
+        if "auto-capture" in row.get("tags", []):
+            row["reason"] += ", captured from a session"
         if row["status"] == "deprecated":
             row["reason"] += ", replaced later"
+        row.update(guessed(allowed[row["id"]], kind))
     if not as_of:
-        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results])
+        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found = dict(mode=used, semantic_model=model_state(), results=results)
     if period:
-        found["dates"] = period
+        found["dates"] = {k: v for k, v in period.items() if k != "named"}
         outside = [r for r in results if not in_period(allowed[r["id"]], period)]
         for row in outside:
             row["outside_dates"] = True
         if outside:
-            period["note"] = "Results with outside_dates are not from these days: a search without the days found them."
-    if rule := decisions.fitting(live(snapshot), project, query):
+            found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
+    rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
+    rules = rules if project or not rules else unarchived(snapshot, rules)
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
@@ -1526,8 +1572,11 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
     """List the memories linked to a memory, optionally by one type of link.
 
     linked_at and linked_by: when the link was made and with which program, as history names it. Both are missing when
-    the history no longer shows it.
+    the history no longer shows it. proposed: the program proposed the link, and the user accepted it or a setting
+    allowed it (automatic). confidence is its percentage then. A link by hand has neither.
     """
+    import links
+
     snapshot = store.load()
     pick(snapshot, id)
 
@@ -1535,7 +1584,7 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
         source, target = (id, n["id"]) if n["direction"] == "outgoing" else (n["id"], id)
         change = made(snapshot.entries[source], target, n["type"])
         found = dict(linked_at=change["at"], linked_by=store.signer(change)) if change else {}
-        return {k: v for k, v in found.items() if v}
+        return {**{k: v for k, v in found.items() if v}, **links.origin(change)}
     return [dict(n, status=snapshot.entries[n["id"]]["status"], **origin(n), **glimpse(snapshot.entries[n["id"]]))
             for n in neighbors(snapshot, id)
             if type in (None, n["type"]) and not digests.hidden_reason(snapshot, snapshot.entries[n["id"]])]
@@ -1546,27 +1595,29 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
 def agenda(rows, on):
     soon = (date.fromisoformat(on) + timedelta(days=7)).isoformat()
     waiting = [tasks.upcoming(r, on) for r in rows if r.get("task") != "done" and (r.get("snoozed_until") or "") <= on]
-    due = sorted((r for r in waiting if r.get("due")), key=lambda r: r["due"])
+    due = sorted((r for r in waiting if r.get("due")), key=tasks.here)
     # What is left to do for an event that has passed is an open task, but it is not late.
-    passed = {r["id"] for r in due if r["due"] < on and is_event(r)}
-    return dict(overdue=[view(r) for r in due if r["due"] < on and r["id"] not in passed],
-                upcoming=[view(r) for r in due if on <= r["due"] <= soon],
-                open_tasks=[view(r) for r in waiting if r.get("task") and ((r.get("due") or "9999") > soon or r["id"] in passed)],
+    late = {r["id"] for r in due if tasks.late(r, on)}
+    passed = {r["id"] for r in due if r["id"] in late and is_event(r)}
+    return dict(overdue=[view(r) for r in due if r["id"] in late and r["id"] not in passed],
+                upcoming=[view(r) for r in due if r["id"] not in late and tasks.day_here(r) <= soon],
+                open_tasks=[view(r) for r in waiting if r.get("task") and (not r.get("due") or tasks.day_here(r) > soon or r["id"] in passed)],
                 owed_to_you=owed(waiting, OWED_BY), you_owe=owed(waiting, OWED_TO))
 
 
 def owed(rows, prefix):
     rows = [(r, person) for r in rows if r.get("task") for person in tagged(r, prefix)[:1]]
     return [dict(id=r["id"], title=organize.title(r), person=person, project=r["project"],
-                 **(dict(due=r["due"]) if r.get("due") else {}), **store.mark(r))
-            for r, person in sorted(rows, key=lambda pair: pair[0].get("due") or "9999")]
+                 **tasks.due_fields(r), **store.mark(r))
+            for r, person in sorted(rows, key=lambda pair: tasks.here(pair[0]) if pair[0].get("due") else "9999")]
 
 
 @server.tool()
 def brief(project: str = "") -> dict:
     """Show overdue items, items due within a week and open tasks. Mention only what matters now.
 
-    An item tagged when:event happens on its due date. It is never overdue.
+    An item tagged when:event happens on its due date. It is never overdue. due_time is the time on that date with its
+    zone, and due_at the same moment with its offset. A task with a time is overdue only after that moment.
 
     owed_to_you lists open tasks that another person owes the user, and you_owe those the user owes someone.
     waiting names what the user has not decided on: stale notes (review_stale) and drafts, with a count and three titles

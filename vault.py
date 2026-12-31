@@ -15,7 +15,7 @@ from search_text import fold
 
 MANIFEST = "export.json"
 # As JSON values, which YAML reads too. history, approved and the trash have no place in a file that people edit.
-FIELDS = ("id", "project", "tags", "status", "created_at", "source", "task", "due", "repeat", "valid_from",
+FIELDS = ("id", "project", "tags", "status", "created_at", "source", "task", "due", "due_time", "repeat", "valid_from",
           "valid_until", "snoozed_until", "from_others", "source_checksum")
 LISTS = ("tags", "links")
 FOOTER = "<!-- second-brain links -->"

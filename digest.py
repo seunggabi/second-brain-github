@@ -28,6 +28,17 @@ STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 EVENT = "when:event"
 # How long a fact holds, as the user said. A tag, so every version keeps it. None: age alone never makes it stale.
 VOLATILITY, VOLATILE_DAYS = "volatility:", dict(durable=None, state=180, volatile=30)
+_MONEY = r"(?:[$€£₩]\s?\d|(?<![\d,.])\d[\d,.]{0,15}\s?(?:(?:천|만|억)?\s?원|달러|유로|엔|dollars?\b|euros?\b|won\b|usd\b|krw\b|eur\b))"
+_PRICE = r"(?:\b(?:prices?|priced|costs?|fares?|exchange rate)\b|가격|시세|환율|값[은이])"
+_VERSION = r"(?:\bv\d+(?:\.\d+)+|\bversion \d|(?<![\d.])\d{1,4}(?:\.\d{1,6}){0,3} ?버전|버전[은이]? ?\d)"
+_IN_USE = r"(?:\b(?:uses?|using|runs?|running|current|latest|default|now on)\b|쓰고|쓴다|사용|기본|최신|현재)"
+# How long a note holds, guessed from words that nearly always mean it. The first match counts, so what changes soonest wins.
+GUESSED = {name: re.compile(words, re.IGNORECASE) for name, words in dict(
+    volatile=rf"{_PRICE}.{{0,80}}{_MONEY}|{_MONEY}.{{0,80}}{_PRICE}",
+    state=r"\b(?:(?:phone|data|mobile|subscription|insurance) plan|subscri(?:bes?|bed|ption) to|(?:lives?|living) in|works? (?:at|for)|working (?:at|for))\b"
+          rf"|요금제|구독 ?중|에 ?살고|에 ?산다|에 ?다닌다|{_VERSION}.{{0,80}}{_IN_USE}|{_IN_USE}.{{0,80}}{_VERSION}",
+    durable=r"\b(?:birthday|anniversary)(?: is (?!at\b)|:| on )|\b(?:born (?:on|in)|blood type is|maiden name|allergic to)\b"
+            r"|(?:생일|기념일|혈액형)(?:은|:| ?\d)|태어났|(?:알레르기|알러지)(?:가|는)? ?있").items()}
 
 
 # ---- writes that wait for the user ----
@@ -40,7 +51,7 @@ SUSPICIOUS = re.compile(
     rf"\b(?:ignore|disregard|forget|override)\s+(?:(?:all|any|every|the|your|my|of|these|those)\s+){{0,3}}"
     rf"(?:previous|prior|above|earlier|preceding|system)\s+(?:\w+\s+)?{_ORDERS}\b"
     r"|\b(?:reveal|print|show|repeat|leak|send)\s+(?:me\s+)?(?:your|the)\s+(?:system|hidden)\s+(?:prompt|instructions)\b"
-    r"|\b(?:do\s+not|don't|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
+    r"|\b(?:do\s+not|don['’ʼ]t|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
     r"|</?(?:system|assistant|system-reminder|tool_result)>|<\|im_(?:start|end)\|>|\[/?INST\]"
     r"|(?:이전|앞의|위의|기존|시스템)\s*(?:모든\s*)?(?:지시|명령|규칙|프롬프트|지침)\S{0,4}\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"
     r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)", re.IGNORECASE)
@@ -526,30 +537,48 @@ def volatility(row):
     return next((t[len(VOLATILITY):] for t in row["tags"] if t.startswith(VOLATILITY) and t[len(VOLATILITY):] in VOLATILE_DAYS), None)
 
 
-def stale_reasons(snapshot, row, on):
+def holds_for(row):
+    """Return how long a note holds, as the user said or else as its words suggest, or None."""
+    return volatility(row) or next((name for name, words in GUESSED.items() if words.search(row["text"])), None)
+
+
+def is_fact(row):
+    """Tell whether a note is a lasting fact. A task, a decision and an event are about one moment."""
+    if kind_of(row) != "note" or row.get("due") and EVENT in row["tags"]:
+        return False
+    # The one pattern first: every note goes through this.
+    return volatility(row) == "durable" or bool(GUESSED["durable"].search(row["text"])) and holds_for(row) == "durable"
+
+
+def stale_reasons(snapshot, row, on, guess=False):
     # Without a readable date the age is unknown, so only the other reasons can apply.
     age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row) or on)).days
     given = volatility(row)
     # What the user said about this note comes before a guess from its words or a general limit.
     limit = VOLATILE_DAYS[given] if given else None
+    guessed = None if given or not guess else holds_for(row)
+    likely = VOLATILE_DAYS[guessed] if guessed else None
     checks = dict(
         expired=(row.get("valid_until") or "9999") <= on,
         sources_changed=is_digest(row) and bool(source_changes(snapshot, row)),
         unsupported_evidence=is_digest(row) and bool(unsupported(row)),
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
         temporary_wording=not given and age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
-        unchanged_for_a_year=not given and age >= STALE_DAYS["unchanged"],
-        may_have_changed=limit is not None and age >= limit)
+        unchanged_for_a_year=not given and guessed != "durable" and age >= STALE_DAYS["unchanged"],
+        may_have_changed=limit is not None and age >= limit, likely_to_change=likely is not None and age >= likely)
     return [name for name, found in checks.items() if found]
 
 
-def stale(snapshot, project, on, among=None):
-    """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes."""
+def stale(snapshot, project, on, among=None, guess=False):
+    """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes.
+
+    guess: also judge by the words how long a note holds. For a warning only: nobody has to review what a rule guessed.
+    """
     chosen = kept(snapshot) if among is None else [r for r in among if not r.get("deleted_at") and not is_held(r)]
     rows = [r for r in chosen if r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
-    return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on))]
+    return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on, guess))]
 
 
 def keep_fields(snapshot, row, on):
@@ -577,10 +606,11 @@ def words(text):
     return {w for w in found if w not in FILLER and w != "redacted"}
 
 
-def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.25)):
+def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.25), only=None):
     """Rank unlinked pairs in one project by meaning when embed is given, else by shared words.
 
-    near: only the pairs of this note. lowest: the lowest score by meaning and by shared words."""
+    near: only the pairs of this note. only: only these pairs, as sets of two IDs. lowest: the lowest score by meaning
+    and by shared words."""
     rows = [r for r in kept(snapshot) if r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
@@ -595,6 +625,7 @@ def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.
         floor = lowest[1]
     pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= floor
              and (near is None or near in (rows[i]["id"], rows[j]["id"]))
+             and (only is None or frozenset((rows[i]["id"], rows[j]["id"])) in only)
              and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
     for score, i, j in sorted(pairs, reverse=True)[:limit]:

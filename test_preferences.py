@@ -25,7 +25,7 @@ class SettingsTest(HistoryCase):
         return {s["name"]: s["value"] for s in preferences.listed()}
 
     def test_every_setting_is_read_changed_and_set_back(self):
-        wanted = dict(trash_days=30, versions_kept=20, review_large_changes=True, review_captures=True, include_others=True,
+        wanted = dict(auto_link_confidence=80, trash_days=30, versions_kept=20, review_large_changes=True, review_captures=True, include_others=True,
                       phone_import_at_start=True, phone_allowed_logins=["octocat"], excluded=["client"], source_rules=["claude:a"])
         self.assertEqual(set(wanted), set(preferences.TABLE))
         for name, value in wanted.items():
@@ -37,13 +37,13 @@ class SettingsTest(HistoryCase):
 
     def test_an_invalid_value_changes_nothing_and_names_the_range(self):
         for name, value, words in (("versions_kept", 9, "10 to 50"), ("versions_kept", "51", "10 to 50"), ("versions_kept", True, "10 to 50"),
-                                   ("trash_days", -1, "0 to 3650"), ("include_others", "yes", "on or off"), ("excluded", 1, "project names")):
+                                   ("trash_days", -1, "0 to 3650"), ("auto_link_confidence", 59, "60 to 100"), ("auto_link_confidence", 101, "60 to 100"), ("include_others", "yes", "on or off"), ("excluded", 1, "project names")):
             with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, f"{words}.*Nothing was changed"):
                 preferences.change(name, value, apply=True)
         self.assertEqual(self.values(), {name: setting.default for name, setting in preferences.TABLE.items()})
 
     def test_one_that_can_lose_something_only_previews(self):
-        for name, value in (("trash_days", 1), ("versions_kept", 10), ("excluded", ["x"]), ("source_rules", ["claude:x"])):
+        for name, value in (("trash_days", 1), ("auto_link_confidence", 60), ("versions_kept", 10), ("excluded", ["x"]), ("source_rules", ["claude:x"])):
             self.assertFalse(preferences.change(name, value)["applied"])
         self.assertEqual(self.values(), {name: setting.default for name, setting in preferences.TABLE.items()})
 
