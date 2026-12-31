@@ -264,7 +264,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
-    Without copy_conflicts, an ID that exists is left alone, even if another computer added it during this import.
+    Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
+    it during this import.
     """
     notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
@@ -280,6 +281,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
+        # Read again on every retry. Earlier versions count, so an edited note does not come back.
+        texts = set() if copy_conflicts else {
+            (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
         for key, note in notes.items():
             if key in written:
                 continue
@@ -294,6 +298,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
             elif row and not copy_conflicts:
                 targets[key] = key
                 found["identical" if row["text"] == note["text"] else "conflicting"].append(item)
+            elif (note["project"], note["text"]) in texts:
+                targets[key] = None
+                found["identical"].append(item)
             elif key in refusals:
                 targets[key] = None
                 found["refused"].append(dict(id=key, reason=refusals[key]))
