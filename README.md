@@ -129,7 +129,7 @@ The dashboard speaks English. Choose Korean under **Settings**, and this browser
 
 **Overview** in the dashboard shows:
 
-- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are. The history of a note names the program too.
+- what AI clients, session hooks and other programs changed in the last 30 days, also [from your other computers](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are. The history of a note names the program too.
 - which notes your AI clients [recalled most often](docs/cli.md#most-recalled-notes) on this computer
 - how many notes you save, as a chart and a table, and how they are linked, as a map and a list
 

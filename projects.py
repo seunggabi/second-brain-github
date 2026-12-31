@@ -1,14 +1,20 @@
-"""What the page does with a whole project: show its summary, write a digest from its notes, and empty it into the trash."""
+"""What the page does with a whole project: show its summary, write a digest from its notes, empty it into the trash, and delete it
+while its notes move to another one."""
 import contextlib
 import hashlib
+from dataclasses import replace
 from datetime import date, timedelta
 
 import brain
 import digest
+import feed
+import hook
 import organize
 import overview
 import portability
+import sources
 import store
+import sync
 import trash
 
 DAYS = 30
@@ -34,6 +40,16 @@ def shown(project):
         # As it is stored, because the user confirms exactly this text here.
         newest["text"] = snapshot.entries[newest["id"]]["text"]
     return dict(project=name, summary={k: v for k, v in capsule.items() if k in ("text", "omitted", "from_others")}, digest=newest)
+
+
+def core():
+    """Return the slots of the core capsule with the notes behind them, and the notes with its tag that it leaves out, with the reason."""
+    snapshot = store.load()
+    found, slots = brain.capsule(snapshot, "core")
+    note = lambda row: dict(id=row["id"], **brain.glimpse(row))
+    return dict(slots=[dict(slot=s, notes=[note(r) for r in slots.get(s, [])], used=s not in found["omitted"], too_long=s in found["too_long"])
+                       for s in brain.CAPSULE_SLOTS["core"]],
+                left_out=[dict(note(snapshot.entries[e["id"]]), reason=e["reason"]) for e in found["invalid_entries"]])
 
 
 def write_digest(project):
@@ -151,3 +167,201 @@ def restore(items):
         if items:
             done.update(left=items, stopped=str(error))
     return dict(done, count=done["count"] + len(came), undo=[*came, *done["undo"]])
+
+
+# ---- delete a project and keep its notes ----
+
+def states(module, folder):
+    """Return {name: state} of the feeds or the synced services of this repository. One that cannot be read counts as none."""
+    found, copy = {}, store.cache_path(store.repository())
+    for path in sorted((copy.parent / folder).glob(f"{copy.stem}--*.json")):
+        name = path.stem.removeprefix(f"{copy.stem}--")
+        with contextlib.suppress(ValueError, OSError):
+            if state := getattr(module, "load" if module is feed else "status")(name):
+                found[name] = state
+    return found
+
+
+def named_in(name, target):
+    """Return the settings of this computer that name a project, as {kind: values}, and the feeds that only read the target."""
+    same = lambda other: hook.folded(other) == hook.folded(name)
+    found, feeds = {}, states(feed, "feed")
+    # Settings that cannot be read are no reason to say that none names the project.
+    try:
+        found["excluded"] = [name] if hook.name_excluded(name) else []
+        found["folders"] = [folder for folder, project in hook.settings()[2].items() if same(project)]
+        found["rules"] = [f"{provider}:{project}" for provider, project in sources.rules() or () if same(project)]
+    except (RuntimeError, OSError, ValueError):
+        found["unreadable"] = ["hooks.json, sources.json"]
+    found["feeds"] = [n for n, state in feeds.items() if name in state["projects"]]
+    found["services"] = [n for n, state in states(sync, "sync").items() if same(state["project"])]
+    return ({k: v for k, v in found.items() if v}, [n for n, state in feeds.items() if target in state["projects"] and name not in state["projects"]])
+
+
+def with_tags(row, change):
+    """Return a note with other tags. A restore from the trash reads the state before it went there, so that one gets them too."""
+    if not row.get("deleted_at") or not row["history"]:
+        return dict(row, tags=change(row["tags"]))
+    last = row["history"][-1]
+    before = dict(last["before"], tags=change(last["before"]["tags"]))
+    return dict(row, tags=change(row["tags"]), history=[*row["history"][:-1], dict(last, before=before)])
+
+
+def leaving(snapshot, name, target):
+    """Return ({note ID: the note in the target}, {note ID: the tags that moving it back would not restore}, {note ID: a note of another
+    project that is no longer in this one too}, the notes that describe the project)."""
+    own = {k: r for k, r in snapshot.entries.items() if r["project"] == name}
+    about = {k: r for k, r in own.items() if brain.PROFILE in r["tags"]}
+    # The description stays behind, so a digest that was drawn from it does not follow it.
+    here = replace(snapshot, entries={k: r for k, r in snapshot.entries.items() if k not in about})
+    moved, tags, others = {}, {}, {}
+    # As in move_project, digests go last, because their sources have moved by then.
+    for key, row in sorted(own.items(), key=lambda pair: digest.is_digest(pair[1])):
+        if key not in about:
+            # Another name of the project must not lead to the target.
+            moved[key] = with_tags(brain.moved(here, row, name, target), lambda tags: [t for t in tags if not t.startswith(brain.ALIAS)])
+            back = brain.moved(here, moved[key], target, name)["tags"]
+            tags[key] = [t for t in row["tags"] if t not in back]
+    for key, row in snapshot.entries.items():
+        if key not in own and brain.in_project(row, name):
+            # The new name is that of its own project, to which no note is added, so the tag only goes.
+            others[key] = brain.rejoin(row, name, row["project"])
+    return moved, tags, others, about
+
+
+def exposed(snapshot, name, target, changed):
+    """Return (why a move is refused, the notes that stop it), or None. Hooks and searches that name no project must not find more than before."""
+    hidden = organize.left_out(snapshot) | organize.excluded({target})
+    closed = {p for p, item in brain.about_projects(snapshot).items() if item["archived"]}
+    pairs = [(k, *(set(brain.projects_of(r)) for r in (snapshot.entries[k], row))) for k, row in changed.items()]
+    if keys := [k for k, before, after in pairs if hidden & before and not hidden & after]:
+        return (f"The session hooks leave out notes of {name} on this computer, and they would no longer do so. "
+                "Choose a project that they leave out too, or change what they leave out first."), keys
+    if keys := [k for k, before, after in pairs if closed >= before and not closed >= after]:
+        return (f"{name} is archived and {target} is not, so AI clients would find these notes without naming the project. "
+                "Choose an archived project, or take this one out of the archive first."), keys
+    # An instruction of default can come up in other projects too, and nobody approved it for those.
+    if target == "default" and (keys := [k for k, r in changed.items() if snapshot.entries[k]["project"] == name and r.get("approved") and not r.get("deleted_at")]):
+        return (f"{name} has standing instructions in use, which could then come up in other projects. Choose another project than default, "
+                "or stop each one first with: cli.py set_standing_instruction ID stop"), keys
+
+
+def steps(change, message):
+    """Run change(snapshot) -> (whether it went on, changed notes) in as many commits as it takes. Return why it stopped, or None."""
+    try:
+        while store.mutate(change, message, owns=brain.MOVED):
+            pass
+    except (ValueError, RuntimeError) as error:
+        return error
+
+
+def delete(project, target="default", apply=False, seen=None):
+    """Delete a project and move its notes to another one, also those in the trash or held for review. Read-only without apply.
+
+    seen: what the preview returned, which stands for the notes and the target the user agreed to. With others by now, the
+    answer is a new preview. The description goes to the trash last, so that until then the project stays archived and a
+    run after a stop finds it. undo in the result is for undelete. It also covers a commit that nobody confirmed.
+    """
+    trash.user_only()
+    first = store.load()
+    if first.format == 1:
+        raise ValueError(f"The original format has no trash. {store.MIGRATE_HINT}")
+    name, target = exact(first, project), store.composed(target.strip()) or "default"
+    if target != "default":
+        target = exact(first, target)
+    if target == name:
+        raise ValueError("Choose another project for the notes.")
+    moved, _, others, about = leaving(first, name, target)
+    described = {k: r for k, r in about.items() if not r.get("deleted_at")}
+    if not moved and not described and not others:
+        raise ValueError(f"There is no project {name} any more. Nothing was changed.")
+    live = [r for k, r in first.entries.items() if k in moved and not r.get("deleted_at")]
+    starts = {organize.title(r) for r in brain.live(first) if r["project"] == target}
+    slots = lambda p: {s for s, rows in brain.capsule(first, "project", p)[1].items() if rows}
+    settings, readers = named_in(name, target)
+    report = dict(project=name, target=target, applied=False, count=len(live), in_trash=len(moved) - len(live), held=sum(map(digest.is_held, live)),
+                  standing=sum(bool(r.get("approved")) for r in live), added=len(others), about=brain.project_view(brain.about_projects(first).get(name)),
+                  same_titles=sum(organize.title(r) in starts for r in live if not digest.is_held(r)), same_slots=sorted(slots(name) & slots(target)),
+                  target_archived=bool(brain.about_projects(first).get(target, {}).get("archived")), linked=sum(any(e["target"] in described for e in r["links"]) for r in brain.live(first)), settings=settings, readers=readers, damaged=len(first.skipped),
+                  seen=hashlib.sha256(" ".join([target, *sorted(moved), *sorted(described), *sorted(others)]).encode()).hexdigest())
+    undo = dict(project=name, target=target, notes=[], added=[], about=[], archived=bool(report["about"].get("archived")))
+
+    def change(snapshot):
+        moved, tags, others, about = leaving(snapshot, name, target)
+        changed = {**moved, **others}
+        if found := exposed(snapshot, name, target, changed):
+            raise ValueError(found[0])
+        if not changed:
+            stamp = store.now()
+            changed = {k: store.revise(r, "forget", deleted_at=stamp) for k, r in about.items() if not r.get("deleted_at")}
+            if changed:
+                # Not added to the list, because this runs again when another computer was faster.
+                undo["about"] = [dict(id=k, revision=r["revision"], to=r["revision"] - 1) for k, r in changed.items()]
+        else:
+            changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+            undo["notes"] += [dict(id=k, tags=tags[k]) for k in changed if k in moved]
+            undo["added"] += [k for k in changed if k in others]
+        return bool(changed), changed
+
+    try:
+        # First, because it also says when the settings cannot be read.
+        limit = brain.lost_exclusion(name, target)
+        if "exclusion" in limit:
+            raise ValueError(limit["exclusion"])
+        if found := exposed(first, name, target, {**moved, **others}):
+            report["blocking"] = [dict(id=k, title=organize.title(digest.masked(first.entries[k])), **store.mark(first.entries[k])) for k in found[1]]
+            raise ValueError(found[0])
+        store.prepared(first, {**moved, **others}, owns=brain.MOVED)
+    except ValueError as error:
+        if apply:
+            raise
+        return dict(report, refused=str(error))
+    report.update(limit)
+    if not apply or seen != report["seen"]:
+        return report
+    error = steps(change, "Move project")
+    if error and not undo["notes"] and not undo["added"] and not undo["about"]:
+        raise error
+    # A note that was saved into the project meanwhile moved too, because the run ends only when it finds none.
+    return dict(report, applied=True, undo=undo, late=len({n["id"] for n in undo["notes"]} - set(moved)), **(dict(stopped=str(error)) if error else {}))
+
+
+def undelete(undo):
+    """Take a deleted project back. When it stops on the way, stopped says why, and the same call goes on.
+
+    A note keeps what was changed in it since then. One that went to a third project, or for good, stays where it is.
+    """
+    trash.user_only()
+    name, target = undo["project"], undo["target"]
+    tags, added = {n["id"]: list(n["tags"]) for n in undo["notes"]}, set(undo["added"])
+    if not all(isinstance(t, str) for t in (name, target, *added, *(t for given in tags.values() for t in given))) or not name or name == target:
+        raise ValueError("Unknown choice.")
+    # First, so that an archived project is archived again before its notes are back.
+    now = store.load().entries
+    if about := [i for i in undo["about"] if now.get(i["id"], {}).get("deleted_at")]:
+        overview.undo_changes(about, True)
+    snapshot = store.load()
+    if undo["archived"] and not brain.about_projects(snapshot).get(name, {}).get("archived"):
+        raise ValueError(f"{name} was archived, and its description did not come back from the trash, so its notes stay where they are.")
+    put = lambda more: lambda tags: list(dict.fromkeys([*tags, *more]))
+
+    def change(snapshot):
+        here, changed = replace(snapshot, entries={k: r for k, r in snapshot.entries.items() if k in tags}), {}
+        for key, row in sorted(here.entries.items(), key=lambda pair: digest.is_digest(pair[1])):
+            if row["project"] == target:
+                changed[key] = with_tags(brain.moved(here, row, target, name), put(tags[key]))
+        for key in added & set(snapshot.entries):
+            if not brain.in_project(row := snapshot.entries[key], name):
+                changed[key] = with_tags(dict(row, revision=row["revision"] + 1) if row.get("deleted_at") else store.revise(row, "move"), put([brain.MEMBER + name]))
+        changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+        return bool(changed), changed
+    error = steps(change, "Move project")
+    if isinstance(error, ValueError):
+        raise error
+    if error:
+        return dict(count=0, kept=0, stopped=str(error))
+    after = store.load().entries
+    home = [k for k in tags if k in after and after[k]["project"] == name]
+    lost = [i["id"] for i in undo["about"] if after.get(i["id"], dict(deleted_at=True)).get("deleted_at")]
+    # What another run brought back already is not counted again.
+    return dict(count=sum(snapshot.entries[k]["project"] != name for k in home), kept=len(tags) - len(home) + len(lost))

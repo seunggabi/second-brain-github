@@ -119,6 +119,14 @@ Without `--apply` each command only shows what it would change.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
 - The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
 - **Settings** also shows the summary of a project: its capsule notes and its newest digest. **List the first lines as a digest** saves the first lines of your own notes of the last 30 days as a proposal. It is a list and no written summary, and it stays out of recall until you confirm it. **Move all notes to the trash** asks first, says how many, and has an Undo. After a reload, **Restore N moved together** in the trash does the same. The note with the description stays, and so do standing instructions, because no undo switches one on again, and notes of other projects that were added to this one.
+- **Preview the delete**, also under **Settings**, removes a project and keeps its notes.
+  - They move to the project you pick, or to `default`. Notes in the trash and notes held for review move too, and stay there or held.
+  - The description goes to the trash, and the aliases go with it. Settings that name the project are listed and stay as they are.
+  - Links between notes stay. A link to the description leads nowhere until the description is back.
+  - A note that is saved into the project while the delete runs moves too. A later save with the old name or an old alias makes a new project.
+  - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`. The preview lists the notes that stop it.
+  - **Undo** takes everything back, also standing instructions and digests. It lasts until you close or reload the page. If a delete stops on the way, delete the project again to go on.
+  - Only `hooks.json` of this computer is checked. Change it on your other computers first.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
@@ -544,7 +552,16 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
-**Overview** in the dashboard uses this log to show what AI tools changed and which client it was, and takes a group back in one commit. A note of the group that is held for review is shown there with its text, and you can release or reject it. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+**Overview** in the dashboard shows what AI tools changed and which client it was, and takes a group back in one commit. It reads the history of the notes, so edits from your other computers are listed too. A note of the group that is held for review is shown there with its text, and you can release or reject it. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+
+The history does not know everything:
+
+- **Who first saved a note.** A new note has no history. This log knows it, so a new note is listed only on the computer that saved it. A captured session is listed everywhere, because its tag and source say that a session hook saved it.
+- **Older versions that a note no longer keeps**, see `versions_kept`. Their changes are not listed.
+- **Changes made before the history named a program.** This log is used for them, if it still has the row.
+- **The original format.** It has no history, so the Overview is empty until you migrate.
+
+`undo --group latest` and the undo of an AI client still take back only what this computer changed.
 
 ## Most recalled notes
 

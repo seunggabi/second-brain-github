@@ -122,7 +122,7 @@ def accept_links(pairs):
 
 def ai_changes(snapshot, project):
     """Add the held notes to the changes of AI tools, because the user can release them there."""
-    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)])
+    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)], True)
 
 
 def settle_held(data):
@@ -696,10 +696,13 @@ ACTIONS = dict(
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    core_capsule=lambda d: whole_projects.core(),
     project_summary=lambda d: whole_projects.shown(d["project"]),
     write_digest=lambda d: whole_projects.write_digest(d["project"]),
     restore_project=lambda d: whole_projects.restore(d["items"]),
     empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
+    delete_project=lambda d: whole_projects.delete(d["project"], d["target"], d.get("apply") is True, d.get("seen")),
+    undelete_project=lambda d: whole_projects.undelete(d["undo"]),
     dismiss_links=lambda d: proposed_links.dismiss(d["keys"], d.get("back") is True),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),

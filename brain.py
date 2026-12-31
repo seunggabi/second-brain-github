@@ -1729,7 +1729,12 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    snapshot, on, slots, invalid = store.load(), today(), {}, []
+    return capsule(store.load(), kind, project)[0]
+
+
+def capsule(snapshot, kind, project=""):
+    """Return the result of get_prompt_capsule, and {slot: the notes that may fill it}."""
+    on, slots, invalid = today(), {}, []
     target = "capsule:core" if kind == "core" else f"capsule:project:{named_project(snapshot, project)}"
     for row in live(snapshot):
         tags = list(map(store.composed, row["tags"]))
@@ -1762,7 +1767,7 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     text = text.strip()
     return dict(mark, text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest(),
                 duplicate_slots=[dict(slot=s, ids=[r["id"] for r in slots[s]]) for s in omitted if len(slots.get(s, [])) > 1],
-                too_long=too_long, invalid_entries=invalid)
+                too_long=too_long, invalid_entries=invalid), slots
 
 
 # ---- digests and review ----

@@ -361,6 +361,8 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="board"></div>
 </section>
 
+<section id="capsule" class="report" aria-labelledby="capsule-title" hidden></section>
+
 <section id="decisions" hidden>
 <h1 tabindex="-1">Decisions</h1>
 <p class="hint">Open a decision to record how it turned out.</p>
@@ -384,7 +386,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div class="fields" data-v2><label>Project<select id="overview-project"><option value="">All projects</option></select></label></div>
 <div id="overview-old" hidden>The overview needs the new format. See the note above.</div>
 <section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
-<p class="hint">Writes of the last 30 days that came from this computer. Other computers keep their own list.</p>
+<p class="hint">Writes of the last 30 days. A note keeps who changed it, so edits from your other computers are here too. It does not keep who first saved it, so a new note is listed only on the computer that saved it, except for a captured session. A change is missing here when the note no longer keeps that version.</p>
 <div id="ai-changes"></div></section>
 <section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
 <section aria-labelledby="recalled-title" data-v2><h2 id="recalled-title">Most recalled</h2>
@@ -1328,6 +1330,7 @@ function render(query, mode, message) {
   evidence()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
+  capsule()
   const drafting = $('draft-setting').querySelector('input')
   // The edit form has the same switch. Without an account name nothing is kept, so there is none.
   if (drafting) drafting.checked = kept('drafts') !== false
@@ -1625,10 +1628,86 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
+  const gone = el('div', {role:'status'}), into = el('select', {onchange:() => gone.replaceChildren()}, [...new Set(['default', ...data.projects])].filter(p => p !== name).map(p => new Option(p, p)))
+  const remove = el('form', {onsubmit:event => { event.preventDefault(); deleteProject(name, into.value, gone) }},
+    el('label', {}, 'Delete the project and move its notes to', into), el('button', {}, 'Preview the delete'), gone)
   const summary = el('div', {data:{project:name}}, el('p', {}, 'Loading…'))
-  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), summary, form, rename)
+  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), summary, form, rename, remove)
   projectSummary(name, summary)
 }
+/* Show what a delete would do, and make it after a click. A run that stopped halfway goes on, and one Undo covers all runs. */
+const halves = {}
+async function deleteProject(name, target, box) {
+  box.replaceChildren(el('p', {}, 'Checking…'))
+  let r
+  try { r = await request('delete_project', {project:name, target}) } catch (error) {
+    return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+  }
+  const {about, settings} = r, still = ['folders', 'rules', 'feeds', 'services', 'unreadable'].flatMap(k => settings[k] || [])
+  const unsent = [$('project').value, ...keptQueue().map(d => d.project), ...drafts().map(d => d.fields.project)].filter(p => isText(p) && [name, ...about.aliases || []].includes(p.trim())).length
+  const lines = [`Moves ${notes(r.count)} to ${r.target}. Whoever reads ${r.target} finds them there.`, r.in_trash > 0 && `Notes in the trash that move too, and stay in the trash: ${r.in_trash}.`,
+    r.held > 0 && `Held for review, and still held afterwards: ${r.held}.`, r.standing > 0 && `Standing instructions that then apply to ${r.target}: ${r.standing}.`,
+    r.added > 0 && `Notes of other projects that were in ${name} too, and stay in their own: ${r.added}.`,
+    about.id && `The description goes to the trash: ${shorten(about.description, 200)}`, about.aliases?.length > 0 && `These other names no longer lead to it: ${about.aliases.join(', ')}`,
+    r.linked > 0 && `Notes that link to the description: ${r.linked}. The links stay, but lead nowhere until the description is back.`,
+    r.target_archived && `${r.target} is archived.`, r.same_titles > 0 && `Notes that begin like one that ${r.target} has, all kept: ${r.same_titles}.`,
+    r.same_slots.length > 0 && `Both have a summary note for: ${r.same_slots.join(', ')}. AI clients get neither until you remove the tag from one.`,
+    r.readers.length > 0 && `These programs read ${r.target} and get the notes too: ${r.readers.join(', ')}`,
+    settings.excluded && 'The session hooks go on leaving out a project with this name.',
+    still.length > 0 && `These settings of this computer name the project and stay as they are: ${still.join(', ')}`,
+    unsent > 0 && `Texts in this browser that are not saved yet and name the project: ${unsent}. Saving one makes a new project.`,
+    r.damaged > 0 && `${r.damaged} damaged files do not move.`].filter(Boolean)
+  const apply = button('Delete the project', async () => {
+    apply.disabled = true
+    say('Saving…')
+    try {
+      const made = await write('delete_project', {project:name, target, seen:r.seen, apply:true})
+      if (!made.undo) {
+        say('Nothing was changed, because the project has other notes now. Read the new preview.')
+        return deleteProject(name, target, box)
+      }
+      const all = halves[name] = [...halves[name] || [], made.undo], undo = () => undelete(name, all)
+      if (made.stopped) {
+        say(`The project is only partly moved. ${worded(made.stopped)} Delete it again to go on.`, undo)
+        await load()
+        return deleteProject(name, target, box)
+      }
+      delete halves[name]
+      if ($('in-project').value === name) $('in-project').value = ''
+      $('projectbook').open = false
+      say(`Deleted the project ${name}. Its notes are in ${target}.` + (made.late ? ` Also moved, because they were saved meanwhile: ${made.late}.` : ''), undo)
+    } catch (error) {
+      apply.disabled = false
+      say(failed('changed', error))
+    }
+    await load()
+    refocus()
+  }, 'primary')
+  const blocking = r.blocking && el('ul', {aria:{label:'Notes that stop the delete'}})
+  if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))), 10)
+  box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'),
+    el('p', {className:'hint'}, 'Undo works only until you reload this page, also for a delete that stopped halfway: after that, move the notes back and take the description out of the trash.'),
+    r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply, blocking].filter(Boolean))
+}
+async function undelete(name, all) {
+  say('Undoing…')
+  const left = [...all]
+  let count = 0, kept = 0, stopped
+  try {
+    // The last run first, because it holds the description.
+    while (left.length && !stopped) {
+      const made = await write('undelete_project', {undo:left.at(-1)})
+      if (stopped = made.stopped) break
+      left.pop(); count += made.count; kept += made.kept
+    }
+    delete halves[name]
+    if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.`, () => undelete(name, left))
+    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again or are gone.` : ''))
+  } catch (error) { say(failed('changed', error), () => undelete(name, left)) }
+  await load()
+  refocus()
+}
+
 /* What stands for the whole project: its summary notes, its newest digest, and a way to empty it. */
 async function projectSummary(name, box) {
   let found
@@ -2868,7 +2947,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview,#capsule')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -3631,6 +3710,38 @@ for (const box of document.querySelectorAll('[data-hint]')) {
   }}, 'Got it'))
 }
 
+/* What every AI client can load first, beside the tasks and the decisions. It has its own request, so that the first view does not wait for it. */
+const SLOTS = {identity:'Who you are', preferences:'What you prefer', constraints:'What to keep to', principles:'How you decide'}
+const UNUSED = {'invalid-slot':'It needs exactly one tag of the four slots', 'not-canonical':'Its status is not Confirmed', 'not-valid-today':'It is not valid today'}
+async function capsule() {
+  const box = $('capsule'), mine = box.mine = {}, near = ['tasks', 'decisions'].find(id => !$(id).hidden)
+  if (box.hidden = !near || !data || !upgraded()) return
+  // Moving it again would take the focus out of it.
+  if (box.parentNode !== $(near)) $(near).append(box)
+  let found, problem
+  try { found = await request('core_capsule', {}) } catch (error) { problem = error }
+  if (box.mine !== mine) return
+  const key = JSON.stringify(found || sentence(problem))
+  if (box.key === key) return
+  box.key = key
+  const others = n => n.from_others && el('small', {}, 'Written by someone else')
+  const fill = slot => button('Write this note', () => {
+    $('tags').value = [...split($('tags').value).filter(t => !/^capsule(-slot)?:/.test(t)), 'capsule:core', 'capsule-slot:' + slot].join(', ')
+    $('capture').querySelector('details').open = true
+    say('The tags are set. Save the note, then open it and set its status to Confirmed.')
+    $('text').focus()
+  })
+  const lost = box.contains(document.activeElement)
+  box.replaceChildren(...[el('h2', {id:'capsule-title', tabIndex:-1}, 'Core capsule'),
+    el('p', {className:'hint'}, 'Notes that AI clients can load before anything else, one for each slot. Open one to edit it.'),
+    ...found ? [el('dl', {}, found.slots.flatMap(({slot, notes, used, too_long}) => [el('dt', {}, SLOTS[slot]), el('dd', {data:{slot}}, ...notes.flatMap(n => [item(n), others(n)]),
+        !used && el('p', {className:'hint'}, too_long ? 'It does not fit, so clients do not get it. Shorten it.' : notes.length ? 'More than one note has this slot, so clients get none of them. Remove the tag from the others.' : 'Empty.'),
+        !notes.length && fill(slot))])),
+      found.left_out.length > 0 && el('h3', {}, 'Not used'), found.left_out.length > 0 && el('ul', {}, found.left_out.map(n => el('li', {}, item(n), others(n), el('small', {}, UNUSED[n.reason]))))]
+      : [el('p', {className:'error', role:'alert'}, sentence(problem)), button('Try again', capsule)]].filter(Boolean))
+  if (lost) $('capsule-title').focus()
+}
+
 // ---- wiring ----
 
 function route() {
@@ -3640,6 +3751,7 @@ function route() {
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
   overview()
+  capsule()
 }
 
 function emptied() {
