@@ -15,6 +15,8 @@ jobs:
         include:
           - {os: ubuntu-latest, python: "3.11"}
           - {os: ubuntu-latest, python: "3.14"}
+          - {os: macos-latest, python: "3.11"}
+          - {os: macos-latest, python: "3.14"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -29,7 +31,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: uv sync --locked
+      # A package without a wheel for this platform fails here instead of compiling on a user's computer.
+      - run: uv sync --locked --no-build
+      - name: Record the tested versions
+        run: |
+          {
+            uname -sm
+            uv run --locked python --version
+            echo "Node.js $(node --version)"
+            uv --version
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - run: uv run --locked python -m unittest -v
       - if: hashFiles('package.json') != ''
         run: npm test
