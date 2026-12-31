@@ -790,9 +790,11 @@ function queue() {
 async function captured(given) {
   const box = $('captured')
   // Text that is being trimmed is not replaced by a refresh.
-  if (!given && [...box.querySelectorAll('textarea')].some(f => !same(f))) return
+  const typing = () => !given && [...box.querySelectorAll('textarea,input:not([type=checkbox])')].some(f => !same(f))
+  if (typing()) return
   let found
   try { found = given || await request('captures') } catch { return }
+  if (typing()) return
   const {waiting, exclude, review, problem} = found, open = box.querySelector('details')?.open
   const change = (action, fields, message) => async event => {
     event.preventDefault()
