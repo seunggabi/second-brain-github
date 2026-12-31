@@ -191,6 +191,7 @@ The pull request names the client, the reason it gave and the number of notes, a
 
 - If you edit a note after the proposal, GitHub reports a conflict and your edit stays. The list and the dashboard say so and offer `again`. It puts the proposed change on your newer version. A note whose same field changed, or that is in the trash, is left out and listed under `left_out`.
 - A proposal that changes notes of another open one names it. After you merge one of the two, the other can have a conflict.
+- GitHub compares files only. If a note with the same text was saved after the proposal, a merge can leave two equal notes. `suggest_merges` finds them.
 - Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.
 - The text of notes that are held, in the trash or in a project that `hooks.json` excludes is not shown in the pull request. Such notes can be in a project move.
 - Up to 500 notes, or about 950 KB, fit in one proposal. The original format cannot be reviewed like this, so convert it first.
