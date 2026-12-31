@@ -1903,7 +1903,26 @@ def review_queue(page):
     expect(page.locator("#sheet")).to_contain_text("Not resolved yet.")
 
 
-CHECKS = dict(review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def damaged_storage(page):
+    # Any program that used this address before may have left other values.
+    for value in ("{}", "5", "[null]", '"x"', "{", '[{"name":5}]', '[{"name":"x","text":{},"tags":5,"query":[]}]',
+                  '{"start":99,"picks":[null,{"id":1}]}', '{"who":"example@example/notes","at":99999999999999}'):
+        page.evaluate("""v => { for (const k of ['searches:example@example/notes', 'templates:example@example/notes',
+            'plan:example@example/notes', 'drafts', 'markdown', 'draft:x']) localStorage[k] = v }""", value)
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(page.locator("#problem")).to_be_empty()
+        expect(page.locator("#templates select option").first).to_be_attached()
+        expect(page.locator("#plan select")).to_have_value("0")
+    page.evaluate("""localStorage['searches:example@example/notes'] = '[null,{"name":"Good","query":"walks","mode":"nonsense"}]'""")
+    page.reload()
+    page.get_by_role("button", name="Good", exact=True).click()
+    expect(article(page, "Morning walks")).to_be_visible()
+    expect(page.locator("#mode")).to_have_value("hybrid")
+    expect(page.locator("#problem")).to_be_empty()
+
+
+CHECKS = dict(damaged_storage=damaged_storage, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

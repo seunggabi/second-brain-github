@@ -599,6 +599,15 @@ function keep(redraw) {
 // ---- what this browser keeps ----
 
 const kept = key => { try { return JSON.parse(localStorage[key]) } catch { return null } }
+// What is stored can be damaged or come from another program on this address, so each part is checked.
+const isText = v => typeof v === 'string', isObject = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const keptList = (value, valid) => Array.isArray(value) ? value.filter(x => isObject(x) && valid(x)) : null
+const keptSearches = () => keptList(kept('searches:' + profile()), s => isText(s.name) && Object.keys(FILTERS).every(k => s[k] == null || isText(s[k]))) || []
+const keptTemplates = () => keptList(kept('templates:' + profile()), t => isText(t.name) && isText(t.text) && Array.isArray(t.tags) && t.tags.every(isText))
+function keptPlan() {
+  const value = kept('plan:' + profile()), {start, picks} = isObject(value) ? value : {}
+  return {start:Number.isInteger(start) && start >= 0 && start < 24 ? start : 0, picks:keptList(picks, p => isText(p.id) && isText(p.day)) || []}
+}
 /* False when the browser is full or allows no storage. */
 const keepIn = (key, value) => { try { localStorage[key] = JSON.stringify(value); return true } catch { return false } }
 const unkeep = key => { try { localStorage.removeItem(key) } catch {} }
@@ -609,8 +618,8 @@ const DRAFT = 'draft:', DRAFT_LIFE = 24 * 60 * 60 * 1000
 function drafts() {
   let keys = []
   try { keys = Object.keys(localStorage).filter(k => k.startsWith(DRAFT)) } catch {}
-  const all = keys.map(key => ({key, id:key.slice(DRAFT.length), ...kept(key)}))
-  const wanted = d => kept('drafts') !== false && Date.now() - d.at < DRAFT_LIFE && (!data || d.who === profile())
+  const all = keys.map(key => ({...kept(key), key, id:key.slice(DRAFT.length)}))
+  const wanted = d => kept('drafts') !== false && Math.abs(Date.now() - d.at) < DRAFT_LIFE && isObject(d.fields) && (!data || d.who === profile())
   all.filter(d => !wanted(d)).forEach(d => unkeep(d.key))
   return data ? all.filter(wanted) : []
 }
@@ -632,14 +641,14 @@ const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode',
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
 function searches() {
-  const box = $('searches'), key = 'searches:' + profile(), all = profile() && kept(key) || []
+  const box = $('searches'), key = 'searches:' + profile(), all = profile() ? keptSearches() : []
   // An unchanged list is not drawn again, because a name may be half typed.
   if (box.dataset.key === key + JSON.stringify(all)) return
   const managing = box.querySelector('ul')?.parentNode.open
   box.dataset.key = key + JSON.stringify(all)
   if (!profile()) return box.replaceChildren()
   const change = (edit, focus) => {
-    if (!keepIn(key, edit(kept(key) || []))) return say('Not saved. This browser does not let the page store anything more.')
+    if (!keepIn(key, edit(keptSearches()))) return say('Not saved. This browser does not let the page store anything more.')
     searches()
     ;(box.querySelector(focus) || $('query')).focus()
   }
@@ -647,8 +656,10 @@ function searches() {
     for (const [name, id] of Object.entries(FILTERS)) {
       const field = $(id), value = found[name] || ''
       // A project or tag that is gone stays visible as the filter, as in fill.
-      if (field.options && ![...field.options].some(o => o.value === value)) field.append(new Option(value, value))
+      const missing = field.options && ![...field.options].some(o => o.value === value)
+      if (missing && ['in-project', 'in-tag'].includes(id)) field.append(new Option(value, value))
       field.value = value
+      if (field.options && field.selectedIndex < 0) field.selectedIndex = 0
     }
     // The results of the search before must not stand under this name while GitHub is asked again.
     $('list').replaceChildren()
@@ -702,7 +713,7 @@ function templates(chosen) {
   $('templates').hidden = !upgraded() || !profile()
   if (chosen === undefined && box.dataset.key === key) return
   box.dataset.key = key
-  const all = kept(key) || TEMPLATES, one = all.find(t => t.name === chosen) || (chosen !== '' && all[0]) || null
+  const all = keptTemplates() || TEMPLATES, one = all.find(t => t.name === chosen) || (chosen !== '' && all[0]) || null
   const pick = el('select', {aria:{label:'Template'}, onchange:() => templates(pick.value)},
     all.map(t => new Option(t.name, t.name, false, t === one)), new Option('New template…', '', false, !one))
   const store = (next, name, told) => {
@@ -958,7 +969,7 @@ async function tagbook() {
   const to = el('input', {required:true, maxLength:128}), plan = el('div', {role:'status'}), list = el('ul')
   const form = el('form', {oninput:() => plan.replaceChildren(), onsubmit:async event => {
     event.preventDefault()
-    const fields = {source:from.value, target:to.value.trim(), searches:kept('searches:' + profile()) || []}
+    const fields = {source:from.value, target:to.value.trim(), searches:keptSearches()}
     const now = () => from.value === fields.source && to.value.trim() === fields.target
     plan.replaceChildren(el('p', {}, 'Checking…'))
     try {
@@ -1139,7 +1150,7 @@ let planned_for = null
 function plan() {
   const box = $('plan'), key = 'plan:' + profile()
   if (!upgraded()) return box.replaceChildren(el('p', {}, 'The plan needs the new format. See the note above.'))
-  const saved = profile() && kept(key) || {}, start = saved.start || 0, picks = saved.picks || []
+  const saved = keptPlan(), {start, picks} = saved
   const day = planned_for = planDay(start), {overdue, upcoming, open_tasks} = data.agenda
   // A snooze ends when the planned day starts, not at midnight.
   const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
@@ -1176,7 +1187,7 @@ function plan() {
     ...(open.length ? [] : [el('div', {className:'empty'}, el('h2', {}, 'Nothing to do'), el('p', {}, 'Notes with a due date and open tasks appear here.'))]))
 }
 // The page can stay open over the start of a day.
-addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay((kept('plan:' + profile()) || {}).start || 0) !== planned_for) load() })
+addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay(keptPlan().start) !== planned_for) load() })
 
 function board() {
   $('board').replaceChildren()
