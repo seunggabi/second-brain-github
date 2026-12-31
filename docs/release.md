@@ -16,6 +16,18 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 - [ ] Run the **release check** workflow on `main` from the Actions tab, or with `gh workflow run release-check.yml`.
 - [ ] Both jobs pass. Compare their checksums, and if they differ, find out why.
 
+## Dependencies and licenses
+
+```sh
+uv run --locked python .github/scripts/inventory.py sbom.json second-brain-github-VERSION.tgz
+```
+
+It writes a CycloneDX bill of materials of the Python packages for every platform, the npm packages and the search model, and it fails when the archive differs from the lockfile or holds third-party files.
+
+- **Check by hand every `REVIEW` line** and every license that is not MIT, BSD, Apache-2.0 or PSF. A package that is not installed on this computer has no license here.
+- **The package redistributes no third-party code and no model file.** uv, pip and the model download fetch them from their publishers, so their notices travel with them. If the archive ever holds a third-party file, add its license and notices first.
+- **The search model is MIT** according to its model card at the pinned revision. A new revision prints `REVIEW` until you read the card again and update `MODEL_LICENSE`.
+
 ## Publish
 
 Publish from a fresh clone of the commit that passed, so that no local file gets into the package.

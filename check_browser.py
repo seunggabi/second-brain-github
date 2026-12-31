@@ -597,6 +597,116 @@ def access(page):
     other.close()
 
 
+def tab_to(page, target):
+    """Reach the control with Tab only. Fails when the keyboard cannot get there."""
+    expect(target).to_be_visible()
+    for _ in range(200):
+        if target.evaluate("n => n === document.activeElement"):
+            return
+        page.keyboard.press("Tab")
+    raise AssertionError(f"Tab does not reach {target}")
+
+
+def keyboard(page):
+    """Capture, search, edit, trash and restore without a pointer. Setup is a terminal program."""
+    def press(target, key="Enter"):
+        tab_to(page, target)
+        page.keyboard.press(key)
+
+    tab_to(page, page.locator("#text"))
+    page.keyboard.type("Typed by keyboard")
+    press(page.locator("#capture .primary"))
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    tab_to(page, page.locator("#query"))
+    page.keyboard.type("Typed by keyboard")
+    page.keyboard.press("Enter")
+    item = article(page, "Typed by keyboard").locator(".item")
+    press(item)
+    expect(page.locator("#detail-title")).to_be_focused()
+    press(page.get_by_role("button", name="Edit", exact=True))
+    box = page.locator("#sheet textarea:focus, #sheet textarea").first
+    tab_to(page, box)
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Edited by keyboard")
+    press(page.locator("#sheet").get_by_role("button", name="Save", exact=False).first)
+    expect(page.locator("#sheet .text")).to_contain_text("Edited by keyboard")
+    press(page.get_by_role("button", name="Move to trash"))
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    press(page.locator("nav a[href='#trash']"))
+    press(page.locator("#bin article").filter(has_text="Edited by keyboard").get_by_role("button", name="Restore"))
+    expect(page.locator("#trash h1")).to_be_focused()
+    press(page.locator("nav a[href='#library']"))
+    expect(page.locator("#library")).to_be_visible()
+
+
+# A small scanner of our own, not a full WCAG audit: names of controls, text contrast, duplicate IDs and motion.
+SCAN = """() => {
+  const seen = n => n.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+  const found = []
+  for (const n of document.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex="0"]')) {
+    const by = (n.getAttribute('aria-labelledby') || '').split(' ').map(i => document.getElementById(i)?.textContent)
+    const name = [n.getAttribute('aria-label'), ...by, ...[...(n.labels || [])].map(l => l.textContent),
+      n.matches('input,select,textarea') ? '' : n.textContent, n.title].join('').trim()
+    if (seen(n) && !name) found.push('no name: ' + n.outerHTML.slice(0, 100))
+  }
+  const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true})
+  const rgba = color => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1)
+    return canvas.getImageData(0, 0, 1, 1).data }
+  const light = c => [.2126, .7152, .0722].reduce((sum, weight, i) => { const v = c[i] / 255
+    return sum + weight * (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) }, 0)
+  const behind = n => { for (; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor)
+    if (c[3] === 255) return c } return rgba('white') }
+  for (const n of document.body.querySelectorAll('*')) {
+    if (!seen(n) || n.closest('[disabled],option') || ![...n.childNodes].some(c => c.nodeType === 3 && c.data.trim()))
+      continue
+    const style = getComputedStyle(n), size = parseFloat(style.fontSize)
+    const [low, high] = [light(rgba(style.color)), light(behind(n))].sort((a, b) => a - b)
+    const ratio = (high + .05) / (low + .05)
+    const least = size >= 24 || size >= 18.66 && style.fontWeight >= 700 ? 3 : 4.5
+    if (ratio < least) found.push(`contrast ${ratio.toFixed(2)}: ${n.outerHTML.slice(0, 100)}`)
+  }
+  const ids = [...document.querySelectorAll('[id]')].map(n => n.id)
+  found.push(...ids.filter((id, i) => ids.indexOf(id) !== i).map(id => 'duplicate id: ' + id))
+  for (const n of document.querySelectorAll('*'))
+    if (getComputedStyle(n).animationName !== 'none' || parseFloat(getComputedStyle(n).transitionDuration) > 0)
+      found.push('moves despite reduced motion: ' + n.outerHTML.slice(0, 100))
+  return found
+}"""
+
+
+def scan(page):
+    problems = []
+
+    def look(name):
+        problems.extend(f"{scheme} {name}: {p}" for p in page.evaluate(SCAN))
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+        page.click("nav a[href='#library']")
+        expect(page.locator("#library")).to_be_visible()
+        look("library")
+        page.click("#capture summary")
+        look("capture")
+        page.click("#capture summary")
+        open_note(page, "Use one commit")
+        look("memory")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        look("edit")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+        for view in ("tasks", "decisions", "trash"):
+            page.click(f"nav a[href='#{view}']")
+            expect(page.locator(f"#{view}")).to_be_visible()
+            look(view)
+    assert not problems, "\n" + "\n".join(problems[:30]) + f"\n{len(problems)} problems"
+    # The scanner itself must see a fault.
+    page.evaluate("""() => { const faint = document.createElement('span'); faint.textContent = 'faint'
+      faint.style.cssText = 'color:#ddd;background:#fff'
+      document.querySelector('#trash').prepend(document.createElement('input'), faint) }""")
+    faults = page.evaluate(SCAN)
+    assert [f.split()[0] for f in faults] == ["no", "contrast"], faults
+
+
 UPDATE = "#sheet textarea[data-draft=add]"
 
 
@@ -1922,7 +2032,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(damaged_storage=damaged_storage, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

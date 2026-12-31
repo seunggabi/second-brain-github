@@ -440,7 +440,7 @@ class StorageTest(RepositoryTest):
         for kind, message in (("STALE_DATA", "Expected branch to point to a but it did not"),
                               ("FORBIDDEN", "is at a746c4 but expected d0f01a")):
             with patch.object(store.subprocess, "run") as run:
-                run.return_value.returncode = 1
+                run.return_value.returncode, run.return_value.stderr = 1, b""
                 run.return_value.stdout = json.dumps(dict(errors=[dict(type=kind, message=message)])).encode()
                 self.assertRaises(store.Conflict, API, "graphql", {})
                 run.return_value.stdout = b'{"errors":[{"type":"FORBIDDEN","message":"No access"}]}'
@@ -786,9 +786,10 @@ class GuardTest(RepositoryTest):
         for text in ("a-" * 50_000, "token" * 20_000, "password" + " " * 90_000, " \n" * 45_000, "a " * 45_000, "secret-" * 14_000, "aA1" * 33_000,
                      "4" * 99_000, "eyJ" + "a" * 99_000, "://" + "a" * 99_000, "bearer " * 14_000, "sk-" * 33_000,
                      "-----BEGIN PRIVATE KEY-----" * 3_000, "eyJ-" * 25_000, "4 " * 49_000, "4444 " * 19_000, "4111 1111 1111 1111 " * 4_500):
-            start = time.perf_counter()
+            # Processor time, because a busy computer makes the wait longer.
+            start = time.process_time()
             guard.find(text)
-            self.assertLess(time.perf_counter() - start, 1, text[:12])
+            self.assertLess(time.process_time() - start, 1, text[:12])
 
     def test_old_secret_can_still_be_removed(self):
         rows = self.legacy("DB_PASSWORD=hunter")
