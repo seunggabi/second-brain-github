@@ -34,7 +34,11 @@ if (args[0] === "auth" && args[1] === "status") {
   } else if (args.includes("graphql")) {
     const { variables } = JSON.parse(fs.readFileSync(0, "utf8"));
     const repo = state.repos[`${variables.owner}/${variables.name}`];
-    print({ data: { repository: repo && {
+    if (!repo) {
+      print({ data: { repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
+      fail("gh: Could not resolve to a Repository");
+    }
+    print({ data: { repository: {
       visibility: repo.visibility.toUpperCase(), defaultBranchRef: { name: "main", target: { oid: "a".repeat(40) } } } } });
   } else {
     const [, owner, name, rest] = /^repos\/([^/]+)\/([^/]+)(.*)$/.exec(args[3]);

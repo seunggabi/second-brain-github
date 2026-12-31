@@ -41,3 +41,26 @@ The queries include English questions about Korean notes, which only the similar
 The limits in steps 2 and 3 were chosen with both halves in view, so the second half is not an untouched check. Ranking long notes by paragraph changed nothing, so it is not used.
 
 Search uses no freshness, link or reranking boost. Freshness boosts lowered the scores. Link and reranking boosts were not measured, so there is no evidence that they help. An old note, such as one with an old ticket number, ranks by its words and meaning only. Newer notes come first only when notes match equally well. An identifier also matches inside a longer one, so `v2.1` finds `v2.10` too.
+
+## Filters
+
+`find_memories` reads filters in the query. The other search tools treat the same text as plain words.
+
+```sh
+.venv/bin/python cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'
+```
+
+| Part | Meaning |
+|---|---|
+| `"release notes"` | These words together, in this order. Write `\"` for a quotation mark inside. |
+| `-draft`, `-"old plan"`, `-tag:old` | Leave out notes with this word, phrase or filter value. |
+| `project:home` | The exact project name. |
+| `tag:ops` | A tag, in any case. |
+| `source:obsidian/` | Text that the source holds. |
+| `status:draft` | `active`, `canonical`, `draft` or `deprecated`. Without it, deprecated notes are left out. |
+| `after:2026-01`, `before:2026-02` | Created on or after the first day, and before the second one. |
+| `\tag:x`, `\-x` | The text itself, not a filter. Quotes do the same. |
+
+Several tags must all match. Several projects, sources or statuses are alternatives. A filter without a value, an unknown status, a wrong date or an open quotation mark is an error. On the command line, put `--` before a query that starts with `-`.
+
+The result has `filters`: how each part was read, with `text` to edit it and join the query again.

@@ -79,6 +79,19 @@ class ActionTest(RepositoryTest):
         found = self.load("제주")
         self.assertEqual((len(found["rows"]), found["mode"], found["model"]), (1, "keyword", "missing"))
 
+    def test_versions_carry_their_facts_and_times(self):
+        key, other = self.save("first", tags=["x"]), self.save("the other note")
+        self.call("link", id=key, target=other, type="relates_to")
+        self.call("forget", id=key)
+        self.call("undo", id=key, expected=self.call("load", query="", project="", tag="", mode="keyword")["trash"][0]["revision"])
+        found = self.call("detail", id=key)
+        now, trashed, linked, first = [found, *found["history"]]
+        self.assertEqual(now["facts"], linked["facts"])
+        self.assertEqual(linked["facts"], dict(project="a", tags=["x"], status="active", links=["relates_to: the other note"]))
+        self.assertIn("deleted_at", trashed["facts"])
+        self.assertNotIn("links", first["facts"])
+        self.assertEqual((first["saved"], linked["saved"]), (found["note"]["created_at"], first["at"]))
+
     def test_agenda_follows_the_project(self):
         late = (date.today() - timedelta(days=1)).isoformat()
         for project in "ab":

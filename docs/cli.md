@@ -42,6 +42,25 @@ Pass `-` to read a value from standard input. This keeps the note out of your sh
 
 The first `recall` waits for the search model to download after it prints keyword results. Press Ctrl+C to skip the download.
 
+## Shell completion
+
+Completion needs a short name for the command. Put this in your `~/.zshrc` or `~/.bashrc`, with the path of your copy:
+
+```sh
+brain() { ~/second-brain-github/.venv/bin/python ~/second-brain-github/cli.py "$@"; }
+source ~/.brain-completion
+```
+
+```sh
+.venv/bin/python cli.py completions zsh > ~/.brain-completion
+```
+
+- The shells are `bash`, `zsh`, `fish` and `powershell`. For another name than `brain`, add `--name`.
+- In Fish, save the script as `~/.config/fish/completions/brain.fish`. In PowerShell, add it to `$PROFILE`.
+- Pressing Tab runs only the saved script. It starts no program, reads no notes and uses no network. After an update, save it again.
+
+`help_json` prints every command and its arguments for other programs. Its `version` changes only when a field is removed or changes its meaning.
+
 ## List every note
 
 `list_recent` stops at 100 notes. `list_page` goes through all of them, newest first.
@@ -81,6 +100,53 @@ Check these yourself:
 - `hooks.json` itself is never changed. Update its `projects` if it gives a folder the old name.
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
+
+## Change several notes
+
+```sh
+.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home
+.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home --apply
+.venv/bin/python cli.py undo_bulk GROUP --apply
+```
+
+Without `--apply` you see each note with its added and removed tags and its new project. With it, all notes change in one commit, or none if one of them cannot.
+
+- The result has a `group`. `undo_bulk` brings back the tags and projects of that group. A note that changed again since then is left alone and listed under `kept`.
+- `conflicts` lists notes whose text is already in the new project. Leave them out.
+- Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, cannot be changed here.
+- `cannot_move` lists standing instructions in use and digests, because their move could not be undone. Their tags can change. To rename a whole project, use `move_project`.
+- A digest whose source note moves is out of recall until the note is back.
+- Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
+- Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
+
+## Rename or merge a tag
+
+```sh
+.venv/bin/python cli.py list_tags
+.venv/bin/python cli.py rename_tag Ops ops
+.venv/bin/python cli.py rename_tag Ops ops --apply
+```
+
+`list_tags` counts the notes of each tag and names other spellings, such as `front-end` and `Front End`. `rename_tag` first shows the notes it would change, how many already have the new tag (`target_in_use`) and how many have both (`has_both`). Add `--project` to stay in one project.
+
+- The change is one commit. `undo_bulk` with its `group` brings back the old tags.
+- Case matters: `Ops` and `ops` are two tags until you merge them. Composed and decomposed Unicode forms count as the same source tag.
+- Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
+- Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
+
+## Check links
+
+```sh
+.venv/bin/python cli.py check_links --project home
+```
+
+This never writes. It lists:
+
+- `unlinked`: notes without a link from or to another note.
+- `broken_links`: links whose target is `in the trash`, or `unavailable`: it does not exist, or it belongs to a project that `hooks.json` excludes or to a hidden digest. The two are not told apart, so no restricted note is revealed.
+- `unlinked_names`: `[[names]]` in the text, outside code, that no link covers.
+
+`possible_targets` are notes of the same project with that title or file name. Connect one with `link`.
 
 ## Confirm a permanent delete
 
@@ -177,6 +243,10 @@ The first command lists the notes that importing this file added. The second one
 
 The first command only shows what would happen. Name files or folders inside the vault to limit the import. Each new Markdown file becomes a note in `--project` (`default` if not given). The note keeps the whole file, tags come from the front matter, and the source is `obsidian/` followed by the path in the vault. Attachments are not copied. macOS and Linux only.
 
+- Any folder of Markdown files works, not only an Obsidian vault.
+- `--map Work=office` puts the notes below `Work` in the project `office`. It can be repeated, and the deepest folder wins. Use the same `--map` each time: with another project the files are imported again as notes of that project.
+- `details` shows for each new file its project, its tags, the names of the `other_fields` in the front matter, and which file each `[[link]]` means. `problem` says when the front matter or its list of tags is not closed. The note is still imported, without those tags.
+- A `[[link]]` to a path outside the vault is only reported and never followed. Links stay as text. After the import, `check_links` lists them with their possible targets.
 - `--exclude` ignores case and can be repeated: without a slash (`Private`, `'Private*'`) it matches a file or folder of that name at any depth, with a slash it matches the path from the top of the vault, where `**/` also matches no folder. A value that matches no Markdown file or its folder stops the command before anything is read.
 - In `--exclude`, `[...]` stands for one of the characters inside. To name only a folder such as `[Archive]`, write `--exclude '[[]Archive]'`. `'[Archive]'` also excludes it, but it excludes any file or folder named with one of those letters too.
 - Hidden files and folders and symbolic links are never read. Hard links are read like any file, even if the same file also exists outside the vault.

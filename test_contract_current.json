@@ -61,9 +61,78 @@
   },
   "output": null
  },
+ "bulk_edit": {
+  "input": {
+   "properties": {
+    "add_tags": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "ids": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "remove_tags": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "ids"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "calibration": {
   "input": {
    "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
+ },
+ "check_links": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 50,
+     "type": "integer"
+    },
     "project": {
      "default": "",
      "type": "string"
@@ -175,6 +244,24 @@
      "type": "string"
     }
    },
+   "type": "object"
+  },
+  "output": null
+ },
+ "find_memories": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 10,
+     "type": "integer"
+    },
+    "query": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "query"
+   ],
    "type": "object"
   },
   "output": null
@@ -403,6 +490,32 @@
    "type": "object"
   }
  },
+ "list_tags": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
  "move_project": {
   "input": {
    "properties": {
@@ -565,6 +678,32 @@
    },
    "required": [
     "content"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "rename_tag": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "source",
+    "target"
    ],
    "type": "object"
   },
@@ -863,6 +1002,24 @@
    },
    "required": [
     "id"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "undo_bulk": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "group": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "group"
    ],
    "type": "object"
   },

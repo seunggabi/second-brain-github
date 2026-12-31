@@ -597,6 +597,116 @@ def access(page):
     other.close()
 
 
+def tab_to(page, target):
+    """Reach the control with Tab only. Fails when the keyboard cannot get there."""
+    expect(target).to_be_visible()
+    for _ in range(200):
+        if target.evaluate("n => n === document.activeElement"):
+            return
+        page.keyboard.press("Tab")
+    raise AssertionError(f"Tab does not reach {target}")
+
+
+def keyboard(page):
+    """Capture, search, edit, trash and restore without a pointer. Setup is a terminal program."""
+    def press(target, key="Enter"):
+        tab_to(page, target)
+        page.keyboard.press(key)
+
+    tab_to(page, page.locator("#text"))
+    page.keyboard.type("Typed by keyboard")
+    press(page.locator("#capture .primary"))
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    tab_to(page, page.locator("#query"))
+    page.keyboard.type("Typed by keyboard")
+    page.keyboard.press("Enter")
+    item = article(page, "Typed by keyboard").locator(".item")
+    press(item)
+    expect(page.locator("#detail-title")).to_be_focused()
+    press(page.get_by_role("button", name="Edit", exact=True))
+    box = page.locator("#sheet textarea:focus, #sheet textarea").first
+    tab_to(page, box)
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Edited by keyboard")
+    press(page.locator("#sheet").get_by_role("button", name="Save", exact=False).first)
+    expect(page.locator("#sheet .text")).to_contain_text("Edited by keyboard")
+    press(page.get_by_role("button", name="Move to trash"))
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    press(page.locator("nav a[href='#trash']"))
+    press(page.locator("#bin article").filter(has_text="Edited by keyboard").get_by_role("button", name="Restore"))
+    expect(page.locator("#trash h1")).to_be_focused()
+    press(page.locator("nav a[href='#library']"))
+    expect(page.locator("#library")).to_be_visible()
+
+
+# A small scanner of our own, not a full WCAG audit: names of controls, text contrast, duplicate IDs and motion.
+SCAN = """() => {
+  const seen = n => n.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+  const found = []
+  for (const n of document.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex="0"]')) {
+    const by = (n.getAttribute('aria-labelledby') || '').split(' ').map(i => document.getElementById(i)?.textContent)
+    const name = [n.getAttribute('aria-label'), ...by, ...[...(n.labels || [])].map(l => l.textContent),
+      n.matches('input,select,textarea') ? '' : n.textContent, n.title].join('').trim()
+    if (seen(n) && !name) found.push('no name: ' + n.outerHTML.slice(0, 100))
+  }
+  const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true})
+  const rgba = color => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1)
+    return canvas.getImageData(0, 0, 1, 1).data }
+  const light = c => [.2126, .7152, .0722].reduce((sum, weight, i) => { const v = c[i] / 255
+    return sum + weight * (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) }, 0)
+  const behind = n => { for (; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor)
+    if (c[3] === 255) return c } return rgba('white') }
+  for (const n of document.body.querySelectorAll('*')) {
+    if (!seen(n) || n.closest('[disabled],option') || ![...n.childNodes].some(c => c.nodeType === 3 && c.data.trim()))
+      continue
+    const style = getComputedStyle(n), size = parseFloat(style.fontSize)
+    const [low, high] = [light(rgba(style.color)), light(behind(n))].sort((a, b) => a - b)
+    const ratio = (high + .05) / (low + .05)
+    const least = size >= 24 || size >= 18.66 && style.fontWeight >= 700 ? 3 : 4.5
+    if (ratio < least) found.push(`contrast ${ratio.toFixed(2)}: ${n.outerHTML.slice(0, 100)}`)
+  }
+  const ids = [...document.querySelectorAll('[id]')].map(n => n.id)
+  found.push(...ids.filter((id, i) => ids.indexOf(id) !== i).map(id => 'duplicate id: ' + id))
+  for (const n of document.querySelectorAll('*'))
+    if (getComputedStyle(n).animationName !== 'none' || parseFloat(getComputedStyle(n).transitionDuration) > 0)
+      found.push('moves despite reduced motion: ' + n.outerHTML.slice(0, 100))
+  return found
+}"""
+
+
+def scan(page):
+    problems = []
+
+    def look(name):
+        problems.extend(f"{scheme} {name}: {p}" for p in page.evaluate(SCAN))
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+        page.click("nav a[href='#library']")
+        expect(page.locator("#library")).to_be_visible()
+        look("library")
+        page.click("#capture summary")
+        look("capture")
+        page.click("#capture summary")
+        open_note(page, "Use one commit")
+        look("memory")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        look("edit")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+        for view in ("tasks", "decisions", "trash"):
+            page.click(f"nav a[href='#{view}']")
+            expect(page.locator(f"#{view}")).to_be_visible()
+            look(view)
+    assert not problems, "\n" + "\n".join(problems[:30]) + f"\n{len(problems)} problems"
+    # The scanner itself must see a fault.
+    page.evaluate("""() => { const faint = document.createElement('span'); faint.textContent = 'faint'
+      faint.style.cssText = 'color:#ddd;background:#fff'
+      document.querySelector('#trash').prepend(document.createElement('input'), faint) }""")
+    faults = page.evaluate(SCAN)
+    assert [f.split()[0] for f in faults] == ["no", "contrast"], faults
+
+
 UPDATE = "#sheet textarea[data-draft=add]"
 
 
@@ -1437,7 +1547,205 @@ def errors_after_redraw(page):
     expect(failure).to_be_empty()
 
 
-CHECKS = dict(errors_after_redraw=errors_after_redraw,
+def compare_versions(page):
+    long = [f"줄 {i} stays" for i in range(3000)]
+    note = brain.remember("\n".join(long + ["숙소는 바다 근처 <b>old</b>"]), "alpha", tags=["one"])
+    changed = "\n".join(["A new first line", *long, "숙소는 산 근처 <b>new</b>"])
+    brain.update(note["id"], changed)
+    brain.set_status(note["id"], "canonical")
+    row = next(r for r in store.load().entries.values() if r["id"] == note["id"])
+    page.reload()
+    open_note(page, "A new first line")
+    page.get_by_text("History (2)").click()
+    page.get_by_text("Compare two versions").click()
+    expect(page.locator("#sheet")).to_contain_text("The text is the same.")
+    expect(page.locator("#sheet details li").first).to_have_text("status: Active → Confirmed")
+    first = page.get_by_label("First version")
+    first.select_option("2")
+    compared = page.locator(".compare")
+    expect(compared.locator("del")).to_have_text(["바다", "old"])
+    expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
+    expect(compared).to_contain_text("2996 equal lines")
+    assert compared.locator("b").count() == 0
+    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})", row["created_at"])
+    expect(first.locator("option").nth(2)).to_have_text(f"Version 1, {zone}")
+    page.keyboard.press("Escape")
+    # A note that came from another workspace without its first versions.
+    with patch.object(store, "revise", lambda entry, action, **fields: dict(entry, **fields, history=[], revision=9)):
+        brain.set_status(note["id"], "active")
+    page.reload()
+    open_note(page, "A new first line")
+    page.get_by_text("History (0)").click()
+    expect(page.locator("#sheet")).to_contain_text("8 earlier versions are not available here.")
+
+
+def unsaved_edits(page):
+    saved = lambda: page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('draft:')).length")
+
+    def start(text):
+        open_note(page, "Morning walks")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#sheet textarea").fill(text)
+
+    def crash():
+        import dashboard
+        # Closing a page like this runs no handler of the page.
+        address, context = page.url, page.context
+        other = context.new_page()
+        page.close()
+        other.goto(address.split("#")[0] + "#token=" + dashboard.TOKEN)
+        expect(other.locator("#status")).to_have_text("42 memories")
+        return other
+
+    start("Morning walks and <b>tea</b>")
+    page.locator("#sheet").get_by_label("Status").select_option("draft")
+    assert page.evaluate("Object.values(localStorage).some(v => v.includes('help me think'))") is False
+    page = crash()
+    offer = page.locator("#drafts .notice")
+    offer.get_by_role("button", name="Continue editing").click()
+    expect(page.locator("#sheet textarea")).to_have_value("Morning walks and <b>tea</b>")
+    expect(page.locator("#sheet").get_by_label("Status")).to_have_value("draft")
+    expect(page.locator("#sheet .old")).to_have_count(0)
+    page.reload()
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.append(note["id"], "Changed on another device.")
+    offer.get_by_role("button", name="Continue editing").click()
+    expect(page.locator("#sheet .old")).to_contain_text("Changed on another device.")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks and <b>tea</b>")
+    page.keyboard.press("Escape")
+    expect(offer).to_have_count(0)
+    assert saved() == 0
+    # Cancel, a new day and another account each delete it.
+    start("Morning walks one")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    assert saved() == 0
+    page.keyboard.press("Escape")
+    start("Morning walks two")
+    page.evaluate("""for (const k in localStorage) if (k.startsWith('draft:')) {
+        const d = JSON.parse(localStorage[k]); d.at -= 864e5; localStorage[k] = JSON.stringify(d) }""")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    assert saved() == 0
+    start("Morning walks three")
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(offer).to_have_count(0)
+        assert saved() == 0
+    page.reload()
+    start("Morning walks four")
+    assert saved() == 1
+    page.get_by_label("Keep unsaved changes").uncheck()
+    page.locator("#sheet textarea").fill("Morning walks five")
+    assert saved() == 0
+
+
+def saved_searches(page):
+    names = lambda: page.locator("#searches > button").all_inner_texts()
+
+    def keep_as(name):
+        page.get_by_text("Save this search").click()
+        page.get_by_label("Name of this search").fill(name)
+        page.locator("#searches").get_by_role("button", name="Save", exact=True).click()
+
+    page.select_option("#in-project", "home")
+    page.select_option("#sort", "old")
+    expect(page.locator("#list .item").first).to_contain_text("A car with four wheels")
+    page.select_option("#sort", "new")
+    expect(page.locator("#list .item").first).to_contain_text("Pick a paint color")
+    keep_as("House <b>")
+    page.select_option("#in-project", "")
+    page.select_option("#sort", "")
+    page.select_option("#mode", "keyword")
+    page.fill("#query", "walks")
+    page.press("#query", "Enter")
+    keep_as("Walks")
+    assert names() == ["House <b>", "Walks"]
+    page.reload()
+    page.get_by_role("button", name="House <b>", exact=True).click()
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    expect(page.locator("#sort")).to_have_value("new")
+    expect(page.locator("#query")).to_have_value("")
+    # Without access nothing from before may stand under the name.
+    world.offline = True
+    page.get_by_role("button", name="Walks", exact=True).click()
+    expect(page.locator("#problem")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#list article")).to_have_count(0)
+    world.offline = False
+    page.get_by_text("Edit saved searches").click()
+    page.get_by_role("button", name="Move up Walks").click()
+    assert names() == ["Walks", "House <b>"]
+    page.get_by_label("Name of Walks").fill("House <b>")
+    page.get_by_role("button", name="Rename Walks").click()
+    expect(page.locator("#toast")).to_contain_text("Another search has this name")
+    page.get_by_label("Name of Walks").fill("Daily")
+    page.get_by_role("button", name="Rename Walks").click()
+    assert names() == ["Daily", "House <b>"]
+    page.get_by_role("button", name="Delete Daily").click()
+    assert names() == ["House <b>"]
+    for note in list(store.load().entries.values()):
+        if note["project"] == "home" and not note.get("deleted_at"):
+            brain.forget(note["id"])
+    page.get_by_role("button", name="House <b>", exact=True).click()
+    expect(page.locator("#list")).to_contain_text('No note is in the project "home" now.')
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("39 memories")
+        assert names() == []
+
+
+def note_templates(page):
+    page.get_by_text("Start from a template").click()
+    box = page.locator("#templates")
+    fields = box.locator("[data-field]")
+    put = box.get_by_role("button", name="Put it in the box")
+    fields.nth(0).fill("{{Reason}} $& " + SCRIPT)
+    fields.nth(1).fill("   ")
+    fields.nth(3).fill("2027-02-03")
+    put.click()
+    expect(page.locator("#text")).to_have_value("")
+    fields.nth(1).fill("바다가 가까워서")
+    text = "Decision: {{Reason}} $& " + SCRIPT + "\nWhy: 바다가 가까워서\nReview on: 2027-02-03"
+    expect(box.locator(".old")).to_have_text(text + "\n\n#decision")
+    put.click()
+    expect(page.locator("#text")).to_have_value(text)
+    expect(page.locator("#due")).to_have_value("2027-02-03")
+    page.click("#capture .primary")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    made = lambda: next(r for r in store.load().entries.values() if r["text"].startswith("Decision:"))
+    before = made()
+    assert (before["text"], before["tags"], before["due"]) == (text, ["decision"], "2027-02-03"), before
+    box.get_by_text("Change this template").click()
+    words = box.locator("details textarea")
+    words.fill("Chosen: {{Decision:number}}")
+    box.get_by_role("button", name="Save template").click()
+    expect(box.locator(".error")).to_contain_text("not written correctly")
+    words.fill("Chosen: {{Choice}}")
+    box.get_by_label("Default tags").fill("choice")
+    box.get_by_role("button", name="Save template").click()
+    expect(page.locator("#toast")).to_contain_text("Template saved")
+    assert made() == before
+    page.reload()
+    page.get_by_text("Start from a template").click()
+    expect(box.locator(".fields label")).to_have_text(["Choice"])
+    box.get_by_label("Template", exact=True).select_option("Task")
+    page.once("dialog", lambda d: d.accept())
+    box.get_by_text("Change this template").click()
+    box.get_by_role("button", name="Delete template").click()
+    assert box.get_by_label("Template", exact=True).locator("option").all_inner_texts() == ["Decision", "Meeting", "New template…"]
+    assert page.evaluate("window.hacked") is None
+    # Another account has its own templates.
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        page.get_by_text("Start from a template").click()
+        expect(box.locator(".fields label").nth(1)).to_have_text("Reason")
+
+
+CHECKS = dict(keyboard=keyboard, scan=scan, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+              errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
@@ -1457,7 +1765,7 @@ def main():
     listener, port = free_port()
     failed = []
     with tempfile.TemporaryDirectory() as cache, \
-            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
+            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_GH_USER="example", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
             patch.object(store, "api", world.api), patch.object(brain, "model_state", lambda: world.model), \
             patch.object(brain, "download_model", world.download), \
             patch.object(brain, "embedding_model", StubModel):
