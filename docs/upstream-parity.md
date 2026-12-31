@@ -383,11 +383,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | missing | - |
-| `gemini-cli-hooks` | missing | - |
+| `devin-hooks` | partial | `hook.py`, recall only |
+| `gemini-cli-hooks` | partial | `hook.py`, recall only |
 | `ios-shortcuts` | missing | - |
 | `opencode-plugin` | missing | - |
-| `vscode-copilot-hooks` | missing | - |
+| `vscode-copilot-hooks` | partial | `hook.py`, recall only |
 
 ### src
 

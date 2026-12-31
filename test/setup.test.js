@@ -969,3 +969,25 @@ test("an older version can be set up again over a newer one", (t) => {
   assert(!read(box.file(".cursor", "hooks.json")).includes(newer));
   assert(fs.existsSync(path.join(newer, "brain.py")));
 });
+
+test("recall-only clients get their hook on request, keep it and lose it at uninstall", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  fs.mkdirSync(box.file(".gemini"));
+  fs.writeFileSync(box.file(".gemini", "settings.json"), '{"theme":"x"}');
+  const copilot = box.file(".copilot", "hooks", "second-brain.json"), devin = box.file(".config", "devin", "config.json");
+  assert.match(box.run(["setup", "--yes", "--recall-in", "other"]).text, /--recall-in takes/);
+  box.ok(["setup", "--yes", "--clients", "", "--recall-in", "gemini,copilot,devin"]);
+  const gemini = json(box.file(".gemini", "settings.json"));
+  assert.equal(gemini.theme, "x");
+  assert.equal(gemini.hooks.SessionStart[0].hooks[0].timeout, 30000);
+  assert.match(json(copilot).hooks.sessionStart[0].command, /--client copilot --event start$/);
+  assert.equal(json(copilot).hooks.sessionStart[0].type, "command");
+  assert.equal(json(devin).hooks.SessionStart[0].hooks[0].timeout, 30);
+  assert(!fs.existsSync(box.file(".cursor", "mcp.json")));
+  const before = snapshot(box.home);
+  box.ok(["setup", "--yes", "--clients", ""]);
+  assert.deepEqual(snapshot(box.home), before);
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(copilot) && !fs.existsSync(devin));
+  assert.deepEqual(json(box.file(".gemini", "settings.json")), { theme: "x" });
+});

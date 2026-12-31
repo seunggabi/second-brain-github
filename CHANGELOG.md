@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `setup --recall-in` turns on recall in Gemini CLI, VS Code Copilot and Devin.
 - The `repair` command installs the server again for the clients that already use it, without creating a repository.
 - `cli.py feed` lets a registered local tool read which notes changed, without note text.
 - MCP server that keeps notes in your own private GitHub repository, with the tools `save_memory`, `search_memories`, `update_memory` and `delete_memory`.
