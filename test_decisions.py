@@ -6,7 +6,10 @@ from datetime import date, timedelta
 from random import Random
 from unittest.mock import patch
 
+from starlette.testclient import TestClient
+
 import brain
+import dashboard
 import decisions
 import portability
 import store
@@ -50,6 +53,54 @@ class DecisionTest(RepositoryTest):
             decisions.resolve_decision(note["id"], "right")
         with self.assertRaises(ValueError):
             decisions.set_standing_instruction(note["id"], "stop")
+
+
+class DashboardDecisionTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        address = "http://" + dashboard.ADDRESS
+        self.client = TestClient(dashboard.app, base_url=address,
+                                 headers={"origin": address, "x-brain-token": dashboard.TOKEN})
+
+    def call(self, action, expect=200, **data):
+        response = self.client.post("/api", json=dict(action=action, **data))
+        self.assertEqual(response.status_code, expect, response.text)
+        return response.json()
+
+    def shown(self, project=""):
+        return self.call("load", query="", project="", tag="", mode="keyword", decision_project=project)
+
+    def same_as_mcp(self, project):
+        shown = self.shown(project)
+        self.assertEqual(shown["calibration"], decisions.calibration(project))
+        for state in ("open", "resolved"):
+            self.assertEqual(shown["decisions"][state], decisions.list_decisions(project, state))
+        return shown
+
+    def test_same_numbers_edits_and_projects(self):
+        key = decisions.record_decision("출시는 3월이다", 70, "2030-03-01", "a")["id"]
+        decisions.record_decision("other", 10, "2030", "b")
+        empty = self.same_as_mcp("none")
+        self.assertEqual(sum(b["count"] for s in ("stated", "inferred") for b in empty["calibration"][s]), 0)
+        self.assertEqual(len(self.same_as_mcp("")["decisions"]["open"]), 2)
+        self.assertEqual(self.call("detail", id=key)["decision"], dict(confidence=70, outcome=None))
+        self.call("resolve", id=key, outcome="mixed", notes="늦었다")
+        self.assertEqual(self.same_as_mcp("a")["calibration"]["stated"][3]["accuracy"], 0.5)
+        self.assertEqual(self.same_as_mcp("b")["decisions"]["resolved"], [])
+        note = self.call("detail", id=key)["note"]
+        self.call("edit", id=key, text=note["text"], project="b", due=note["due"], status="active", task="done",
+                  tags=["decision", "confidence:90", "outcome:mixed"],
+                  expected={k: note[k] for k in ("revision", "text", "project")})
+        self.assertEqual(self.same_as_mcp("a")["decisions"]["resolved"], [])
+        self.assertEqual(self.same_as_mcp("b")["calibration"]["stated"][4]["count"], 1)
+
+    def test_a_repeated_outcome_is_stored_once(self):
+        key = decisions.record_decision("p", 50, "2030", "a")["id"]
+        first = self.call("resolve", id=key, outcome="right", notes="done")
+        again = self.call("resolve", id=key, outcome="right", notes="done")
+        self.assertEqual((again["revision"], again["text"].count("done")), (first["revision"], 1))
+        self.assertGreater(self.call("resolve", id=key, outcome="right", notes="don")["revision"], first["revision"])
+        self.assertIn("Unknown outcome", self.call("resolve", 400, id=key, outcome="maybe", notes="")["error"])
 
 
 class StandingAgainTest(RepositoryTest):

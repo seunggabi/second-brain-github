@@ -475,7 +475,7 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("tasks", "trash"):
+            for view in ("tasks", "decisions", "trash"):
                 page.click(f"nav a[href='#{view}']")
                 look(view)
             page.click("nav a[href='#library']")
@@ -597,7 +597,7 @@ def access(page):
     other.close()
 
 
-UPDATE = "#sheet section textarea"
+UPDATE = "#sheet textarea[data-draft=add]"
 
 
 def note_with(text):
@@ -673,7 +673,7 @@ def late(page):
 def late_redraw(page):
     """A slow refresh or link does not cover an editor or new typing."""
     open_note(page, "Use one commit")
-    for start, field in (("void view(open.note.id)", None), (None, "#sheet section textarea")):
+    for start, field in (("void view(open.note.id)", None), (None, "#sheet textarea[data-draft=add]")):
         world.delay = 0.5
         if start:
             page.evaluate(start)
@@ -695,24 +695,24 @@ def undo_elsewhere(page):
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.dismiss()))
     open_note(page, "Morning walks")
-    page.fill("#sheet section textarea", "from A")
+    page.fill("#sheet textarea[data-draft=add]", "from A")
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#toast")).to_contain_text("Added.")
     page.keyboard.press("Escape")
     # A new dialog clears the message, so the other note is put on screen in the same one.
     other = note_with("Renew the library card")["id"]
     open_note(page, "Morning walks")
-    page.fill("#sheet section textarea", "again")
+    page.fill("#sheet textarea[data-draft=add]", "again")
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#toast")).to_contain_text("Added.")
     page.evaluate("id => view(id)", other)
     expect(page.locator("#sheet .text")).to_contain_text("Renew the library card")
-    page.fill("#sheet section textarea", "typing on B")
+    page.fill("#sheet textarea[data-draft=add]", "typing on B")
     brain.forget(note_with("Morning walks")["id"])
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(page.locator("#toast")).to_contain_text("Not undone.")
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
-    expect(page.locator("#sheet section textarea")).to_have_value("typing on B")
+    expect(page.locator("#sheet textarea[data-draft=add]")).to_have_value("typing on B")
     assert not asked, asked
 
 
@@ -721,7 +721,7 @@ def refused(page):
     open_note(page, "Morning walks")
     page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] in ("append", "edit")
                else r.continue_())
-    page.fill("#sheet section textarea", "never sent")
+    page.fill("#sheet textarea[data-draft=add]", "never sent")
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
     page.once("dialog", lambda d: d.accept())
@@ -873,21 +873,21 @@ def appended_twice(page):
         route.abort() if action in ("append", "detail") else route.continue_()
     open_note(page, "Use one commit")
     page.route("**/api", answer_lost)
-    page.fill("#sheet section textarea", "DISCARDED")
+    page.fill("#sheet textarea[data-draft=add]", "DISCARDED")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    expect(page.locator("#sheet .error >> visible=true")).to_contain_text("may have been saved")
     page.unroute("**/api")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Remove link").click()
     expect(page.locator("#toast")).to_contain_text("Link removed.")
-    expect(page.locator("#sheet section textarea")).to_have_value("")
+    expect(page.locator("#sheet textarea[data-draft=add]")).to_have_value("")
     page.keyboard.press("Escape")
 
     open_note(page, "Morning walks")
     page.route("**/api", answer_lost)
-    page.fill("#sheet section textarea", "MINE")
+    page.fill("#sheet textarea[data-draft=add]", "MINE")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    expect(page.locator("#sheet .error >> visible=true")).to_contain_text("may have been saved")
     page.unroute("**/api")
     brain.append(note_with("Morning walks")["id"], "THEIRS")
     page.get_by_role("button", name="Add update").click()
@@ -908,7 +908,70 @@ def hidden_digest(page):
     expect(page.locator("#sheet .meta")).to_contain_text(badge)
 
 
-CHECKS = dict(appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+def ledger(page):
+    """Open and resolved decisions, resolving, the counts, and narrow and dark screens."""
+    import decisions
+    key = decisions.record_decision("봄에 출시하면 가입이 늘 것이다", 70, "2020-03-01", "ledger")["id"]
+    decisions.record_decision("The move takes one week", 90, "2030-01-01", "ledger", "inferred")
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    page.get_by_label("Project of decisions").select_option("ledger")
+    rows = page.locator("#decided article")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("Confidence 70% (stated)")
+    expect(rows.first).to_contain_text("Overdue")
+    first = rows.first.locator(".item")
+    first.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#detail-title")).to_be_focused()
+    page.get_by_label("How did it turn out?").select_option("mixed")
+    page.get_by_label("Note (optional)").fill("절반만 맞았다")
+    # A failed save keeps the choice and the text, and the retry stores them once.
+    world.offline = True
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#sheet .error").first).to_contain_text("GitHub could not be reached")
+    expect(page.get_by_label("Note (optional)")).to_have_value("절반만 맞았다")
+    expect(page.get_by_label("How did it turn out?")).to_have_value("mixed")
+    world.offline = False
+    # Saving something else redraws the note without losing them.
+    page.get_by_label("Add an update").fill("In between")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.get_by_label("Note (optional)")).to_have_value("절반만 맞았다")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#toast")).to_contain_text("Outcome saved.")
+    expect(page.locator("#sheet")).to_contain_text("Outcome: Mixed.")
+    expect(page.get_by_label("Note (optional)")).to_have_value("")
+    assert note_with("봄에 출시")["text"].count("절반만 맞았다") == 1
+    page.keyboard.press("Escape")
+    expect(rows).to_have_count(1)
+    page.get_by_label("Show").select_option("resolved")
+    expect(rows).to_have_count(1)
+    stated = decisions.calibration("ledger")["stated"][3]
+    assert (stated["count"], stated["mixed"], stated["accuracy"]) == (1, 1, 0.5)
+    panel = page.get_by_role("region", name="Calibration")
+    expect(panel).to_contain_text("60-79%: 1 decision. 0 right, 0 wrong, 1 mixed, 0 unknown. Accuracy 50%.")
+    expect(panel).to_contain_text("80-100%: no decisions.")
+    expect(panel).to_contain_text("counts a mixed result as half right")
+    for width in (390, 1280):
+        for scheme in ("light", "dark"):
+            page.set_viewport_size(dict(width=width, height=900))
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            fits(page)
+            # A view name that breaks over two lines makes its link taller.
+            assert max(page.locator("nav a").evaluate_all("all => all.map(n => n.offsetHeight)")) == 44, width
+            open_decision = rows.first.locator(".item")
+            open_decision.click()
+            expect(page.get_by_role("button", name="Save outcome")).to_be_visible()
+            fits(page)
+            assert page.evaluate("$('detail').scrollWidth <= $('detail').clientWidth")
+            page.keyboard.press("Escape")
+            expect(open_decision).to_be_focused()
+    page.get_by_label("Project of decisions").select_option("reading")
+    expect(page.locator("#decided")).to_contain_text("No resolved decisions yet")
+
+
+CHECKS = dict(ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

@@ -106,6 +106,9 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .empty button{margin-top:14px}
 .more{display:block;margin:14px auto}
 
+#decisions .fields{margin:16px 0;max-width:520px}
+#decided h2{margin:24px 0 8px}
+#decided h3{margin-top:14px}
 #board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:20px;align-items:start}
 .column{border-top:3px solid var(--line);padding:10px 0 60px;border-radius:2px;min-height:180px}
 .column h2{display:flex;justify-content:space-between;font-size:19px;padding:0 4px 8px}
@@ -142,7 +145,7 @@ dialog #toast{left:auto;right:16px;transform:none}
 .note{grid-template-columns:minmax(0,1fr)}.note time{padding:0}
 }
 @media(max-width:680px){
-nav{order:1;width:100%}nav a{flex:1;justify-content:center}
+nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;overflow-wrap:normal}
 #theme{margin-left:auto}#repo{order:2;width:100%}
 h1{margin-top:32px}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
@@ -157,7 +160,7 @@ h1{margin-top:32px}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#tasks">Tasks</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#trash">Trash</a></nav>
 <select id="theme" aria-label="Theme">
 <option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option>
 </select>
@@ -204,6 +207,16 @@ h1{margin-top:32px}
 <div id="board"></div>
 </section>
 
+<section id="decisions" hidden>
+<h1 tabindex="-1">Decisions</h1>
+<p class="hint">Open a decision to record how it turned out.</p>
+<div class="fields" data-v2>
+<select id="decision-state" aria-label="Show"><option value="open">Open decisions</option><option value="resolved">Resolved decisions</option></select>
+<select id="decision-project" aria-label="Project of decisions"><option value="">All projects</option></select>
+</div>
+<div id="decided"></div>
+</section>
+
 <section id="trash" hidden>
 <h1 tabindex="-1">Trash</h1>
 <p>Restore a note to put it back where it was. Moving a note here does not erase it: the Git history of your repository keeps every version that was ever saved.</p>
@@ -217,11 +230,12 @@ h1{margin-top:32px}
 const $ = id => document.getElementById(id)
 const STATES = {todo:'To do', in_progress:'In progress', in_review:'In review', blocked:'Blocked', done:'Done'}
 const STATUSES = {active:'Active', canonical:'Confirmed', draft:'Draft', deprecated:'Outdated'}
+const OUTCOMES = {right:'Right', wrong:'Wrong', mixed:'Mixed', unknown:'Unknown'}
 const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','Cause of'], decided:['Decided','Decided by'],
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
+  resolve:'Outcome recorded', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
 let data = null, open = null, opener = null, turn = 0, views = 0, writes = Promise.resolve(), waiting = 0
 
 let token = ''
@@ -412,7 +426,7 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#search-state,#home,#list,#board,#bin')
+  const box = old.closest('#problem,#search-state,#home,#list,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
@@ -429,7 +443,8 @@ async function load(message = '') {
   $('status').textContent = data ? (query ? 'Searching…' : 'Refreshing…') : 'Loading your notes from GitHub…'
   $('list').ariaBusy = 'true'
   try {
-    const fresh = await request('load', {query, mode, project:$('in-project').value, tag:$('in-tag').value})
+    const fresh = await request('load', {query, mode, project:$('in-project').value, tag:$('in-tag').value,
+      decision_project:$('decision-project').value})
     // A newer request or an unfinished write would make this answer outdated.
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
@@ -482,6 +497,7 @@ function render(query, mode, message) {
   searchState(query, mode)
   home()
   board()
+  decided()
   bin()
 }
 
@@ -579,6 +595,61 @@ async function move(note, state, focus) {
   }
 }
 
+const confidence = d => d.confidence == null ? 'Confidence not set' : `Confidence ${d.confidence}%`
+
+function decided() {
+  const box = $('decided')
+  if (!upgraded()) return box.replaceChildren(el('p', {}, 'Decisions need the new format. See the note above.'))
+  fill($('decision-project'), 'All projects', data.projects)
+  const state = $('decision-state').value, rows = data.decisions[state], list = el('div')
+  grow(list, rows, note => el('article', {className:'note'},
+    el('time', {dateTime:note.created_at}, show(note.created_at)),
+    el('div', {}, item(note), labels(note), el('small', {},
+      [confidence(note) + (note.source ? ` (${note.source})` : ''), note.outcome && `Outcome: ${OUTCOMES[note.outcome]}`]
+        .filter(Boolean).join(' · ')))), 30)
+  box.replaceChildren(...[state === 'resolved' && calibration(),
+    el('h2', {}, `${state === 'open' ? 'Open' : 'Resolved'} (${rows.length})`),
+    rows.length ? list : el('div', {className:'empty'},
+      el('h2', {}, state === 'open' ? 'No open decisions' : 'No resolved decisions yet'),
+      el('p', {}, state === 'open' ? 'Ask your AI client to record a decision, with how sure you are and when to check it.'
+        : 'Open a decision and record how it turned out.'))].filter(Boolean))
+}
+
+/* The numbers come from the same function as the MCP calibration tool. */
+function calibration() {
+  const {left_out, ...sources} = data.calibration
+  const line = b => el('li', {}, b.count ? `${b.confidence}%: ${b.count} ${b.count === 1 ? 'decision' : 'decisions'}. `
+    + Object.keys(OUTCOMES).map(k => `${b[k]} ${k}`).join(', ') + '. '
+    + (b.accuracy == null ? 'No accuracy.' : `Accuracy ${Math.round(b.accuracy * 100)}%.`) : `${b.confidence}%: no decisions.`)
+  return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'),
+    el('p', {className:'hint'}, 'Accuracy counts a mixed result as half right. Unknown results are counted but not scored.'),
+    Object.entries(sources).flatMap(([source, buckets]) => [
+      el('h3', {}, source === 'stated' ? 'Stated confidence' : 'Inferred confidence'), el('ul', {}, buckets.map(line))]),
+    left_out > 0 && el('p', {className:'hint'}, `Left out for lack of a usable confidence or source: ${left_out}.`))
+}
+
+function outcomeForm(note, decision) {
+  const outcome = el('select', {required:true, data:{draft:'outcome'}},
+    new Option('Choose an outcome', ''), options(OUTCOMES, decision.outcome))
+  const words = el('textarea', {rows:2, data:{draft:'why'}})
+  const form = el('form', {onsubmit:async event => {
+    event.preventDefault()
+    let result
+    if (!await submit(form, async () => {
+      result = await write('resolve', {id:note.id, outcome:outcome.value, notes:words.value})
+    })) return
+    words.value = outcome.value = ''
+    if (form.isConnected && $('detail').open) await view(note.id)
+    // Undo reverses the latest change, so it is offered only when that is this one.
+    say(result.revision === note.revision ? 'There was nothing to change.' : 'Outcome saved.',
+      result.revision === note.revision + 1 && (() => undo(result)))
+    load()
+  }}, el('label', {}, 'How did it turn out?', outcome), el('label', {}, 'Note (optional). It goes below the text.', words),
+    el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Save outcome'))
+  return el('section', {}, el('h3', {}, 'Decision'),
+    el('p', {}, `${confidence(decision)}. ${decision.outcome ? `Outcome: ${OUTCOMES[decision.outcome]}.` : 'Not resolved yet.'}`), form)
+}
+
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   grow($('bin'), data.trash, note => el('article', {className:'note'},
@@ -596,7 +667,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#list,#board')?.id, id:from.dataset.id}
+    opener = {node:from, box:from.closest('#home,#list,#board,#decided')?.id, id:from.dataset.id}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
     $('detail').showModal()
@@ -610,10 +681,13 @@ async function view(id, from = document.activeElement) {
     if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
-    const draft = again && $('sheet').querySelector('textarea[data-draft]')?.value
+    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value]) : []
     open = fresh
     sheet()
-    if (draft) $('sheet').querySelector('textarea[data-draft]').value = draft
+    for (const [name, value] of drafts) {
+      const field = value && $('sheet').querySelector(`[data-draft="${name}"]`)
+      if (field) field.value = value
+    }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
   } catch (error) {
@@ -677,7 +751,8 @@ function sheet() {
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
       history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       button(v2 ? 'Move to trash' : 'Delete', remove, 'danger')),
-    addition(note), v2 && connections(note, links), v2 && past(note, history))
+    ...[open.decision && outcomeForm(note, open.decision), addition(note), v2 && connections(note, links),
+      v2 && past(note, history)].filter(Boolean))
 }
 
 function editor() {
@@ -748,7 +823,7 @@ function editor() {
 }
 
 function addition(note) {
-  const text = el('textarea', {rows:2, required:true, data:{draft:''}})
+  const text = el('textarea', {rows:2, required:true, data:{draft:'add'}})
   let unsure = false
   // The saved note, if an earlier attempt added this text although its answer was lost.
   const landed = async () => {
@@ -870,8 +945,8 @@ async function remove(event) {
 // ---- wiring ----
 
 function route() {
-  const name = ['tasks', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'tasks', 'trash']) $(id).hidden = id !== name
+  const name = ['tasks', 'decisions', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'tasks', 'decisions', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
@@ -900,7 +975,8 @@ $('text').onkeydown = event => {
   if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
 $('filters').onsubmit = event => { event.preventDefault(); load() }
-$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = load
+$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('decision-project').onchange = load
+$('decision-state').onchange = () => data && decided()
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.
   if (event.key !== 'Escape') return

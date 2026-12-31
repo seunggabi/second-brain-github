@@ -15,6 +15,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 import brain
+import decisions
 import store
 
 HOST = "127.0.0.1"
@@ -54,7 +55,10 @@ def load(data):
         rows, used = brain.search(wanted, query, data["project"], "keyword")
         broken = True
     trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
+    decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
+        decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
+        calibration=decisions.calibrate(decided),
         repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
@@ -69,7 +73,11 @@ def detail(key):
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                  trashed=bool(h["before"].get("deleted_at"))) for h in reversed(row["history"])]
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
-    return dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links)
+    out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links)
+    if "decision" in row["tags"]:
+        found = decisions.decision(row)
+        out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"])
+    return out
 
 
 def edit(data):
@@ -105,6 +113,7 @@ ACTIONS = dict(
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
+    resolve=lambda d: decisions.resolve_decision(d["id"], d["outcome"], d["notes"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )

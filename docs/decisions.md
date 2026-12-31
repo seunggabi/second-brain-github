@@ -6,6 +6,14 @@
 `decision`, so a note tagged by hand with `confidence:N`, `outcome:X` and the source `stated` or `inferred`
 counts in the calibration too.
 
+The dashboard's Decisions view lists open and resolved decisions, by project. Open one to record its outcome
+with an optional note. Recording again corrects the outcome.
+
+**Calibration** is shown separately for stated and inferred confidence, in five groups from 0-19% to 80-100%,
+each with the number of decisions in it. Accuracy is `(right + half of mixed) / (right + mixed + wrong)`:
+a mixed result counts as half right, and an unknown result is counted but not scored. A group with nothing to
+score has no accuracy. Resolved decisions without a usable confidence or source are left out and counted apart.
+
 ## Standing instructions
 
 `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
