@@ -812,7 +812,7 @@ node bin/second-brain-github.js migrate --rollback --apply
 
 Without `--apply` each one only shows what it would do. With `--apply` the same text comes before the first write.
 
-- The estimate names memories, commits, requests and minutes. The minutes are the longest case, not a measured speed: GitHub ends a request after about 10 seconds. A slow connection or a wait for the request limit can add to it.
+- The estimate names memories, commits, requests and minutes. The number of requests is about right: a large backup takes one more. The minutes count 10 seconds for each request. That is neither a measured speed nor a limit: a request over a slow connection can take up to 60 seconds, and GitHub can make the program wait when its request limit is reached.
 - A rollback writes the list from the notes as they are now, so notes and changes from after the migration stay.
 - What the original format cannot hold is named by ID: notes that are left out with the reason, and for the other notes each field that goes, such as `tags`, `links`, `history` or `due_time`. After 50 IDs in one list, only the number of the others is shown.
 - All of it stays in `backup/memories.v2.json`, or in a file with a longer name if that one exists. No backup is ever replaced. Migrating again does not bring these fields back.

@@ -473,13 +473,13 @@ test("migrate is a dry run by default", (t) => {
   assert.match(box.ok(["migrate"]), /already current: 0 memories/);
   fs.writeFileSync(path.join(runtime(box), "store.py"),
     "REQUEST_SECONDS = 10\n"
-    + "def migrate(apply): return dict(status='migrated', memories=3) if apply else dict(status='dry run', memories=3, estimate=dict(notes=3, commits=2, requests=7, minutes_at_most=2))\n"
+    + "def migrate(apply): return dict(status='migrated', memories=3) if apply else dict(status='dry run', memories=3, estimate=dict(notes=3, commits=2, requests=7, minutes=2))\n"
     + "def rollback(apply=False):\n    if apply: raise ValueError('no room')\n"
     + "    return dict(status='dry run', memories=3, trashed_left_out=2, digests_left_out=4, from_others_left_out=5, deprecated_active_again=1,\n"
     + "                written_later=6, left_out=dict(n1='in the trash'), loses={'due_time': ['n2'], '\\x1b[2Jx': ['n3']}, backup='backup/x.json')\n");
-  assert.match(box.ok(["migrate"]), /dry run: 3[^]*3 memories, 2 commits, about 7 requests to GitHub, up to 2 minutes[^]*not a measured speed[^]*--apply/);
+  assert.match(box.ok(["migrate"]), /dry run: 3[^]*3 memories, 2 commits, about 7 requests to GitHub\. At 10 seconds for each request that is 2 minutes[^]*nor a limit[^]*--apply/);
   // The estimate comes before the first write with --apply too.
-  assert.match(box.ok(["migrate", "--apply"]), /up to 2 minutes[^]*migrated: 3/);
+  assert.match(box.ok(["migrate", "--apply"]), /that is 2 minutes[^]*migrated: 3/);
   assert.doesNotMatch(box.ok(["migrate", "--apply", "--dry-run"]), /migrated/);
   assert(!box.ok(["migrate", "--rollback"]).includes("\u001b[2J"));
   assert.match(box.ok(["migrate", "--rollback"]), /6 written after the migration, kept[^]*Left out: n1 \(in the trash\)[^]*Without due_time: 1 memories: n2[^]*backup\/x\.json/);

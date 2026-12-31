@@ -953,20 +953,20 @@ def backup_rows(snapshot, files, path):
 
 
 def estimate(snapshot, files, changes, backups, switches=1):
-    """Say what the run with apply will take, after the preview has filled the local copy.
+    """Say about what the run with apply will take, after the preview has filled the local copy.
 
-    minutes_at_most is no measured speed: GitHub ends a request that takes longer than REQUEST_SECONDS.
+    minutes counts REQUEST_SECONDS for each request. That is neither measured nor a limit. A large backup takes one more request.
     """
     commits = -(-len(changes) // FILES_PER_COMMIT) + switches
     # Each commit is preceded by a check that the repository is private. The other two read the head and the list of files.
     requests = 2 + sum(len(blob_batches(backup_sizes(files, path))) for path in backups) + 2 * commits
     return dict(notes=len(snapshot.entries), commits=commits, requests=requests,
-                minutes_at_most=-(-requests * REQUEST_SECONDS // 60))
+                minutes=-(-requests * REQUEST_SECONDS // 60))
 
 
 def lost(row):
-    """Return the fields of a note that the original format cannot hold."""
-    return [k for k, v in row.items() if v and k not in (*V1_FIELDS, "revision") and (k, v) != ("status", "active")]
+    """Return the fields of a note that the original format cannot hold. 0 and false say something, an empty list does not."""
+    return [k for k, v in row.items() if v not in (None, "", [], {}) and k not in (*V1_FIELDS, "revision") and (k, v) != ("status", "active")]
 
 
 def rescued(snapshot, files, paths, saved):
@@ -1115,8 +1115,14 @@ def restore(apply):
     try:
         in_batches(switched, dict.fromkeys(stale), "Remove format 2 files")
     except (RuntimeError, ValueError) as error:
-        error.args = (f"{error} The original format is in use and {backup} holds the notes as they were. Run the rollback again "
-                      "to remove the files that are left.",)
+        # Another computer can have migrated since.
+        found = None
+        with contextlib.suppress(RuntimeError, ValueError):
+            found = load().format
+        state = {1: "The original format is in use. Run the rollback again to remove the files that are left.",
+                 2: "The rollback was written, but another computer has migrated the repository since, so the current format is in use."
+                 }.get(found, "The rollback was written, but files are left. Look at the preview of the rollback before you run it again.")
+        error.args = (f"{error} {state} {backup} holds the notes as they were.",)
         raise
     return dict(status="rolled back", **out)
 
