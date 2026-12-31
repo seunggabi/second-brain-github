@@ -65,6 +65,9 @@ m3|API 응답 지연은 connection pool 고갈이 원인이었다
 m4|3 단계 인증을 모든 관리자 계정에 적용
 L1|주간 회고 모음. 일정 공유와 문서 정리, 회의 시간 단축을 논의했다.\\n\\n배포 자동화는 다음 분기로 미뤘다.\\n\\n사무실 공기청정기 필터는 분기마다 교체하기로 했다.\\n\\n신규 입사자 자리 배치를 확정했다.
 L2|Planning notes. We talked about hiring, office snacks and the quarterly budget at length.\\n\\nThe roadmap review slipped by a week.\\n\\nThe emergency contact for the data center is the night shift desk.\\n\\nSomeone should water the plants.
+o1|Ticket INC-20394: nightly export stopped after a certificate change
+o2|Hotfix v2.14.3 restored printing on old tablets
+o3|현관 도어록 부품 번호는 KX-7719
 """
 # category|query|IDs that answer it (none for a query without an answer)
 QUERIES = """
@@ -104,6 +107,10 @@ id|INV-2025-0031|e4
 id|python 3.12|e15
 id|terminal 2|e14
 id|4521|e2
+old id|INC-20394|o1
+old id|v2.14.3|o2
+old id|KX-7719|o3
+old id|20394|o1
 quoted|"release notes"|e5
 quoted|"draft meeting"|e6
 quoted|"pull requests"|e11
