@@ -12,7 +12,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 - `review_stale`, **Needs a look** and the counts of `brief` and the reminders also name notes that are out of date by their words: a price, a version in use or a plan of long ago, and a meeting whose day has passed. A note that you keep does not come back until its text changes.
 - A new setting, `set_clear_dates`, makes the one clear later day in the text of a new note its due date. It is off until you turn it on, the answer names the day, and `undo` takes back only the date.
-- `recall` with a project also brings up to two standing instructions of the project `default` that fit the question, as `general_instructions`.
+- `recall` with a project also brings up to two standing instructions of the project `default` that fit the question, as `general_instructions`. An AI client that moves a confirmed instruction to `default` switches it off until you resume it.
 - Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
 - `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
 - `migrate` shows before it starts about how many commits, requests and minutes it takes. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.

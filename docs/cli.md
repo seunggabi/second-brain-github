@@ -85,6 +85,7 @@ The first command only reports the number of notes, whether the new name is alre
 
 - Notes in the trash move too. IDs, times, links, status and history stay.
 - Standing instructions, project capsules and digests follow the new name.
+- Instructions of `default` reach every project. When an AI client moves a project there, its standing instructions wait until you resume them. When you move it, they stay on. A trigger that is too common for `default` stops the move for both.
 - Up to 500 notes are written in one commit. Larger projects, and notes of more than about 950 KB together, need more commits. If one fails, run the command again to finish.
 
 Check these yourself:

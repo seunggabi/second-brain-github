@@ -633,6 +633,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     if writer == CLIENT and before and digest.is_proposal(before) and not digest.is_proposal(row):
         raise ValueError(UNCONFIRMED)
     row = keep_mark(row, before, snapshot, writer)
+    # An undo never brings an approval back.
+    if owns != ANY:
+        row = keep_reach(row, before, writer)
     if writer == OTHERS:
         # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
         row = row if before else digest.unheld(row)
@@ -668,6 +671,17 @@ def keep_mark(row, before, snapshot, writer):
             from_others(snapshot.entries[k]) for k in digest.drawn_from(row) if k in snapshot.entries):
         return dict(row, from_others=True)
     return row
+
+
+def keep_reach(row, before, writer):
+    """Let only the user take a confirmed instruction into the project that reaches every recall, and never one with a common trigger."""
+    import decisions
+
+    if (not before or row["project"] != decisions.EVERYWHERE or before["project"] == row["project"]
+            or before.get("approved") != approval(before)):
+        return row
+    decisions.refuse_common(row["project"], row["tags"])
+    return {k: v for k, v in row.items() if k != "approved"} if writer == CLIENT else row
 
 
 def keep_reserved(row, before, writer, strict, owns):

@@ -320,7 +320,9 @@ def approve(row, rows, **fields):
         check_room(rows, row["project"])
     # One that the user approved before keeps working, also after a snooze.
     if not store.in_force(row):
-        refuse_common(wanted["project"], wanted["tags"], row["tags"])
+        # One that came from another project never had its triggers checked.
+        came = any(h["before"]["project"] != wanted["project"] for h in row["history"])
+        refuse_common(wanted["project"], wanted["tags"], () if came else row["tags"])
     return store.revise(row, "resume", **fields, snoozed_until=None,
                         status="canonical" if row["status"] == "canonical" else "active",
                         approved=store.approval(wanted))
