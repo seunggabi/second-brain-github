@@ -79,7 +79,8 @@ def chats(path, thread="", omit=None, project="default", apply=False):
         left_out = "chosen" if number in (omit or []) else ", ".join(kinds)
         rows.append(dict(number=number, role=role, omitted=left_out, text="" if kinds else text))
     kept = [r for r in rows if not r["omitted"]]
-    note = "\n\n".join(f"{r['role']}: {r['text']}" for r in kept)
+    # Indented, so that text inside a message cannot look like a turn of the other role.
+    note = "\n\n".join("{}: {}".format(r["role"], "\n  ".join(r["text"].splitlines())) for r in kept)
     if not apply:
         return dict(messages=rows, bytes=len(note.encode()), saved=False)
     if not kept:
