@@ -2331,6 +2331,7 @@ def kept_for_later(page):
     page.fill(UPDATE, "Late thought")
     page.get_by_role("button", name="Add update").click()
     later.click()
+    expect(page.locator(UPDATE)).to_have_value("")
     page.keyboard.press("Escape")
     world.offline = False
     brain.forget(walks)
