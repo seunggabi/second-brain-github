@@ -31,6 +31,35 @@ class DecisionTest(RepositoryTest):
         self.assertEqual(decisions.list_decisions("a"), [])
         self.assertEqual(len(decisions.list_decisions("a", "resolved")), 1)
 
+    def test_reviews_move_the_date_until_an_outcome(self):
+        item = decisions.record_decision("Ships in March", 70, "2020-03-01", "a")["id"]
+        due = lambda: [r["id"] for r in brain.brief("a")["overdue"]]
+        soon = lambda days: (date.fromisoformat(brain.today()) + timedelta(days=days)).isoformat()
+        row = lambda: store.load().entries[item]
+        self.assertEqual((due(), decisions.next_interval(row())), ([item], 30))
+        for notes in ("no news", "no news"):  # The second is a retry.
+            self.assertEqual(decisions.review(item, 14, notes)["due"], soon(14))
+        self.assertEqual((due(), decisions.next_interval(row())), ([], 7))
+        decisions.review(item, 7)
+        self.assertEqual([(r["days"], r["notes"]) for r in decisions.reviews(row())], [(14, "no news"), (7, "")])
+        self.assertEqual([h["action"] for h in row()["history"]], ["review", "review"])
+        week, later = soon(7), soon(8)
+        with patch.object(brain, "today", lambda: later):
+            self.assertEqual(due(), [item])
+            decisions.resolve_decision(item, "right")
+            self.assertEqual(due(), [])
+            with self.assertRaisesRegex(ValueError, "already has an outcome"):
+                decisions.review(item, 7)
+            decisions.resolve_decision(item, "wrong")
+            decisions.reopen(item)
+            self.assertEqual((due(), row()["due"], row().get("task")), ([item], week, None))
+            self.assertEqual([r["id"] for r in decisions.list_decisions("a")], [item])
+        with self.assertRaisesRegex(ValueError, "no outcome yet"):
+            decisions.reopen(item)
+        for days in (0, 3651, "7", True):
+            with self.subTest(days), self.assertRaises(ValueError):
+                decisions.review(item, days)
+
     def test_calibration(self):
         for i, outcome in enumerate(("right", "mixed", "unknown")):
             item = decisions.record_decision(f"p{i}", 80, "2030", "a")
@@ -84,7 +113,8 @@ class DashboardDecisionTest(RepositoryTest):
         empty = self.same_as_mcp("none")
         self.assertEqual(sum(b["count"] for s in ("stated", "inferred") for b in empty["calibration"][s]), 0)
         self.assertEqual(len(self.same_as_mcp("")["decisions"]["open"]), 2)
-        self.assertEqual(self.call("detail", id=key)["decision"], dict(confidence=70, outcome=None))
+        self.assertEqual(self.call("detail", id=key)["decision"], dict(
+            confidence=70, outcome=None, reviews=0, next_interval=30))
         self.resolve(self.call("detail", id=key)["note"], outcome="mixed", notes="늦었다")
         self.assertEqual(self.same_as_mcp("a")["calibration"]["stated"][3]["accuracy"], 0.5)
         self.assertEqual(self.same_as_mcp("b")["decisions"]["resolved"], [])
