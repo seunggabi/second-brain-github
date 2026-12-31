@@ -464,7 +464,7 @@ def settings_command(setting, value, reset, apply, add, remove):
         if apply:
             raise ValueError("Give a value, --add, --remove or --reset.")
         if setting is None:
-            return preferences.listed()
+            return preferences.listed() + preferences.ranking()
         if setting not in preferences.TABLE:
             raise ValueError(f"Unknown setting. Use: {', '.join(preferences.TABLE)}.")
         return preferences.shown(setting)

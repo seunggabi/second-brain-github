@@ -400,7 +400,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `capture` | partial | `brain.remember`, `brain.suggest_merges`. No classification |
 | `commitments` | implemented | `owed_by` and `owed_to` in `brain.remember`, `owed_to_you` and `you_owe` in `brain.brief`, `received` in `brain.resolve` |
 | `compression` | partial | `digest.py`. The AI client writes the summary, on request |
-| `config.ts` | partial | `preferences.py` has 9 settings with default and range. Upstream has about 50, most of them for search and for its models. Here these are constants |
+| `config.ts` | partial | `preferences.py` has 12 settings with default and range, two of them for search. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models |
 | `constants.ts` | partial | Constants in each module |
 | `db` | replaced | GitHub files and a local cache in `store.py` |
 | `decisions` | implemented | `decisions.py` |

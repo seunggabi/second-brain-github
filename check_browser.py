@@ -4079,7 +4079,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(10)
+    expect(box.locator("form")).to_have_count(12)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -4098,6 +4098,19 @@ def all_settings(page):
     days.get_by_role("button", name="Set back to default").click()
     expect(versions).to_have_value("50")
     assert store.versions_kept() == 50 and len(asked) == 2, asked
+    close = box.locator("form").filter(has_text="Least closeness in meaning")
+    expect(close).to_contain_text("a higher number gives fewer and closer results")
+    close.get_by_role("textbox").fill("40")
+    close.get_by_role("button", name="Save").click()
+    # The page puts the cursor back when it has read the new value. "Saved." can still be the one from before.
+    expect(close.get_by_role("textbox")).to_be_focused()
+    expect(close.get_by_role("textbox")).to_have_value("40")
+    assert brain.least_needed()[:2] == (0.4, 0.5) and len(asked) == 2, asked
+    close.get_by_role("textbox").fill("9")
+    close.get_by_role("button", name="Save").click()
+    expect(close.get_by_role("alert")).to_contain_text("10 to 60")
+    close.get_by_role("button", name="Set back to default").click()
+    expect(close.get_by_role("textbox")).to_have_value("20")
     rules = box.locator("form").filter(has_text="Which source")
     rules.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Nothing to save.")
