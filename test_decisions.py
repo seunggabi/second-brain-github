@@ -395,6 +395,71 @@ class DecisionTest(RepositoryTest):
                 self.assertFalse(store.in_force(row(key)))
         self.assertRaisesRegex(ValueError, common, decisions.add_standing_instruction, "Only tagged 0", "default")
 
+    def test_a_stop_by_an_older_program_is_no_proof_after_a_change(self):
+        row = lambda key: store.load().entries[key]
+        resume = lambda key: decisions.set_standing_instruction(key, "resume")
+
+        def old_stop(key):
+            store.mutate(lambda s: (None, {key: store.revise(s.entries[key], "stop", status="deprecated")}), "Change standing instruction")
+
+        def moved(key):
+            old_stop(key)
+            brain.update(key, project="default")
+
+        def retagged(key):
+            brain.update(key, tags=["standing", "trigger:pasta"], project="default")
+            brain.update(key, tags=["standing", "trigger:알려줘"])
+
+        def cut(key):
+            moved(key)
+            for n in range(store.VERSIONS_KEPT + 1):
+                brain.update(key, tags=["standing", "trigger:알려줘", f"n{n}"])
+
+        def trashed(key):
+            brain.forget(key)
+            brain.move_project(row(key)["project"], "default", apply=True)
+            brain.undo(key)
+
+        def resumed_and_trashed(key):
+            old_stop(key)
+            resume(key)
+            trashed(key)
+        for change in (moved, retagged, cut, trashed, resumed_and_trashed):
+            with self.subTest(change.__name__):
+                key = decisions.add_standing_instruction(change.__name__, f"p-{change.__name__}", ["알려줘"])["id"]
+                brain.remember("stays", f"p-{change.__name__}")
+                change(key)
+                old_stop(key)
+                self.assertEqual(row(key)["project"], "default")
+                self.assertRaisesRegex(ValueError, "nearly every question", resume, key)
+                self.assertFalse(store.in_force(row(key)))
+        # One that nothing had switched off before still works.
+        with patch.object(decisions, "refuse_common"):
+            key = decisions.add_standing_instruction("Answer in Korean", "default", ["알려줘"])["id"]
+        for _ in range(2):
+            brain.update(key, tags=["standing", "trigger:알려줘", "work"])
+            old_stop(key)
+            resume(key)
+            self.assertTrue(store.in_force(row(key)))
+
+    def test_an_old_instruction_that_was_marked_as_outdated_can_be_resumed(self):
+        common, row = "nearly every question", lambda key: store.load().entries[key]
+        with patch.object(decisions, "refuse_common"):
+            key = decisions.add_standing_instruction("Answer in Korean", "default", ["알려줘"])["id"]
+        for n in range(store.VERSIONS_KEPT + 1):
+            brain.update(key, tags=["standing", "trigger:알려줘", f"n{n}"])
+        brain.set_status(key, "deprecated")
+        self.assertEqual(row(key)["history"][-1]["action"], "switched_off")
+        decisions.set_standing_instruction(key, "resume")
+        self.assertTrue(store.in_force(row(key)))
+        # The same two changes say nothing about one that was off.
+        moved = decisions.add_standing_instruction("Be kind", "a", ["알려줘"])["id"]
+        brain.set_status(moved, "deprecated")
+        brain.update(moved, project="default")
+        for status in ("active", "deprecated"):
+            brain.set_status(moved, status)
+            self.assertRaisesRegex(ValueError, common, decisions.set_standing_instruction, moved, "resume")
+
     def test_an_old_instruction_works_without_its_first_versions(self):
         with patch.object(decisions, "refuse_common"):
             key = decisions.add_standing_instruction("Answer in Korean", "default", ["알려줘"])["id"]

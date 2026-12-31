@@ -952,6 +952,9 @@ def revise(entry, action, **fields):
         row.pop("due_time", None)
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
+        # decisions.approved_tags reads this name as proof that the instruction was on. No older program writes it.
+        if action == "status" and "standing" in entry["tags"] and entry.get("approved") == approval(entry):
+            action = "switched_off"
         row.pop("approved", None)
     row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-versions_kept():]
     return row

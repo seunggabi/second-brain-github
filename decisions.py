@@ -312,13 +312,24 @@ def is_approved(row):
 def approved_tags(row):
     """Return the tags that an instruction had while it was switched on in this project. update can put in a trigger that nobody approved.
 
-    It is on after a resume, before a stop, and as long as its approval fits. A tag alone, or the oldest version that is kept, says nothing.
+    It is on after a resume, before switched_off, and as long as its approval fits. A tag alone, or the oldest version that is kept, says nothing.
+    Older programs wrote stop also for one that was off, so a stop counts only if nothing before it can have switched the instruction off.
     """
     versions, on = [*(h["before"] for h in row["history"]), row], [row] if is_approved(row) else []
-    for change, after in zip(row["history"], versions[1:]):
+    # Without the first version, what switched it off can be missing too.
+    begun = 0 if versions[0]["revision"] == 1 else None
+    for number, (change, after) in enumerate(zip(row["history"], versions[1:]), 1):
+        action, before = change["action"], change["before"]
+        if action == "resume":
+            begun = number
         # A move of a note in the trash gives its last version the new project too, so the one before the change has to tell.
-        if change["action"] in ("resume", "stop") and change["before"]["project"] == row["project"]:
-            on.append(after if change["action"] == "resume" else change["before"])
+        if before["project"] != row["project"]:
+            continue
+        if action == "resume":
+            on.append(after)
+        elif action == "switched_off" or action == "stop" and begun is not None and all(
+                store.approval(v) == store.approval(before) and not v.get("deleted_at") for v in versions[begun:number]):
+            on.append(before)
     return {t for v in on if "standing" in v["tags"] for t in v["tags"]}
 
 
@@ -506,9 +517,7 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
             raise ValueError(brain.digests.WITHHELD)
         done = action
         if action == "stop":
-            fields = dict(status="deprecated")
-            # approved_tags reads a stop as proof that the instruction was on, so one that never was gets the other name.
-            done = "stop" if is_approved(row) else "status"
+            fields, done = dict(status="deprecated"), "status"
         elif action == "snooze":
             fields = dict(snoozed_until=value)
         elif action == "resume":

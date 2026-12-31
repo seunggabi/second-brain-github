@@ -1680,7 +1680,7 @@ def supersession(row):
     for item in reversed(row["history"]):
         if item["action"] == "superseded":
             chosen, status = False, item["before"]["status"]
-        elif item["action"] in ("status", "undo") or item["before"]["status"] != status:
+        elif item["action"] in ("status", "switched_off", "undo") or item["before"]["status"] != status:
             return status, covered, covered is not False and chosen
     return status, covered, covered is None
 
