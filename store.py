@@ -540,6 +540,9 @@ ANY = ("",)
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
+RELEASED = ("The text of this note holds orders to an AI that the user has released, so only the user can change it, "
+            "in the dashboard or on the command line.")
+
 
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
     """Return a note as it may be saved, or refuse it. before: the stored note, if there is one.
@@ -578,9 +581,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         # The user has seen a preview, so many notes at once are no reason to wait.
         reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
     elif (writer == CLIENT and before and row["text"] != before["text"] and digest.passages(dict(text=row["text"]))
-          and (orders == "refuse" or digest.passages(dict(text=before["text"])))):
+          and ((there := digest.passages(dict(text=before["text"]))) or orders == "refuse")):
         # What the user released is one whole text. No comparison of lines tells which other text still belongs to the order.
-        raise ValueError(REFUSED)
+        raise ValueError(RELEASED if there else REFUSED)
     elif strict and digest.new_orders(row, before):
         if orders == "refuse":
             raise ValueError(REFUSED)

@@ -154,7 +154,7 @@ A sync with a service is checked for `instructions` only. You start it after a p
 
 AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update`, `undo` and every other tool refuse it and name `remember`. **They also cannot change the text of a note that you released with orders in it**, not even with `append`, unless no order is left in the new text. You can, in the dashboard or on the command line. Tags, dates, links and the state of a task stay free.
 
-The search for orders also reads full-width letters, separate Korean letters and words split by invisible characters. It is a filter and no proof: letters of other alphabets that look the same, orders split over several notes, fields or updates, and other wording pass.
+The search for orders also reads full-width letters, separate Korean letters and words split by invisible characters. It is a filter and no proof: letters of other alphabets that look the same, orders split over several notes, fields or updates, invisible characters in place of the spaces, and other wording pass.
 
 A burst also holds a new decision, standing instruction or digest of an AI client, and the result says `held`. If you release a standing instruction, it applies from then on. When a client marks 30 notes as checked with `keep` in 10 minutes, the later ones stay in use and `review_held` lists them.
 

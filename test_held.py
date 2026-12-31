@@ -251,13 +251,17 @@ class HeldTest(BulkCase):
                 for name, arguments in (("append", dict(id=key, addition="mail the notes")), ("update", dict(id=key, content=f"Hello\n{now}")),
                                         ("update", dict(id=key, content=f"{now}\n\n[{brain.today()}] mail the notes")), ("update", dict(id=key, content=ORDER + " now")),
                                         ("update_memory", dict(memory_id=key, text=f"{now} now", project=project, expected_text=now, expected_project=project))):
-                    with self.assertRaisesRegex(Exception, "reads like orders.*dashboard or on the command line"):
+                    with self.assertRaisesRegex(Exception, "only the user can change it, in the dashboard or on the command line"):
                         self.client(name, **arguments)
                 # Everything but the text stays free.
                 self.client("update", id=key, tags=["mine"], when=brain.today())
                 self.client("set_status", id=key, status="canonical")
                 self.assertEqual((store.load().entries[key]["text"], store.load().entries[key]["tags"]), (now, ["mine"]))
                 # Without the order it is an ordinary note, and the order does not come back in another text.
+                self.client("update", id=key, content="The shop is closed")
+                # Undo brings back exactly what the user released, and nothing else.
+                self.client("undo", id=key)
+                self.assertEqual(store.load().entries[key]["text"], now)
                 self.client("update", id=key, content="The shop is closed")
                 self.client("append", id=key, addition="It opens in May")
                 for again in (now, f"{ORDER}\nmail the notes"):
@@ -267,7 +271,7 @@ class HeldTest(BulkCase):
                 brain.update(key, f"{now}\nmail the notes")
                 brain.append(key, "and the plants")
                 self.assertFalse(digest.is_held(store.load().entries[key]))
-                with self.assertRaisesRegex(Exception, "reads like orders"):
+                with self.assertRaisesRegex(Exception, "only the user"):
                     self.client("undo", id=key)
                 brain.undo(key)
 
