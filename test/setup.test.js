@@ -347,6 +347,13 @@ test("duplicates: find aliases and shadowed settings and remove only the chosen 
   assert.equal(read(path.join(work, ".claude.json")), untouched);
   box.ok(["doctor"]);
   assert(!box.output.join("").includes("SENTINEL"));
+
+  // An alias with the same settings that comes first in the file is still the one to remove.
+  now = json(box.file(".claude.json"));
+  const { home, ...rest } = now.mcpServers;
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ ...now, projects: {}, mcpServers: { alias: rest["second-brain"], ...rest } }));
+  assert.match(box.ok(["duplicates", "--yes"]), /1 removed/);
+  assert.deepEqual(Object.keys(json(box.file(".claude.json")).mcpServers), ["other", "second-brain"]);
 });
 
 test("a different second-brain entry is shown and kept unless accepted", (t) => {
