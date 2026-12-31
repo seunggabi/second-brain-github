@@ -309,6 +309,64 @@ Look through the current files of your data repository for likely secrets, card 
 
 Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
 
+## Model without a network
+
+The search model is about 530 MB. To use it on a computer without a network connection, make a bundle where the model already is, carry the folder over and import it there.
+
+```sh
+.venv/bin/python cli.py model_export model-bundle
+.venv/bin/python cli.py model_check model-bundle
+.venv/bin/python cli.py model_import model-bundle
+```
+
+`model-bundle/manifest.json` names the model, its revision and the SHA-256 of each file. Check and import compare the files with the hashes of this version and say what is wrong. The Python packages must already be installed.
+
+## Compare search models
+
+Before you think about another model, run it beside the active one. A model is a folder with `config.json`, `tokenizer.json` and `model.safetensors` that [Model2Vec](https://github.com/MinishLab/model2vec) can load. Nothing is downloaded.
+
+```sh
+.venv/bin/python cli.py compare_models active OTHER_MODEL_FOLDER
+```
+
+It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
+
+## Search feedback
+
+Say whether a result helped. The vote stays on this computer with the note ID and a salted fingerprint of the query, without any note or query text.
+
+```sh
+.venv/bin/python cli.py vote ID useful --query "holiday plans"
+.venv/bin/python cli.py votes --json
+.venv/bin/python cli.py vote_preview "holiday plans"
+.venv/bin/python cli.py votes --reset
+```
+
+`vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. **Search does not use the votes.** `uninstall` removes them.
+
+## Chat archives
+
+Save chosen threads of a ChatGPT or Claude data export. The file is read on this computer and nothing is saved on its own.
+
+```sh
+.venv/bin/python cli.py chats conversations.json
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
+```
+
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+
+## GitHub issues and pull requests
+
+Save a thread that you choose as one note, with its address and the date of the revision that was read. It is read with the same GitHub account as your notes.
+
+```sh
+.venv/bin/python cli.py github_capture OWNER/NAME 123
+.venv/bin/python cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
+```
+
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+
 ## Export
 
 ```sh

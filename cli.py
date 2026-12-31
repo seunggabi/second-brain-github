@@ -13,8 +13,13 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import bundle
 import care
+import chats
+import compare
 import completions
+import feedback
+import github_capture
 import obsidian
 import portability
 import privacy
@@ -97,6 +102,34 @@ def build_parser(tools):
     sub.add_argument("--redact", action="store_true", help="leave out the note IDs, for sharing")
     sub.add_argument("--keep_days", type=int, help=f"delete older rows. Rows are kept {activity.KEEP_DAYS} days")
     command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
+    for name, about in (("model_export", "Write the search model and its manifest to a folder."),
+                        ("model_check", "Check a model bundle against the hashes of this version."),
+                        ("model_import", "Check a model bundle and install it for the search.")):
+        command(name, about).add_argument("folder")
+    sub = command("compare_models", "Try another local model beside the active one on made-up sentences. Changes nothing.")
+    sub.add_argument("first", help="a model folder, or `active`")
+    sub.add_argument("second", help="a model folder, or `active`")
+    sub = command("vote", "Record on this computer whether a search result was useful.")
+    sub.add_argument("id")
+    sub.add_argument("verdict", choices=feedback.VOTES)
+    sub.add_argument("--query", required=True, help="the query that showed it. Only its fingerprint is kept")
+    command("votes", "Review the votes. Add --json to export them.").add_argument(
+        "--reset", action="store_true", help="delete all votes")
+    command("vote_preview", "Show how the votes would change the order for a query. Changes nothing.").add_argument(
+        "query")
+    sub = command("chats", "List and save threads of a ChatGPT or Claude export file. Writes only with --apply.")
+    sub.add_argument("path", help="conversations.json or the export zip")
+    sub.add_argument("--thread", default="", help="preview this thread")
+    sub.add_argument("--omit", type=int, action="append", help="leave out this message number")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the thread as one note")
+    sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
+    sub.add_argument("repo", help="OWNER/NAME")
+    sub.add_argument("number", type=int)
+    sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
+                     help="comma-separated: title, body, comments (up to 100), labels, state")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -202,6 +235,8 @@ def render(value, pad=""):
 
 
 def show_activity(since, operation, result, redact, keep_days):
+    if since:
+        brain.day(since, "since")
     path = store.activity_path()
     if keep_days is not None:
         if keep_days < 0:
@@ -220,6 +255,17 @@ def run(name, arguments, confirmed):
         return show_activity(**{"keep_days": None, **arguments})
     if name == "privacy_scan":
         return privacy.scan()
+    if name in ("model_export", "model_check", "model_import"):
+        action = dict(model_export=bundle.export, model_check=bundle.check, model_import=bundle.install)[name]
+        return action(**arguments)
+    if name == "compare_models":
+        return compare.compare(**arguments)
+    if name in ("vote", "votes", "vote_preview"):
+        return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
+    if name == "chats":
+        return chats.chats(**arguments)
+    if name == "github_capture":
+        return github_capture.capture(**arguments)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

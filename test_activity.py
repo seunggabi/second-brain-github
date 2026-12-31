@@ -71,6 +71,21 @@ class ActivityTest(RepositoryTest):
         self.assertTrue(brain.remember("one")["id"])
         self.assertEqual(len(self.rows()), 1)
 
+    def test_the_file_is_private_and_wrong_rows_and_dates_are_refused(self):
+        brain.remember("one")
+        path = store.activity_path()
+        path.chmod(0o644)
+        brain.remember("two")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        with open(path, "a") as file:
+            for row in (dict(at=1, actor="cli", operation="x", result="ok", ids=[]),
+                        dict(at="9", actor="cli", operation="x", result="ok", ids="all")):
+                file.write(json.dumps(row) + "\n")
+        self.assertEqual(len(self.rows(redact=True)), 2)
+        for since in ("yesterday", "2026-13-01"):
+            with self.subTest(since), self.assertRaisesRegex(ValueError, "since must be a real date"):
+                self.rows(since=since)
+
     def test_every_operation_of_the_code_has_a_name_in_the_log(self):
         source = "".join(p.read_text("utf-8") for p in Path(__file__).parent.glob("*.py")
                          if not p.name.startswith(("test_", "check_")))
