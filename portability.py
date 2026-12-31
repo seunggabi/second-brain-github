@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tempfile
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import get_args
@@ -268,6 +269,11 @@ def first_batch(rows, most=None):
     return batch
 
 
+def start_of(note, snapshot):
+    """Return the first words of a note for a report, but not those of a digest that may repeat a deleted note."""
+    return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
+
+
 def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
@@ -301,11 +307,12 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         # Read again on every retry. Earlier versions count, so an edited note does not come back.
         texts = set() if copy_conflicts else {
             (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
+        # A source can be in the file or already here, where it may be in the trash.
+        known = replace(snapshot, entries={**notes, **snapshot.entries})
         for key, note in notes.items():
             if key in written:
                 continue
-            row, item = snapshot.entries.get(key), dict(
-                id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
+            row, item = snapshot.entries.get(key), dict(id=key, project=note["project"], text=start_of(note, known))
             if row and (matches(row, note, originals, lost) or matches(
                     brain.digests.unheld(row), brain.digests.unheld(note), originals, lost)):
                 targets[key] = key
@@ -396,7 +403,7 @@ def rollback_import(path, apply=False, only=None):
     The record adds up every import of the file. only: the IDs that one of them wrote.
     path: the file, or what receipts_of returned for it.
     """
-    receipts, moved = path if isinstance(path, set) else receipts_of(path), set()
+    receipts, moved, texts = path if isinstance(path, set) else receipts_of(path), set(), {}
 
     def plan(snapshot):
         records = {} if snapshot.format == 1 else {
@@ -421,6 +428,9 @@ def rollback_import(path, apply=False, only=None):
             for key in blocked:
                 del doomed[key]
                 kept[key] = "another note links to it"
+        # Read here, because the rollback itself can move a source to the trash.
+        for key, row in doomed.items():
+            texts.setdefault(key, start_of(row, snapshot))
         return records, doomed, kept
 
     def write(snapshot):
@@ -438,8 +448,7 @@ def rollback_import(path, apply=False, only=None):
             latest, kept, batch = store.mutate(write, "Roll back an import")
             doomed = {**latest, **doomed}
             moved.update(batch)
-    return dict(remove=[dict(id=k, project=r["project"], text=" ".join(r["text"].split())[:80])
-                        for k, r in doomed.items()],
+    return dict(remove=[dict(id=k, project=r["project"], text=texts[k]) for k, r in doomed.items()],
                 kept=[dict(id=k, reason=r) for k, r in kept.items()], removed=len(moved),
                 summary=f"{len(doomed)} to move to the trash, {len(kept)} kept",
                 status="done" if apply else "preview, nothing was written. Pass --apply to move them to the trash")

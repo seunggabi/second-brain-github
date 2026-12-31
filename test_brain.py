@@ -56,6 +56,8 @@ class FakeGitHub:
         if "/git/trees/" in path:
             files = self.trees.get(path.split("/git/trees/")[1].split("?")[0], self.files)
             return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob") for p, t in files.items()])
+        if path == "rate_limit":
+            return dict(resources=dict(core=dict(reset=int(time.time()))))
         assert path == "graphql", path
         query, values = payload["query"], payload["variables"]
         if "pullRequests(" in query or query.startswith("mutation") and values["input"].get("branch", {}).get("branchName") != "main":

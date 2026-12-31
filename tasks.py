@@ -56,8 +56,10 @@ def due_of(when, row=None, name="when"):
                              "time and its zone such as 2026-06-15T14:00 Asia/Seoul.")
         return dict(due=brain.day(when, name))
     day, clock, offset, place = given.groups()
-    # On some systems a name in other letter case also opens the file, but no other computer could read it.
-    if place and zone(place) and place not in available_timezones():
+    stored = row["due_time"] if row and row.get("due") and is_clock(row.get("due_time")) else ""
+    # On some systems a name in other letter case also opens the file, but no other computer could read it. A page sends
+    # back the one that a note has.
+    if place and zone(place) and place != stored[6:] and place not in available_timezones():
         raise ValueError("Unknown time zone. Use a name such as Asia/Seoul.")
     place = place or place_of(row or {})
     zone(place)
@@ -66,7 +68,16 @@ def due_of(when, row=None, name="when"):
         at = at.astimezone(zone(place)) if offset else at
     except (ValueError, OverflowError):
         raise ValueError(f"{name} must be a real date and time such as 2026-06-15T14:00.") from None
-    return dict(due=at.date().isoformat(), due_time=f"{at:%H:%M} {place}")
+    if at.fold:
+        raise ValueError("Clocks go back then, so this time comes twice, and a note can hold only the first one. Give this one in UTC, "
+                         f"such as {at.astimezone(utc.utc):%Y-%m-%dT%H:%M} UTC.")
+    found = dict(due=at.date().isoformat(), due_time=f"{at:%H:%M} {place}")
+    if found == dict(due=(row or {}).get("due"), due_time=stored):
+        return found
+    # Another zone, or the next date of a repeating task, can lie outside the calendar.
+    if at.year in (date.min.year, date.max.year):
+        raise ValueError(f"{name} can have a time only from the year 2 to 9998.")
+    return found
 
 
 def place_of(row):
@@ -228,7 +239,10 @@ def unmoved(row, due, changes):
     """
     after = {**row, **changes, "due": due}
     stays = after.get("task") != "done" and repeats(after) and brain.is_event(after)
-    return row.get("due") if stays and due == current(row).get("due") else due
+    shown = current(row).get("due")
+    # Read on an earlier day, it was an occurrence that has passed since then.
+    stays = stays and due and (due == shown or shown and row["due"] < due < shown and following(repeats(row), due) == due)
+    return row.get("due") if stays else due
 
 
 @brain.server.tool()

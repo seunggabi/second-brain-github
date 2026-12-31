@@ -57,7 +57,9 @@ def on():
     except (OSError, ValueError, KeyError, TypeError):
         pass
     # Taking a damaged file for "off" would write what the user wanted to see first.
-    raise ValueError(f"{settings_file()} cannot be read, so it is unknown whether large changes need a review. "
+    file = settings_file()
+    # A path on this computer is nothing for a client.
+    raise ValueError(f"{file.name if store.WRITER.get() == store.CLIENT else file} cannot be read, so it is unknown whether large changes need a review. "
                      "Turn the review on or off again with cli.py proposals.")
 
 

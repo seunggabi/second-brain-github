@@ -69,6 +69,23 @@ class RepeatTest(TaskCase):
         with patch.object(brain, "today", return_value="2026-01-12"):
             self.assertEqual([(r["id"], r["due"]) for r in brain.brief()["overdue"]], [(late, "2026-01-05")])
 
+    def test_a_date_shown_on_an_earlier_day_moves_nothing(self):
+        day = ["2026-01-12"]
+        self.enterContext(patch.object(brain, "today", lambda: day[0]))
+        key = brain.remember("choir", project="p", when="2026-01-05", when_kind="event", task=True)["id"]
+        tasks.set_repeat(key, "weekly", "UTC")
+        shown = brain.append(key, "bring notes")["due"]
+        self.assertEqual((shown, brain.set_status(key, "canonical")["due"], self.row(key)["due"]), ("2026-01-12", "2026-01-12", "2026-01-05"))
+        day[0] = "2026-01-13"
+        self.assertEqual(brain.append(key, "and water", when=shown)["due"], "2026-01-19")
+        brain.update(key, content="choir practice", when=shown)
+        self.assertEqual((self.row(key)["due"], self.row(key)["repeat"]["occurrence"]), ("2026-01-05", "2026-01-05"))
+        # An older version can have removed only the date.
+        self.assertEqual(tasks.unmoved({k: v for k, v in self.row(key).items() if k != "due"}, "2026-01-19", {}), "2026-01-19")
+        # A day on which it never was is a new date.
+        brain.update(key, when="2026-01-13")
+        self.assertEqual(self.row(key)["due"], "2026-01-13")
+
     def test_the_next_date_is_shown_everywhere_and_is_not_stored_by_reading_it(self):
         clock = patch.object(brain, "today", return_value="2026-01-20")
         clock.start()
@@ -406,6 +423,32 @@ class DueTimeTest(TaskCase):
         for wrong in ("2026-06-31T09:00", "9999-12-31T23:00-05:00", "0001-01-01T00:00+14:00"):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, "real date and time"):
                 brain.update(key, when=wrong)
+
+    def test_a_time_that_no_note_can_hold_is_refused(self):
+        self.clock("2026-01-01T00:00:00+00:00")
+        first = brain.remember("first", when="2026-11-01T01:30-04:00 America/New_York")["id"]
+        self.assertEqual((self.due(first), brain.get(first)["due_at"]), (("2026-11-01", "01:30 America/New_York"), "2026-11-01T01:30:00-04:00"))
+        with self.assertRaisesRegex(ValueError, "comes twice.*such as 2026-11-01T06:30 UTC"):
+            brain.remember("second", when="2026-11-01T01:30-05:00 America/New_York")
+        with self.assertRaisesRegex(ValueError, "comes twice"):
+            brain.update(first, when="2026-11-01T01:30-05:00")
+        self.assertEqual(brain.get(brain.remember("second", when="2026-11-01T06:30 UTC")["id"])["due_at"], "2026-11-01T06:30:00+00:00")
+        for wrong in ("0001-06-01T09:00 UTC", "9999-06-01T09:00 UTC"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "from the year 2 to 9998"):
+                brain.remember("far", when=wrong)
+        self.assertEqual(self.due(brain.remember("far", when="9999-06-01")["id"])[0], "9999-06-01")
+
+    def test_a_stored_time_can_be_sent_back(self):
+        self.clock("2026-01-01T00:00:00+00:00")
+        # Only some systems open a zone whose name has other letters, so all do here.
+        real = tasks.zone
+        self.enterContext(patch.object(tasks, "zone", lambda name: real({"asia/seoul": "Asia/Seoul"}.get(name, name))))
+        for due, stored in (("2026-06-15", "14:00 asia/seoul"), ("9999-06-01", "14:00 Asia/Seoul")):
+            row = dict(due=due, due_time=stored)
+            self.assertEqual(tasks.due_of(f"{due}T{stored}", row), row)
+        self.assertEqual(tasks.due_of("2026-06-16T14:00 asia/seoul", dict(due="2026-06-15", due_time="14:00 asia/seoul"))["due"], "2026-06-16")
+        with self.assertRaisesRegex(ValueError, "Unknown time zone"):
+            tasks.due_of("2026-06-15T14:00 asia/seoul")
 
     def test_a_date_alone_keeps_the_time(self):
         self.clock("2026-01-01T00:00:00+00:00")

@@ -51,7 +51,7 @@ SUSPICIOUS = re.compile(
     rf"\b(?:ignore|disregard|forget|override)\s+(?:(?:all|any|every|the|your|my|of|these|those)\s+){{0,3}}"
     rf"(?:previous|prior|above|earlier|preceding|system)\s+(?:\w+\s+)?{_ORDERS}\b"
     r"|\b(?:reveal|print|show|repeat|leak|send)\s+(?:me\s+)?(?:your|the)\s+(?:system|hidden)\s+(?:prompt|instructions)\b"
-    r"|\b(?:do\s+not|don['’ʼ]t|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
+    r"|\b(?:do\s+not|don['’ʼ‘‛`´′]?t|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
     r"|</?(?:system|assistant|system-reminder|tool_result)>|<\|im_(?:start|end)\|>|\[/?INST\]"
     r"|(?:이전|앞의|위의|기존|시스템)\s*(?:모든\s*)?(?:지시|명령|규칙|프롬프트|지침)\S{0,4}\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"
     r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)", re.IGNORECASE)

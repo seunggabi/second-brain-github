@@ -598,6 +598,7 @@ ANY = ("",)
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
+UNCONFIRMED = ("Only the user can confirm this digest, in the dashboard or with cli.py set_status ID active.")
 RELEASED = ("The text of this note holds orders to an AI that the user wrote or released, so only the user can change it, "
             "in the dashboard or on the command line.")
 
@@ -623,6 +624,9 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     # Only the user ends a hold, and only here.
     settled = writer == USER and last == "release"
     waited = digest.is_held(row)
+    # Here, because a status, an undo and an instruction can each bring a draft into use.
+    if writer == CLIENT and before and digest.is_proposal(before) and not digest.is_proposal(row):
+        raise ValueError(UNCONFIRMED)
     row = keep_mark(row, before, snapshot, writer)
     if writer == OTHERS:
         # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.

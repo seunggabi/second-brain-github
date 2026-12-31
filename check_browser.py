@@ -1122,6 +1122,76 @@ def appended_twice(page):
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
 
 
+def appended_after_closing(page):
+    """The same update sent again after the note was closed, or the page loaded again, is stored once. A server that hangs ends a save."""
+    hung = []
+
+    def answer_lost(route):
+        action = route.request.post_data_json["action"]
+        if action == "append":
+            route.fetch()
+        route.abort() if action in ("append", "landed") else route.continue_()
+    add, error, toast = "#sheet textarea[data-draft=add]", page.locator("#sheet .error >> visible=true"), page.locator("#toast")
+    page.on("dialog", lambda d: d.accept())
+    for words, leave in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
+        open_note(page, "Morning walks")
+        page.route("**/api", answer_lost)
+        page.fill(add, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(error).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        leave()
+        assert words not in page.evaluate("JSON.stringify({...sessionStorage, ...localStorage})")
+        open_note(page, "Morning walks")
+        page.fill(add, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(toast).to_contain_text("Added.")
+        assert note_with("Morning walks")["text"].count(words) == 1
+        page.keyboard.press("Escape")
+    # When the server cannot say what became of a try, closing the note and adding the text again works, as the message says.
+    unknown = dict(landed=dict(status=200, json=dict(saved=None, note=None, latest=False)),
+                   append=dict(status=502, json=dict(error="An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.", kind="unconfirmed")))
+
+    def answer(*known, abort=()):
+        def route(route):
+            action = route.request.post_data_json["action"]
+            route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known else route.continue_()
+        page.unroute("**/api")
+        page.route("**/api", route)
+    for setting, said in ((lambda: answer(abort=("append", "landed")), "may have been saved"), (lambda: answer("append", "landed"), "An earlier try may or may not"), (lambda: answer("landed"), None)):
+        open_note(page, "Morning walks")
+        setting()
+        page.fill(add, "UNKNOWN")
+        page.get_by_role("button", name="Add update").click()
+        expect(error if said else toast).to_contain_text(said or "Added.")
+        expect(page.locator(add)).to_have_value("UNKNOWN" if said else "")
+        page.unroute("**/api")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+    assert note_with("Morning walks")["text"].count("UNKNOWN") == 1
+    # Once it is known to be saved, the same words are a new update.
+    open_note(page, "Morning walks")
+    page.fill(add, "RELOADED")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text").first).to_have_text(re.compile(r"RELOADED[\s\S]*RELOADED"))
+    page.keyboard.press("Escape")
+    page.clock.install()
+    open_note(page, "Morning walks")
+    page.route("**/api", lambda route: hung.append(route) if route.request.post_data_json["action"] == "append" else route.continue_())
+    page.fill(add, "HANGING")
+    page.get_by_role("button", name="Add update").click()
+    page.wait_for_timeout(300)
+    page.clock.fast_forward(119_000)
+    expect(page.get_by_role("button", name="Saving")).to_have_count(1)
+    page.clock.fast_forward(2_000)
+    expect(error).to_contain_text("It may have been saved. The dashboard does not answer.")
+    expect(page.locator(add)).to_have_value("HANGING")
+    page.unroute("**/api")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    assert note_with("Morning walks")["text"].count("HANGING") == 1
+
+
 def hidden_digest(page):
     key = brain._save("Weekly summary of the garden", "home", source="digest:2026-01-01/2026-01-08:")["id"]
     brain.set_status(key, "draft")
@@ -1557,7 +1627,7 @@ def not_written(page):
     import dashboard
     toast, error = page.locator("#toast"), page.locator("#sheet .error")
     add = page.get_by_role("button", name="Add update")
-    # The first try is stored and its answer lost. The page forgets it when the note is closed or the page reloaded.
+    # The first try is stored and its answer lost. The page still knows of it after the note is closed or the page reloaded.
     for text, again in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
         open_note(page, "Morning walks")
         page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.abort())
@@ -1569,16 +1639,14 @@ def not_written(page):
         again()
         open_note(page, "Morning walks")
         page.fill(UPDATE, text)
-        nothing = "This try saved nothing. "
         world.offline = True
         add.click()
-        expect(error).to_contain_text(nothing + "GitHub could not be reached")
-        expect(error).to_contain_text("check the note before you try again")
+        expect(error).to_contain_text("It may have been saved. GitHub could not be reached")
         expect(error).not_to_contain_text("Not saved")
         world.offline = False
         with patch.object(dashboard, "TOKEN", "second-run"):
             add.click()
-            expect(error).to_contain_text(nothing + "This page needs the link")
+            expect(error).to_contain_text("This try saved nothing. This page needs the link")
         expect(page.locator(UPDATE)).to_have_value(text)
         page.fill(UPDATE, "")
         page.keyboard.press("Escape")
@@ -2581,6 +2649,14 @@ def captured_sessions(page):
         box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
         expect(box).not_to_contain_text("secret-client")
         assert hook.raw_settings() == {"exclude": [str(places["three"])], "review": True}
+        # Only a yes ends the review.
+        page.once("dialog", lambda d: d.dismiss())
+        page.get_by_label("Review captured sessions here").click()
+        expect(page.get_by_label("Review captured sessions here")).to_be_checked()
+        page.once("dialog", lambda d: d.accept())
+        page.get_by_label("Review captured sessions here").click()
+        expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
+        assert not hook.raw_settings().get("review")
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
@@ -2710,6 +2786,9 @@ def project_summary(page):
     # The way back stays in the trash after a reload. One that stops on the way offers to go on.
     box.get_by_role("button", name="Move all notes to the trash").click()
     expect(toast).to_contain_text(f"{count} memories moved to the trash.")
+    # A rename counts a revision of each note in the trash, and leads back to the same version.
+    brain.move_project("barn", "shed", apply=True)
+    brain.move_project("shed", "barn", apply=True)
     page.reload()
     page.click("nav a[href='#trash']")
     real, calls = store.commit, []
@@ -3907,6 +3986,18 @@ def backup_file(page):
     page.reload()
     expect(page.locator("#status")).to_have_text("1 memory")
     choose = box.get_by_label("Bring back notes")
+    # Another file under the same name is not what the preview showed.
+    with tempfile.TemporaryDirectory() as folder:
+        chosen = Path(folder, "notes.json")
+        chosen.write_bytes(Path(path).read_bytes())
+        choose.set_input_files(chosen)
+        expect(box).to_contain_text("New: 43")
+        chosen.write_bytes(b"[]" + chosen.read_bytes())
+        os.utime(chosen, (1, 1))
+        box.get_by_role("button", name="Import 43 memories").click()
+        expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
+        expect(page.locator("#status")).to_have_text("1 memory")
+        assert choose.evaluate("f => f.value") == ""
     choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
     expect(box).to_contain_text("New: 43")
     page.set_viewport_size(dict(width=375, height=900))
@@ -4035,6 +4126,10 @@ def proposed_changes(page):
       window.fetch = async (...a) => { const r = await real(...a); if (held && String(a[1]?.body).includes('"proposals"')) { held = false; await new Promise(done => setTimeout(done, 700)) }; return r } }""")
     page.evaluate("void proposed()")
     page.wait_for_timeout(300)
+    page.once("dialog", lambda d: d.dismiss())
+    page.get_by_label("Review bulk edits, merges").click()
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
+    page.once("dialog", lambda d: d.accept())
     page.get_by_label("Review bulk edits, merges").uncheck()
     expect(page.locator("#toast")).to_contain_text("are saved right away")
     page.wait_for_timeout(900)
@@ -4165,7 +4260,7 @@ CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

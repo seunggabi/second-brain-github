@@ -6,6 +6,7 @@ import json
 import math
 import sys
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import brain
@@ -31,11 +32,22 @@ def since(row):
     return max(times) if all(t.tzinfo for t in times) else None
 
 
+def deletion(row):
+    """Return the change that moved a note to the trash, or None when its history does not hold it."""
+    # An undo can put it back there, so this is the last change that did, not the first delete.
+    return next((h for h in reversed(row["history"]) if not h["before"].get("deleted_at")), None)
+
+
 def deleted_by(row):
     """Name who moved a note to the trash, or "" when its history does not say."""
-    # An undo can put it back there, so this is the last change that did, not the first delete.
-    found = next((h for h in reversed(row["history"]) if not h["before"].get("deleted_at")), None)
+    found = deletion(row)
     return store.signer(found) if found else ""
+
+
+def comes_back(row):
+    """Return the revision that a restore goes back to, or None. A rename of the project counts a revision in the trash too."""
+    found = deletion(row)
+    return found["before"]["revision"] if found else None
 
 
 def days_left(row, chosen):
@@ -53,6 +65,13 @@ def expired(row, before):
     except (ValueError, OverflowError, TypeError):
         return False
     return bool(at) and at < before
+
+
+def check_clock():
+    """Refuse to count days when the clock of this computer is far ahead, because every note would look old."""
+    # The limit starts again within an hour, by the clock of GitHub.
+    if time.time() - store.api("rate_limit")["resources"]["core"]["reset"] > 24 * 60 * 60:
+        raise ValueError("The clock of this computer is more than a day ahead. Correct it first. Nothing was deleted.")
 
 
 def purge(items=(), apply=False, days=None):
@@ -73,13 +92,19 @@ def purge(items=(), apply=False, days=None):
         else:
             before = datetime.now(timezone.utc) - timedelta(days=days)
             chosen = [r for r in gone.values() if expired(r, before)]
+            if apply and chosen:
+                check_clock()
         chosen, left = chosen[:store.FILES_PER_COMMIT], len(chosen) - store.FILES_PER_COMMIT
         links = [{e["target"] for e in r["links"]} for r in snapshot.entries.values() if not r.get("deleted_at")]
         notes = [dict(id=r["id"], title=digest.HELD_TEXT if digest.is_held(r) else organize.title(r), project=r["project"],
                       deleted_at=r["deleted_at"], linked_from=sum(r["id"] in targets for targets in links), **store.mark(r)) for r in chosen]
         going = {r["id"] for r in chosen}
         orphans = sum(not r.get("deleted_at") and digest.is_digest(r) and bool(going & set(digest.drawn_from(r))) for r in snapshot.entries.values())
-        return dict(applied=apply, count=len(notes), left=max(0, left), notes=notes, digests_hidden=orphans, stays=STAYS), {r["id"]: None for r in chosen}
+        # They do not come back by themselves, because what replaced them may have been right. The user has to know about them.
+        replaced = {k for r in chosen for k in brain.supersedes(r)} - {k for r in snapshot.entries.values() if r["id"] not in going for k in brain.supersedes(r)}
+        outdated = [r for k in sorted(replaced) if (r := snapshot.entries.get(k)) and not r.get("deleted_at") and r["status"] == "deprecated"]
+        return dict(applied=apply, count=len(notes), left=max(0, left), notes=notes, digests_hidden=orphans, stays=STAYS,
+                    still_deprecated=[dict(id=r["id"], title=digest.HELD_TEXT if digest.is_held(r) else organize.title(r), **store.mark(r)) for r in outdated]), {r["id"]: None for r in chosen}
     return store.mutate(change, "Delete permanently") if apply else change(store.load())[0]
 
 

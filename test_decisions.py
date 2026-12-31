@@ -87,6 +87,15 @@ class DecisionTest(RepositoryTest):
         self.assertTrue(text().endswith("Outcome right: held"), text())
         self.assertEqual(decisions.resolve_decision(item, "right", "held")["text"], text())
 
+    def test_an_outcome_sent_again_on_the_next_day_adds_nothing(self):
+        item = decisions.record_decision("Ships in March", 70, "2030-03-01", "a")["id"]
+        said = lambda: store.load().entries[item]["text"].count("Outcome right: held")
+        for day, outcome, notes, count in (("2030-03-01", "right", "held", 1), ("2030-03-02", "right", "held", 1), ("2030-03-03", "wrong", "no", 1),
+                                           ("2030-03-04", "right", "held", 2), ("2030-03-05", "right", "more", 2), ("2030-03-06", "right", "held", 3), ("2030-03-08", "right", "held", 4)):
+            with self.subTest(day), patch.object(brain, "today", lambda: day):
+                decisions.resolve_decision(item, outcome, notes)
+                self.assertEqual(said(), count)
+
     def test_a_save_sent_again_is_found_above_an_undated_paragraph(self):
         for save, word in ((lambda key, seen: decisions.review(key, 30, "no news", seen)["changed"], "no news"),
                            (lambda key, seen: decisions.resolve(key, "right", "held", since=seen)[1], "held")):
@@ -195,11 +204,16 @@ class DecisionTest(RepositoryTest):
         self.assertEqual((found["results"], "standing_instruction" in found), ([], False))
 
     def test_a_trigger_for_every_recall_must_not_be_a_common_word(self):
-        for trigger in ("the", "Is", "이", "how to", "?", "그 것"):
+        for trigger in ("the", "Is", "이", "how to", "?", "그 것", "니다", "는데", "해줘", "알려줘", "I", "what is"):
             with self.subTest(trigger):
                 self.assertRaisesRegex(ValueError, "nearly every question", decisions.add_standing_instruction, "Be kind", "default", ["flight", trigger])
         decisions.add_standing_instruction("Be kind", "default", ["the flight"])
         decisions.add_standing_instruction("Be kind", "a", ["the"])
+        # Capitals and a fixed phrase mean something, and only as they are written.
+        for trigger, asked, other in (("IT", "Ask the IT team", "Is it done"), ("to do", "What is on my to do list", "What did I do")):
+            made = decisions.add_standing_instruction(f"About {trigger}", "default", [trigger])["id"]
+            self.assertEqual(brain.recall(asked)["standing_instruction"]["id"], made)
+            self.assertNotIn("standing_instruction", brain.recall(other))
         # One that was stored before keeps working, also after a snooze. A client cannot bring one in by its tags.
         with patch.object(decisions, "refuse_common"):
             old = decisions.add_standing_instruction("Be short", "default", ["the"])["id"]

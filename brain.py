@@ -451,7 +451,7 @@ def edit(key, action, message, check=None, reason="", **fields):
             check(before)
         row = store.revise(before, action, **fields)
         refuse_duplicate(snapshot, {}, before, row)
-        return shown(snapshot, row), {key: row}
+        return shown(snapshot, tasks.current(row)), {key: row}
     return store.mutate(change, message, reason)
 
 
@@ -898,7 +898,7 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
         refuse_duplicate(snapshot, {}, before, row)
         if until:
             check_period(row)
-        return lambda rows: shown(snapshot, rows[id]), {id: row}
+        return lambda rows: shown(snapshot, tasks.current(rows[id])), {id: row}
     return store.mutate(change, "Append to memory", reason, owns=tagging(volatility, due=due))
 
 
@@ -942,12 +942,12 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         # Nothing is left to change after a shown date comes back or a missing end date is removed.
         empty = any(not row.get(k) for k in cleared) or due and given["due"] != shown_day
         if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
-            return shown(snapshot, row), {}
+            return shown(snapshot, tasks.current(row)), {}
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
             check_period(row)
-        return lambda rows: shown(snapshot, rows[id]), {id: row}
+        return lambda rows: shown(snapshot, tasks.current(rows[id])), {id: row}
     return store.mutate(change, "Update memory", reason, owns=tagging(volatility, due=due))
 
 
@@ -1764,8 +1764,9 @@ def save_digest(project: str, text: str, start: str, end: str,
                 reason: str = "") -> dict:
     """Save a summary as a proposal that stays out of recall. Pass project, tag, start and end as digest returned them.
 
-    sources: the id and revision of every note the summary uses. After the user approves the text, call set_status
-    with active to confirm it, then link it to the digest it replaces with supersedes. To reject it, call forget.
+    sources: the id and revision of every note the summary uses. Only the user can confirm it, in the
+    dashboard or with cli.py set_status ID active. After that, link it to the digest it replaces with supersedes. To
+    reject it, call forget.
     """
     text, project = clean(text, project)
     if len(text) > digests.DIGEST_CHARS:
@@ -1820,7 +1821,7 @@ def keep(id: str, expected_revision: int) -> dict:
         if row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Review it again.")
         if digests.is_proposal(row) or row["status"] == "deprecated":
-            raise ValueError("Only a memory in use can be kept. Use set_status to confirm or bring back this one.")
+            raise ValueError("Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))
         return lambda rows: view(rows[id]), {id: row}
     return store.mutate(change, "Keep memory", burst="list", owns=("digest",))
