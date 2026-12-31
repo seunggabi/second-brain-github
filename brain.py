@@ -1043,6 +1043,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
     kind: only tasks, only decisions, only notes that are neither, or only events, which can be tasks or notes. With
     hops, linked memories too.
+    may_be_outdated: why a result may no longer be true, as in review_stale. standing_instruction: with a project, one
+    that the user saved for it and whose trigger is in the query.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -1076,7 +1078,13 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             row["reason"] += ", unreviewed draft"
         if row["status"] == "deprecated":
             row["reason"] += ", replaced later"
+    if not as_of:
+        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results])
+        reasons = {r["id"]: why for r, why in old}
+        results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found = dict(mode=used, semantic_model=model_state(), results=results)
+    if rule := decisions.fitting(live(snapshot), project, query):
+        found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
     count_recalls(snapshot, results)

@@ -635,6 +635,19 @@ class LifecycleTest(RepositoryTest):
             self.assertEqual(len(brain.recall(keys[5], hops=3)["results"]), 7)
             self.assertEqual(reads.call_count, 1)
 
+    def test_recall_warns_about_an_old_note(self):
+        old, new, kept = (brain.save_memory(f"roof {t}")["id"] for t in ("old", "new", "kept"))
+        for key in (old, kept):
+            store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": "2020-01-01T00:00:00+00:00",
+                                                 "tags": ["volatility:durable"] if key == kept else []}}))
+        brain.link(new, old)
+        warned = lambda **more: {r["id"]: r.get("may_be_outdated") for r in brain.recall("roof", **more)["results"]}
+        self.assertEqual(warned(), {old: ["unchanged_for_a_year"], new: None, kept: None})
+        self.assertEqual({r["id"]: r.get("may_be_outdated") for r in brain.recall("new", hops=1)["results"]},
+                         {new: None, old: ["unchanged_for_a_year"]})
+        # An answer for a past day is about that day.
+        self.assertEqual(set(warned(as_of="2021-01-01").values()), {None})
+
     def test_connections_of_one_type(self):
         new, old, other = (brain.save_memory(t)["id"] for t in ("new", "old", "other"))
         brain.link(new, old, "supersedes")
