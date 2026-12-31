@@ -721,19 +721,24 @@ def lost_exclusion(source, target):
 
     file = "~/.second-brain-github/hooks.json"
     try:
-        if hook.project_exclusion(target) == {True}:
+        # A folder proves nothing about the target, because an unknown one elsewhere can have the same name.
+        if hook.name_excluded(target):
             return {}
         if True not in hook.project_exclusion(source):
             return dict(exclusion_limit=(
                 f"{file} on this computer leaves out whole folders. Only projects directly inside them were checked, and "
                 "they were not searched further. If the source project is deeper inside one, exclude the new name first."
             )) if hook.settings()[1] else {}
+        unnamed = hook.is_path(target) or hook.unusable(target)
+        if unnamed and hook.project_exclusion(target) == {True}:
+            return dict(exclusion_limit=f"The new name cannot be an entry in {file}, so only the known folder of the target "
+                                        "is left out. Other folders with that project name are not covered.")
     except (RuntimeError, OSError, ValueError):
         return dict(exclusion=f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it "
                               "is unknown whether the hooks leave this project out. Fix the file first.")
     name = json.dumps(guard.redact(target) if guard.find(target) else target, ensure_ascii=False)
-    entry = f"The name {name} cannot be an entry, so add the full path of its folder" if (
-        hook.is_path(target) or hook.unusable(target)) else f"Add {name}"
+    entry = f"The name {name} cannot be an entry, so add the full path of its folder" if unnamed else (
+        f"Add {name}")
     return dict(exclusion=(
         f"The session hooks on this computer leave the source project out, but not the target. {entry} to "
         f'"exclude" in {file} first. Otherwise the hooks could send these notes to an AI client.'))

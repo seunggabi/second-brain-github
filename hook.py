@@ -251,11 +251,17 @@ def describe(folder):
     return root, mapped or project, bool(mapped), identity(root)
 
 
+def name_excluded(name):
+    """Tell whether an entry leaves out a project by its name, which covers every folder that uses it."""
+    wanted = folded(name)
+    return bool(settings()[0] & {wanted, wanted.removesuffix(".git")})
+
+
 def project_exclusion(name):
     """Return whether hooks.json leaves out each place that it links to a project name: {True}, {False}, both or none."""
-    names, _, projects, _, folders = all_settings()
+    _, _, projects, _, folders = all_settings()
     wanted = folded(name)
-    if names & {wanted, wanted.removesuffix(".git")}:
+    if name_excluded(name):
         return {True}
     # An excluded folder is often the parent of the projects. Deeper ones would need a search of the whole disk.
     inside = [child for folder in folders if folder.is_dir() for child in folder.iterdir()

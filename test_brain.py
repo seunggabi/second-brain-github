@@ -845,8 +845,8 @@ class ProjectTest(RepositoryTest):
         refused = (("acme", dict(exclude=["ACME", "private-other"])), (self.NAME, dict(exclude=[self.OLD, "private-other"])),
                    ("acme", dict(exclude=[path, "private-other"])), ("acme", dict(exclude=[gone])),
                    ("mapped", dict(exclude=["acme"], projects={path: "mapped"})),
-                   # The target is only partly left out: another folder also uses it.
-                   ("acme", dict(exclude=["acme", str(self.home / "new")], projects={str(self.home / "open"): "new"})))
+                   # Another folder with the name of the target would not be left out.
+                   ("acme", dict(exclude=["acme", str(self.home / "new")])))
         for source, data in refused:
             with self.subTest(source=source, data=data):
                 self.hooks(**data)
@@ -859,8 +859,11 @@ class ProjectTest(RepositoryTest):
                 self.assertEqual(self.github.commits, commits)
         self.hooks(exclude=["acme"])
         self.assertIn("full path of its folder", self.both_ways("acme", "a/b", True)[1])
-        allowed = (dict(exclude=["acme", "NEW"]), dict(exclude=["acme", str(self.home / "new")]),
-                   dict(exclude=["private-other"]), dict(exclude=[str(folder / "sub")]), {})
+        self.hooks(exclude=["acme", str(self.home / "slash")], projects={str(self.home / "slash"): "a/b"})
+        shown = self.both_ways("acme", "a/b")[0]
+        self.assertNotIn("exclusion", shown)
+        self.assertIn("Other folders with that project name are not covered", shown["exclusion_limit"])
+        allowed = (dict(exclude=["acme", "NEW"]), dict(exclude=["private-other"]), dict(exclude=[str(folder / "sub")]), {})
         for data in allowed:
             with self.subTest(data=data):
                 self.hooks(**data)
@@ -885,14 +888,18 @@ class ProjectTest(RepositoryTest):
                     self.assertIn('Add "new" to "exclude"', shown["exclusion"])
                     self.assertIn('Add "new" to "exclude"', error)
                     self.assertEqual(self.github.commits, commits)
-                    # The renamed folder is still inside the excluded one.
-                    self.assertNotIn("exclusion", self.both_ways(source, "renamed")[0])
+                    # An unknown folder elsewhere can have the same name as this one inside the excluded folder.
+                    self.assertIn('Add "renamed" to "exclude"', self.both_ways(source, "renamed")[0]["exclusion"])
+                    self.assertIn('Add "renamed" to "exclude"', self.both_ways(source, "renamed", True)[1])
+                    self.assertEqual(self.github.commits, commits)
             for source in ("hidden", "elsewhere"):
                 shown = self.both_ways(source, "new")[0]
                 self.assertNotIn("exclusion", shown)
                 self.assertIn("not searched further", shown["exclusion_limit"])
                 self.assertNotIn(str(self.home), str(shown))
                 self.assertNotIn("link", str(shown))
+        self.hooks(exclude=[str(work), "renamed"])
+        self.assertEqual(brain.move_project("Acme", "renamed", apply=True)["notes"], 1)
         self.hooks(exclude=["other"])
         self.assertNotIn("exclusion_limit", self.both_ways("elsewhere", "new")[0])
 
