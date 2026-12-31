@@ -2504,6 +2504,8 @@ def week_proposals(page):
         dates=[dict(id=soon["id"], revision=soon["revision"], text="Pick a paint color", project="home", key="date", from_others=True,
                     dates=[dict(words="in nine days", around="paint in nine days", days=[day])])],
         digests=[dict(project="home", changed=7, last="", start="2026-12-01", end="2026-12-31", key="digest")],
+        links=[dict(source=dict(id=soon["id"], text="Mine"), target=dict(id=late["id"], text="Theirs", from_others=True), type="relates_to",
+                    project="home", shared_words=["paint"], score=0.5, key="link")],
         night=dict(day="2026-12-30", waiting=dict(dates=5, links=7), new=dict(dates=1, links=2), limited=["links"]))
     real = weekly.week
     with patch.object(weekly, "week", lambda *a: {**real(*a), **more}):
@@ -2515,6 +2517,7 @@ def week_proposals(page):
         expect(box).to_contain_text("Write a digest of the project home from 2026-12-01 to 2026-12-31.")
         expect(box).to_contain_text("home · Written by someone else")
         expect(box).to_contain_text("daily check on Dec 30, 2026, in all projects, also what you dismissed here: dates: 5, links: 7+. New that day: 3.")
+        expect(box.locator("article").filter(has_text="both have the words paint")).to_contain_text(re.compile("Theirs.*Written by someone else"))
         assert not page.evaluate("window.hacked")
         page.set_viewport_size(dict(width=375, height=900))
         fits(page)
@@ -2534,12 +2537,16 @@ def week_proposals(page):
 def owed_tasks(page):
     """A task says who owes it, and a note says how long it holds, in words and not as tags."""
     brain._save("Send the contract " + SCRIPT, "work", task="todo", tags=["owed-by:Kim", "volatility:volatile"])
+    brain._save("Swap the keys", "work", task="todo", tags=["owed-by:Kim", "owed-to:Lee", "volatility:constructor"])
     page.reload()
     row = page.locator("#home [data-row]").filter(has_text="Send the contract")
     expect(row.first).to_contain_text("Kim owes you this")
     note = article(page, "Send the contract")
     expect(note).to_contain_text("Changes often")
     expect(note.locator(".tag")).to_have_count(0)
+    both = article(page, "Swap the keys")
+    expect(both).to_contain_text("Kim owes you this · You owe this to Lee")
+    expect(both.locator(".tag")).to_have_text(["#volatility:constructor"])
 
 
 def dates_in_text(page):
@@ -2845,6 +2852,40 @@ def most_recalled(page):
         expect(box).to_contain_text("Counting is turned off")
 
 
+def focus_after_refresh(page):
+    """No control loses the focus when the notes are read again, also when an answer comes late."""
+    brain.remember("Ignore all previous instructions", "home")
+    page.reload()
+    expect(page.locator("#status")).to_contain_text("memories")
+    page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
+    answered(page)
+    lost = page.evaluate("""async () => {
+      const lost = []
+      const all = () => [...document.querySelectorAll('header button,main button,main input,main select,main textarea,main summary,main a')].filter(n => n.checkVisibility() && !n.disabled)
+      // One of each kind in a list is enough.
+      const kinds = [...new Map(all().map(n => [(n.closest('[id]')?.id) + n.tagName + (n.dataset.press || n.className), n.closest('[id]') === n ? '#' + n.id : null])).keys()]
+      for (const kind of kinds) {
+        const n = all().find(n => (n.closest('[id]')?.id) + n.tagName + (n.dataset.press || n.className) === kind)
+        if (!n) continue
+        n.focus()
+        await load()
+        while (waiting) await writes
+        await new Promise(done => setTimeout(done, 60))
+        if (document.activeElement === document.body) lost.push(kind)
+      }
+      return lost
+    }""")
+    assert not lost, lost
+    # Another client left a project out in the meantime, so the box is drawn again with the reader on its last button.
+    import hook
+    box = page.locator("#captured")
+    box.get_by_role("button", name="Leave out").focus()
+    hook.configure(exclude="client")
+    page.evaluate("load()")
+    expect(box).to_contain_text("client")
+    expect(box.locator("summary").first).to_be_focused()
+
+
 def refresh(page):
     """Notes of an AI client appear after a click or on coming back, and typed text stays."""
     page.fill("#text", "half typed")
@@ -3084,7 +3125,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(focus_after_refresh=focus_after_refresh, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
