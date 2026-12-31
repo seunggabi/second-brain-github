@@ -75,7 +75,8 @@ def load(data):
         mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
         review=review(snapshot, on),
-        agenda=brain.agenda([r for r in brain.live(snapshot) if brain.is_current(r, on)], on),
+        agenda=brain.agenda([r for r in brain.live(snapshot)
+                             if brain.in_project(r, data["project"]) and brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 

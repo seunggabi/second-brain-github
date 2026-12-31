@@ -161,11 +161,12 @@ class AttackTest(ServerTest):
         self.assertEqual(self.github.commits, 0)
 
     def test_errors_do_not_repeat_values(self):
-        secret = "ghp_" + "a1" * 12
+        # Random IDs in the answers are hexadecimal, so they can never contain this text.
+        secret = "ghp_" + "z9" * 12
         for data in (dict(content="x", tags=secret), {"content": "x", secret: 1}, dict(content="key " + secret)):
-            self.assertNotIn("a1a1", json.dumps(self.post("/capture", 400, **data)))
-        self.assertNotIn("a1a1", json.dumps(self.get("/list", 400, **{secret: "x"})))
-        self.assertNotIn("a1a1", json.dumps(self.get("/" + secret, 404)))
+            self.assertNotIn("z9z9", json.dumps(self.post("/capture", 400, **data)))
+        self.assertNotIn("z9z9", json.dumps(self.get("/list", 400, **{secret: "x"})))
+        self.assertNotIn("z9z9", json.dumps(self.get("/" + secret, 404)))
 
 
 class RestTest(ServerTest):
@@ -497,8 +498,8 @@ class ProcessTest(unittest.TestCase):
                 answers = [(await client.call_tool(name, arguments)).model_dump() for name, arguments in (
                     ("save_memory", dict(text="one")), ("search_memories", dict(query="one")),
                     ("get", dict(id=key)), ("get", dict(id="0" * 32)), ("list_projects", {}),
-                    ("remember", dict(content="x", tags="ghp_" + "a1" * 12)), ("remember", {}), ("missing", {}),
-                    ("remember", dict(content="ghp_" + "a1" * 12)), ("search_memories", dict(limit=0)))]
+                    ("remember", dict(content="x", tags="ghp_" + "z9" * 12)), ("remember", {}), ("missing", {}),
+                    ("remember", dict(content="ghp_" + "z9" * 12)), ("search_memories", dict(limit=0)))]
                 return tools, answers
 
         async def both():
@@ -511,7 +512,7 @@ class ProcessTest(unittest.TestCase):
         over_stdio, over_http = asyncio.run(both())
         self.assertEqual(over_stdio, over_http)
         self.assertEqual([a["isError"] for a in over_http[1]], [False] * 3 + [True, False] + [True] * 5)
-        self.assertNotIn("a1a1", str(over_http))
+        self.assertNotIn("z9z9", str(over_http))
 
 
 if __name__ == "__main__":

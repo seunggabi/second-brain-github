@@ -79,6 +79,16 @@ class ActionTest(RepositoryTest):
         found = self.load("제주")
         self.assertEqual((len(found["rows"]), found["mode"], found["model"]), (1, "keyword", "missing"))
 
+    def test_agenda_follows_the_project(self):
+        late = (date.today() - timedelta(days=1)).isoformat()
+        for project in "ab":
+            self.save("late " + project, project, due=late)
+            self.save("open " + project, project, task=True)
+        texts = lambda project: [[r["text"] for r in self.load(project=project)["agenda"][k]]
+                                 for k in ("overdue", "open_tasks")]
+        self.assertEqual(texts("b"), [["late b"], ["open b"]])
+        self.assertEqual([len(rows) for rows in texts("")], [2, 2])
+
     def test_broken_model_falls_back_to_keywords(self):
         self.save("a car")
         self.call("load", 400, query="car", project="", tag="", mode="magic")

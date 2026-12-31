@@ -845,8 +845,8 @@ class ProjectTest(RepositoryTest):
         refused = (("acme", dict(exclude=["ACME", "private-other"])), (self.NAME, dict(exclude=[self.OLD, "private-other"])),
                    ("acme", dict(exclude=[path, "private-other"])), ("acme", dict(exclude=[gone])),
                    ("mapped", dict(exclude=["acme"], projects={path: "mapped"})),
-                   # The target is only partly left out: another folder also uses it.
-                   ("acme", dict(exclude=["acme", str(self.home / "new")], projects={str(self.home / "open"): "new"})))
+                   # Another folder with the name of the target would not be left out.
+                   ("acme", dict(exclude=["acme", str(self.home / "new")])))
         for source, data in refused:
             with self.subTest(source=source, data=data):
                 self.hooks(**data)
@@ -859,14 +859,98 @@ class ProjectTest(RepositoryTest):
                 self.assertEqual(self.github.commits, commits)
         self.hooks(exclude=["acme"])
         self.assertIn("full path of its folder", self.both_ways("acme", "a/b", True)[1])
-        allowed = (dict(exclude=["acme", "NEW"]), dict(exclude=["acme", str(self.home / "new")]),
-                   dict(exclude=["private-other"]), dict(exclude=[str(folder / "sub")]), {})
+        self.hooks(exclude=["acme", str(self.home / "slash")], projects={str(self.home / "slash"): "a/b"})
+        shown = self.both_ways("acme", "a/b")[0]
+        self.assertNotIn("exclusion", shown)
+        self.assertIn("Other folders with that project name are not covered", shown["exclusion_limit"])
+        allowed = (dict(exclude=["acme", "NEW"]), dict(exclude=["private-other"]), dict(exclude=[str(folder / "sub")]), {})
         for data in allowed:
             with self.subTest(data=data):
                 self.hooks(**data)
                 self.assertNotIn("exclusion", self.both_ways("acme", "new")[0])
         self.hooks(**allowed[0])
         self.assertEqual(brain.move_project("acme", "new", apply=True)["notes"], 1)
+
+    def test_a_move_out_of_an_excluded_parent_folder_is_refused(self):
+        work = self.home / "Work"
+        for name in ("Acme", unicodedata.normalize("NFD", self.NAME), "deep/hidden", "renamed"):
+            (work / name / ".git").mkdir(parents=True)
+        (work / "deep" / ".git").mkdir()
+        (self.home / "link").symlink_to(work)
+        for name in ("Acme", self.NAME, "hidden", "elsewhere"):
+            brain.remember("x", project=name)
+        for entry in (str(work), "~/link"):
+            self.hooks(exclude=[entry])
+            for source in ("Acme", self.NAME):
+                with self.subTest(entry=entry, source=source):
+                    commits = self.github.commits
+                    shown, error = self.both_ways(source, "new")[0], self.both_ways(source, "new", True)[1]
+                    self.assertIn('Add "new" to "exclude"', shown["exclusion"])
+                    self.assertIn('Add "new" to "exclude"', error)
+                    self.assertEqual(self.github.commits, commits)
+                    # An unknown folder elsewhere can have the same name as this one inside the excluded folder.
+                    self.assertIn('Add "renamed" to "exclude"', self.both_ways(source, "renamed")[0]["exclusion"])
+                    self.assertIn('Add "renamed" to "exclude"', self.both_ways(source, "renamed", True)[1])
+                    self.assertEqual(self.github.commits, commits)
+            for source in ("hidden", "elsewhere"):
+                shown = self.both_ways(source, "new")[0]
+                self.assertNotIn("exclusion", shown)
+                self.assertIn("not searched further", shown["exclusion_limit"])
+                self.assertNotIn(str(self.home), str(shown))
+                self.assertNotIn("link", str(shown))
+        self.hooks(exclude=[str(work), "renamed"])
+        self.assertEqual(brain.move_project("Acme", "renamed", apply=True)["notes"], 1)
+        self.hooks(exclude=["other"])
+        self.assertNotIn("exclusion_limit", self.both_ways("elsewhere", "new")[0])
+
+    def test_a_folder_in_an_excluded_parent_does_not_cover_another_of_that_name(self):
+        for folder in ("work/new", "new"):
+            (self.home / folder / ".git").mkdir(parents=True)
+        brain.remember("x", project="acme")
+        self.hooks(exclude=["acme", "~/work"])
+        commits = self.github.commits
+        self.assertIn('Add "new" to "exclude"', self.both_ways("acme", "new")[0]["exclusion"])
+        self.assertIn('Add "new" to "exclude"', self.both_ways("acme", "new", True)[1])
+        self.assertEqual(self.github.commits, commits)
+
+    def test_the_preview_says_what_apply_would_refuse(self):
+        brain.remember("x", project="plain")
+        brain.remember("y", project="slot", tags=["capsule:project:slot"])
+        secret = "ghp_" + "a1" * 18
+        for source, target, reason in (("plain", "p" * 201, "200 characters"), ("plain", secret, "looks like"),
+                                       ("slot", "p" * 113, "up to 112 characters")):
+            with self.subTest(reason):
+                commits = self.github.commits
+                shown, error = self.both_ways(source, target)[0], self.both_ways(source, target, True)[1]
+                self.assertIn(reason, shown["refused"])
+                self.assertEqual(shown["refused"], error)
+                self.assertNotIn("a1a1", str(shown) + error)
+                self.assertEqual(self.github.commits, commits)
+        self.hooks(exclude=["plain"])
+        self.assertNotIn("a1a1", str(self.both_ways("plain", secret)) + self.both_ways("plain", secret, True)[1])
+        self.hooks()
+        for source, target in (("plain", "p" * 200), ("slot", "p" * 112)):
+            self.assertNotIn("refused", self.both_ways(source, target)[0])
+            self.assertEqual(brain.move_project(source, target, apply=True)["notes"], 1)
+
+    def test_a_move_counts_damaged_files(self):
+        brain.remember("x", project="a")
+        self.assertNotIn("damaged_files_not_moved", brain.move_project("a", "b"))
+        path = store.entry_path("f" * 32)
+        self.github.files[path] = '{"project": "a", broken'
+        self.github.commits += 1
+        self.assertEqual(brain.move_project("a", "b")["damaged_files_not_moved"], 1)
+        self.assertEqual(brain.move_project("a", "b", apply=True)["damaged_files_not_moved"], 1)
+        self.assertEqual(self.github.files[path], '{"project": "a", broken')
+
+    def test_a_source_that_is_not_text_does_not_stop_reading(self):
+        self.github.files["memories.json"] = json.dumps([
+            dict(id=f"{i:032x}", project=name, text="t", created_at="2026-01-01T00:00:00+00:00", source=source)
+            for i, (name, source) in enumerate(((self.OLD, 5), ("plain", ["x"])))])
+        self.assertEqual(len(store.load().entries), 2)
+        self.assertEqual(len(brain.list_recent()), 2)
+        for project in (self.NAME, "plain"):
+            self.assertIn("original format", brain.move_project(project, "new")["refused"])
 
     def test_a_move_is_refused_while_the_exclusions_are_unknown(self):
         brain.remember("x", project="a")
