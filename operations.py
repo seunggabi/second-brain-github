@@ -41,8 +41,8 @@ def versions(row, format):
 
 
 class Operation:
-    # Set while a change of several commits has more to write. It is no saved request yet, so a repeat goes on with the rest.
-    unfinished = False
+    # Set by a change that finds itself what is left to write. A repeat runs it again, and only it can say that nothing is left.
+    resumes = False
 
     def __init__(self, key, *request):
         if not isinstance(key, str) or not 1 <= len(key) <= 200:
@@ -67,13 +67,18 @@ class Operation:
         snapshot = store.load()
         if known["result"] is not None:
             return known["result"]
-        if landed := list(self.landed(snapshot)):
-            raise Repeated(f"This request was saved already. Read the memories instead of sending it again: {', '.join(landed[:10])}")
+        if not known.get("resumes"):
+            self.refuse_repeat(snapshot)
         return None
+
+    def refuse_repeat(self, snapshot):
+        # Notes that this run wrote itself are no repeat.
+        if not hasattr(self, "notes") and (landed := list(self.landed(snapshot))):
+            raise Repeated(f"This request was saved already. Read the memories instead of sending it again: {', '.join(landed[:10])}")
 
     def begin(self, rows, format):
         """Remember what is about to be written."""
-        self.notes = {} if self.unfinished else {k: version(r, format) for k, r in list(rows.items())[:10]}
+        self.notes = {k: version(r, format) for k, r in list(rows.items())[:10]}
         self.write(None)
 
     def finish(self, result):
@@ -86,5 +91,6 @@ class Operation:
 
         with store.locked(path()):
             records = {k: v for k, v in read().items() if k != self.key}
-            records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, notes=self.notes, result=result)
+            records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, notes=self.notes, result=result,
+                                     resumes=self.resumes)
             hook.replace(path(), json.dumps(dict(list(records.items())[-KEPT:])))

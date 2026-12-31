@@ -105,6 +105,38 @@ class OperationTest(RepositoryTest):
         self.assertFalse(move()[0])
         self.assertEqual(self.github.commits, commits)
 
+    def test_a_move_says_saved_already_only_when_nothing_is_left(self):
+        def move(key):
+            return self.call(key, "move_project", source="old", target="new", apply=True)
+        places = lambda: sorted(r["project"] for r in store.load().entries.values())
+        real = store.commit
+        for i in range(5):
+            brain.save_memory(f"note {i}", "old")
+        for landed in range(4):
+            with self.subTest(landed=landed), patch.object(store, "FILES_PER_COMMIT", 2):
+                left = [landed]
+
+                def commit(*args):
+                    if left[0]:
+                        left[0] -= 1
+                        real(*args)
+                        if left[0] or landed < 3:
+                            return
+                    raise RuntimeError("no network")
+                with patch.object(store, "commit", commit):
+                    self.assertTrue(move(str(landed))[0])
+                self.assertEqual(places().count("new"), min(5, 2 * landed))
+                failed, text, _ = move(str(landed))
+                self.assertEqual((failed, "saved already" in text), (landed == 3,) * 2, text)
+                self.assertEqual(places(), ["new"] * 5)
+            brain.move_project("new", "old", apply=True)
+        # One note went back since then, so this is not true for every note any more.
+        with patch.object(store, "commit", side_effect=lambda *args: [real(*args), self.fail("lost")]):
+            move("back")
+        brain.update(next(iter(store.load().entries)), project="old")
+        self.assertFalse(move("back")[0])
+        self.assertEqual(places(), ["new"] * 5)
+
     def test_a_move_in_the_original_format_is_known_by_the_project(self):
         self.legacy("one", "two")
 
