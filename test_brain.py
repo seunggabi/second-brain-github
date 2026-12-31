@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import unittest
@@ -1524,6 +1525,17 @@ class ModelTest(unittest.TestCase):
         fetch, loader = self.load()
         fetch.assert_not_called()
         loader.assert_called_once_with(folder)
+
+    def test_two_first_searches_load_it_once(self):
+        self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        # Without a lock the second caller arrives while the first one is still loading.
+        with self.loader(side_effect=lambda folder: time.sleep(0.2) or Mock()) as loader:
+            threads = [threading.Thread(target=brain.embedding_model) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(loader.call_count, 1)
 
     def test_other_or_partial_revision_downloads_the_pinned_one(self):
         self.cache("0" * 40, "model.safetensors", "tokenizer.json", "config.json")

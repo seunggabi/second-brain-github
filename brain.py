@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Literal
@@ -393,6 +393,19 @@ def files_differ(folder):
     return False
 
 
+def one_at_a_time(load):
+    """Let a second caller wait for the first one. lru_cache alone would load for both."""
+    lock = threading.Lock()
+
+    @wraps(load)
+    def run():
+        with lock:
+            return load()
+    run.cache_clear = load.cache_clear
+    return run
+
+
+@one_at_a_time
 @lru_cache(maxsize=1)
 def embedding_model():
     damaged, folder = _download["damaged"], None
