@@ -576,7 +576,7 @@ def command(action, number=None, ids=None, apply=False):
     if action in ("on", "off"):
         return switch(action == "on")
     if action == "list":
-        return dict(on=on(), proposals=show(), **(dict(same_text=same) if (same := equal_notes()) else {}))
+        return dict(on=on(), proposals=show(), **(dict(same_text=[p["ids"] for p in same]) if (same := equal_notes()) else {}))
     if number is None:
         raise ValueError("Enter the number of the proposal.")
     return pick(number, ids, apply) if action == "pick" else dict(merge=merge, close=close, again=again)[action](number)

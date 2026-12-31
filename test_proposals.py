@@ -754,8 +754,9 @@ class MergeTest(ProposalTest):
         twin = brain.remember("one", "q")["id"]
         self.assertNotIn("same_text", {**proposals.command("list"), **proposals.page()})
         self.merge_on_github(1)
-        for found in (proposals.command("list"), proposals.page(), proposals.page()):
-            self.assertEqual([(sorted(p["ids"]), p["title"]) for p in found["same_text"]], [(sorted([first, twin]), "one")])
+        for _ in range(2):
+            self.assertEqual([(sorted(p["ids"]), p["title"]) for p in proposals.page()["same_text"]], [(sorted([first, twin]), "one")])
+            self.assertEqual([sorted(p) for p in proposals.command("list")["same_text"]], [sorted([first, twin])])
         # A move may leave equal notes, and its preview named them.
         brain.move_project("old", "q", apply=True)
         self.assertEqual(brain.get(moved)["project"], "q")
