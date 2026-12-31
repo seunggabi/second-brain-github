@@ -1001,3 +1001,14 @@ test("recall-only clients get their hook on request, keep it and lose it at unin
   assert(!fs.existsSync(copilot) && !fs.existsSync(devin));
   assert.deepEqual(json(box.file(".gemini", "settings.json")), { theme: "x" });
 });
+
+test("a settings file with comments that only names our folder does not stop setup, repair or uninstall", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".gemini", "settings.json");
+  fs.mkdirSync(path.dirname(file));
+  const mine = '{\n  // added by hand\n  "mcpServers": {"notes": {"command": "~/.second-brain-github/run"}}\n}\n';
+  fs.writeFileSync(file, mine);
+  for (const command of ["setup", "repair", "uninstall"]) box.ok([command, "--yes"]);
+  assert.equal(fs.readFileSync(file, "utf8"), mine);
+  assert(!fs.existsSync(box.file(".second-brain-github", "versions")));
+});
