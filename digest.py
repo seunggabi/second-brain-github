@@ -266,12 +266,17 @@ def line_end(value, position):
 
 
 def changed_orders(row, before):
-    """Tell whether the text holds orders and is neither the one that the note has nor one that the user has released.
+    """Tell whether the note holds orders beside a text that it did not have with them, and that the user has not released.
 
-    A comparison by line is not enough here: the line after the orders can be the one that changes.
+    A comparison by line is not enough here: the line after the orders can be the one that changes. Orders in the source or a
+    tag come before the text in an answer, so for a reader the whole text follows them.
     """
     released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    return row["text"] not in {before["text"], *released} and bool(passages(dict(text=row["text"])))
+    if row["text"] not in {before["text"], *released} and passages(dict(text=row["text"])):
+        return True
+    beside = set(passages(dict(row, text="")))
+    return bool(beside) and not any(state["text"] == row["text"] and beside <= set(passages(state))
+                                    for state in (before, *(h["before"] for h in before["history"])))
 
 
 def orders_by_others(row, before=None):

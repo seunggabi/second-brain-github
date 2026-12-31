@@ -617,8 +617,8 @@ REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remem
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
 UNCONFIRMED = ("Only the user can confirm this digest, in the dashboard or with cli.py set_status ID active.")
-RELEASED = ("The text of this note holds orders to an AI that the user wrote or released, so only the user can change it, "
-            "in the dashboard or on the command line.")
+RELEASED = ("This note holds orders to an AI that the user wrote or released, in its text, its source or a tag, so only the user can "
+            "change it, in the dashboard or on the command line.")
 
 
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
@@ -665,7 +665,7 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
         # The user has seen a preview, so many notes at once are no reason to wait.
         reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
     elif writer == CLIENT and before and digest.changed_orders(row, before):
-        raise ValueError(RELEASED if digest.passages(dict(text=before["text"])) else REFUSED)
+        raise ValueError(RELEASED if digest.passages(before) else REFUSED)
     elif strict and digest.new_orders(row, before):
         if orders == "refuse":
             raise ValueError(REFUSED)
