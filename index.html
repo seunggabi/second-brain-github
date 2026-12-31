@@ -2298,7 +2298,7 @@ async function part(name, action, fields, render) {
 }
 function drawPart(box, fields, found, render) {
   // The changes by AI tools also show the notes that wait, which come with the library and not with this answer.
-  const key = JSON.stringify([fields, found, data.held.filter(n => !going.has(n.id)).map(n => [n.id, n.revision])])
+  const key = JSON.stringify([fields, found, render === aiChanges && data.held.filter(n => !going.has(n.id)).map(n => [n.id, n.revision])])
   if (box.key === key) return
   box.key = key
   const focused = box.contains(document.activeElement) && document.activeElement.dataset.press
@@ -2314,7 +2314,8 @@ function overview(opened = true) {
   if (!upgraded()) return
   // Reading every change is slow in a large library, so a save does not repeat it.
   if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
-  else $('ai-changes').draw()
+  // An undo that the user looks at stays. The next answer draws what is new.
+  else if (!$('ai-changes').querySelector('[data-plan]:not(:empty)')) $('ai-changes').draw()
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
@@ -2324,8 +2325,8 @@ $('overview-project').onchange = overview
 
 const minute = at => dated(at, {dateStyle:'medium', timeStyle:'short'})
 const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash', earlier:'goes back to its earlier version'}
-// The groups that the reader opened, by the time they began.
-const unfoldedGroups = new Set()
+// Whether the reader opened or closed a group, by the time it began.
+const unfoldedGroups = new Map()
 
 /* Write the undo of a group or of one note. The answer says how to take that back in the same way. */
 async function revert(items, pressed, action = 'undo_changes') {
@@ -2353,7 +2354,7 @@ function aiChanges({groups, more}) {
   const back = n => ({id:n.id, revision:n.revision, to:n.to})
   const box = el('div')
   grow(box, groups, group => {
-    const open = group.notes.filter(n => n.to != null), plan = el('div', {role:'status'}), count = group.notes.length + group.omitted
+    const open = group.notes.filter(n => n.to != null), plan = el('div', {role:'status', data:{plan:''}}), count = group.notes.length + group.omitted
     const preview = button(`Preview undo of ${open.length === 1 ? 'one change' : open.length + ' changes'}`, async () => {
       plan.replaceChildren(el('p', {}, 'Checking…'))
       try {
@@ -2376,7 +2377,7 @@ function aiChanges({groups, more}) {
         n.trashed && 'in the trash', n.from_others && 'Written by someone else', n.kept].filter(Boolean).join(' · '))),
       n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
     // The button of a longer list needs something to focus.
-    return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
+    return el('details', {open:unfoldedGroups.get(group.start) ?? (group === groups[0] && !unfoldedGroups.size), ontoggle:event => unfoldedGroups.set(group.start, event.target.open)},
       el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}${group.clients.length ? ` (${group.clients.join(', ')})` : ''}: ${notes(count + group.waiting.length)}, ${minute(group.end)}`), rows,
       waiting.length > 0 && el('p', {}, `${notes(waiting.length)} held for review. Read everything shown before you release one.`), waits,
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),

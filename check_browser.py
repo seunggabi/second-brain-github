@@ -3669,6 +3669,10 @@ def ai_changes(page):
     group.get_by_role("button", name="Preview undo of 3 changes").click()
     expect(group).to_contain_text("goes to the trash")
     assert world.github.commits == commits
+    # Another note that waits does not close the undo that is looked at.
+    page.evaluate("data.held.push({id:'other', revision:1}); overview(false)")
+    answered(page)
+    expect(group).to_contain_text("goes to the trash")
     brain.append(second, "mine")
     group.get_by_role("button", name="Undo in 3 memories").click()
     expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
@@ -3700,6 +3704,16 @@ def ai_changes(page):
     expect(group.locator(".changed li")).to_have_count(4)
     expect(waits).to_have_count(0)
     assert not brain.digests.is_held(store.load().entries[held])
+    # Another note that waits does not open a group that was closed.
+    answered(page)
+    group.locator("summary").first.click()
+    answered(page)
+    page.evaluate("data.held.push({id:'another', revision:1}); overview(false)")
+    answered(page)
+    assert group.get_attribute("open") is None
+    group.locator("summary").first.click()
+    page.evaluate("load()")
+    answered(page)
     page.click("nav a[href='#library']")
     open_note(page, "library card")
     page.locator("#sheet summary").filter(has_text="History").click()
