@@ -70,7 +70,8 @@ def load(data):
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
-        repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
+        # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
+        account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],

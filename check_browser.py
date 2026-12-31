@@ -1469,7 +1469,71 @@ def compare_versions(page):
     expect(page.locator("#sheet")).to_contain_text("8 earlier versions are not available here.")
 
 
-CHECKS = dict(compare_versions=compare_versions,
+def unsaved_edits(page):
+    saved = lambda: page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('draft:')).length")
+
+    def start(text):
+        open_note(page, "Morning walks")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#sheet textarea").fill(text)
+
+    def crash():
+        import dashboard
+        # Closing a page like this runs no handler of the page.
+        address, context = page.url, page.context
+        other = context.new_page()
+        page.close()
+        other.goto(address.split("#")[0] + "#token=" + dashboard.TOKEN)
+        expect(other.locator("#status")).to_have_text("42 memories")
+        return other
+
+    start("Morning walks and <b>tea</b>")
+    page.locator("#sheet").get_by_label("Status").select_option("draft")
+    assert page.evaluate("Object.values(localStorage).some(v => v.includes('help me think'))") is False
+    page = crash()
+    offer = page.locator("#drafts .notice")
+    offer.get_by_role("button", name="Continue editing").click()
+    expect(page.locator("#sheet textarea")).to_have_value("Morning walks and <b>tea</b>")
+    expect(page.locator("#sheet").get_by_label("Status")).to_have_value("draft")
+    expect(page.locator("#sheet .old")).to_have_count(0)
+    page.reload()
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.append(note["id"], "Changed on another device.")
+    offer.get_by_role("button", name="Continue editing").click()
+    expect(page.locator("#sheet .old")).to_contain_text("Changed on another device.")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks and <b>tea</b>")
+    page.keyboard.press("Escape")
+    expect(offer).to_have_count(0)
+    assert saved() == 0
+    # Cancel, a new day and another account each delete it.
+    start("Morning walks one")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    assert saved() == 0
+    page.keyboard.press("Escape")
+    start("Morning walks two")
+    page.evaluate("""for (const k in localStorage) if (k.startsWith('draft:')) {
+        const d = JSON.parse(localStorage[k]); d.at -= 864e5; localStorage[k] = JSON.stringify(d) }""")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    assert saved() == 0
+    start("Morning walks three")
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(offer).to_have_count(0)
+        assert saved() == 0
+    page.reload()
+    start("Morning walks four")
+    assert saved() == 1
+    page.get_by_label("Keep unsaved changes").uncheck()
+    page.locator("#sheet textarea").fill("Morning walks five")
+    assert saved() == 0
+
+
+CHECKS = dict(unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
@@ -1490,7 +1554,7 @@ def main():
     listener, port = free_port()
     failed = []
     with tempfile.TemporaryDirectory() as cache, \
-            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
+            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_GH_USER="example", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
             patch.object(store, "api", world.api), patch.object(brain, "model_state", lambda: world.model), \
             patch.object(brain, "download_model", world.download), \
             patch.object(brain, "embedding_model", StubModel):

@@ -195,6 +195,7 @@ h1{margin-top:32px}
 </form>
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
+<div id="drafts"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <section id="library">
@@ -456,7 +457,7 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#search-state,#home,#needs,#list,#board,#decided,#bin')
+  const box = old.closest('#problem,#drafts,#search-state,#home,#needs,#list,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
@@ -464,6 +465,38 @@ function keep(redraw) {
     : id ? `[data-id="${id}"]` : 'button'
   redraw()
   if (!old.isConnected) (box.querySelector(same) || heading()).focus()
+}
+
+// ---- what this browser keeps ----
+
+const kept = key => { try { return JSON.parse(localStorage[key]) } catch { return null } }
+/* False when the browser is full or allows no storage. */
+const keepIn = (key, value) => { try { localStorage[key] = JSON.stringify(value); return true } catch { return false } }
+const unkeep = key => { try { localStorage.removeItem(key) } catch {} }
+const profile = () => data?.account && data.account + '@' + data.repo
+const DRAFT = 'draft:', DRAFT_LIFE = 24 * 60 * 60 * 1000
+
+/* The unsaved edits of this account and repository. All others are deleted, and so are old ones. */
+function drafts() {
+  let keys = []
+  try { keys = Object.keys(localStorage).filter(k => k.startsWith(DRAFT)) } catch {}
+  const all = keys.map(key => ({key, id:key.slice(DRAFT.length), ...kept(key)}))
+  const wanted = d => kept('drafts') !== false && Date.now() - d.at < DRAFT_LIFE && (!data || d.who === profile())
+  all.filter(d => !wanted(d)).forEach(d => unkeep(d.key))
+  return data ? all.filter(wanted) : []
+}
+
+/* The edit form that is on screen is over: saved, cancelled or closed. */
+const dropDraft = () => { if ($('sheet').querySelector('[data-editing]')) unkeep(DRAFT + open.note.id) }
+
+function offerDrafts() {
+  const editing = $('sheet').querySelector('[data-editing]') && open?.note.id
+  $('drafts').replaceChildren(...drafts().filter(d => d.id !== editing).map(d => el('div', {className:'notice'},
+    el('p', {}, `This browser kept unsaved changes to a memory from ${moment(d.at)}.`),
+    el('div', {className:'row'}, el('button', {type:'button', data:{id:d.id}, onclick:async event => {
+      await view(d.id, event.target)
+      if (open?.note.id === d.id) editor()
+    }}, 'Continue editing'), button('Discard changes', () => { unkeep(d.key); offerDrafts(); heading().focus() })))))
 }
 
 // ---- library, home strip, board and trash ----
@@ -527,6 +560,7 @@ function render(query, mode, message) {
     : el('div', {className:'empty'}, el('h2', {}, 'Your library is empty'),
         el('p', {}, 'Write something in the box above and press Save memory. Notes your AI clients save appear here too.')))
 
+  offerDrafts()
   searchState(query, mode)
   home()
   needs()
@@ -857,6 +891,7 @@ function discard() {
   if (!confirm('Discard what you typed?')) return false
   $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => f.value = f.defaultValue)
   $('sheet').querySelectorAll('.error').forEach(n => n.textContent = '')
+  dropDraft()
   snoozing.delete('sheet' + open?.note.id)
   return true
 }
@@ -872,8 +907,11 @@ function watchSheet() {
 function close(event) {
   // Only a person can have typed text to lose. Calls from code pass no event.
   if (event && !settled()) return
+  dropDraft()
   $('detail').close()
+  $('sheet').replaceChildren()
   open = null
+  offerDrafts()
   say('')
   const {node, box, id} = opener
   const back = [node !== document.body && node, box && document.querySelector(`#${box} [data-id="${id}"]`)]
@@ -917,12 +955,22 @@ function editor() {
   let expected = {revision:note.revision, text:note.text, project:note.project}, base = note
   const values = n => [[text, n.text], [project, n.project], [tags, (n.tags || []).join(', ')], [due, n.due || ''],
     [status, n.status], [task, n.task || '']]
+  const NAMES = ['text', 'project', 'tags', 'due', 'status', 'task']
+  // Only changed fields are kept, so a draft never holds more of the note than needed.
+  const changes = () => Object.fromEntries(values(base).flatMap(([field, old], i) =>
+    (field === text || field === project ? same(field) : field.value === old) ? [] : [[NAMES[i], field.value]]))
+  const remember = () => {
+    const fields = changes(), who = profile()
+    if (who && kept('drafts') !== false && Object.keys(fields).length)
+      keepIn(DRAFT + note.id, {who, at:Date.now(), revision:expected.revision, fields})
+    else unkeep(DRAFT + note.id)
+  }
   const current = async () => (await request('detail', {id:note.id})).note
   // True when the saved note already holds what was sent, so the save worked and only its answer was lost.
   const holds = (saved, sent) => saved.text === sent.text.trim() && saved.project === sent.project.trim()
     && (saved.tags || []).join() === [...new Set(sent.tags.map(t => t.replace(/^#+/, '')).filter(Boolean))].join()
     && (saved.due || '') === sent.due && saved.status === sent.status && (saved.task || null) === sent.task
-  const form = el('form', {onsubmit:async event => {
+  const form = el('form', {data:{editing:''}, oninput:remember, onsubmit:async event => {
     event.preventDefault()
     let conflict, result
     const saved = await submit(form, async () => {
@@ -940,6 +988,7 @@ function editor() {
       }
     })
     if (saved) {
+      unkeep(DRAFT + note.id)
       if (form.isConnected && $('detail').open) await view(note.id)
       const changed = result.revision !== expected.revision
       say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && (() => undo(result)))
@@ -966,7 +1015,25 @@ function editor() {
         el('label', {}, 'Status', status), el('label', {}, 'Task', task)]),
     el('p', {className:'error', role:'alert'}), latest,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
-      button('Cancel', () => settled() && view(note.id))))
+      button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
+    profile() && el('label', {className:'check'}, el('input', {type:'checkbox', checked:kept('drafts') !== false, onchange:event => {
+      keepIn('drafts', event.target.checked)
+      drafts()
+      remember()
+    }}), 'Keep unsaved changes in this browser for a day'))
+  const draft = drafts().find(d => d.id === note.id)
+  if (draft) {
+    values(note).forEach(([field], i) => { if (NAMES[i] in draft.fields) field.value = draft.fields[NAMES[i]] })
+    // Nothing is left to change when the save worked and only the page went away.
+    if (!Object.keys(changes()).length) unkeep(draft.key)
+    else {
+      // The original format has no revisions, so there the saved text is always shown.
+      const newer = draft.revision !== note.revision || !v2
+      latest.append(el('p', {role:'status'}, `Your unsaved changes from ${moment(draft.at)} are back. Cancel discards them.`
+        + (newer ? ' The memory may have changed since. The version saved now is below.' : '')))
+      if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note))
+    }
+  }
   $('sheet').replaceChildren(form)
   text.focus()
 }
@@ -1226,6 +1293,7 @@ addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
   if (typed || $('task').checked || dirty()) event.preventDefault() })
 takeToken()
+drafts()
 route()
 load()
 </script>
