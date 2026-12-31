@@ -4,6 +4,7 @@ Format 1 is a single memories.json list. Format 2 keeps one file per note under 
 memories.json into an object, so clients that only know format 1 refuse to write instead of forking the data.
 """
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -113,6 +114,18 @@ def blob_sha(text):
 
 def dump(data):
     return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+@contextlib.contextmanager
+def locked(path):
+    """Let one process at a time read and rewrite a small local state file."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(path.with_suffix(".lock"), "a") as file:
+        # Windows has no fcntl. There two commands at the same moment can still cross.
+        with contextlib.suppress(ImportError):
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX)
+        yield
 
 
 @lru_cache(maxsize=4)

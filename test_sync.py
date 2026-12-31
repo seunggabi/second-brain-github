@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -127,6 +128,20 @@ class SyncTest(RepositoryTest):
                 sync.sync("mock", Meddled([item("1", "first")], [item("2", "second")]), apply=True)
             self.assertEqual(self.notes(), {})
             self.assertIsNone((sync.status("mock") or {}).get("cursor"))
+
+    def test_a_pause_during_a_write_waits_for_the_page_and_stays(self):
+        real, other = sync.plan, []
+
+        def plan(*args):
+            other.append(threading.Thread(target=sync.pause, args=("mock",)))
+            other[0].start()
+            other[0].join(0.2)
+            return real(*args)
+
+        with patch.object(sync, "plan", plan):
+            sync.sync("mock", Mock([item("1", "first")]), apply=True)
+        other[0].join()
+        self.assertEqual((sync.status("mock")["paused"], sync.status("mock")["cursor"]), (True, 1))
 
     def test_new_text_does_not_inherit_the_trust_of_a_note(self):
         sync.sync("mock", Mock([item("1", "first"), item("2", "second")]), apply=True)

@@ -947,8 +947,18 @@ test("repair rebuilds the server without a new client or a new choice", (t) => {
   box.ok(["setup", "--yes", "--account", LOGIN, "--clients", "cursor", "--recall"]);
   const before = snapshot(box.home);
   fs.rmSync(path.join(runtime(box), "brain.py"));
+  assert.doesNotMatch(read(path.join(box.bin, "uv.log")), /--reinstall/);
   box.ok(["repair"]);
+  assert.match(read(path.join(box.bin, "uv.log")), /--reinstall/);
   assert.deepEqual(snapshot(box.home), before);
+  for (const extra of [["--clients", "cursor"], ["--profile", "x.json"]]) {
+    assert.match(box.run(["repair", ...extra]).text, /Repair takes no --profile/);
+  }
+  fs.writeFileSync(box.file(".claude.json"), "{");
+  fs.rmSync(path.join(runtime(box), "brain.py"));
+  assert.match(box.ok(["repair"]), /Claude Code: left as it is/);
+  assert(fs.existsSync(path.join(runtime(box), "brain.py")));
+  fs.rmSync(box.file(".claude.json"));
   fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ accounts: [LOGIN], repos: {} }));
   const gone = box.run(["repair"]);
   assert.equal(gone.code, 1);
