@@ -651,7 +651,7 @@ test("setup uses a Python from the system and keeps the one that it has", (t) =>
 test("the server starts without cryptography", () => {
   const lock = read(path.join(REPO, "uv.lock"));
   assert.deepEqual(lock.match(/\{ name = "cryptography",.*(?<!\.whl.*)/g).filter((line) => !line.includes("sys_platform == 'never'")), []);
-  const code = "import sys\nsys.modules['cryptography'] = None\nimport brain, cli, dashboard, http_api, hook\nfrom model2vec import StaticModel\nfrom huggingface_hub import snapshot_download";
+  const code = "import sys\nsys.modules['cryptography'] = None\nimport brain, cli, dashboard, http_api, hook\nfrom model2vec_rs import StaticModel\nfrom tokenizers import Tokenizer\nfrom huggingface_hub import snapshot_download";
   const result = spawnSync(path.join(VENV, "bin", "python"), ["-c", code], { cwd: REPO, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
 });
