@@ -1051,6 +1051,8 @@
   "This setting changed since it was read. Load the page again. Nothing was written.": "읽은 뒤에 설정이 바뀌었습니다. 페이지를 다시 불러와 주세요. 아무것도 저장하지 않았습니다.",
   "{} must be a date without a time, such as 2026-06-15.": "{1*}: 시각 없이 2026-06-15 처럼 날짜만 입력해 주세요.",
   "{} must be a date such as 2026-06-15, with a time such as 2026-06-15T14:00, or with a time and its zone such as 2026-06-15T14:00 Asia/Seoul.": "{1*}: 2026-06-15 같은 날짜, 2026-06-15T14:00 처럼 시각을 더한 날짜, 또는 2026-06-15T14:00 Asia/Seoul 처럼 시간대까지 더한 날짜를 입력해 주세요.",
+  "{} can have a time only from the year 2 to 9998.": "{1*}: 시각은 2년부터 9998년까지만 넣을 수 있습니다.",
+  "Clocks go back then, so this time comes twice, and a note can hold only the first one. Give this one in UTC, such as {} UTC.": "이때는 시계를 되돌려서 같은 시각이 두 번 오고, 메모에는 앞의 것만 담을 수 있습니다. {1} UTC처럼 UTC로 입력해 주세요.",
   "{} must be a real date and time such as 2026-06-15T14:00.": "{1*}: 2026-06-15T14:00 처럼 실제로 있는 날짜와 시각을 입력해 주세요.",
   "The trigger {} is in nearly every question, and an instruction of the project {} comes up in every recall without a project. Use a word that only the requests you mean hold.": "조건 {1}은(는) 거의 모든 질문에 들어 있습니다. {2} 프로젝트의 지시는 프로젝트를 정하지 않은 모든 질문에 나올 수 있으니, 원하는 요청에만 나오는 단어를 써 주세요.",
   "{} must be a real date such as 2026-06-15, 2026-06 or 2026.": "{1*}: 2026-06-15, 2026-06, 2026 처럼 실제로 있는 날짜를 입력해 주세요.",
