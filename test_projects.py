@@ -727,6 +727,18 @@ class TakeBackTest(ProjectsCase):
             self.assertEqual(projects.take_back(key, True)["kept"], [])
         self.assertEqual((self.rows(), projects.large_changes()), (before, []))
 
+    def test_a_rename_that_stopped_halfway_goes_on_and_back_as_one(self):
+        self.library()
+        before = self.rows()
+        with patch.object(store, "FILES_PER_COMMIT", 3):
+            for how in ("lost", "landed"):
+                with self.subTest(how):
+                    with self.commits("ok", how), self.assertRaisesRegex(RuntimeError, "stopped after"):
+                        projects.rename("a", "new", True)
+                    projects.rename("a", "new", True)
+                    self.assertEqual(projects.take_back(self.only(), True)["kept"], [])
+                    self.assertEqual((self.rows(), projects.large_changes()), (before, []))
+
     def test_what_somebody_changed_since_then_stays_and_says_why(self):
         keys = [brain.remember(t, "a")["id"] for t in ("one", "two", "three", "four")]
         brain.remember("other", "b")

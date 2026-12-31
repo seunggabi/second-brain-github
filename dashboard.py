@@ -634,17 +634,17 @@ def import_file(data):
     """
     key = data.get("run") or secrets.token_hex(16)
     run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0, record=dict(key=key, kind="import", at=store.now(), receipts=[], wrote=[]))
-    before, apply = len(run["wrote"]), "apply" in data
+    before, apply, earlier = len(run["wrote"]), "apply" in data, set(run["record"]["wrote"])
     try:
         if apply:
             run["receipts"] |= portability.receipts_of(data["file"])
             run["record"].update(receipts=sorted(run["receipts"]), stopped=True)
-        with store.checked(whole_projects.importing(run["record"])):
+        with store.checked(whole_projects.importing(run["record"], run["wrote"])):
             found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
                                              progress=lambda written, total: run.update(written=written, total=total))
-        if run["wrote"]:
-            run["record"]["stopped"] = False
-            whole_projects.keep(run["record"])
+        if apply:
+            run["record"].update(wrote=sorted(earlier | run["wrote"]), stopped=False)
+            whole_projects.keep(run["record"]) if run["record"]["wrote"] else whole_projects.dropped(key)
     except RuntimeError as error:
         if len(run["wrote"]) == before:
             raise

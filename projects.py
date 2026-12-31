@@ -334,7 +334,8 @@ def begun(kind, name, target, archived=False):
     It goes on with the record of the same change when that one stopped halfway, so that one undo takes both runs back.
     """
     for old in records():
-        if old["kind"] == kind and old.get("stopped") and (old["project"], old["target"]) == (name, target):
+        # After the first half of a rename the new name exists, so the second half looks like a merge.
+        if (old["kind"] == "delete") == (kind == "delete") and old["kind"] != "import" and old.get("stopped") and (old["project"], old["target"]) == (name, target):
             return old
     widened = False
     # Settings that cannot be read stop the change itself, with the reason.
@@ -534,10 +535,13 @@ def rename(source, target, apply=False):
     return dict(made, **(dict(undo=undo["key"]) if record_path(undo["key"]).exists() else {}))
 
 
-def importing(record):
-    """Return what keeps the IDs that the next commit of an import adds."""
+def importing(record, done):
+    """Return what keeps the IDs that the next commit of an import adds. done: the set of those that it has written."""
+    earlier = set(record["wrote"])
+
     def before(snapshot, rows):
-        record["wrote"] = list(dict.fromkeys([*record["wrote"], *(k for k in rows if k not in snapshot.entries)]))
+        # Without those of a try that came too late, because another computer may have added the same notes.
+        record["wrote"] = sorted(earlier | done | (rows.keys() - snapshot.entries.keys()))
         keep(record)
     return before
 

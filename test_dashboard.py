@@ -853,6 +853,23 @@ class ActionTest(RepositoryTest):
         self.assertEqual([c["key"] for c in self.call("large_changes")], [two])
         self.assertIn("no longer kept", self.call("take_back", 400, key=one, apply=True)["error"])
 
+    def test_an_import_does_not_take_back_what_another_computer_imported_at_the_same_time(self):
+        self.save("one")
+        self.save("two")
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        run, real, other = self.load_file(text)["run"], store.commit, []
+
+        def commit(*args):
+            if not other:
+                other.append(1)
+                with store.checked(None):
+                    dashboard.portability.import_notes(text.encode(), True)
+            return real(*args)
+        with patch.object(store, "commit", commit):
+            self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 0)
+        self.assertEqual((self.load()["total"], self.call("large_changes")), (2, []))
+
     def test_a_rename_in_the_page_can_be_taken_back_later(self):
         key = self.save("fence", "b")
         self.assertNotIn("undo", self.call("move_project", source="b", target="c"))
