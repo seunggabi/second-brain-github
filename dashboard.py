@@ -37,6 +37,7 @@ import overview
 import phone
 import portability
 import proposals
+import search_text
 import store
 import tasks
 import trash
@@ -311,7 +312,10 @@ def ask(data):
     brain.settle_ties(rows)
     found, used, _ = searched(rows, question, project, "hybrid", drop_weak=True)
     by_id = brain.named(rows, question) is not None
-    return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), evidence=[
+    # The rule of settings_help in recall.
+    strict = {f"search_least_{k}": [v, search_text.NEEDED[k]] for k, v in search_text.needed().items()
+              if v > search_text.NEEDED[k]} if used == "hybrid" and rows and not found else {}
+    return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), strict=strict, evidence=[
         dict({k: brain.view(r).get(k) for k in ("id", "status", "created_at")}, title=organize.title(r),
              **brain.evidence(r, question, by_id and i == 0), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
 
@@ -430,6 +434,20 @@ def seen(row, expected):
     # The original format has no revisions, so the text and project are compared as well.
     if any(row[k] != expected[k] for k in ("revision", "text", "project")):
         raise store.Conflict("This memory changed elsewhere.")
+
+
+def as_seen(action):
+    """Run a change of one note only while the note has the revision that the page showed."""
+    def run(data):
+        def check(snapshot):
+            if snapshot.entries[data["id"]]["revision"] != data["seen"]:
+                raise store.Conflict("This memory changed elsewhere.")
+        token = store.CHECK.set(check if "seen" in data else None)
+        try:
+            return action(data)
+        finally:
+            store.CHECK.reset(token)
+    return run
 
 
 def resolve(data):
@@ -663,9 +681,9 @@ ACTIONS = dict(
     edit=edit,
     append=lambda d: brain.appended(d["id"], d["text"], on=weekly.local_day(written(d))),
     landed=landed,
-    move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
-    settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
-    finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
+    move=as_seen(lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS))),
+    settle=as_seen(lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", ""))),
+    finish=as_seen(lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done")),
     accept=accept,
     captures=captures,
     set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"],

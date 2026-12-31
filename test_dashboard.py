@@ -472,6 +472,35 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
 
+    def test_no_task_changes_after_a_version_that_the_page_did_not_show(self):
+        due = (date.today() + timedelta(days=1)).isoformat()
+        ways = dict(move=dict(state="done"), settle=dict(how="done"), finish=dict(occurrence=due))
+        for action, fields in [*ways.items(), ("settle", dict(how="snooze", until=due))]:
+            with self.subTest(action, **fields):
+                key = self.save(f"{action} {fields}", due=due, task=True)
+                if action == "finish":
+                    tasks.set_repeat(key, "daily", "UTC")
+                seen = store.load().entries[key]["revision"]
+                brain.append(key, "by another device")
+                self.assertEqual(self.call(action, 409, id=key, seen=seen, **fields)["kind"], "conflict")
+                self.assertEqual(store.load().entries[key]["revision"], seen + 1)
+                # Also when it lands between the read and the write.
+                self.github.before_commit = lambda: brain.append(key, "at the same moment")
+                self.assertEqual(self.call(action, 409, id=key, seen=seen + 1, **fields)["kind"], "conflict")
+                self.assertEqual(self.call(action, id=key, seen=seen + 2, **fields)["revision"], seen + 3)
+        # Nothing of it is left for the next change.
+        self.assertIsNone(store.CHECK.get())
+
+    def test_an_empty_answer_names_the_search_settings_above_their_default(self):
+        self.save("roof")
+        ask = lambda: self.call("ask", question="cellar", project="a")["strict"]
+        with patch.object(brain, "search", return_value=([], "hybrid")):
+            self.assertEqual(ask(), {})
+            dashboard.search_text.set_needed("letters", 90)
+            self.assertEqual(ask(), dict(search_least_letters=[90, 34]))
+        # By words alone the settings do not count.
+        self.assertEqual(ask(), {})
+
     def test_the_time_of_a_due_date(self):
         send = lambda expect=200, **more: self.call("save", expect, **{**dict(text="call", project="a", tags=[], due="2030-06-15", task=False), **more})
         self.assertIn("needs a due date", send(400, due="", due_time="14:00 Asia/Seoul")["error"])

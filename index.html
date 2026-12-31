@@ -85,7 +85,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
-#update a,#whats-new a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
+#update a,#whats-new a,#evidence a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
 #home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -567,8 +567,10 @@ const owed = note => (note.tags || []).map(t => /^owed-(by|to):(.+)$/.exec(t)).f
 /* The date is the day of an event, so it is never late. The rule is that of brain.is_event. */
 const isEvent = note => !!note.due && !!note.tags?.includes('when:event') && !note.tags.includes('decision')
 
+const isLate = (note, on = data.today) => (note.due_at ? Date.parse(note.due_at) < Date.now() : note.due < on) && note.task !== 'done' && !isEvent(note)
+
 function labels(note, project = true, on = data.today) {
-  const late = (note.due_at ? Date.parse(note.due_at) < Date.now() : note.due < on) && note.task !== 'done' && !isEvent(note)
+  const late = isLate(note, on)
   return el('div', {className:'meta'},
     project && el('span', {}, note.project),
     note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : isEvent(note) ? 'Event ' : 'Due ') + showDue(note)),
@@ -693,10 +695,16 @@ const ONE_NOTE = ['save', 'edit', 'append', 'landed', 'detail', 'check', 'resolv
 const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}), ONE_NOTE.includes(action))
 // The server keeps no copy of a backup, so each step of an import sends the file.
 const importing = async (file, fields) => {
-  // A browser reads a file only now, and refuses if it is another one by then. Sending it would name no cause, or never end.
-  try { await file.slice(0, 1).arrayBuffer() } catch { throw {kind:'file'} }
-  return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
+  // Read whole before it is sent: a browser refuses one that changed or moved, but sending that names no cause, or never ends.
+  let bytes
+  try { bytes = await file.arrayBuffer() } catch { throw {kind:'file'} }
+  // Not every change is refused. Only what the preview showed may be imported.
+  const mark = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).join()
+  if (importing.marks.has(file) && importing.marks.get(file) !== mark) throw {kind:'file'}
+  importing.marks.set(file, mark)
+  return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), bytes)
 }
+importing.marks = new WeakMap()
 async function send(address, body, limited) {
   const stop = new AbortController(), silent = () => stop.abort()
   // A long action has no limit of its own. But the server answers others meanwhile, and all later saves wait for this one.
@@ -752,7 +760,15 @@ const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.st
   : lost(error) ? 'It may have been saved. ' : NOTHING[what]) + sentence(error) + (error.hint || '')
 
 /* Writes run one after another, because each one is a commit on the same branch. */
-const write = (action, fields) => queued(() => request(action, fields))
+const write = (action, fields) => queued(async () => {
+  let seen = fields?.seen
+  while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
+  const result = await request(action, seen ? {...fields, seen} : fields)
+  if ((seen || action === 'undo') && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
+  return result
+})
+// The revisions that this page wrote after one that it showed. They are no change by another device.
+const own = new Map()
 function queued(job) {
   waiting++
   const run = writes.then(job).finally(() => waiting--)
@@ -1095,7 +1111,13 @@ async function proposed(given) {
   let found
   // An answer that was asked for before a change must not take the change back.
   const turn = box.turn = (box.turn || 0) + 1
-  try { found = given || await request('proposals') } catch { return }
+  try { found = given || await request('proposals') } catch (error) {
+    // What was read before stays.
+    if (box.turn !== turn || box.key) return
+    const pressed = rules.contains(document.activeElement)
+    rules.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', data ? () => proposed() : load))
+    return pressed && rules.lastElementChild.focus()
+  }
   if (box.turn !== turn) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
@@ -1157,7 +1179,7 @@ function searches() {
     }
     // The results of the search before must not stand under this name while GitHub is asked again.
     $('list').replaceChildren()
-    load()
+    load().then(read => read && data.rows.length === 0 && goneProjects().length && say(goneProjects().map(goneText).join(' ')))
   }
   const name = el('input', {required:true, maxLength:80, placeholder:'Name', aria:{label:'Name of this search'}})
   const save = el('form', {onsubmit:event => {
@@ -1300,6 +1322,7 @@ async function load(message = '') {
     keep(() => $('problem').replaceChildren(el('div', {className:'notice bad'}, el('h2', {}, title), el('p', {}, help),
       data && el('p', {}, 'The notes below are from the last time they loaded.'), button('Try again', load))))
     $('status').textContent = data ? 'Not updated.' : 'Your notes are not loaded yet.'
+    if (!data) proposed()
   } finally {
     if (mine === turn) $('list').ariaBusy = 'false'
   }
@@ -1354,6 +1377,13 @@ function render(query, mode, message) {
   bin()
 }
 
+/* The projects that the search asks for and that hold no note now. A renamed or merged one that was set up still leads to its new name. */
+const goneProjects = () => [$('in-project').value, ...data.filters.filter(p => p.field === 'project' && !p.exclude).map(p => p.value)]
+  .filter(name => name && !data.projects.some(p => p.toLowerCase() === name.toLowerCase()))
+const nowCalled = name => Object.keys(data.about).find(p => data.about[p].aliases?.some(a => a.toLowerCase() === name.toLowerCase()))
+const goneText = name => nowCalled(name) ? `The project "${name}" is now called "${nowCalled(name)}".`
+  : `No note is in the project "${name}" now. It was renamed, merged or deleted, or its notes are in the trash or held for review.`
+
 function listNotes(message = '') {
   const query = $('query').value.trim(), mode = $('mode').value
   const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('in-kind').value, $('sort').value])
@@ -1373,12 +1403,13 @@ function listNotes(message = '') {
           bulk()
         }}), 'Select')),
     el('div', {}, item(note), note.quote && el('small', {}, `Matches: ${note.quote}`), labels(note), note.why && el('small', {className:'why'}, reasons(note.why)), upkeep(note, 'list'))), 30, first)
-  const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
-    .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
+  const lost = goneProjects(), other = nowCalled($('in-project').value), tag = $('in-tag').value
   if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
     el('p', {}, worded(data.query_error))))
   else if (!data.rows.length) $('list').append(filtered && data.total
-    ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, ...gone, 'Try fewer words, or look in every project.'),
+    ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), lost.length > 0 && el('p', {}, lost.map(goneText).join(' ')),
+        tag && !data.tags.includes(tag) && el('p', {}, `No note is in the tag "${tag}" now.`), el('p', {}, 'Try fewer words, or look in every project.'),
+        lost.length > 0 && other && button(`Search in ${other}`, () => { $('in-project').value = other; load(); $('in-project').focus() }),
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
     : el('div', {className:'empty'}, el('h2', {}, 'Your library is empty'),
         el('p', {}, 'Write something in the box above and press Save memory. Notes your AI clients save appear here too.')))
@@ -1971,24 +2002,31 @@ function upkeep(note, place) {
   const key = place + note.id, name = shorten(note.text, 60)
   const date = days => { const d = new Date(); d.setDate(d.getDate() + days); return d.toLocaleDateString('sv-SE') }
   const snooze = (until, pressed) => act(note, 'settle', {how:'snooze', until}, `Snoozed until ${show(until)}.`, pressed)
-  const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date'},
-    oninput:() => snoozing.set(key, until.value)})
-  const done = finishing(note)
-  return el('div', {className:'upkeep', data:{row:note.id}},
-    !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:`${done.label}: ${name}`},
-      onclick:event => act(note, done.action, done.fields, done.said, event.target)}, done.label),
-    el('details', {open:snoozing.has(key), ontoggle:event => event.target.open ? snoozing.set(key, until.value) : snoozing.delete(key)},
-      el('summary', {data:{press:'snooze'}, aria:{label:'Snooze: ' + name}}, 'Snooze'),
-      el('button', {type:'button', data:{press:'tomorrow'}, onclick:event => snooze(date(1), event.target)}, 'Tomorrow'),
+  const done = finishing(note), box = el('details', {open:snoozing.has(key), ontoggle:() => box.open ? draw() : snoozing.delete(key)},
+    el('summary', {data:{press:'snooze'}, aria:{label:'Snooze: ' + name}, onclick:() => draw()}, 'Snooze'))
+  // Only now, because a list can hold many notes.
+  const draw = () => {
+    if (box.childElementCount > 1) return
+    const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date'},
+      oninput:() => snoozing.set(key, until.value)})
+    if (!snoozing.has(key)) snoozing.set(key, '')
+    box.append(el('button', {type:'button', data:{press:'tomorrow'}, onclick:event => snooze(date(1), event.target)}, 'Tomorrow'),
       el('button', {type:'button', data:{press:'week'}, onclick:event => snooze(date(7), event.target)}, 'Next week'),
       el('form', {className:'row', onsubmit:event => { event.preventDefault(); snooze(until.value, event.target) }},
-        el('label', {}, 'Snooze until', until), el('button', {data:{press:'until'}}, 'Snooze'))))
+        el('label', {}, 'Snooze until', until), el('button', {data:{press:'until'}}, 'Snooze')))
+  }
+  if (box.open) draw()
+  return el('div', {className:'upkeep', data:{row:note.id}},
+    // A card has Done under Move.
+    place !== 'board' && !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:`${done.label}: ${name}`},
+      onclick:event => act(note, done.action, done.fields, done.said, event.target)}, done.label),
+    box)
 }
 
 /* Run an action from a list or from the open note. The home view drops the note at once and gets it back on failure. */
 async function act(note, action, fields, message, pressed) {
   const inSheet = pressed.closest('#sheet'), box = pressed.closest('[data-rows]')
-  const row = box ? [...box.children].find(n => n.contains(pressed)) : pressed.closest('.note') || pressed.closest('.upkeep')
+  const row = box ? [...box.children].find(n => n.contains(pressed)) : pressed.closest('.note,.card') || pressed.closest('.upkeep')
   const at = box && [...box.children].indexOf(row)
   const controls = [...row.querySelectorAll('button:not(.item),input')]
   const redraw = () => keep(() => { home(); needs() })
@@ -2004,7 +2042,7 @@ async function act(note, action, fields, message, pressed) {
   say('Saving…')
   const here = () => inSheet && row.isConnected && $('detail').open
   try {
-    const saved = await write(action, {id:note.id, ...fields})
+    const saved = await write(action, {id:note.id, seen:note.revision, ...fields})
     for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)
     load()
     if (here()) await view(note.id)
@@ -2016,7 +2054,7 @@ async function act(note, action, fields, message, pressed) {
     redraw()
     say(failed('changed', error))
     load()
-    if (lost(error) && here()) await view(note.id)
+    if ((lost(error) || error.kind === 'conflict') && here()) await view(note.id)
     refocus()
   }
 }
@@ -2169,7 +2207,7 @@ function card(note) {
     ondragstart:event => event.dataTransfer.setData('text/plain', note.id)},
     item(note), labels({...note, task:null}), waiting_for(note),
     el('details', {}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
-      targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))))
+      targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))), upkeep(note, 'board'))
 }
 
 /* What a task waits for. The list of other tasks is made on demand, because it can be long. */
@@ -2216,14 +2254,14 @@ async function move(note, state, focus) {
   place(once ? 'todo' : state)
   say(once ? 'Saving…' : `Moving to ${STATES[state]}…`)
   try {
-    const moved = await (once ? write(once.action, {id:note.id, ...once.fields}) : write('move', {id:note.id, state}))
+    const moved = await (once ? write(once.action, {id:note.id, seen:note.revision, ...once.fields}) : write('move', {id:note.id, seen:note.revision, state}))
     say(once ? once.said : `Moved to ${STATES[state]}.`, moved.changed !== false && (() => undo(moved)))
     if (!waiting) await load()
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
     place(before)
     say(failed('changed', error))
-    if (lost(error)) load()
+    if (lost(error) || error.kind === 'conflict') load()
   }
 }
 
@@ -2249,8 +2287,11 @@ async function evidence() {
   box.key = key
   const inside = box.contains(document.activeElement) && (document.activeElement.dataset.id || '-'), count = found.evidence.length
   const words = found.mode === 'keyword' && el('p', {className:'hint'}, 'Search by meaning is not ready, so only notes that hold every word count. Fewer words can find more.')
-  told.textContent = count ? `${notes(count)} in ${project} may answer “${question}”.` : `No evidence. No memory in ${project} answers “${question}”. Other projects were not searched.`
-  box.replaceChildren(...[words, count > 0 && el('ul', {}, found.evidence.map(n => el('li', {},
+  const strict = Object.entries(found.strict)
+  told.textContent = count ? `${notes(count)} in ${project} may answer “${question}”.` : `No evidence. No memory in ${project} answers “${question}”. Other projects were not searched.` + (strict.length ? ' Search settings above their default may be the reason.' : '')
+  box.replaceChildren(...[words, strict.length > 0 && el('div', {className:'empty'}, el('p', {}, 'Nothing was close enough. These settings ask for more than by default:'),
+      el('ul', {}, strict.map(([name, [value, usual]]) => el('li', {}, `${SETTING_NAMES[name]}: ${value}, by default ${usual}`))), el('a', {href:'#settings'}, 'Change the settings')),
+    count > 0 && el('ul', {}, found.evidence.map(n => el('li', {},
     el('button', {type:'button', className:'link', data:{id:n.id}, aria:{label:`Open ${n.id}: ${shorten(n.title, 60)}`}, onclick:event => view(n.id, event.currentTarget)}, n.id),
     el('p', {}, n.snippet || n.title),
     el('small', {}, [show(n.created_at), n.reason.split(', ').map(worded).join(', '), n.status === 'draft' && 'draft that nobody checked', n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))))),
@@ -2780,7 +2821,7 @@ function decided() {
   const row = note => el('article', {className:'note'},
     el('time', {dateTime:note.created_at}, show(note.created_at)),
     el('div', {}, item(note), labels(note),
-      waits(note) && el('small', {className:days(note) >= 7 ? 'error' : ''}, days(note) ? `Review is ${days(note)} ${days(note) === 1 ? 'day' : 'days'} late. ` : 'Review is due today. '),
+      waits(note) && el('small', {className:days(note) >= 7 ? 'error' : ''}, days(note) ? `Review is ${days(note)} ${days(note) === 1 ? 'day' : 'days'} late. ` : isLate(note) ? '' : 'Review is due today. '),
       el('small', {},
       [confidence(note) + (note.source ? ` (${worded(note.source)})` : ''), note.outcome && `Outcome: ${OUTCOMES[note.outcome]}`]
         .filter(Boolean).join(' · '))))

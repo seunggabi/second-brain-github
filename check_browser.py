@@ -367,10 +367,10 @@ def board(page):
     expect(page.locator("#tasks h1")).to_be_visible()
     column = lambda state: page.locator(f"[data-state={state}]")
     for state in ("in_progress", "in_review", "blocked", "done", "todo"):
-        summary = page.locator(".card").filter(has_text="회의록").locator("summary")
+        summary = page.locator(".card").filter(has_text="회의록").locator("summary").first
         summary.focus()
         page.keyboard.press("Enter")
-        choices = page.locator(".card").filter(has_text="회의록").locator("details button")
+        choices = page.locator(".card").filter(has_text="회의록").locator("details").first.locator("button")
         expect(choices.first).to_be_visible()
         names = choices.all_inner_texts()
         target = page.locator(f"[data-state={state}] h2").evaluate("n => n.firstChild.data")
@@ -379,13 +379,144 @@ def board(page):
         page.keyboard.press("Enter")
         expect(page.locator("#toast")).to_contain_text(f"Moved to {target}")
         expect(column(state)).to_contain_text("회의록")
-        expect(page.locator(".card").filter(has_text="회의록").locator("summary")).to_be_focused()
+        expect(page.locator(".card").filter(has_text="회의록").locator("summary").first).to_be_focused()
     page.locator(".card").filter(has_text="회의록").drag_to(column("done"))
     expect(page.locator("#toast")).to_contain_text("Moved to Done")
     expect(column("done")).to_contain_text("회의록")
     assert any(r["text"].startswith("회의록") and r["task"] == "done" for r in store.load().entries.values())
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(column("todo")).to_contain_text("회의록")
+
+
+def snoozed_card(page):
+    """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
+    page.click("nav a[href='#tasks']")
+    card, toast = page.locator(".card").filter(has_text="회의록"), page.locator("#toast")
+    day = lambda n: (date.today() + timedelta(days=n)).isoformat()
+    opened = card.locator("summary", has_text="Snooze")
+    # No card draws its menu before somebody opens it.
+    expect(page.locator(".card [data-press=tomorrow]")).to_have_count(0)
+    opened.focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press(TAB)
+    expect(card.get_by_role("button", name="Tomorrow")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(toast).to_contain_text("Snoozed until")
+    expect(card).to_contain_text("Snoozed until")
+    expect(card.locator(".item")).to_be_focused()
+    assert note_with("회의록")["snoozed_until"] == day(1)
+    toast.get_by_role("button", name="Undo").click()
+    expect(card).not_to_contain_text("Snoozed until")
+    opened.click()
+    card.get_by_role("button", name="Next week").click()
+    expect(card).to_contain_text("Snoozed until")
+    answered(page)
+    assert note_with("회의록")["snoozed_until"] == day(7)
+    # A refresh keeps the menu and the date that is being chosen.
+    opened.click()
+    card.get_by_label("Snooze until").fill(day(20))
+    page.evaluate("load()")
+    answered(page)
+    expect(card.get_by_label("Snooze until")).to_have_value(day(20))
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    assert not (faults := page.evaluate(SCAN)), faults
+    page.set_viewport_size(dict(width=1280, height=900))
+    # Another device changed the text. Neither way to change the task writes over a version that nobody saw here.
+    key = note_with("회의록")["id"]
+    brain.append(key, "from the phone")
+    card.get_by_role("button", name="Snooze", exact=True).click()
+    expect(toast).to_contain_text("This try changed nothing. This memory changed somewhere else.")
+    assert note_with("회의록")["snoozed_until"] == day(7)
+    expect(card.get_by_label("Snooze until")).to_have_value(day(20))
+    answered(page)
+    card.get_by_role("button", name="Snooze", exact=True).click()
+    expect(toast).to_contain_text("Snoozed until")
+    answered(page)
+    assert note_with("회의록")["snoozed_until"] == day(20)
+    for choice in ("Done", "Blocked"):
+        brain.append(key, "from the phone again")
+        page.evaluate("([key, choice]) => move(data.tasks.find(t => t.id === key), choice)", [key, dict(Done="done", Blocked="blocked")[choice]])
+        expect(toast).to_contain_text("This memory changed somewhere else.")
+        assert note_with("회의록")["task"] == "todo"
+        answered(page)
+    # In the open note, which then shows the newer version.
+    page.evaluate("key => view(key)", key)
+    expect(page.locator("#sheet .text")).to_contain_text("from the phone")
+    brain.append(key, "one more line")
+    page.locator("#sheet").get_by_role("button", name="Done: ").click()
+    expect(toast).to_contain_text("This memory changed somewhere else.")
+    expect(page.locator("#sheet .text")).to_contain_text("one more line")
+    assert note_with("회의록")["task"] == "todo"
+    page.keyboard.press("Escape")
+    # Two moves in a row by this page are no conflict, also before it has read the note again.
+    page.evaluate("key => { const note = data.tasks.find(t => t.id === key); return Promise.all([move(note, 'blocked'), move({...note, task:'blocked'}, 'in_review')]) }", key)
+    expect(toast).to_contain_text("Moved to In review")
+    assert note_with("회의록")["task"] == "in_review"
+
+
+def decision_today(page):
+    """A decision for today says that its review is due, or once its time has passed that it is overdue, and never both."""
+    import decisions
+    today = date.today().isoformat()
+    decisions.record_decision("Paint the fence", 70, today, "home")
+    passed = decisions.record_decision("Sell the boat", 70, today, "home")["id"]
+    brain.update(passed, when=f"{today}T00:00")
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    row = lambda text: page.locator("#decided article").filter(has_text=text)
+    expect(row("Paint the fence")).to_contain_text("Review is due today.")
+    expect(row("Paint the fence")).not_to_contain_text("Overdue")
+    expect(row("Sell the boat")).to_contain_text("Overdue")
+    expect(row("Sell the boat")).not_to_contain_text("Review is due today.")
+
+
+def proposals_offline(page):
+    """Without GitHub at the first load, the settings for proposals say why they are empty, and a click tries again."""
+    import proposals
+    world.offline = True
+    page.reload()
+    page.click("nav a[href='#settings']")
+    box = page.locator("#proposal-settings")
+    # While the review is off, nothing of it needs GitHub.
+    expect(page.get_by_label("Review bulk edits, merges")).not_to_be_checked()
+    proposals.switch(True)
+    page.reload()
+    expect(box.get_by_role("alert")).to_contain_text("GitHub could not be reached")
+    box.get_by_role("button", name="Try again").focus()
+    page.keyboard.press("Enter")
+    answered(page)
+    expect(box.get_by_role("alert")).to_contain_text("GitHub could not be reached")
+    expect(box.get_by_role("button", name="Try again")).to_be_focused()
+    world.offline = False
+    page.keyboard.press("Enter")
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_focused()
+    expect(box.get_by_role("alert")).to_have_count(0)
+    # What was read once stays when a later answer fails.
+    world.offline = True
+    page.evaluate("proposed()")
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_visible()
+
+
+def strict_search(page):
+    """An empty answer names the search settings that are above their default."""
+    import search_text
+    page.click("nav a[href='#ask']")
+    page.select_option("#ask-project", "home")
+    box, told = page.locator("#evidence"), page.locator("#ask-state")
+    page.fill("#ask-words", "submarine")
+    with patch.object(brain, "search", return_value=([], "hybrid")):
+        page.keyboard.press("Enter")
+        expect(told).to_contain_text("No evidence.")
+        expect(told).not_to_contain_text("settings")
+        with patch.object(search_text, "needed", return_value=dict(meaning=55, letters=34)):
+            page.keyboard.press("Enter")
+            expect(told).to_contain_text("Search settings above their default may be the reason.")
+    expect(box.locator("li")).to_have_text(["Least closeness in meaning for a search, in percent (10 to 60): 55, by default 20"])
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    box.get_by_role("link", name="Change the settings").click()
+    expect(page.locator("#settings h1")).to_be_visible()
 
 
 def script(page):
@@ -2028,9 +2159,28 @@ def saved_searches(page):
             brain.forget(note["id"])
     page.get_by_role("button", name="House <b>", exact=True).click()
     expect(page.locator("#list")).to_contain_text('No note is in the project "home" now.')
+    expect(page.locator("#toast")).to_contain_text('No note is in the project "home" now. It was renamed, merged or deleted')
+    # A project that was set up still leads to its new name, also when the words name it.
+    import organize
+    brain.remember("Old barn", "barn")
+    organize.set_project("barn", description="The barn", apply=True)
+    page.click("#refresh")
+    expect(page.locator("#in-project option", has_text="barn")).to_have_count(1)
+    page.select_option("#in-project", "barn")
+    keep_as("Barn")
+    brain.move_project("barn", "stable", apply=True)
+    page.reload()
+    page.get_by_role("button", name="Barn", exact=True).click()
+    expect(page.locator("#toast")).to_contain_text('The project "barn" is now called "stable".')
+    page.locator("#list").get_by_role("button", name="Search in stable").click()
+    expect(page.locator("#list")).to_contain_text("Old barn")
+    page.select_option("#in-project", "")
+    page.fill("#query", "project:gone")
+    page.press("#query", "Enter")
+    expect(page.locator("#list")).to_contain_text('No note is in the project "gone" now.')
     with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
         page.reload()
-        expect(page.locator("#status")).to_have_text("39 memories")
+        expect(page.locator("#status")).to_have_text("41 memories")
         assert names() == []
 
 
@@ -4454,6 +4604,19 @@ def backup_file(page):
         expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
         expect(page.locator("#status")).to_have_text("1 memory")
         assert choose.evaluate("f => f.value") == ""
+        # Nor is one that is gone, or one that the browser takes for the same file.
+        for other in (lambda: chosen.unlink(), lambda: chosen.write_bytes(Path(path).read_bytes().replace(b"walks", b"talks"))):
+            chosen.write_bytes(Path(path).read_bytes())
+            os.utime(chosen, (1000, 1000))
+            choose.set_input_files(chosen)
+            expect(box).to_contain_text("New: 43")
+            other()
+            if chosen.exists():
+                os.utime(chosen, (1000, 1000))
+            page.locator("#toast").get_by_role("button", name="Dismiss").click()
+            box.get_by_role("button", name="Import 43 memories").click()
+            expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
+            expect(page.locator("#status")).to_have_text("1 memory")
     choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
     expect(box).to_contain_text("New: 43")
     page.set_viewport_size(dict(width=375, height=900))
@@ -4817,7 +4980,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
