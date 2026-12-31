@@ -84,6 +84,28 @@ class ActionTest(RepositoryTest):
         found = self.load("제주")
         self.assertEqual((len(found["rows"]), found["mode"], found["model"]), (1, "keyword", "missing"))
 
+    def test_a_receipt_says_what_was_stored(self):
+        soon = date.today() + timedelta(days=9)
+        key = self.save(f"Call Kim on {soon.isoformat()} about the garden fence paint", tags=["home"], task="blocked")
+        found = self.call("receipt", id=key)
+        self.assertEqual((found["note"]["tags"], found["note"]["task"], found["dates"][0]["days"]), (["home"], "blocked", [soon.isoformat()]))
+        self.assertNotIn("similar", found)
+        self.call("set_due", id=key, due=soon.isoformat(), revision=found["note"]["revision"])
+        self.assertEqual(self.call("receipt", id=key)["dates"], [])
+        other = self.save("Buy paint for the garden fence")
+        self.assertEqual(self.call("receipt", id=other)["similar"]["id"], key)
+        self.call("forget", id=key)
+        self.assertNotIn("similar", self.call("receipt", id=other))
+        self.assertEqual(self.call("receipt", 410, id=key)["kind"], "trashed")
+        self.legacy("on 2099-01-01")
+        self.assertEqual(self.call("receipt", id=f"{0:032x}")["dates"], [])
+
+    def test_a_task_starts_in_the_chosen_state(self):
+        states = [self.call("detail", id=self.save(text, task=task))["note"].get("task")
+                  for text, task in (("a", True), ("b", False), ("c", "in_review"))]
+        self.assertEqual(states, ["todo", None, "in_review"])
+        self.call("save", 400, text="d", project="a", tags=[], due="", task="later")
+
     def test_versions_carry_their_facts_and_times(self):
         key, other = self.save("first", tags=["x"]), self.save("the other note")
         self.call("link", id=key, target=other, type="relates_to")

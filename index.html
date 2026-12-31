@@ -70,6 +70,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #capture>label{font:22px/1.4 var(--serif);color:var(--ink)}
 #capture>label textarea{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;padding:6px 0;font:19px/1.5 var(--serif);field-sizing:content;max-height:50vh}
 #capture .row{justify-content:space-between;margin-top:8px}
+#capture .row:empty{margin:0}
 #capture details{flex:1 1 300px}
 #capture .row button{align-self:end}
 #templates>div{padding:4px 20px 12px}
@@ -139,6 +140,11 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .column{border-top:3px solid var(--line);padding:10px 0 60px;border-radius:2px;min-height:180px}
 .column h2{display:flex;justify-content:space-between;font-size:19px;padding:0 4px 8px}
 .column.over{background:var(--hover);border-color:var(--green)}
+.add{display:flex;gap:6px;margin-top:8px}
+.add button{flex:none}
+.add .primary{background:var(--sheet);color:var(--green);border-color:var(--line)}
+.add .primary:hover{background:var(--hover)}
+#board-filters{margin-top:14px}
 .card{background:var(--sheet);border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin-bottom:10px;cursor:grab}
 .card .item{width:100%}
 .card .item span{-webkit-line-clamp:4}
@@ -177,6 +183,7 @@ dialog[open]{animation:enter .22s ease-out}
 .graph .here circle{stroke-width:5}
 .graph text{font-size:18px;text-anchor:middle}
 .graph .node:not(.here){cursor:pointer}
+.report>.fields,.report section .fields{max-width:340px;margin-top:14px}
 .report>section{margin-top:36px}
 .report>section>*+*,.report details>*+*{margin-top:10px}
 .report details{border-top:1px solid var(--line);padding:6px 0}
@@ -244,6 +251,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <form id="capture">
 <label>What would you like to remember?
 <textarea id="text" rows="2" required placeholder="A fact, a decision, something to do…"></textarea></label>
+<div id="offered-tags" class="row" role="status"></div>
 <p class="error" id="capture-error" role="alert"></p>
 <div id="capture-later"></div>
 <div class="row">
@@ -256,6 +264,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <button class="primary">Save memory</button>
 </div>
 </form>
+<section id="receipt" class="notice" aria-label="What was saved" hidden></section>
 <details id="templates" hidden><summary>Start from a template</summary><div></div></details>
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
@@ -302,6 +311,13 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <section id="tasks" hidden>
 <h1 tabindex="-1">Tasks</h1>
 <p class="hint">Drag a card to another column, or use its Move button.</p>
+<div id="board-filters" class="fields" role="search" aria-label="Filter tasks" data-v2>
+<label>Words<input id="task-words" type="search"></label>
+<label>Project<select id="task-project"><option value="">All projects</option></select></label>
+<label>Tag<select id="task-tag"><option value="">All tags</option></select></label>
+<label class="check"><input id="task-done" type="checkbox">Hide done tasks</label>
+</div>
+<div class="row" data-v2><small id="task-count" role="status"></small><button id="task-clear" type="button" class="link" hidden>Clear filters</button></div>
 <div id="board"></div>
 </section>
 
@@ -1059,6 +1075,7 @@ function render(query, mode, message) {
 
   listNotes(message)
   offerDrafts()
+  receipt()
   queue()
   captured()
   chips()
@@ -1543,24 +1560,71 @@ function plan() {
 // The page can stay open over the start of a day.
 addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay(keptPlan().start) !== planned_for) load() })
 
+/* The tasks that the filters of the board let through. Every word must be in the text or a tag. */
+function filteredTasks() {
+  const project = $('task-project').value, tag = $('task-tag').value, fold = text => text.normalize('NFC').toLocaleLowerCase()
+  const words = fold($('task-words').value).split(/\s+/).filter(Boolean)
+  return data.tasks.filter(t => (!project || t.project === project || t.tags?.includes('in-project:' + project)) && (!tag || t.tags?.includes(tag))
+    && words.every(w => fold([t.text, ...(t.tags || []).map(x => '#' + x)].join('\n')).includes(w)))
+}
+
 function board() {
-  $('board').replaceChildren()
-  if (!upgraded()) return $('board').append(el('p', {}, 'Tasks need the new format. See the note above.'))
+  const box = $('board')
+  if (!upgraded()) return box.replaceChildren(el('p', {}, 'Tasks need the new format. See the note above.'))
+  fill($('task-project'), 'All projects', [...new Set(data.tasks.flatMap(t => [t.project, ...(t.tags || []).filter(x => x.startsWith('in-project:')).map(x => x.slice(11))]))].sort())
+  fill($('task-tag'), 'All tags', [...new Set(data.tasks.flatMap(t => t.tags || []))].sort())
+  // The columns stay, so that a refresh does not take a half typed task or the focus away.
+  if (!box.querySelector('.column')) box.replaceChildren(...Object.keys(STATES).map(column))
+  const shown = filteredTasks(), filtered = $('task-words').value.trim() || $('task-project').value || $('task-tag').value
+  $('task-clear').hidden = !filtered
+  $('task-count').textContent = filtered ? `${shown.length} of ${data.tasks.length} tasks` : data.tasks.length === 1 ? '1 task' : data.tasks.length + ' tasks'
   for (const state in STATES) {
-    const notes = data.tasks.filter(t => t.task === state), cards = el('div')
-    grow(cards, notes, card, 20)
-    const column = el('section', {className:'column', data:{state}, aria:{label:STATES[state]},
-      ondragover:event => { event.preventDefault(); column.classList.add('over') },
-      ondragleave:event => column.contains(event.relatedTarget) || column.classList.remove('over'),
-      ondrop:event => {
-        event.preventDefault()
-        column.classList.remove('over')
-        const note = data.tasks.find(t => t.id === event.dataTransfer.getData('text/plain'))
-        if (note) move(note, state)
-      }}, el('h2', {}, STATES[state], el('span', {}, String(notes.length))),
-      notes.length ? cards : el('small', {}, 'No tasks here.'))
-    $('board').append(column)
+    const own = shown.filter(t => t.task === state), place = box.querySelector(`[data-state="${state}"]`), cards = place.querySelector('.cards')
+    place.hidden = state === 'done' && $('task-done').checked
+    place.querySelector('h2 span').textContent = own.length
+    if (own.length) grow(cards, own, card, 20, Math.max(20, +cards.dataset.shown || 0))
+    else {
+      cards.dataset.shown = 0
+      cards.replaceChildren(el('small', {}, filtered ? 'No task here matches.' : 'No tasks here.'))
+    }
   }
+}
+
+function column(state) {
+  const place = el('section', {className:'column', data:{state}, aria:{label:STATES[state]},
+    ondragover:event => { event.preventDefault(); place.classList.add('over') },
+    ondragleave:event => place.contains(event.relatedTarget) || place.classList.remove('over'),
+    ondrop:event => {
+      event.preventDefault()
+      place.classList.remove('over')
+      const note = data.tasks.find(t => t.id === event.dataTransfer.getData('text/plain'))
+      if (note) move(note, state)
+    }}, el('h2', {}, STATES[state], el('span')), el('div', {className:'cards'}), state !== 'done' && addTask(state))
+  return place
+}
+
+/* A new task goes where the filters look, so that it does not vanish as soon as it is saved. */
+function addTask(state) {
+  const text = el('input', {required:true, placeholder:'New task', data:{newTask:''}, aria:{label:'New task in ' + STATES[state]}})
+  const form = el('form', {onsubmit:async event => {
+    event.preventDefault()
+    const project = $('task-project').value || 'default', tag = $('task-tag').value
+    let result
+    if (!await submit(form, async () => { result = await write('save', {text:text.value, project, tags:tag ? [tag] : [], due:'', task:state}) })) return
+    text.value = ''
+    // Words that the new task does not hold would hide it.
+    if (!result.created) say('You already saved this text in this project.')
+    else say(`Added to ${STATES[state]} in the project ${project}.`, () => revert([{id:result.id, revision:1, to:0}]))
+    if (result.created) $('task-words').value = ''
+    load()
+  }}, el('div', {className:'add'}, text, el('button', {className:'primary', aria:{label:'Add to ' + STATES[state]}}, 'Add')), el('p', {className:'error', role:'alert'}))
+  return form
+}
+$('task-words').oninput = $('task-project').onchange = $('task-tag').onchange = $('task-done').onchange = () => data && board()
+$('task-clear').onclick = () => {
+  for (const id of ['task-words', 'task-project', 'task-tag']) $(id).value = ''
+  board()
+  $('task-words').focus()
 }
 
 function card(note) {
@@ -1738,7 +1802,7 @@ function numbers({total, before, sources, bins, projects, open_tasks, links, unl
     ...made ? [el('ul', {className:'key', aria:{label:'Colors'}}, used.map(([name, i]) => el('li', {}, draw('svg', {viewBox:'0 0 12 12', 'aria-hidden':'true'}, draw('rect', {width:12, height:12, rx:3, class:'s' + i})), name))),
       bars(bins, b => sum(b.counts), said, readout), readout] : [el('p', {}, 'Nothing new in this period.')],
     table,
-    el('h3', {}, 'Links'), el('p', {}, (Object.entries(links).map(([k, n]) => `${LINKS[k]?.[0] || k}: ${n}`).join(' · ') || 'No links yet.')
+    el('h3', {}, 'Links'), el('p', {}, (Object.entries(links).map(([k, n]) => `${LINKS[k]?.[0] || k}: ${n}`).join(' · ') || 'No links yet') + '.'
       + (total ? ` ${notes(unlinked)} without a link.` : '')),
     most_linked.length > 0 && el('p', {}, 'Most linked:'),
     most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
@@ -2039,6 +2103,38 @@ function sheet() {
       v2 && past(note, history)].filter(Boolean))
 }
 
+// The note that was saved last, until the reader closes its receipt.
+let stored = null
+
+/* What was stored: where, with which tags and dates, and a note that says something similar. */
+async function receipt() {
+  const box = $('receipt'), id = stored
+  if (!id) return
+  let found
+  try { found = await request('receipt', {id}) } catch { found = null }
+  if (stored !== id) return
+  if (!found) return forgetReceipt()
+  const key = JSON.stringify(found)
+  if (!box.hidden && box.key === key) return
+  const {note, dates, similar} = found, inside = box.contains(document.activeElement)
+  box.key = key
+  box.hidden = false
+  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
+      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && 'due ' + show(note.due), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
+      dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
+      similar && el('p', {}, 'You have a similar note:')),
+    similar && item(similar), dates.length > 0 && proposedDates(note, dates),
+    el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => view(note.id, event.target)}, 'Open it'), button('Close', () => { forgetReceipt(); $('text').focus() }))].filter(Boolean))
+  if (inside) box.querySelector('button').focus()
+}
+function forgetReceipt() {
+  const inside = $('receipt').contains(document.activeElement)
+  stored = null
+  $('receipt').hidden = true
+  $('receipt').replaceChildren()
+  if (inside) heading().focus()
+}
+
 /* Dates that the text names. Each choice shows the words it comes from, and only a click sets the due date. */
 function proposedDates(note, found) {
   const day = d => new Date(d + 'T00:00').toLocaleDateString('en-US', {weekday:'short', year:'numeric', month:'short', day:'numeric'})
@@ -2048,7 +2144,7 @@ function proposedDates(note, found) {
     pressed.disabled = true
     try {
       const saved = await write('set_due', {id:note.id, due, revision:note.revision})
-      if (pressed.isConnected && $('detail').open) await view(note.id)
+      if (pressed.isConnected && $('detail').open && pressed.closest('#sheet')) await view(note.id)
       say(`Due date set to ${show(due)}.`, () => undo(saved))
     } catch (error) {
       pressed.disabled = false
@@ -2584,7 +2680,25 @@ function emptied() {
   $('task').checked = false
   $('capture-error').textContent = ''
   $('capture-later').replaceChildren()
+  offerTags()
 }
+
+/* Offer the #words of the text as tags. The text keeps them, and a number such as #12 is no tag. */
+function offerTags() {
+  const has = split($('tags').value).map(t => t.replace(/^#+/, '').toLowerCase())
+  const found = upgraded() ? [...new Set([...$('text').value.matchAll(/(?<![\p{L}\p{N}_&/#])#([\p{L}\p{N}_][\p{L}\p{N}_-]{0,49})/gu)].map(m => m[1]))]
+    .filter(t => /\p{L}/u.test(t) && !has.includes(t.toLowerCase())).slice(0, 5) : []
+  const box = $('offered-tags'), key = found.join(' ')
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  box.replaceChildren(...found.map(t => button(`Add tag #${t}`, () => {
+    $('tags').value = [...split($('tags').value), t].join(', ')
+    offerTags()
+    $('text').focus()
+  })))
+}
+$('text').addEventListener('input', offerTags)
+$('tags').addEventListener('input', offerTags)
 $('capture').onsubmit = async event => {
   event.preventDefault()
   let result
@@ -2605,6 +2719,8 @@ $('capture').onsubmit = async event => {
   emptied()
   clear()
   say(result.created ? 'Saved.' : 'You already saved this text in this project.')
+  forgetReceipt()
+  stored = result.id
   load()
 }
 /* Keys that finish or cancel an input method, as in Korean typing, are not commands. */
@@ -2642,7 +2758,7 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field]')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  if (typed || [...document.querySelectorAll('[data-field],[data-new-task]')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 drafts()
 route()

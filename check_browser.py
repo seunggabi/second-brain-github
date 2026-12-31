@@ -5,6 +5,7 @@ Usage: check_browser.py [check ...] [--shots DIR]. Without names every check run
 import argparse
 import hashlib
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -2635,6 +2636,7 @@ def ai_changes(page):
     page.keyboard.press("Enter")
     expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
     assert store.load().entries[third]["deleted_at"]
+    answered(page)
     assert page.evaluate("document.activeElement !== document.body")
     assert not page.evaluate("window.hacked")
     # The project filter, and a note opened from here gives the focus back.
@@ -2669,6 +2671,81 @@ def statistics(page):
     expect(box.locator(".figures")).to_contain_text("Open task")
     expect(box.locator("tr").last.locator("td").last).to_have_text("1")
     expect(box).to_contain_text("No links yet. 1 memory without a link.")
+
+
+def board_filters(page):
+    """The filters narrow the board without a request, and a new task goes to its column and the filtered project."""
+    page.click("nav a[href='#tasks']")
+    cards, count = page.locator(".card"), page.locator("#task-count")
+    expect(count).to_have_text("4 tasks")
+    page.fill("#task-words", "PAINT hallway")
+    expect(cards).to_have_count(1)
+    expect(count).to_have_text("1 of 4 tasks")
+    page.click("#task-clear")
+    expect(page.locator("#task-words")).to_be_focused()
+    page.select_option("#task-tag", "가족")
+    expect(cards).to_have_count(1)
+    page.select_option("#task-tag", "")
+    page.select_option("#task-project", "home")
+    expect(cards).to_have_count(2)
+    field = page.get_by_label("New task in Blocked")
+    field.fill("Half ty")
+    # A refresh keeps the typed text and the place of the cursor.
+    page.evaluate("load()")
+    answered(page)
+    expect(field).to_be_focused()
+    page.keyboard.type("ped")
+    expect(field).to_have_value("Half typed")
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Added to Blocked in the project home.")
+    expect(page.locator("[data-state=blocked] .card")).to_have_text([re.compile("Half typed")])
+    row = note_with("Half typed")
+    assert (row["task"], row["project"]) == ("blocked", "home"), row
+    expect(field).to_have_value("")
+    field.fill("password: abcd1234")
+    page.keyboard.press("Enter")
+    expect(page.locator("[data-state=blocked] .error")).to_contain_text("looks like it contains")
+    field.fill("")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("[data-state=blocked]")).to_contain_text("No task here matches.")
+    page.check("#task-done")
+    expect(page.locator("[data-state=done]")).to_be_hidden()
+    fits(page)
+
+
+def saved_receipt(page):
+    """After saving, the page says what was stored, offers a date from the text and names a similar note."""
+    day = date.today() + timedelta(days=20)
+    page.fill("#text", f"Paint the hallway by {day.isoformat()} with #Garage help, see #12")
+    offered = page.locator("#offered-tags button")
+    expect(offered).to_have_text(["Add tag #Garage"])
+    offered.click()
+    expect(offered).to_have_count(0)
+    page.click("#capture summary")
+    expect(page.locator("#tags")).to_have_value("Garage")
+    page.fill("#project", "home")
+    page.click("#capture .primary")
+    box = page.locator("#receipt")
+    expect(box).to_contain_text("Saved in the project home, with #Garage.")
+    assert "#Garage help" in note_with("Paint the hallway")["text"]
+    box.get_by_role("button", name="Due ").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Due date set to")
+    expect(box).to_contain_text(", due ")
+    expect(box.locator(".dates")).to_have_count(0)
+    assert note_with("Paint the hallway")["due"] == day.isoformat()
+    fits(page)
+    box.get_by_role("button", name="Close").click()
+    expect(box).to_be_hidden()
+    save(page, "Pick a paint color for the hallway soon")
+    expect(box).to_contain_text("You have a similar note:")
+    box.locator(".item").click()
+    expect(page.locator("#sheet .text")).to_contain_text("aint")
+    page.get_by_role("button", name="Move to trash").click()
+    save(page, SCRIPT + " #<b>x</b>")
+    expect(box).to_contain_text("Saved in the project")
+    page.evaluate("load()")
+    assert not page.evaluate("window.hacked")
 
 
 def review_sent_again(page):
@@ -2732,7 +2809,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

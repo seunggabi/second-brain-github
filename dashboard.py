@@ -69,10 +69,32 @@ def settle_held(data):
 
 
 def save(data):
-    """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember."""
+    """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember.
+
+    task: a state of the board, or true for the first one.
+    """
     text, project = brain.clean(data["text"], data["project"])
+    task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
     return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
-                       task="todo" if data["task"] else None)
+                       task=task)
+
+
+def named_dates(snapshot, row):
+    """Return the days that the text names, if the note could still get a due date."""
+    if snapshot.format == 1 or row.get("due") or row.get("task") == "done" or row["status"] == "deprecated" or brain.digests.is_digest(row):
+        return []
+    return dates.proposed(row["text"], weekly.local_day(row["created_at"]), brain.today())
+
+
+def receipt(key):
+    """Say how a note was stored, and which other note of its project is most like it."""
+    snapshot = store.load()
+    row = brain.pick(snapshot, key)
+    out = dict(note=brain.view(row), dates=named_dates(snapshot, row))
+    for pair in brain.digests.suggest(snapshot, row["project"], 1, near=key)[0]:
+        other = snapshot.entries[pair["source" if pair["target"]["id"] == key else "target"]["id"]]
+        out["similar"] = dict(id=other["id"], text=other["text"][:300])
+    return out
 
 
 def review(snapshot, on, project):
@@ -185,9 +207,7 @@ def detail(key):
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
-    if snapshot.format != 1 and not row.get("due") and row.get("task") != "done" and row["status"] != "deprecated" \
-            and not brain.digests.is_digest(row):
-        out["dates"] = dates.proposed(row["text"], weekly.local_day(row["created_at"]), brain.today())
+    out["dates"] = named_dates(snapshot, row)
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
                              earlier=brain.digests.earlier_notes(snapshot, row))
@@ -338,6 +358,7 @@ ACTIONS = dict(
     detail=lambda d: detail(d["id"]),
     graph=graph,
     save=save,
+    receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
