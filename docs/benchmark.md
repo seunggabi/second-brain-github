@@ -40,6 +40,7 @@ Published numbers: the scores are from upstream's [LONGMEMEVAL.md](https://githu
 - **All 500 questions were not run on upstream.** 50 took about 40 minutes here on a busy computer. Upstream estimates 8 to 9 hours for all.
 - **On all 500 questions, no search can score above 0.933 with upstream's method.** It searches only notes up to the date of the question. In 46 questions an answer has a later date in upstream's copy of the data, in none of the sample. The likely cause is that a conversation shared by several questions keeps one date. This was not checked in the original file.
 - **500 or 470 questions.** Upstream's text speaks of 470, without the 30 that have no answer. At this version its code drops none of them, so all 500 are scored here.
+- **This project can return fewer than 10 results.** It leaves out weak ones, upstream always fills the list. That can only lower the scores here.
 - **The probe set is small and made up by this project.** It was committed before any search ran on it. A few questions decide a row.
 - **Upstream's default model, bge-small-en-v1.5, is made for English.** The model is a setting, and its code also handles the multilingual bge-m3. That was not measured. It could change the rows with Korean, also the one that this project wins.
 - **Search time here** starts with the note vectors in memory. It leaves out the check of GitHub before each search, which needs the network. Notes are random words.

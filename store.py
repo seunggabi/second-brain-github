@@ -540,7 +540,7 @@ ANY = ("",)
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
            "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
-RELEASED = ("The text of this note holds orders to an AI that the user has released, so only the user can change it, "
+RELEASED = ("The text of this note holds orders to an AI that the user wrote or released, so only the user can change it, "
             "in the dashboard or on the command line.")
 
 

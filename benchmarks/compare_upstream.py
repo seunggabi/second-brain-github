@@ -251,6 +251,7 @@ def table():
         "cause is that a conversation shared by several questions keeps one date. This was not checked in the original file.",
         "- **500 or 470 questions.** Upstream's text speaks of 470, without the 30 that have no answer. At this version its code drops "
         "none of them, so all 500 are scored here.",
+        "- **This project can return fewer than 10 results.** It leaves out weak ones, upstream always fills the list. That can only lower the scores here.",
         "- **The probe set is small and made up by this project.** It was committed before any search ran on it. A few questions decide a row.",
         "- **Upstream's default model, bge-small-en-v1.5, is made for English.** The model is a setting, and its code also handles the "
         "multilingual bge-m3. That was not measured. It could change the rows with Korean, also the one that this project wins.",

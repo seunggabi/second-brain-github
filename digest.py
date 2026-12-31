@@ -50,6 +50,7 @@ BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u31
 # For a text whose hidden characters were taken out: they can have stood in a word and between two words. The limit
 # keeps a long word from being read again and again.
 JOINED = re.compile(SUSPICIOUS.pattern.replace(r"\b", "").replace(r"\s+", r"\s*").replace(r"\w+", r"\w{1,20}"), re.IGNORECASE)
+MARKS = re.compile(r"[*_~`]")
 
 
 # The status before the hold, because a held note is a draft for older versions. Left out for active.
@@ -130,13 +131,15 @@ def readings(text):
     yield UNSEEN, text
     yield SUSPICIOUS, text
     hidden = [ord(c) for c in set(text) if c not in "\n\r\t" and (unicodedata.category(c) in ("Cc", "Cf") or BLANK.match(c))]
+    # Markdown marks between the words, or right at a word, change nothing for a reader.
+    clean = lambda by: MARKS.sub("", unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, by))))
     if hidden:
-        joined = unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden)))
+        joined = clean(None)
         yield JOINED, joined
         # Without the limit for long words.
         yield SUSPICIOUS, joined
-    if hidden or not text.isascii():
-        yield SUSPICIOUS, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, " ")))
+    if hidden or not text.isascii() or MARKS.search(text):
+        yield SUSPICIOUS, clean(" ")
 
 
 def passages(row):

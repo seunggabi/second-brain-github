@@ -25,6 +25,14 @@ class BenchmarkTest(unittest.TestCase):
         notes, questions = compare_upstream.probe()
         self.assertEqual([q["id"] for q in questions if set(q["gold"]) - {n["id"] for n in notes} or not q["gold"]], [])
 
+    def test_the_scores_of_the_probe_set_follow_from_the_ranks(self):
+        gold = {q["id"]: q["gold"] for q in compare_upstream.probe()[1]}
+        saved = json.loads(compare_upstream.RESULTS.read_text("utf-8"))
+        for row in saved["quality"]["probe"] + saved["upstream"]["probe"]:
+            for k in (5, 10):
+                share = sum(g in row["ranked"][:k] for g in gold[row["id"]]) / len(gold[row["id"]])
+                self.assertAlmostEqual(row[f"recall{k}"], share, 3, row["id"])
+
     def test_the_sample_takes_a_share_of_each_type(self):
         questions = [dict(id=i, category="ab"[i % 4 == 0]) for i in range(40)] + [dict(id=99, category="rare")]
         chosen = compare_upstream.stratified(questions, 8)
