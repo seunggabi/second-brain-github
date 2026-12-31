@@ -355,6 +355,28 @@ class CompatibilityTest(RepositoryTest):
                 self.assertNotIn("named", found["dates"])
         self.assertEqual(brain.recall("roof on June 5", project="p")["dates"]["coming"], dict(after="2027-06-05", before="2027-06-06"))
 
+    def test_a_date_that_means_another_period_costs_no_note(self):
+        clock = patch.object(brain, "today", return_value="2027-01-01")
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.ready(lambda text: 0.5)
+        plain = ("6월 5일 전에 roof 공사", "6월 5일 후에 roof 공사", "6월 5일 이전 roof 공사", "6월 5일 이후 roof 공사", "6월 5일까지 roof 공사",
+                 "6월 5일부터 roof 공사", "2026년 6월 전에 roof 공사", "6월 5일 말고 roof 공사", "6월 5일 빼고 roof 공사", "6월 5일 외에 roof 공사",
+                 "6월 5일 이내 roof 공사", "roof 공사 not on June 5", "roof 공사 except June 5", "call Jun 5 times roof 공사")
+        mixed = "지난주에 정한 6월 5일 roof 공사", "roof 공사 yesterday about the June 5 trip"
+        for i in range(6):
+            self.dated(f"roof 공사 메모 {i}", "2026-06-05")
+            self.dated(f"roof 공사 예전 메모 {i}", f"2026-0{i + 1}-20")
+            self.dated(f"roof 공사 최근 메모 {i}", "2026-12-31" if i % 2 else "2026-12-23")
+        for query in (*plain, *mixed):
+            for places in (3, 5):
+                with self.subTest(query, places=places):
+                    found = [r["id"] for r in brain.recall(query, project="p", topK=places)["results"]]
+                    with patch.object(dates, "written", return_value=None):
+                        without = brain.recall(query, project="p", topK=places)
+                    self.assertEqual(found, [r["id"] for r in without["results"]])
+                    self.assertEqual("dates" in without, query in mixed)
+
     def test_words_that_only_look_like_a_date_hide_nothing(self):
         clock = patch.object(brain, "today", return_value="2027-01-01")
         clock.start()
@@ -798,7 +820,8 @@ class LifecycleTest(RepositoryTest):
         self.assertIn("held", waits)
         brain.forget(brain.remember("Lee's birthday is 6 May", volatility="durable")["id"])
         for found in (brain.recall("Lee", kind="fact")["results"], brain.list_recent(kind="fact")):
-            self.assertEqual({r["id"] for r in found}, {said, guessed})
+            self.assertEqual({r["id"]: r.get("kind_is_a_guess") for r in found}, {said: None, guessed: True})
+        self.assertNotIn("kind_is_a_guess", str(brain.recall("Lee")))
         self.assertLessEqual({said, guessed}, {r["id"] for r in brain.list_recent(kind="note")})
 
     def test_dates_in_a_question_limit_recall(self):

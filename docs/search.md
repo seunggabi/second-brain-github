@@ -33,14 +33,16 @@ Words for past days in a question put the notes of these days first in `recall`:
 - A repeating event counts with its first and its next date, not with the ones between.
 - A date that the question writes out works the same way: `June 5`, `5 June`, `the 5th of June`, `June 5, 2026`, `June 2026`, `6월 5일`, `2026년 6월`. `around June 5`, `6월 5일쯤` and `6월 5일 전후` also take three days before and after. A note that holds the date as the question writes it belongs to these days too.
 - Without a year it is the last such day. `coming` in `dates` is the next one, and only what is due then counts for it.
-- A month without a day or a year means nothing special, because "may", "march on" and `3월의 라이온` are no dates. The same goes for `the 5 June bugs`, numbers such as `6.5` or `6/5`, a range such as `June 5-7`, and two dates in one question. A date inside a name, such as "the March 15th issue", is read as a date.
+- A month without a day or a year means nothing special, because "may", "march on" and `3월의 라이온` are no dates. The same goes for `the 5 June bugs`, numbers such as `6.5` or `6/5`, a range such as `June 5-7`, two dates in one question, `2024 June 5`, and a number of things such as `call Jun 5 times`. So `June 5 notes` is not read either: write `notes of June 5` or `on June 5`.
+- Beside words such as `last week`, a written date means nothing special: "the June 5 trip that we planned last week" is about last week.
+- Some names are still read as dates: "the March 15th issue", "June 5 blend", "May 2026 bring luck" at the start of a question. The two best matches keep their places then too, but others can fall out of a short list.
 - `after`, `before` or `as_of` in the call come first. Then the words mean nothing special.
-- Words in quotes and words that mean another period, such as `since last week`, `before June 5` or `지난주부터`, mean nothing special either.
+- Words in quotes and words that mean another period, such as `since last week`, `before June 5`, `except June 5`, `6월 5일 전에`, `6월 5일 말고` or `지난주부터`, mean nothing special either.
 - `search_memories` and the dashboard do not read days from a question.
 
 A project that does not exist is an error that names the known ones, in `recall` and in the other tools that read one project. `search_memories` still returns an empty list. A project with only notes in the trash or held for review counts as one that does not exist, except where a tool lists or counts those notes.
 
-`kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. `event` finds what happens on its date, and such a note is a task or another note as well. `fact` finds lasting facts, which are notes as well: those with `volatility: durable`, and those without a volatility whose words nearly always mean one, such as "birthday is", "allergic to" or `생일은`. A task, a decision or an event is never one. The kind is read from the note itself, so notes of any age have one. These are close to the kinds of upstream, `episodic` and `semantic`, but there a language model chooses them.
+`kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. `event` finds what happens on its date, and such a note is a task or another note as well. `fact` finds lasting facts, which are notes as well: those with `volatility: durable`, and those without a volatility whose words nearly always mean one, such as "birthday is", "allergic to" or `생일은`. `recall` and `list_recent` mark the second sort with `kind_is_a_guess`. A task, a decision or an event is never one. The kind is read from the note itself, so notes of any age have one. These are close to the kinds of upstream, `episodic` and `semantic`, but there a language model chooses them.
 
 ## Benchmark
 

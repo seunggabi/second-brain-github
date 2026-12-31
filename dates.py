@@ -114,10 +114,14 @@ ASKED = re.compile(r"""
 MONTHLY = re.compile(rf"(?<![\w./-])(?P<month>{MONTH})\ (?P<year>(?:19|20)\d\d)(?![\w-])|(?<!\d)(?P<koyear>\d{{4}})년\ ?(?P<komonth>\d{{1,2}})월(?!\ ?\d)",
                      re.IGNORECASE)
 # Words before and after a written date that make it another period, or no date at all.
-NOT_AFTER = re.compile(r"(?:\b(?:before|since|until|till|by|from|after|(?:as|weeks?|days?|rest)\ of|than|to|vs|with|between|next|every|each|this|year)(?:\ the)?"
+NOT_AFTER = re.compile(r"(?:\b(?:before|since|until|till|by|from|after|(?:as|weeks?|days?|rest)\ of|than|to|vs|with|between|next|every|each|this|year"
+                       r"|not|except|excluding|without|besides|starting|within|past|beyond|ahead\ of)(?:\ (?:the|for))?|\d"
                        r"|작년|재작년|지난해|내년|올해|매년|매달|다음)\s*$", re.IGNORECASE)
-NOT_BEFORE = re.compile(rf"\s*[-–—~/:]\s*\d|[.,]?\d|%|\ \d|\ (?:and|or|to|through|until|till)\ (?:\d|later\b|earlier\b|{MONTH}\ )|\ onwards?\b|\ (?:of\ )?(?:last|next|every|this)\ year"
-                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|(?:전|후|뒤)(?!\w))", re.IGNORECASE)
+NOT_BEFORE = re.compile(rf"\s*[-–—~/:]\s*\d|[.,]?\d|%|\ \d|\ (?:and|or|to|through|until|till)\ (?:\d|later\b|earlier\b|{MONTH}\ )|\ (?:onwards?|excluded|excepted|aside)\b|\ (?:of\ )?(?:last|next|every|this)\ year"
+                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니"
+                        r"|(?:(?:하루|이틀|사흘|나흘|며칠|일주일|\d+\ ?(?:일|주|달))\s*)?(?:전|후|뒤)(?:에\w{0,2}|엔|의|까지|부터|으?로)?(?!\w))", re.IGNORECASE)
+# More than one of something, as in "call Jun 5 times" and "March 2000 steps".
+COUNTED = re.compile(r"\s+(?:[a-z]+s|people|men|women|children)\b", re.IGNORECASE)
 LEAD = re.compile(r"(?:\b(?P<around>around)|\bon|\bin|\bduring|(?P<last>\blast|지난))\ $", re.IGNORECASE)
 KOREAN_END = re.compile(r"(?P<around>\ ?(?:쯤|경|무렵|즈음|전후))?(?:에는|에도|에|엔|의|은|는|도|자|날)?(?!\w)")
 AROUND = timedelta(days=3)
@@ -134,7 +138,7 @@ def written(question, on):
     m, given = found[0], found[0].groupdict()
     before, after = question[max(0, m.start() - 20):m.start()], question[m.end():m.end() + 20]
     lead, korean = LEAD.search(before), KOREAN_END.match(after) if given["komonth"] else None
-    if NOT_AFTER.search(before) or NOT_BEFORE.match(after[korean.end() if korean else 0:]) or given["komonth"] and not korean:
+    if NOT_AFTER.search(before) or lead and NOT_AFTER.search(before[:lead.start()]) or NOT_BEFORE.match(after[korean.end() if korean else 0:]) or given["komonth"] and not korean:
         return None
     word = next(filter(None, map(given.get, ("name", "nameafter", "month"))), "")
     day = next(filter(None, map(given.get, ("nameday", "dayfirst", "koday"))), None)
@@ -146,6 +150,10 @@ def written(question, on):
     verb = word.lower().rstrip(".") in ("may", "mar", "march")
     unsure = (verb and not (given.get("name") and ordinal) and " of " not in m[0].lower()) or given.get("dayfirst") and not ordinal
     if unsure and not year and not lead and re.match(r"\s+\w", after):
+        return None
+    # "What may 2026 bring" has a small letter and goes on.
+    if not lead and not ordinal and not (day and year) and word and (
+            COUNTED.match(after) or not day and verb and word[0].islower() and re.match(r"\s+\w", after)):
         return None
 
     today, month = date.fromisoformat(on), int(given["komonth"] or 0) or MONTHS.index(word[:3].lower()) + 1
@@ -160,10 +168,10 @@ def written(question, on):
             except (ValueError, OverflowError):
                 continue
     # Without a year it is the last such day, because a question is about what is noted already. Eight years always hold a 29 February.
-    past = next((p for p in period([int(year)] if year else range(today.year, today.year - 9, -1)) if year or p["after"] <= on), None)
+    past = next((p for p in period([int(year)] if year else range(today.year + 1, today.year - 9, -1)) if year or p["after"] <= on), None)
     if not past:
         return None
-    coming = None if year or lead and lead["last"] else next((p for p in period(range(today.year, today.year + 9)) if p["after"] > on), None)
+    coming = None if year or lead and lead["last"] else next((p for p in period(range(today.year, today.year + 10)) if p["after"] > on), None)
     start, end = m.start() - len(lead[0] if lead else ""), m.end() + (korean.end() if korean else 0)
     return dict(words=(start, end), **past, **(dict(coming=coming) if coming else {}),
                 named=re.compile(r"(?<!\d)" + r"\s*".join(map(re.escape, m[0].split())) + r"(?!\d)", re.IGNORECASE))
@@ -177,8 +185,10 @@ def asked(question, on):
     """
     # Words in quotes are to be found as written.
     plain = re.sub(r'"[^"]*"', lambda m: " " * len(m[0]), question)
-    found, day = list(ASKED.finditer(plain)), written(plain[:TEXT_LIMIT], on)
-    if len(found) + bool(day) != 1:
+    found = list(ASKED.finditer(plain))
+    # Beside "last week", a written date is what the question is about: "the June 5 trip we planned last week".
+    day = None if found else written(plain[:TEXT_LIMIT], on)
+    if len(found) != 1 and not day:
         return None
     m, today = found[0] if found else None, date.fromisoformat(on)
     first, last = m.span() if m else day["words"]

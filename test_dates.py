@@ -79,17 +79,33 @@ class DatesTest(unittest.TestCase):
                 self.assertEqual((found["words"], (found["after"], found["before"]), found["rest"]), (words, days, rest))
         # Without a year, what is due on the next such day belongs to it too.
         self.assertEqual(dates.asked("6월 5일 회의", "2027-01-01")["coming"], dict(after="2027-06-05", before="2027-06-06"))
+        for text in ("6월 5일 전기 요금", "6월 5일 후기", "6월 5일 외식", "6월 5일 이사", "May 2026 budget"):
+            self.assertIsNotNone(dates.asked(text, "2027-01-01"), text)
+        # The next year can begin inside the days around a date.
+        self.assertEqual(dates.asked("walk around Jan 1", "2026-12-30")["after"], "2026-12-29")
         for text in ("June 5, 2026 roof", "last June 5 trip", "2026년 6월 지출"):
             self.assertNotIn("coming", dates.asked(text, "2027-01-01"))
+
+    def test_words_for_past_days_come_before_a_written_date(self):
+        for text, words, rest in (("지난주에 정한 6월 5일 행사", "지난주에", "정한 6월 5일 행사"),
+                                  ("what did we decide yesterday about the June 5 trip", "yesterday", "what did we decide about the June 5 trip")):
+            found = dates.asked(text, "2027-01-01")
+            self.assertEqual((found["words"], found["rest"]), (words, rest))
+        self.assertIsNone(dates.asked("last week and yesterday, not on the trip of June 5", "2027-01-01"))
 
     def test_what_only_looks_like_a_written_date(self):
         for text in ("what may happen", "march on Rome", "in March on the road", "the 5 June bugs", "version 6.5 changes", "June 5.2 release",
                      "3월의 라이온", "3월 라이온", "it may 5 times fail", "the 3rd may be late", "which 5 may fail", "march 5 miles a day",
                      "changes before June 5", "since June 5 2026", "as of June 5 prices", "the week of June 5", "every June 5 party",
                      "between June 5 and June 8", "June 5-7 trip", "June 5 to 7 trip", "June 5 and 6 trip", "June 5 last year party",
-                     "June 5 or later costs", "June 5% growth", "June 31 roof", "yesterday or June 5 roof", '"June 5" song', "June 5",
+                     "June 5 or later costs", "June 5% growth", "June 31 roof", '"June 5" song', "June 5",
                      "6월 5일부터 한 일", "6월 5일 이후 변경", "6월 5일까지 할 일", "6월 5일 전 변경", "6월 5일~7일 여행", "6월 5일생 친구",
-                     "작년 6월 5일 회의", "16월 5일 표", "2026년 13월 표", "2026년 6월호 잡지", "0000년 6월 표"):
+                     "작년 6월 5일 회의", "16월 5일 표", "2026년 13월 표", "2026년 6월호 잡지", "0000년 6월 표",
+                     "call Jun 5 times", "April 3 kids", "what may 2026 bring", "march 2000 steps", "2024 June 5 roof",
+                     "roof not June 5", "all except June 5", "all except on June 5", "trips excluding June 5", "June 5 onwards costs",
+                     *(f"{day} {words} 적은 것" for day in ("6월 5일", "2026년 6월") for words in (
+                         "전에", "전의", "전에는", "후에", "후로", "뒤에", "이전에", "이후로", "이후의", "까지의", "부터", "이틀 전", "3일 뒤에",
+                         "말고", "빼고", "제외하고", "외에", "이외에", "이내", "이내에", "기준"))):
             with self.subTest(text):
                 self.assertIsNone(dates.asked(text, "2027-01-01"))
 
