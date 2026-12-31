@@ -38,6 +38,30 @@ class FilterTest(RepositoryTest):
             with self.subTest(query):
                 self.assertEqual(self.found(query), expected)
 
+    def test_dictionaries_belong_to_their_project(self):
+        for project, text in (("dev", "PR = pull request, merge request\nk8s = cluster\ncluster = kubernetes\nloop = loop, k8s"),
+                              ("press", "pr = public relations")):
+            brain.remember(text, project=project, tags=["search-dictionary"])
+        for project, text in (("dev", "review the pull request"), ("dev", "public relations of dev"), ("dev", "kubernetes"),
+                              ("dev", "cluster"), ("dev", "request to pull"), ("press", "public relations plan"),
+                              ("press", "pull request of the paper"), ("other", "pull request elsewhere"), ("other", "pr here")):
+            brain.remember(text, project=project)
+
+        def found(query, **options):
+            return {r["text"] for r in organize.find_memories(query, 50, **options)["results"]
+                    if "search-dictionary" not in r.get("tags", [])}
+        self.assertEqual(found("PR"), {"review the pull request", "public relations plan", "pr here"})
+        self.assertEqual(found("PR review"), {"review the pull request"})
+        self.assertEqual(found("PR project:press"), {"public relations plan"})
+        self.assertEqual(found("k8s"), {"cluster"})
+        self.assertEqual(found("loop"), set())
+        for query, options in (("PR", dict(expand=False)), ('"PR"', {})):
+            self.assertEqual(found(query, **options), {"pr here"})
+            self.assertEqual(organize.find_memories(query, **options)["expansions"], [])
+        result = organize.find_memories("PR project:dev")
+        self.assertEqual(result["expansions"], [dict(project="dev", word="PR", also=["pull request", "merge request"])])
+        self.assertEqual(organize.find_memories("PR")["results"][0]["text"], "pr here")
+
     def test_parsed_filters_can_be_edited_and_joined(self):
         for query in ('a "b \\" c" -d', 'project:"my app" -tag:"x y"', "\\-x \\tag:y", 'status:Draft after:2026-01',
                       '-"tag:x" a\\b "back\\\\slash"', "http://x.y/z - note:1"):

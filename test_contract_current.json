@@ -277,6 +277,10 @@
  "find_memories": {
   "input": {
    "properties": {
+    "expand": {
+     "default": true,
+     "type": "boolean"
+    },
     "limit": {
      "default": 10,
      "type": "integer"
