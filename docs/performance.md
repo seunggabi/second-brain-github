@@ -17,3 +17,16 @@ Times and memory are only printed, because they depend on the computer and its l
 | 5000 | 0.55 s | 0.79 s | 28 ms | 18 MB | 3101 |
 
 Measured once on 2026-12-31 on a busy Mac with Chromium, a fake GitHub and a stand-in for the search model. A real first load also downloads the notes, and a real model needs time for each new note.
+
+# Setup time
+
+The goal is under one minute. Measured with `setup --yes --clients cursor`, a fake GitHub and an empty home whose path has no space. Downloads of uv packages are real.
+
+| Run | Time |
+| --- | --- |
+| Cold: empty home and caches | 28.7 s |
+| Warm: the same command again | 1.3 s |
+
+Measured once on 2026-12-31 on a Mac with a load average of 65. The line speed was not measured. The search model is not part of setup: it downloads on first use.
+
+The tests cover paths with spaces, a missing uv, a missing sign-in and several signed-in accounts. Their times are not measured.
