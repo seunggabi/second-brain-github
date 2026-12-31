@@ -431,6 +431,8 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
+    if name == "phone_import" and result.get("stopped"):
+        return 1
     return 3 if name in ("export", "drill", "import", "obsidian", "phone_import") and result.get("refused") else 0
 
 

@@ -491,17 +491,18 @@ The first command shows the issue form. The second adds the file `.github/ISSUE_
 .venv/bin/python cli.py phone_import --off
 ```
 
-The first command imports now, up to 20 notes; `more` says that others still wait. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but only issues of the owner of the repository.
+The first command imports now, up to 20 notes; `more` says that others still wait. If GitHub fails on the way, `stopped` says why, next to what was already saved, and the exit code is 1. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but only issues of the owner of the repository.
 
 - **The original text stays in the closed issue**, with the earlier versions of it, and in the notifications and emails that GitHub sent about it. Deleting the note does not remove it there. Everybody who can read the repository can read its issues. To remove the text, delete the issue on GitHub.
-- Only open issues with the label are read, and only those of the owner of the repository. If an organization owns it, allow your own login. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:
+- Only open issues with the label are read, and only those of the owner of the repository. If another account or an organization owns it, allow your own login. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:
 
 ```sh
 .venv/bin/python cli.py phone_import --allow LOGIN --allow OTHER_LOGIN
 ```
 
-- What an allowed person wrote is text by others: [automatic recall](hooks.md) leaves it out and search marks it. If it reads like orders to an AI, it waits for [your review](#review-held-notes). The same goes for an issue of yours whose text or title somebody else changed. GitHub names the last 100 changes; with more, the issue counts as text by others.
+- Only what the GitHub account of this program wrote counts as your own. What anybody else wrote, also the owner if that is another account, is text by others: [automatic recall](hooks.md) leaves it out and search marks it. If it reads like orders to an AI, it waits for [your review](#review-held-notes). The same goes for an issue of yours whose text or title somebody else changed. GitHub names the last 100 changes; with more, the issue counts as text by others.
 - An issue makes one note, also with several computers, after a lost connection, and after you changed the note or moved it to the trash. If the comment or the closing fails, the issue is in `unfinished`, and the next import does the rest.
+- A change to the issue after its note was saved is not taken over: the issue stays open, or open again, with a comment. Write a new one for the change, or make the same change in the note, and the next import closes the issue.
 - A note is refused if it looks like it holds a secret, is over 100 KB, has a date that does not exist, a project without notes, a reserved tag, or a text that this project already has. The issue then stays open with one comment that says why and does not repeat the text. Edit the issue, and the next import tries again. After a secret, delete the issue instead, because GitHub keeps the earlier text.
 - An empty project means `default`. The rules in `sources.json` do not apply here.
 - A repository in the original format cannot keep where a note came from, so importing needs `migrate` first.
