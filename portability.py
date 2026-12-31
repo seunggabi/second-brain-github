@@ -327,12 +327,13 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     if not apply:
         found = plan(store.load())[0]
     else:
-        found, batch = None, True
+        found, batch, added = None, True, []
         try:
             while batch:
                 latest, batch = store.mutate(write, "Import memories")
                 found = found or latest
                 written.update(batch)
+                added += [item for item in latest["new"] if item["id"] in batch]
                 if progress and batch:
                     progress(len(written), len(found["new"]) + len(found["conflicting"]))
         except (RuntimeError, ValueError) as error:
@@ -340,6 +341,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                 raise
             raise RuntimeError(f"{error} The import stopped after {len(written)} notes. "
                                "Run the same import again to finish it, or roll it back.") from error
+    if apply and not copy_conflicts:
+        # Another computer can write between commits. The last plan lists every note that was not written here.
+        found = dict(latest, new=added, removed_links=found["removed_links"])
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
     return dict(found, summary=summary, imported=len(written),
                 status="done" if apply else "preview, nothing was written. Pass --apply to import")
