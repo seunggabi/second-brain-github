@@ -119,7 +119,7 @@ CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
 HOLDS = Literal["durable", "state", "volatile"]
-KINDS = Literal["task", "decision", "note"]
+KINDS = Literal["task", "decision", "event", "note"]
 WHEN_KINDS = Literal["due", "event", "valid_until"]
 # The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
 OWED_BY, OWED_TO = "owed-by:", "owed-to:"
@@ -326,7 +326,8 @@ def in_project(row, project):
 
 
 def of_kind(row, kind):
-    return not kind or digests.kind_of(row) == kind
+    # An event is a task or a note as well, so both filters find it.
+    return not kind or (is_event(row) if kind == "event" else digests.kind_of(row) == kind)
 
 
 def about_projects(snapshot):
@@ -1040,7 +1041,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
     are searched only by name. One that does not exist is an error that names the known ones. after and before: only memories created from after up to but not including before, as
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
-    kind: only tasks, only decisions, or only notes that are neither. With hops, linked memories too.
+    kind: only tasks, only decisions, only notes that are neither, or only events, which can be tasks or notes. With
+    hops, linked memories too.
     """
     if not query.strip():
         raise ValueError("Enter a query.")

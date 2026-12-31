@@ -847,6 +847,7 @@
   "`First saved by: ${who(by)}.`": "`처음 저장한 곳: ${who(by)}.`",
   "aria-label=\"Kind\"": "aria-label=\"종류\"",
   ">All kinds<": ">모든 종류<",
+  ">Events<": ">행사<",
   ">Other notes<": ">그 밖의 기억<"
  },
  "server": {

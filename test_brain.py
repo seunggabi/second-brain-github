@@ -685,6 +685,9 @@ class LifecycleTest(RepositoryTest):
         self.assertEqual(agenda(), [["pay"], ["dentist"], ["talk"]])
         # A decision has a review date, whatever its tags say.
         self.tagged("choice", "decision", "when:event", when=on(-1))
+        texts = lambda kind: {r["text"] for r in brain.list_recent(kind=kind)}
+        self.assertEqual((texts("event"), texts("task"), texts("note")),
+                         ({"concert", "talk", "dentist"}, {"talk"}, {"pay", "concert", "dentist"}))
         self.assertEqual(sorted(agenda()[0]), ["choice", "pay"])
 
     def test_a_decision_cannot_be_an_event(self):
