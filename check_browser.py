@@ -3331,8 +3331,15 @@ def due_time(page):
         expect(shown).to_contain_text(f"{note_with(text)['due_time'][:5]} ({zone})")
         expect(shown).to_contain_text("Overdue " if late else "Due ")
         expect(page.locator("#home section").nth(0 if late else 1)).to_contain_text(text)
+    # Half past midnight tomorrow is still today in the zone of the note. The page plans it for tomorrow, as brief does.
+    early = datetime.combine(date.today() + timedelta(days=1), datetime.min.time()).astimezone() + timedelta(minutes=30)
+    brain.remember("Take the night train", "home", when=f"{early.astimezone(timezone.utc):%Y-%m-%dT%H:%MZ}[Pacific/Pago_Pago]")
+    assert note_with("Take the night train")["due"] == date.today().isoformat()
     page.goto(page.url.split("#")[0] + "#today")
+    page.reload()
     expect(page.locator("#plan article").filter(has_text="Ring the bell").locator("time")).to_contain_text(note_with("Ring the bell")["due_time"][:5])
+    expect(page.locator("#plan h2", has_text="Due, not planned").locator("+ div")).not_to_contain_text("Take the night train")
+    expect(page.locator("#plan h2", has_text="Later or without a date").locator("+ div")).to_contain_text("Take the night train")
 
 
 def saved_receipt(page):

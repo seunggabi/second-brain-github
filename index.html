@@ -2524,9 +2524,9 @@ function decided() {
   if (!upgraded()) return box.replaceChildren(el('p', {}, 'Decisions need the new format. See the note above.'))
   fill($('decision-project'), 'All projects', data.projects)
   const state = $('decision-state').value, all = data.decisions[state], list = el('div'), queue = el('div')
-  const waits = n => state === 'open' && n.due <= data.today && !(n.snoozed_until > data.today)
+  const waits = n => state === 'open' && dueDay(n) <= data.today && !(n.snoozed_until > data.today)
   const rows = all.filter(n => !waits(n)), late = all.filter(waits)
-  const days = n => Math.round((Date.parse(data.today) - Date.parse(n.due)) / 864e5)
+  const days = n => Math.round((Date.parse(data.today) - Date.parse(dueDay(n))) / 864e5)
   const row = note => el('article', {className:'note'},
     el('time', {dateTime:note.created_at}, show(note.created_at)),
     el('div', {}, item(note), labels(note),
@@ -2653,7 +2653,7 @@ function reviewForm(note, decision) {
     load()
   }}, el('label', {}, 'Look at it again', days), el('label', {}, 'What you know so far (optional)', words),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Save review'))
-  return el('details', {open:note.due <= data.today}, el('summary', {}, 'Not known yet? Review it later'), form)
+  return el('details', {open:dueDay(note) <= data.today}, el('summary', {}, 'Not known yet? Review it later'), form)
 }
 
 function bin() {

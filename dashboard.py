@@ -124,7 +124,7 @@ def due_text(data, row=None):
     if not data["due"]:
         raise ValueError("A time needs a due date.")
     # Without a zone in the note this computer names it. A browser can use an old name that other systems do not have.
-    if not (row or {}).get("due_time") and jobs.zone_name()[0] not in "+-":
+    if not tasks.is_clock((row or {}).get("due_time")) and jobs.zone_name()[0] not in "+-":
         place = ""
     return f"{data['due']}T{clock} {place}"
 
@@ -136,7 +136,7 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), when=due_text(data), task=task)
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=due_text(data) or None, task=task)
 
 
 def named_dates(snapshot, row):
@@ -253,7 +253,7 @@ def load(data):
     # A day that starts after midnight still shows the events of the date before.
     before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
     earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
-               if brain.is_event(e) and e["due"] == before]
+               if brain.is_event(e) and tasks.day_here(e) == before]
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
@@ -519,12 +519,10 @@ def edit(data):
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
-        # A time that comes back as it was stays, also in a zone that this computer does not know. An empty one was removed,
-        # but not one from a later version that the form cannot show.
-        same = data.get("due_time") and data["due_time"] == row.get("due_time")
-        shown = re.fullmatch(r"\d\d:\d\d \S+", str(row.get("due_time")))
-        fields["due_time"] = None if data.get("due_time") == "" and shown else row.get("due_time")
-        fields.update(tasks.due_of(data["due"] if same else due_text(data, row), row, "Due date"))
+        # The form shows a time that can be read, so an empty one was removed. Any other stays.
+        removed = data.get("due_time") == "" and tasks.is_clock(row.get("due_time"))
+        fields["due_time"] = row.get("due_time") if row.get("due") and not removed else None
+        fields.update(tasks.due_of(due_text(data, row), row, "Due date"))
         fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):

@@ -310,14 +310,17 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 .venv/bin/python cli.py remember "Call the bank" --when 2026-06-15T14:00
 .venv/bin/python cli.py remember "Call the office" --when "2026-06-15T14:00 America/New_York"
 .venv/bin/python cli.py update ID --when 2026-06-16
+.venv/bin/python cli.py update ID --when "2026-06-16 none"
 ```
 
 `when` of `remember`, `append` and `update` takes a day, or a day with a time. Hours go from 00 to 23, and seconds are dropped.
 
 - Without a zone the time is in the zone that the note has already, or else in that of this computer. Windows does not tell its name, so write it there. With an offset, such as `2026-06-15T18:00Z`, the same moment is stored in that zone.
 - `due` stays the day. `due_time` holds the time with its zone, such as `14:00 Asia/Seoul`, and `due_at` in an answer is the moment with its offset.
-- A task is overdue only after its moment. An event passes when its day ends in the zone of its time.
-- A new day without a time keeps the time. To remove it, empty **Due time** in the dashboard, or use `resolve ID clear_date` and set the day again.
+- A task is overdue only after its moment. An event passes when its day ends on this computer.
+- Lists, reminders and the dashboard sort a time into the day that it has on this computer. Near midnight that can be another day than `due`.
+- A new day without a time keeps the time, and the answer shows it in `due_time`. To remove only the time, write `none` after the day or empty **Due time** in the dashboard.
+- A time without a day, or one that cannot be read, counts as none and is not shown. The next change of a note without a day removes the first. The second stays in the file until you set another time or `none`.
 - A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time.
 - `valid_from`, `valid_until`, a snooze, the review date of a decision and the form for a phone take days only.
 - Older versions show the day and keep the time, but refuse the note when they import an export file.
@@ -334,7 +337,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
 
-- The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer, or with a [time](#due-dates-with-a-time) in the zone of that time.
+- The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer. If the due date has a [time](#due-dates-with-a-time), the zone of that time wins everywhere, also in the calendar file.
 - A due date with a time keeps the time on every date, also when clocks change. `set_repeat --timezone` does not change the zone of the time. `edit --when` takes a day only, because another time would count for all dates.
 - A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
 - The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.

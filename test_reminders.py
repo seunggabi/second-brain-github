@@ -4,6 +4,7 @@ import os
 import plistlib
 import shlex
 import subprocess
+import time
 import unittest
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
@@ -71,6 +72,11 @@ class ReminderTest(RepositoryTest):
         clock = patch.object(brain.tasks, "now")
         clock.start()
         self.addCleanup(clock.stop)
+        zone = patch.dict(os.environ, TZ="UTC")
+        self.addCleanup(time.tzset)
+        zone.start()
+        self.addCleanup(zone.stop)
+        time.tzset()
         key = brain.remember("call", when="2026-06-15T14:00 UTC")["id"]
         brain.remember("concert", when="2026-06-15T14:00 UTC", when_kind="event")
         said = []

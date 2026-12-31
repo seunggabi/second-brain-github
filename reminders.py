@@ -50,7 +50,7 @@ def due_notes():
     on = brain.today()
     snapshot = store.load()
     agenda = brain.agenda(brain.unarchived(snapshot, [r for r in brain.live(snapshot) if brain.is_current(r, on)]), on)
-    return agenda["overdue"] + [r for r in agenda["upcoming"] if r["due"] <= brain.tasks.day_there(r, on)]
+    return agenda["overdue"] + [r for r in agenda["upcoming"] if brain.tasks.day_here(r) == on]
 
 
 def revision(row):

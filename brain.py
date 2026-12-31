@@ -161,7 +161,7 @@ def tagging(volatility, owed=(), due=None):
 def dates_of(when, kind, valid_until=""):
     """Return the due date and the end date that a call sets. An event has a due date too, with a tag for its kind."""
     # Any zone will do to see whether there is a date. The one that counts can be that of the note.
-    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due_time="00:00 UTC"))["due"]
+    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due="2000-01-01", due_time="00:00 UTC"))["due"]
     until = day(valid_until, "valid_until")
     if kind and not found:
         raise ValueError("when_kind needs when.")
@@ -395,8 +395,10 @@ FROM_OTHERS = store.FROM_OTHERS
 def view(row):
     # part is for the server: search_memories has a fixed result.
     out = {k: v for k, v in row.items() if k not in ("history", "part") and v not in ([], None)}
+    # A time without a day, or one that cannot be read, counts as none.
+    out.pop("due_time", None)
     if at := tasks.due_at(row):
-        out["due_at"] = at.isoformat()
+        out.update(due_time=row["due_time"], due_at=at.isoformat())
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
     return out
@@ -740,8 +742,9 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, when="", **given):
-    """way: how the text comes in, see store.admit. Without one it is what the user typed. when: the due date as given."""
+def _save(text, project, way=None, when_kind=None, **given):
+    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time."""
+    when = given.get("due")
 
     def change(snapshot):
         fields = {**given, **(tasks.due_of(when) if when else {})}
@@ -765,8 +768,12 @@ def _save(text, project, way=None, when_kind=None, when="", **given):
                     tags = dated(row, added.get("tags", row["tags"]), when_kind)
                     if set(tags) != set(row["tags"]):
                         added["tags"] = tags
-                return {"id": row["id"], "created": False}, {
-                    row["id"]: store.revise(row, "update", **added)} if added else {}
+                if row.get("due_time") and fields.get("due_time", "") is None:
+                    added["due_time"] = None
+                after = store.revise(row, "update", **added) if added else row
+                # Another date alone keeps the time, and the answer has to say so.
+                kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
+                return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
         return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
 
     def outcome(rows, key):
@@ -856,7 +863,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
-    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, when=when if due else "", task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -864,9 +871,9 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
            when_kind: WHEN_KINDS | None = None, reason: str = "") -> dict:
     """Add a dated update to an existing memory without replacing it.
 
-    when: also set the due date, as in remember. A date without a time keeps the time that the memory has. when_kind: as in
-    remember. Left out, an event stays one. volatility: also set how long
-    it holds, as in remember.
+    when: also set the due date, as in remember. A date without a time keeps the time that the memory has, and the answer
+    shows it in due_time. To remove only the time, add none, as in "2026-06-15 none". when_kind: as in remember. Left out,
+    an event stays one. volatility: also set how long it holds, as in remember.
     """
     if not addition.strip():
         raise ValueError("Enter the text to add.")
@@ -1556,13 +1563,13 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
 def agenda(rows, on):
     soon = (date.fromisoformat(on) + timedelta(days=7)).isoformat()
     waiting = [tasks.upcoming(r, on) for r in rows if r.get("task") != "done" and (r.get("snoozed_until") or "") <= on]
-    due = sorted((r for r in waiting if r.get("due")), key=lambda r: (r["due"], str(r.get("due_time") or "")))
+    due = sorted((r for r in waiting if r.get("due")), key=tasks.here)
     # What is left to do for an event that has passed is an open task, but it is not late.
     late = {r["id"] for r in due if tasks.late(r, on)}
     passed = {r["id"] for r in due if r["id"] in late and is_event(r)}
     return dict(overdue=[view(r) for r in due if r["id"] in late - passed],
-                upcoming=[view(r) for r in due if r["id"] not in late and r["due"] <= soon],
-                open_tasks=[view(r) for r in waiting if r.get("task") and ((r.get("due") or "9999") > soon or r["id"] in passed)],
+                upcoming=[view(r) for r in due if r["id"] not in late and tasks.day_here(r) <= soon],
+                open_tasks=[view(r) for r in waiting if r.get("task") and (not r.get("due") or tasks.day_here(r) > soon or r["id"] in passed)],
                 owed_to_you=owed(waiting, OWED_BY), you_owe=owed(waiting, OWED_TO))
 
 
@@ -1570,7 +1577,7 @@ def owed(rows, prefix):
     rows = [(r, person) for r in rows if r.get("task") for person in tagged(r, prefix)[:1]]
     return [dict(id=r["id"], title=organize.title(r), person=person, project=r["project"],
                  **tasks.due_fields(r), **store.mark(r))
-            for r, person in sorted(rows, key=lambda pair: pair[0].get("due") or "9999")]
+            for r, person in sorted(rows, key=lambda pair: tasks.here(pair[0]) if pair[0].get("due") else "9999")]
 
 
 @server.tool()
