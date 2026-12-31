@@ -15,6 +15,7 @@ import activity
 import brain
 import obsidian
 import portability
+import privacy
 import store
 
 
@@ -90,6 +91,7 @@ def build_parser(tools):
     sub.add_argument("--result", default="", choices=["", *activity.RESULTS])
     sub.add_argument("--redact", action="store_true", help="leave out the note IDs, for sharing")
     sub.add_argument("--keep_days", type=int, help=f"delete older rows. Rows are kept {activity.KEEP_DAYS} days")
+    command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -184,6 +186,8 @@ def show_activity(since, operation, result, redact, keep_days):
 def run(name, arguments, confirmed):
     if name == "activity":
         return show_activity(**{"keep_days": None, **arguments})
+    if name == "privacy_scan":
+        return privacy.scan()
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

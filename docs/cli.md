@@ -124,6 +124,16 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
+## Privacy scan
+
+Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.
+
+```sh
+.venv/bin/python cli.py privacy_scan
+```
+
+Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
+
 ## Export
 
 ```sh
