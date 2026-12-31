@@ -23,7 +23,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date. A date with a time of day is refused, and the answer says so.
 - Words such as "yesterday", "last week" or "지난주" in a question put notes of these days first in `recall`. The answer names the days and marks the results from other days.
 - A date that a question writes out, such as "June 5", "around June 5", "6월 5일" or "2026년 6월", does the same.
-- `recall`, `list_recent` and the library page can show only lasting facts (`fact`): notes that you marked as `durable`, or whose words say so.
+- `recall`, `list_recent` and the library page can show only lasting facts (`fact`): notes that you marked as `durable`, or whose words say so. The answer names the second as a guess.
 - Among equal matches, `recall` puts your own words before text by others and session captures, then the last change first. The reason names the origin.
 - `recall` guesses from the words that a price, a plan or a version is `likely_to_change`. It finds a standing instruction by meaning too when the search model is ready, and without a project it looks at those of the project `default`.
 - `recall` says in `may_be_outdated` why a result may no longer be true, and with a project it brings up one standing instruction whose trigger is in the question.

@@ -335,6 +335,11 @@ def of_kind(row, kind):
     return not kind or digests.kind_of(row) == kind
 
 
+def guessed(row, kind):
+    """Say of a lasting fact when only its words suggest that it is one."""
+    return dict(kind_is_a_guess=True) if kind == "fact" and not digests.volatility(row) else {}
+
+
 def about_projects(snapshot):
     """Return {project: dict(profile, aliases, archived)} for the projects that have a description or an alias."""
     found = {}
@@ -429,7 +434,7 @@ def listed(snapshot, project, tag, in_trash, after="", before="", kind=None):
     rows = [r for r in snapshot.entries.values() if bool(r.get("deleted_at")) == in_trash
             and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
     project = named_project(snapshot, project)
-    return [shown(snapshot, tasks.current(r)) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
+    return [dict(shown(snapshot, tasks.current(r)), **guessed(r, kind)) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
             and of_kind(r, kind)]
 
 
@@ -1053,6 +1058,16 @@ def in_period(row, period):
                 or "coming" in period and within(due, period["coming"]) or "named" in period and period["named"].search(row["text"]))
 
 
+def settle_ties(rows):
+    """Sort notes for ranking, which keeps this order between equal matches.
+
+    Reviewed before draft, the user's own words before those of others and of a session, then the last change first.
+    More weight for age did not help, see docs/search.md.
+    """
+    rows.sort(key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
+    rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
+
+
 def search_days(rows, query, project, period, limit):
     """Search the notes of these days, then all. Return at most limit in order, the mode and {ID: the words that found it}."""
     inside, rest, ranked, asked = [r for r in rows if in_period(r, period)], period.pop("rest"), [], {}
@@ -1081,7 +1096,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     are searched only by name. One that does not exist is an error that names the known ones. after and before: only memories created from after up to but not including before, as
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
     kind: only tasks, only decisions, only notes that are neither, only events, which can be tasks or notes, or only
-    lasting facts: notes with volatility durable, or without one but with words such as "birthday is". With hops, linked memories too.
+    lasting facts: notes with volatility durable, or without one but with words such as "birthday is", which kind_is_a_guess
+    then says. With hops, linked memories too.
     dates: words such as "yesterday", "last week", "June 5" or 지난주 in the query put memories made, last changed or due then first,
     unless after, before or as_of is given. It names the days. Results with outside_dates are from other days.
     may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
@@ -1102,10 +1118,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on)))]
     if not project:
         rows = unarchived(snapshot, rows)
-    # Ranking keeps this order between equal matches: reviewed before draft, the user's own words before those of others and
-    # of a session, then the last change first. More weight for age did not help, see docs/search.md.
-    rows.sort(key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
-    rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
+    settle_ties(rows)
     period, asked = None if after or before or as_of else dates.asked(query, on), {}
     if period:
         ranked, used, asked = search_days(rows, query, project, period, topK)
@@ -1131,6 +1144,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             row["reason"] += ", captured from a session"
         if row["status"] == "deprecated":
             row["reason"] += ", replaced later"
+        row.update(guessed(allowed[row["id"]], kind))
     if not as_of:
         old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
         reasons = {r["id"]: why for r, why in old}

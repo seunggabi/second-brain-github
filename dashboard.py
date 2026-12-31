@@ -269,8 +269,7 @@ def ask(data):
         raise ValueError("Choose a project and enter a question.")
     snapshot, on = store.load(), brain.today()
     rows = [r for r in brain.live(snapshot) if brain.is_current(r, on) and brain.in_project(r, project)]
-    # As in recall: between equal matches a reviewed note comes first.
-    rows.sort(key=lambda r: r["status"] == "draft")
+    brain.settle_ties(rows)
     found, used, _ = searched(rows, question, project, "hybrid", drop_weak=True)
     by_id = brain.named(rows, question) is not None
     return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), evidence=[
