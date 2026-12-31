@@ -1285,6 +1285,32 @@ def ledger(page):
             expect(open_decision).to_be_focused()
     page.get_by_label("Project of decisions").select_option("reading")
     expect(page.locator("#decided")).to_contain_text("No resolved decisions yet")
+    # With enough of them, the whole and the tags that stand out.
+    expect(panel.get_by_role("list", name="Tags that stand out")).to_have_count(0)
+    odd = "<b>" + "x" * 90
+    made = [dict(store.new_entry(f"Trip {i}", "trips"), source="stated", task="done", tags=["decision", "confidence:90", f"outcome:{o}", *tags])
+            for i, (o, tags) in enumerate([("wrong", ["travel", odd])] * 6 + [("right", ["home"])] * 6)]
+    store.mutate(lambda s: (None, {r["id"]: r for r in made}))
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    page.get_by_label("Show").select_option("resolved")
+    page.get_by_label("Project of decisions").select_option("trips")
+    expect(panel).to_contain_text("You were right less often than you expected: 90% sure on average and right 50% of the time, in 12 decisions so far.")
+    expect(panel).to_contain_text("Brier score 0.41.")
+    tags = panel.get_by_role("list", name="Tags that stand out").get_by_role("listitem")
+    expect(tags).to_have_text([f"#{t} Right less often than you expected: 90% sure on average, right 0% of the time, in 6 decisions." for t in (odd, "travel")])
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    page.click("nav a[href='#settings']")
+    page.locator("#language").select_option("ko")
+    expect(page.locator("#settings h1")).to_have_text("설정")
+    page.click("nav a[href='#decisions']")
+    page.locator("#decision-state").select_option("resolved")
+    page.locator("#decision-project").select_option("trips")
+    expect(page.locator("#decided")).to_contain_text("예상보다 덜 맞았습니다. 지금까지 결정 12건에서 평균 확신은 90%, 실제로 맞은 비율은 50%입니다.")
+    words = page.locator("#decided section").inner_text().replace(odd, "").replace("travel", "")
+    assert not re.search("[A-Za-z]", words), words
+    fits(page)
 
 
 def undone_outcome(page):

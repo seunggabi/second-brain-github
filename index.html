@@ -2817,11 +2817,15 @@ $('instructions').querySelector('form').onsubmit = async event => {
 
 /* The numbers come from the same function as the MCP calibration tool. */
 function calibration() {
-  const {left_out, ...sources} = data.calibration
+  const {left_out, whole, ...sources} = data.calibration
   const line = b => el('li', {}, b.count ? `${b.confidence}%: ${b.count} ${b.count === 1 ? 'decision' : 'decisions'}. `
     + Object.entries(OUTCOMES).map(([k, name]) => `${b[k]} ${name.toLowerCase()}`).join(', ') + '. '
     + (b.accuracy == null ? 'No accuracy.' : `Accuracy ${Math.round(b.accuracy * 100)}%.`) : `${b.confidence}%: no decisions.`)
-  return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'),
+  return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'), el('p', {}, worded(whole.summary)),
+    whole.tags?.length > 0 && el('ul', {aria:{label:'Tags that stand out'}}, whole.tags.map(t => el('li', {}, el('span', {className:'tag'}, '#' + t.tag),
+      t.right_than_expected === 'less' ? ' Right less often than you expected: ' : ' Right more often than you expected: ',
+      `${t.sure}% sure on average, right ${t.right}% of the time, in ${t.decisions} decisions.`))),
+    whole.brier != null && el('p', {className:'hint'}, `Brier score ${whole.brier.toFixed(2)}. 0 is best, and always saying 50% gives 0.25. A confidence below 50% counts as that sure of the opposite.`),
     el('p', {className:'hint'}, 'Accuracy counts a mixed result as half right. Unknown results are counted but not scored.'),
     Object.entries(sources).flatMap(([source, buckets]) => [
       el('h3', {}, source === 'stated' ? 'Stated confidence' : 'Inferred confidence'), el('ul', {}, buckets.map(line))]),

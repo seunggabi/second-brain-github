@@ -1183,6 +1183,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
     plan or a version. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
+    more_instructions: a second one of the same project that fits too.
     general_instructions: with another project, up to two of the project "default", whose trigger is in the query, or close to
     it in meaning, as matched then says. Both are the user's own confirmed rules, these for all projects. When one disagrees
     with the instruction of the named project, the one of the named project counts.
@@ -1242,8 +1243,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
-    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None, decisions.RECALL_MOST):
         found["standing_instruction"] = rule[0]
+        if rule[1:] and not decisions.left_out(snapshot, project or decisions.EVERYWHERE):
+            found["more_instructions"] = rule[1:]
     if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, embed if used == "hybrid" else None)):
         found["general_instructions"] = general
     if used != "hybrid" and _download["error"]:
