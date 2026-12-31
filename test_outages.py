@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from unittest.mock import patch
@@ -90,12 +91,20 @@ class OutageTest(StoreTest):
         reset = 1_900_000_000
         limits = dict(core=dict(remaining=5, reset=reset + 999), graphql=dict(remaining=0, reset=reset))
         when = f"{datetime.fromtimestamp(reset).astimezone():%Y-%m-%d %H:%M %z}"
-        for output in (dict(stderr=b"gh: API rate limit exceeded for user ID 1. (HTTP 403)"),
-                       dict(stdout=b'{"errors":[{"type":"RATE_LIMITED"}]}')):
-            with self.subTest(output):
-                message = self.refused(output, limits)
-                self.assertIn(f"Try again after {when}.", message)
-                self.assertNotIn("user", message)
+        message = self.refused(dict(stderr=b"gh: API rate limit exceeded for user ID 1. (HTTP 403)"), limits)
+        self.assertIn(f"Try again after {when}.", message)
+        self.assertNotIn("user", message)
+        # With the headers that GitHub sends, the time is known without a second question.
+        reset = int(time.time()) + 600
+        when = f"{datetime.fromtimestamp(reset + 1).astimezone():%Y-%m-%d %H:%M}"
+        answer = subprocess.CompletedProcess([], 1, (
+            f"HTTP/2.0 200 OK\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: {reset}\r\n\r\n"
+            '{"errors":[{"type":"RATE_LIMITED"}]}').encode(), b"")
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, BRAIN_CACHE_DIR=folder), \
+                patch.dict(store.limits._until, clear=True), patch.object(store.subprocess, "run", return_value=answer) as calls, \
+                self.assertRaisesRegex(store.limits.RateLimited, f"Try again after {when}.*Nothing was changed"):
+            REAL_API("graphql", dict(query="mutation"))
+        self.assertEqual(calls.call_count, 1)
 
     def test_a_secondary_rate_limit_says_to_wait(self):
         limits = dict(core=dict(remaining=5, reset=1), graphql=dict(remaining=5, reset=1))
