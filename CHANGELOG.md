@@ -28,6 +28,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `undo` takes a `group`: what a bulk change returned, or `latest` for the latest changes by AI clients. Notes that changed since then stay, with the reason.
 - Notes in the trash can be deleted for good, in the dashboard or with `cli.py purge`, or after a number of days with `cli.py retention`. It is off until you set it. AI clients cannot do it, and Git history keeps the text.
 - `GET /graph` returns the notes and links of the map over HTTP, also around one note (`seed`) and up to a `limit`. The map shows up to 1,000 linked notes instead of 150, says how many are left out, and its lists show 50 notes of a group at a time.
+- **Overview** shows the top tags and the connected sources, names the AI client of a group of changes, and lets you read and release a note of the group that is held for review.
 - `GET /stats` returns the numbers of the Overview over HTTP. The capsule routes send an `ETag` and answer 304 when nothing changed.
 - `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue. It also saves the notes that you sent from a phone.
 - A change can carry an operation ID: `Idempotency-Key` over HTTP, also after a restart, or `second-brain-github/operation-id` in the `_meta` of an MCP call. A repeated request does not write twice.

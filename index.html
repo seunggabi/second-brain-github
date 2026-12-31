@@ -1598,29 +1598,38 @@ $('projectbook').ontoggle = event => event.target.open ? projectbook() : event.t
 
 /* Notes that a program saved and that wait for a decision. The text may try to give orders, so it is shown as plain text only. */
 const HOLDS = {instructions:'It reads like instructions to an AI, or holds invisible characters', burst:'Many notes came at once'}
-function heldNotes() {
-  const box = $('held'), notes = data.held.filter(n => !going.has(n.id)), rows = el('div', {data:{rows:'held'}})
-  box.hidden = !notes.length
-  const settle = (note, how, message) => async event => {
+/* A note that waits, with everything that a release would let through. Used in the queue and in the changes by AI tools. */
+function heldNote(note) {
+  const settle = (how, message) => async event => {
     const pressed = event.target
     pressed.disabled = true
     try {
       const saved = await write('settle_held', {id:note.id, revision:note.revision, how})
       heading().focus()
       say(message, () => undo(saved))
+      await load()
+      // The changes by AI tools are not read again by a save.
+      if (!$('overview').hidden) overview()
+      return
     } catch (error) {
       pressed.disabled = false
       say(failed('changed', error))
     }
     load()
   }
-  grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
+  return el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
     el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || worded(note.origin)} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
       el('div', {className:'row'}, ...[['release', 'Release', 'Released. It can be found and recalled now.'], ['reject', 'Reject', 'Moved to trash. Git history also keeps it.']]
-        .map(([how, label, said]) => el('button', {type:'button', data:{press:how}, onclick:settle(note, how, said)}, label))))), 10, unfolded('held'))
+        .map(([how, label, said]) => el('button', {type:'button', data:{press:how}, onclick:settle(how, said)}, label)))))
+}
+
+function heldNotes() {
+  const box = $('held'), notes = data.held.filter(n => !going.has(n.id)), rows = el('div', {data:{rows:'held'}})
+  box.hidden = !notes.length
+  grow(rows, notes, heldNote, 10, unfolded('held'))
   box.replaceChildren(el('h2', {id:'held-title'}, `Held for review (${notes.length})`),
     el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them, except those marked as in use. Read everything shown first.'), rows)
 }
@@ -2239,6 +2248,8 @@ function aiChanges({groups, more}) {
     })
     preview.dataset.press = 'preview' + group.start
     const rows = el('ul', {className:'changed'})
+    const waiting = data.held.filter(n => group.waiting.includes(n.id) && !going.has(n.id)), waits = el('div'), unnamed = group.not_shown + group.waiting.length - waiting.length
+    grow(waits, waiting, heldNote, 3)
     grow(rows, group.notes, n => el('li', {data:{row:n.id}}, el('div', {},
       // A note in the trash cannot be opened.
       n.trashed ? el('p', {}, n.title) : item({id:n.id, text:n.title}),
@@ -2247,9 +2258,10 @@ function aiChanges({groups, more}) {
       n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
     // The button of a longer list needs something to focus.
     return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
-      el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}: ${notes(count)}, ${minute(group.end)}`), rows,
+      el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}${group.clients.length ? ` (${group.clients.join(', ')})` : ''}: ${notes(count + group.waiting.length)}, ${minute(group.end)}`), rows,
+      waiting.length > 0 && el('p', {}, `${notes(waiting.length)} held for review. Read everything shown before you release one.`), waits,
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
-      group.not_shown > 0 && el('p', {className:'hint'}, `${notes(group.not_shown)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
+      unnamed > 0 && el('p', {className:'hint'}, `${notes(unnamed)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
       open.length > 1 && preview, plan)
   }, 10)
   return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
@@ -2467,7 +2479,7 @@ const recalled = ({counting, notes: rows}) => [!counting ? el('p', {}, 'Counting
 let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
-function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
+function numbers({total, before, sources, bins, projects, open_tasks, tags, links, unlinked, most_linked, connected}) {
   sources = sources.map(worded)
   const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
@@ -2490,6 +2502,9 @@ function numbers({total, before, sources, bins, projects, open_tasks, links, unl
       + (total ? ` ${notes(unlinked)} without a link.` : '')),
     most_linked.length > 0 && el('p', {}, 'Most linked:'),
     most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item({...n, text:n.text.split('\n')[0]}), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
+    el('h3', {}, 'Top tags'), el('p', {}, tags.map(t => `${t.tag}: ${t.memories}`).join(' · ') || 'No tags yet.'),
+    el('h3', {}, 'Connected sources'), connected.length ? el('ul', {}, connected.map(c => el('li', {}, c.damaged ? `${c.name}: its state on this computer is damaged. Disconnect it and connect it again.`
+      : `${c.name} → ${c.project}` + (c.revoked ? ' (stopped, because access was taken away)' : c.paused ? ' (paused)' : '')))) : el('p', {}, 'No source is connected on this computer.'),
     el('p', {className:'hint'}, 'Counted are the notes that recall can find, by the day they were made. Trash, notes held for review, unconfirmed summaries, archived projects and projects that the session hooks leave out are not counted.')]
 }
 

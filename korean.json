@@ -461,7 +461,6 @@
   "'in the trash'": "'휴지통에 있음'",
   "'Undo: '": "'되돌리기: '",
   "`And ${notes(group.omitted)} more. Open them in the library.`": "`외 ${notes(group.omitted)}. 보관함에서 열어 주세요.`",
-  "`${notes(group.not_shown)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`": "`${notes(group.not_shown)}는 여기에 이름을 적지 않았습니다. 검토를 위해 보류 중이거나, 사용 종료·제외되었거나 선택하지 않은 프로젝트에 있거나, 없어진 기억입니다.`",
   "`${more} older groups are not shown.`": "`더 오래된 묶음 ${more}개는 표시하지 않았습니다.`",
   "'No memories here yet.'": "'아직 기억이 없습니다.'",
   "`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`": "`${notes(all.length)}의 지도, 묶음 ${groups.length}개. 아래 목록에 모두 적혀 있습니다.`",
@@ -885,7 +884,15 @@
   "`Let every source add notes again? ${done.note ? worded(done.note) : ''}`": "`모든 출처가 다시 기억을 추가할 수 있게 할까요? ${done.note ? worded(done.note) : ''}`",
   "`Change which sources may add notes? ${entriesOf(done)}`": "`기억을 추가할 수 있는 출처를 바꿀까요? ${entriesOf(done)}`",
   "`Allow no source to add notes? Captures and imports then save nothing. ${entriesOf(done)}`": "`어떤 출처도 기억을 추가하지 못하게 할까요? 수집과 가져오기가 아무것도 저장하지 않습니다. ${entriesOf(done)}`",
-  "'An entry holds a comma, so change this list on the command line:'": "'항목에 쉼표가 있으므로 이 목록은 명령줄에서 바꿔 주세요:'"
+  "'An entry holds a comma, so change this list on the command line:'": "'항목에 쉼표가 있으므로 이 목록은 명령줄에서 바꿔 주세요:'",
+  "`${notes(unnamed)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`": "`${notes(unnamed)}는 여기에 이름을 적지 않았습니다. 검토를 위해 보류 중이거나, 사용 종료·제외되었거나 선택하지 않은 프로젝트에 있거나, 없어진 기억입니다.`",
+  "`${notes(waiting.length)} held for review. Read everything shown before you release one.`": "`검토를 기다리는 기억이 ${waiting.length}개 있습니다. 풀기 전에 보이는 내용을 모두 읽어 주세요.`",
+  "'Top tags'": "'많이 쓴 태그'",
+  "'Connected sources'": "'연결된 출처'",
+  "'No source is connected on this computer.'": "'이 컴퓨터에 연결된 출처가 없습니다.'",
+  "`${c.name}: its state on this computer is damaged. Disconnect it and connect it again.`": "`${c.name}: 이 컴퓨터에 있는 연결 상태가 손상되었습니다. 연결을 끊고 다시 연결해 주세요.`",
+  "' (stopped, because access was taken away)'": "' (접근 권한이 없어져 멈춤)'",
+  "' (paused)'": "' (멈춤)'"
  },
  "server": {
   "memory ID": "기억의 ID",

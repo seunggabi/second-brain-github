@@ -33,6 +33,8 @@ RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
 FIELDS = ("at", "actor", "operation", "result", "ids")
+# Only in rows of an AI client that gave its name. A new note has no history that could hold it.
+CLIENT = "client"
 
 
 def read(path):
@@ -46,7 +48,8 @@ def read(path):
             row = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if (isinstance(row, dict) and set(row) == set(FIELDS) and isinstance(row["ids"], list)
+        if (isinstance(row, dict) and set(row) - {CLIENT} == set(FIELDS) and isinstance(row["ids"], list)
+                and isinstance(row.get(CLIENT, ""), str)
                 and all(isinstance(row[k], str) for k in FIELDS[:-1]) and all(isinstance(i, str) for i in row["ids"])):
             rows.append(row)
     return rows
@@ -74,7 +77,7 @@ def program():
     return found if found in PROGRAMS else "other"
 
 
-def add(path, operation, result, ids):
+def add(path, operation, result, ids, client=""):
     if profiles.removed():
         return
     # The full time tells which change of a note this row wrote. See overview.matched.
@@ -82,7 +85,7 @@ def add(path, operation, result, ids):
                # The user wrote these notes, whichever program was open. They are no change by an AI client.
                actor=program() if operation != "Import from phone" else "other",
                operation=operation if operation in OPERATIONS else "other", result=result,
-               ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])
+               ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100], **({CLIENT: client} if client else {}))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Appending keeps the rows of the server, the hooks and the dashboard when they write at once.
@@ -101,14 +104,14 @@ def add(path, operation, result, ids):
 @contextmanager
 def recorded(path, operation):
     """Add one row for the block. Set wrote on the yielded entry, or nothing is logged for a success."""
-    entry = dict(ids=[], wrote=False)
+    entry = dict(ids=[], wrote=False, client="")
     try:
         yield entry
     except Exception as error:
-        add(path, operation, ERRORS.get(type(error).__name__, "failed"), entry["ids"])
+        add(path, operation, ERRORS.get(type(error).__name__, "failed"), entry["ids"], entry["client"])
         raise
     if entry["wrote"]:
-        add(path, operation, "ok", entry["ids"])
+        add(path, operation, "ok", entry["ids"], entry["client"])
 
 
 # ---- how often recall returned a note ----

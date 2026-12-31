@@ -484,7 +484,7 @@ Standard error can also hold progress and model download messages, even when the
 
 ## Activity log
 
-Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
+Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs, the result and the name that an AI client gave itself. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
 
 ```sh
 .venv/bin/python cli.py activity
@@ -495,7 +495,7 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
-**Overview** in the dashboard uses this log to show what AI tools changed, and takes a group back in one commit. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+**Overview** in the dashboard uses this log to show what AI tools changed and which client it was, and takes a group back in one commit. A note of the group that is held for review is shown there with its text, and you can release or reject it. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
 
 ## Most recalled notes
 

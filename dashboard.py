@@ -36,6 +36,7 @@ import phone
 import portability
 import proposals
 import store
+import sync
 import tasks
 import trash
 import weekly
@@ -108,6 +109,11 @@ def held(snapshot, project):
     return [dict(id=r["id"], revision=r["revision"], text=r["text"], project=r["project"], created_at=r["created_at"],
                  **brain.digests.held_view(r), earlier=[dict(revision=b["revision"], text=b["text"]) for b in brain.digests.earlier_orders(r)])
             for r in sorted(rows, key=lambda r: r["created_at"])]
+
+
+def ai_changes(snapshot, project):
+    """Add the held notes to the changes of AI tools, because the user can release them there."""
+    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)])
 
 
 def settle_held(data):
@@ -648,8 +654,8 @@ ACTIONS = dict(
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
-    ai_changes=lambda d: overview.changes(store.load(), d["project"]),
-    statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
+    ai_changes=lambda d: ai_changes(store.load(), d["project"]),
+    statistics=lambda d: dict(overview.statistics(store.load(), d["project"], d["period"]), connected=sync.sources()),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),

@@ -103,8 +103,11 @@ def state(note, changes):
     return before["revision"] if before else 0, None
 
 
-def changes(snapshot, project=""):
-    """Return the writes of AI tools from this computer in groups, newest first, with what an undo would need."""
+def changes(snapshot, project="", waiting=()):
+    """Return the writes of AI tools from this computer in groups, newest first, with what an undo would need.
+
+    waiting: IDs of held notes that only the page of the user may name. Without them, held notes are only counted.
+    """
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     # Every program takes its own changes out, so that none of them is taken for one of an AI tool.
     log = list(enumerate(log_of_writes()))
@@ -122,9 +125,11 @@ def changes(snapshot, project=""):
             continue
         group = open_ones.get(row["actor"])
         if not group or written(row) - written(group["last"]) > PAUSE:
-            group = open_ones[row["actor"]] = dict(tool=AI_TOOLS[row["actor"]], first=row, last=row, notes={}, other=set())
+            group = open_ones[row["actor"]] = dict(tool=AI_TOOLS[row["actor"]], first=row, last=row, notes={}, other=set(), clients={})
             groups.append(group)
         group["last"] = row
+        if row.get("client"):
+            group["clients"][row["client"]] = True
         for key in row["ids"]:
             if key in notes:
                 group["notes"].setdefault(key, []).append(found[key].get(place, []))
@@ -140,9 +145,10 @@ def changes(snapshot, project=""):
             rows.append(dict(id=key, title=organize.title(note), project=note["project"], kinds=list(kinds), revision=note["revision"],
                              **store.mark(note), **(dict(trashed=True) if note.get("deleted_at") else {}),
                              **(dict(kept=why) if why else dict(to=to))))
-        if rows:
-            out.append(dict(tool=group["tool"], start=group["first"]["at"], end=group["last"]["at"],
-                            notes=rows[:NOTES], omitted=max(0, len(rows) - NOTES), not_shown=len(group["other"])))
+        held = [k for k in waiting if k in group["other"]]
+        if rows or held:
+            out.append(dict(tool=group["tool"], clients=list(group["clients"]), waiting=held, start=group["first"]["at"], end=group["last"]["at"],
+                            notes=rows[:NOTES], omitted=max(0, len(rows) - NOTES), not_shown=len(group["other"]) - len(held)))
     return dict(days=DAYS, groups=out[:GROUPS], more=max(0, len(out) - GROUPS))
 
 
@@ -246,7 +252,7 @@ def undo_changes(items, apply=False, reason="", most=NOTES):
 # The order never changes, so that a colour always means the same source.
 SOURCES = ("Saved directly", "Session capture", "Imported", "Summaries and other sources")
 PERIODS = dict(days=30, weeks=12, months=12)
-TOP = 5
+TOP, TOP_TAGS = 5, 10
 
 
 def source_of(row):
@@ -287,6 +293,10 @@ def statistics(snapshot, project="", period="days"):
     ends = Counter(end for source, target, _ in links for end in (source, target))
     return dict(total=len(notes), before=before, sources=SOURCES, bins=[dict(start=s, counts=c) for s, c in zip(starts, counts)],
                 projects=len({p for r in notes.values() for p in brain.projects_of(r)}), open_tasks=sum(bool(r.get("task")) and r["task"] != "done" for r in notes.values()),
+                # The tags of a connected source name the source and not a subject.
+                tags=[dict(tag=t, memories=n) for t, n in sorted(Counter(
+                    t for r in notes.values() for t in r["tags"] if not digest.RESERVED.match(organize.fold(t)) and not t.startswith("sync:")
+                ).items(), key=lambda pair: (-pair[1], pair[0]))[:TOP_TAGS]],
                 links=dict(Counter(kind for _, _, kind in links).most_common()), unlinked=len(notes) - len(ends),
                 most_linked=[dict(id=k, project=notes[k]["project"], links=n, **brain.glimpse(notes[k]))
                              for k, n in sorted(ends.items(), key=lambda pair: (-pair[1], pair[0]))[:TOP]])
