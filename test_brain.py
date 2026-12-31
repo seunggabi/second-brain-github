@@ -452,7 +452,7 @@ class StorageTest(RepositoryTest):
         store.account_token.cache_clear()
         self.addCleanup(store.account_token.cache_clear)
         with patch.dict(os.environ, BRAIN_GH_USER="me"), patch.object(store.subprocess, "run") as run:
-            run.return_value.returncode, run.return_value.stdout = 0, "{}"
+            run.side_effect = [subprocess.CompletedProcess([], 0, out) for out in ("{}", b"{}")]
             API("user")
             self.assertNotIn("GH_TOKEN", run.call_args_list[0].kwargs)
             self.assertEqual(run.call_args.kwargs["env"]["GH_TOKEN"], "{}")

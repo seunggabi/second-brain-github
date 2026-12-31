@@ -22,6 +22,7 @@ from pathlib import Path
 
 import digest
 import guard
+import limits
 import memo
 
 INDEX = "memories.json"
@@ -109,7 +110,7 @@ def account_token(user):
 
 
 def api(path, payload=None):
-    args = ["gh", "api", "--hostname", "github.com", path]
+    args = ["gh", "api", "--hostname", "github.com", path, "--include"]
     if payload is not None:
         args += ["--method", "POST", "--input", "-"]
     env = dict(os.environ)
@@ -118,8 +119,22 @@ def api(path, payload=None):
     try:
         if env.get("BRAIN_GH_USER"):
             env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
-        result = subprocess.run(args, input=None if payload is None else json.dumps(payload).encode(),
-                                capture_output=True, timeout=60, env=env)
+        who, data = limits.account(env), None if payload is None else json.dumps(payload).encode()
+
+        def send():
+            result = subprocess.run(args, input=data, capture_output=True, timeout=60, env=env)
+            status, headers, result.stdout = limits.split(result.stdout)
+            until = limits.next_time(status, headers, result.stdout, result.returncode)
+            return result, until, bool(until and result.returncode)
+
+        if writes:
+            try:
+                # A refused write saved nothing, so sending it again cannot commit twice.
+                result = limits.patient(who, send)
+            finally:
+                limits.wrote()
+        else:
+            result = limits.shared((who, path, data), lambda: limits.patient(who, send))
     except FileNotFoundError:
         raise RuntimeError("GitHub CLI was not found. Install it from https://cli.github.com") from None
     except subprocess.TimeoutExpired:

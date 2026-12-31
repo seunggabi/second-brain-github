@@ -127,6 +127,10 @@ A repository in the original format accepts plain notes only and has no trash, s
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
+### When GitHub limits requests
+
+A short limit is waited out, up to 20 seconds. After that the request stops with the time to try again, and nothing is saved by it. All programs on this computer that use the same account share that pause through a small file in `~/.cache/second-brain-github`. It holds only the time.
+
 ## Connect another MCP client
 
 Run setup first. Then use these values in any client that starts local MCP servers. Replace `YOU`, `VERSION` and `YOUR_LOGIN`. The folder in `~/.second-brain-github/versions` shows the version. Change it here after an update.
