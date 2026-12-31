@@ -243,6 +243,7 @@ h1{margin-top:32px}
 <section id="library">
 <div id="home" hidden></div>
 <section id="needs" aria-labelledby="needs-title" hidden></section>
+<details id="week" hidden><summary>This week</summary><div></div></details>
 <h1 tabindex="-1">Library</h1>
 <form id="filters" role="search">
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
@@ -997,6 +998,7 @@ function render(query, mode, message) {
   searchState(query, mode)
   home()
   needs()
+  week()
   plan()
   board()
   decided()
@@ -1250,6 +1252,75 @@ function needs() {
     el('p', {className:'hint'}, 'Drafts that were captured automatically, and notes that may be out of date.'),
     el('p', {className:'hint', id:'needs-trash'}, TRASHING), box)
 }
+
+const DISMISSED = 'dismissed:'
+const dismissed = () => { const all = kept(DISMISSED + profile()); return Array.isArray(all) ? all.filter(isText) : [] }
+
+/* What changed in the last 7 days, and proposals. Read when it is opened, and after each change while it is open. */
+async function week() {
+  const box = $('week'), out = box.lastElementChild
+  box.hidden = !upgraded() || !data.total
+  if (!box.open || box.hidden) return
+  const mine = box.mine = {}
+  if (!out.childElementCount) out.replaceChildren(el('p', {role:'status'}, 'Loading…'))
+  let found
+  try { found = await request('week', {project:$('in-project').value}) } catch (error) {
+    if (box.mine === mine) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', week))
+    return
+  }
+  if (box.mine !== mine) return
+  const gone = dismissed(), open = list => list.filter(p => !gone.includes(p.key))
+  const dismiss = p => profile() && button('Dismiss', () => {
+    if (!keepIn(DISMISSED + profile(), [...dismissed(), p.key].slice(-500))) return say('Not saved. This browser does not let the page store anything more.')
+    out.querySelector('h3').focus()
+    week()
+    say('Dismissed in this browser.', () => { keepIn(DISMISSED + profile(), dismissed().filter(k => k !== p.key)); say('It is back.'); week() })
+  })
+  const save = (action, fields, message, back) => async event => {
+    event.target.disabled = true
+    try {
+      const saved = await write(action, fields)
+      out.querySelector('h3').focus()
+      await load()
+      say(message, saved.changed !== false && (async () => {
+        try { await back(saved); say('Undone.') } catch (error) { say(failed('changed', error)) }
+        load()
+      }))
+    } catch (error) {
+      event.target.disabled = false
+      say(failed('changed', error))
+      load()
+    }
+  }
+  const part = (title, list, none, render) => {
+    const rows = el('div')
+    grow(rows, list, render, 10)
+    return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
+  }
+  const patterns = open(found.patterns), links = open(found.links), total = found.days.reduce((n, d) => n + d.count, 0)
+  const redrawn = document.activeElement.closest('#week')
+  out.replaceChildren(
+    el('h3', {tabIndex:-1}, `Changes (${total})`),
+    total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
+      el('li', {}, Object.entries(found.kinds).map(([k, n]) => `${k === 'created' ? 'New' : CHANGES[k] || k}: ${n}`).join(' · '))) : el('p', {className:'hint'}, 'Nothing changed in the last 7 days.'),
+    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}`)))),
+    ...part('Summaries to confirm', found.summaries, 'No summary waits for your yes.', n => el('article', {className:'note', data:{row:n.id}},
+      el('time', {dateTime:n.created_at}, show(n.created_at)), el('div', {}, item(n), el('small', {}, n.project + (n.ready ? '' : '. A source changed or is gone, so it cannot be confirmed.')),
+        el('div', {className:'row'}, n.ready && button('Confirm', event => act(n, 'accept', {expected:{revision:n.revision, text:n.text, project:n.project}}, 'Confirmed.', event.target)),
+          button('Reject', event => act(n, 'forget', {}, 'Moved to trash. Git history also keeps it.', event.target)))))),
+    ...part('Patterns of this week', patterns, 'No word came up in three or more notes.', p => el('article', {},
+      el('p', {}, `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
+      el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
+    ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, item(p.source), item(p.target),
+      el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
+      el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
+    el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
+      el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
+      el('li', {}, found.writes ? `${found.writes} writes from this computer in all projects, ${found.failed} of them did not go through.` : 'No writes from this computer are in the log.'),
+      el('li', {}, 'Reminders and session hooks run outside this page, so it cannot tell whether they work.')))
+  if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
+}
+$('week').ontoggle = () => week()
 
 /* Done and Snooze for a task or a note with a due date. A decision is done when its outcome is recorded. */
 function upkeep(note, place) {

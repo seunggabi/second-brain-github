@@ -138,7 +138,7 @@ A repository in the original format accepts plain notes only and has no trash, s
 - The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form. Do not leave it on in a browser that others use.
 - When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, only for that account and repository. It is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
-- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
+- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, dismissed proposals, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ### When GitHub limits requests

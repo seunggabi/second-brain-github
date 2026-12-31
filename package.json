@@ -19,6 +19,7 @@
     "brain.py",
     "care.py",
     "walkthrough.py",
+    "weekly.py",
     "github_capture.py",
     "chats.py",
     "feedback.py",

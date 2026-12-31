@@ -56,4 +56,16 @@ These are hints, not findings. For each note the user can `keep` it, `update` it
 
 ## Link suggestions
 
-`suggest_links` compares the newest 500 notes of a project, without drafts, and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Dismissed pairs are not remembered.
+`suggest_links` compares the newest 500 notes of a project, without drafts, and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Pairs that you dismiss in the dashboard stay away only there.
+
+## This week in the dashboard
+
+Open **This week** below the task lists. It follows the project filter.
+
+- **Changes** of the last 7 days by day and by kind, and the notes that changed last.
+- **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
+- **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
+- **Links to consider**: the pairs of `suggest_links`, compared by words.
+- **Maintenance**: the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
+
+Dismissed proposals are remembered in the browser by a code, without their text. A pattern comes back when its notes are others.

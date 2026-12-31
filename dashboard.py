@@ -20,6 +20,7 @@ import hook
 import organize
 import store
 import tasks
+import weekly
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -299,6 +300,8 @@ ACTIONS = dict(
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     captures=captures,
+    week=lambda d: weekly.week(store.load(), d["project"]),
+    keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
     settle_capture=settle_capture,
     annotate=annotate,

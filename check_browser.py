@@ -2412,6 +2412,58 @@ def waiting_tasks(page):
     assert not note_with("Pick a paint")["links"]
 
 
+def this_week(page):
+    """The review of the week: counts of one project, summaries to confirm, patterns and links with Undo."""
+    keys = [brain.remember(f"Kiln {t}", "pottery")["id"] for t in ("needs <b>bricks</b>", "opens on Monday", "is too hot")]
+    found = brain.digest("pottery")
+    sources = [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+    summaries = [brain.save_digest("pottery", t, found["start"], found["end"], sources)["id"] for t in ("All about clay", "Bad summary")]
+    page.reload()
+    page.select_option("#in-project", "pottery")
+    box, toast = page.locator("#week"), page.locator("#toast")
+    page.get_by_text("This week", exact=True).click()
+    title = lambda text: expect(box.locator("h3").filter(has_text=text)).to_have_count(1)
+    title("Changes (3)")
+    title("Summaries to confirm (2)")
+    title("Patterns of this week (1)")
+    expect(box).to_contain_text("New: 3")
+    fits(page)
+    box.locator("article").filter(has_text="Bad summary").get_by_role("button", name="Reject").click()
+    title("Summaries to confirm (1)")
+    box.locator("article").filter(has_text="All about clay").get_by_role("button", name="Confirm").click()
+    title("Summaries to confirm (0)")
+    rows = store.load().entries
+    assert rows[summaries[0]]["status"] == "active" and rows[summaries[1]].get("deleted_at")
+    toast.get_by_role("button", name="Undo").click()
+    title("Summaries to confirm (1)")
+    # A dismissed pattern stays away after a reload, and Undo brings it back.
+    box.get_by_role("button", name="Dismiss").first.click()
+    title("Patterns of this week (0)")
+    toast.get_by_role("button", name="Undo").click()
+    title("Patterns of this week (1)")
+    box.get_by_role("button", name="Dismiss").first.click()
+    title("Patterns of this week (0)")
+    page.reload()
+    page.select_option("#in-project", "pottery")
+    page.get_by_text("This week", exact=True).click()
+    title("Patterns of this week (0)")
+    page.evaluate("localStorage.removeItem('dismissed:example@example/notes')")
+    page.reload()
+    page.select_option("#in-project", "pottery")
+    page.get_by_text("This week", exact=True).click()
+    box.get_by_role("button", name="Save as a summary").click()
+    expect(toast).to_contain_text("Saved as a summary")
+    kept = note_with("notes of this week share")
+    assert kept["status"] == "active" and {e["target"] for e in kept["links"]} == set(keys)
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Undone.")
+    assert store.load().entries[kept["id"]].get("deleted_at")
+    world.offline = True
+    page.click("#week summary")
+    page.click("#week summary")
+    expect(box.locator(".error")).to_contain_text("GitHub could not be reached")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2473,7 +2525,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
