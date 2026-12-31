@@ -335,9 +335,15 @@ def hidden_mark(snapshot, row):
     return dict(hidden_from_recall=reason) if reason else {}
 
 
-def shown(snapshot, row, version=None):
-    """View a note, or an earlier version of it, for an AI client. Use this for notes that do not come from live()."""
+def shown(snapshot, row, version=None, asked=False):
+    """View a note, or an earlier version of it, for an AI client. Use this for notes that do not come from live().
+
+    asked: the client asked to read this one note. No list and no answer to a change gives it the text of a held one.
+    """
     out = dict(view(version or row), **hidden_mark(snapshot, row))
+    if digests.is_held(row) and not asked and store.WRITER.get() == store.CLIENT:
+        out = {k: v for k, v in out.items() if k not in ("source", "repeat")}
+        out.update(text=digests.HELD_TEXT, tags=[t for t in out.get("tags", []) if digests.queue_tag(t)])
     if digests.text_withheld(snapshot, row):
         out["text"] = digests.WITHHELD
     return out
@@ -964,9 +970,9 @@ def get(id: str, revision: int = 0) -> dict:
     if revision and revision != row["revision"]:
         for item in row["history"]:
             if item["before"]["revision"] == revision:
-                return dict(shown(snapshot, row, item["before"]), id=id)
+                return dict(shown(snapshot, row, item["before"], asked=True), id=id)
         raise ValueError("That revision is not available.")
-    return shown(snapshot, row)
+    return shown(snapshot, row, asked=True)
 
 
 @server.tool()
@@ -988,7 +994,7 @@ def history(id: str) -> list[dict]:
     snapshot = store.load()
     row = pick(snapshot, id, trashed=True, held=True)
     return [shown(snapshot, row, dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
-                                      **store.mark(row)))
+                                      **store.mark(row)), asked=True)
             for h in reversed(row["history"])]
 
 

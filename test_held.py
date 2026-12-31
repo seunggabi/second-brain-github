@@ -194,6 +194,19 @@ class HeldTest(BulkCase):
         out = asyncio.run(brain.server.call_tool(name, arguments))
         return out[1] if isinstance(out, tuple) else json.loads(out[0].text)
 
+    def test_a_delete_and_an_undo_give_a_client_no_held_text(self):
+        key = brain.remember(ORDER, project="p", tags=["zebra " + ORDER], source=ORDER)["id"]
+        self.client("delete_memory", memory_id=key)
+        answers = [self.client("list_recent", in_trash=True), self.client("undo", id=key)]
+        self.assertNotIn(ORDER, json.dumps(answers))
+        self.assertEqual((answers[1]["text"], answers[1]["revision"], answers[1]["hidden_from_recall"]),
+                         (digest.HELD_TEXT, 3, "held for review"))
+        self.assertTrue(digest.is_held(store.load().entries[key]))
+        # Who reads this one note on purpose, for the review, gets it. So does the user, whatever the way.
+        self.assertEqual(self.client("get", id=key)["text"], ORDER)
+        brain.delete_memory(key)
+        self.assertEqual((brain.list_recent(in_trash=True)[0]["text"], brain.undo(key)["text"]), (ORDER, ORDER))
+
     def test_no_tool_with_free_text_brings_orders_in(self):
         key = brain.remember("plain", project="p")["id"]
         task = brain.remember("water", project="p", task=True, when=brain.today())["id"]

@@ -265,11 +265,16 @@ def tool_route(method, path, name, fixed):
 
 
 def plain_route(path, function, *names):
+    def as_client(given):
+        # The thread has its own copy of the context, so this ends with the request.
+        store.WRITER.set(store.CLIENT)
+        return function(**given)
+
     async def read(request):
         async def work():
             given = query(request)
             check_names(given, names)
-            return await run_in_threadpool(function, **given)
+            return await run_in_threadpool(as_client, given)
         return JSONResponse(*await answer(request, work))
     return Route(path, read, methods=["GET"])
 
