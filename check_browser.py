@@ -3873,6 +3873,7 @@ def delete_project(page):
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     box.get_by_label("Delete the project and move its notes to").select_option("home")
     box.get_by_role("button", name="Preview the delete").click()
+    expect(box.get_by_role("button", name="Delete the project")).to_be_visible()
     late = brain.remember("Came later", "barn")["id"]
     box.get_by_role("button", name="Delete the project").click()
     expect(toast).to_contain_text("Nothing was changed, because the project has other notes now.")
