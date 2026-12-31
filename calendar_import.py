@@ -36,6 +36,7 @@ RULE_LIMIT = 500
 PASSES = 5
 # No property of a file can have this name.
 BROKEN = "broken line"
+WITHHELD = "[withheld]"
 EXCEPTION_LIMIT = 5_000
 ZONE_PARTS = 50
 LOOKBACK = 366
@@ -55,7 +56,8 @@ DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|\(\+?\d{1,4}\)[ .-]?\d{3,4}[ .-]?\d{4}"
                   r"|(?<![\d-])\d{2,4}[ .-]\d{3,4}[ .-]\d{4}(?![\d-])|(?<![\d-])(?:15|16|18)\d\d-\d{4}(?![\d-])"
                   r"|(?<!\d)01[016789]\d{7,8}(?!\d)|(?<!,),{2,20}\s{0,5}[*#]?\d|(?<!\d)\d{3,30}#|\*\d{3}")
 DURATION = re.compile(r"\+?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,7})M)?(?:(\d{1,8})S)?)?")
-CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|회의 ?id|암호|비밀번호)")
+CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|\bpw\s*[:=]"
+                       r"|(?:회의|모임|미팅) ?(?:id|아이디|번호)|(?:액세스|접속|참가|참여|입장|인증) ?(?:코드|번호)|암호|비밀번호|비번)")
 
 
 
@@ -450,9 +452,12 @@ def filtered(value, dropped, title):
     dropped["links"] += len(LINK.findall(value))
     value = re.sub(r"(?i)<br\s*/?>|</(?:p|div|li|tr|h\d)>", "\n", value)
     value = visible(html.unescape(re.sub(r"<[^<>]*>", "", value)))
-    kept = []
+    kept, awaited = [], False
     for line in value.split("\n"):
-        if DIAL.search(line) or CODE_LINE.search(line) or not title and LINK.search(line):
+        # A label alone on its line has its code on the next one.
+        code = CODE_LINE.search(line) or awaited and re.search(r"\d", line) and len(line) <= 40
+        awaited = bool(CODE_LINE.search(line) and not re.search(r"\d", line) or awaited and not line.strip())
+        if DIAL.search(line) or code or not title and LINK.search(line):
             dropped["lines with a link, a number to call or a code"] += 1
             continue
         line = LINK.sub("", line)
@@ -503,8 +508,9 @@ def note_text(node, when, master, zones, local, dropped):
         lines.append(f"Location: {place}")
     if master and (rule := first(master, "RRULE")[1]):
         lines.append(f"Repeats: {shown_rule(read_rule(rule, moment(*first(master, 'DTSTART'), zones)))}")
-    if about := clean(first(node, "DESCRIPTION")[1], dropped, RAW_LIMIT)[:DESCRIPTION_LIMIT]:
-        lines += ["", about]
+    if about := clean(first(node, "DESCRIPTION")[1], dropped, RAW_LIMIT):
+        # A cut could leave a part of a secret that no pattern knows. Uncut, the whole event is refused.
+        lines += ["", about if guard.find(about) else about[:DESCRIPTION_LIMIT]]
     return "\n".join(lines)
 
 
@@ -532,8 +538,8 @@ def select(calendars, today, days, past, include_private, local):
         title = ""
         if len(unsupported) < SHOWN_LIMIT:
             title = " ".join(clean(first(node, "SUMMARY")[1], Counter(), title=True).split())
-            hidden = hidden or not include_private and private(node) or guard.find(title)
-        unsupported.append(dict(title="[withheld]" if hidden else title[:100], reason=reason, from_others=True))
+            hidden = hidden or not include_private and private(node)
+        unsupported.append(dict(title=WITHHELD if hidden else shown_title(title), reason=reason, from_others=True))
 
     for uid, found in series.items():
         masters = [(n, c) for n, c in found if not first(n, "RECURRENCE-ID")[1]]
@@ -590,6 +596,15 @@ def select(calendars, today, days, past, include_private, local):
     return kept, gone, items, left, dropped, unsupported[:SHOWN_LIMIT]
 
 
+def shown_title(text, row=None):
+    """Return the first line, or a placeholder for a secret and for text that waits for review: an AI may read the report."""
+    title = text.split("\n")[0]
+    # The user can have released the text that is stored, so only new text is searched for orders.
+    stored = row and text.strip() == row["text"]
+    waits = row and digest.is_held(row) or not stored and digest.passages(dict(text=text))
+    return WITHHELD if waits or guard.find(title) else title[:100]
+
+
 def moved_here(row):
     """Tell whether the user changed the date of the note, which its text cannot show."""
     lines = row["text"].split("\n")
@@ -628,7 +643,7 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
             alive = row and not row.get("deleted_at")
             into = row["project"] if row else project
             allowed = all(sources.allowed("import", p, rules) for p in (brain.projects_of(row) if row else [project]))
-            if not item.get("deleted") and not allowed:
+            if (row or not item.get("deleted")) and not allowed:
                 counts, found = dict(refused=1), {}
             elif alive and row["text"] != item.get("text") and moved_here(row):
                 counts, found = dict(conflicts=1), {}
@@ -636,22 +651,20 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
                 state = dict(scopes=[SCOPE], project=into)
                 counts, found = sync.plan(snapshot, SOURCE, state, [item], changed)
             changed.update(found)
-            held = not item.get("text") and row and digest.is_held(row)
-            title = (item.get("text") or (row["text"] if row else "")).split("\n")[0][:100]
-            shown = dict(date=item.get("day") or (row or {}).get("due"), from_others=True,
-                         title="[withheld]" if held or guard.find(title) else title)
+            after = found.get(key) or row
+            title = shown_title(item.get("text") or (row["text"] if row else ""), after)
+            shown = dict(date=item.get("day") or (row or {}).get("due"), from_others=True, title=title)
             for kind, name in (("added", "new"), ("updated", "updated"), ("trashed", "trashed"), ("unchanged", "unchanged"),
                                ("echoes", "unchanged"), ("conflicts", "conflicts"), ("held", "held"), ("refused", "refused")):
                 if counts.get(kind):
                     # New and changed text is shown whole, so that names left in it are seen before --apply.
-                    text = dict(text=item["text"]) if name in ("new", "updated") else {}
+                    text = dict(text=item["text"]) if name in ("new", "updated") and title != WITHHELD else {}
                     if name == "refused" and not allowed:
                         text = dict(reason=sources.NOT_ALLOWED)
                     report[name].append(dict(shown, **text))
         chosen = set(keys.values())
         report["not_in_selection"] = sorted(
-            (dict(date=row.get("due"), from_others=True,
-                  title="[withheld]" if digest.is_held(row) else row["text"].split("\n")[0][:100])
+            (dict(date=row.get("due"), from_others=True, title=shown_title(row["text"], row))
              for key, row in snapshot.entries.items()
              if key not in chosen and not row.get("deleted_at") and row.get("source", "").startswith(f"sync:{SOURCE}:")),
             key=lambda x: (x["date"] or "", x["title"]))
