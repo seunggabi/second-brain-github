@@ -664,7 +664,7 @@ Keep the [dashboard](../README.md) open in a tab of the same browser. Select tex
 - Some pages do not allow bookmarks that run code. Nothing happens there.
 - The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
 - Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address. The rest stays, also a secret inside the path or in another field. The preview shows the address that is saved.
-  - Cut when it is the whole name: `code`, `key`, `samlresponse`, `sid`, `sig`, `ticket`, `verification_code`
+  - Cut when it is the whole name: `code`, `key`, `samlresponse`, `sid`, `sig`, `ticket`, `verificationcode`
   - Cut when it is a part of the name, also with an `s`: `auth`, `authorization`, `credential`, `jwt`, `oauth`, `otp`, `passcode`, `passwd`, `password`, `pwd`, `secret`, `session`, `signature`, `token`
   - Cut when a part ends with it: `accesskey`, `apikey`, `authkey`, `loginkey`, `password`, `privatekey`, `secret`, `secretkey`, `sessid`, `sessionid`, `token`
   - Cut when the part `key` comes right after it: `access`, `api`, `auth`, `login`, `private`, `secret`

@@ -14,7 +14,7 @@ INPUT_LIMIT = 1_000_000
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 # Fields of an address that often sign the reader in. Their values have no form that guard.py could know. docs/cli.md lists these words.
 # Whole names, because as a part of a longer name these mostly mean something else.
-NAMES = frozenset("code key samlresponse sid sig ticket verification_code".split())
+NAMES = frozenset("code key samlresponse sid sig ticket verificationcode".split())
 PARTS = frozenset("auth authorization credential jwt oauth otp passcode passwd password pwd secret session signature token".split())
 ENDINGS = tuple("accesskey apikey authkey loginkey password privatekey secret secretkey sessid sessionid token".split())
 BEFORE_KEY = frozenset("access api auth login private secret".split())
@@ -29,8 +29,8 @@ def is_private(name):
     parts = [p.lower() for p in re.split(r"[\W\d_]+|(?<=[a-z])(?=[A-Z])", name) if p]
     # Capitals inside a word, as in JSessionID, must not hide it.
     whole = re.split(r"[\W\d_]+", name.lower())
-    return (name.lower() in NAMES or any(p.removesuffix("s") in PARTS or p.endswith(ENDINGS) for p in parts + whole)
-            or any(key == "key" and before in BEFORE_KEY for before, key in zip(parts, parts[1:])))
+    return ("".join(whole) in NAMES or any(p.removesuffix("s") in PARTS or p.endswith(ENDINGS) for p in parts + whole)
+            or any(key == "key" and before in BEFORE_KEY for words in (parts, whole) for before, key in zip(words, words[1:])))
 
 
 def parsed(page, origin=None):

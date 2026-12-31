@@ -50,7 +50,7 @@ class PageTest(RepositoryTest):
                 access_token api_key apikey auth auth_token authorization client_secret code id_token jsessionid jwt key otp passwd password phpsessid pwd
                 refresh_token secret session session_id sessionid sid sig signature ticket token x-amz-credential x-amz-security-token x-amz-signature
                 x-goog-credential x-goog-signature user[token] user.token token2 tokens accesstoken APIKey access_key session_date
-                otp_code passcode SAMLResponse verification_code JSessionID PHPSessID PassWord PassWd""".split():
+                otp_code passcode SAMLResponse verification_code JSessionID PHPSessID PassWord PassWd verificationCode verification-code aPi_Key""".split():
             encoded = "".join(f"%{ord(c):02x}" for c in name)
             for written in (name, name.upper(), encoded, encoded.upper()):
                 with self.subTest(written):
