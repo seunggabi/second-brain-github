@@ -33,13 +33,13 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | src/routes/projects.ts | 0 | 1 | 0 | 2 | 3 |
 | src/routes/prompt-capsule.ts | 0 | 3 | 0 | 0 | 3 |
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
-| src/routes/recall.ts | 1 | 2 | 1 | 0 | 4 |
+| src/routes/recall.ts | 1 | 3 | 0 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
-| public/js | 17 | 13 | 12 | 3 | 45 |
+| public/js | 20 | 13 | 9 | 3 | 45 |
 | integrations | 6 | 3 | 1 | 0 | 10 |
 | src | 7 | 19 | 5 | 3 | 34 |
-| installer/src | 0 | 0 | 15 | 0 | 15 |
-| **All** | 53 | 89 | 68 | 31 | 241 |
+| installer/src | 0 | 1 | 14 | 0 | 15 |
+| **All** | 56 | 91 | 63 | 31 | 241 |
 
 ### Plan items
 
