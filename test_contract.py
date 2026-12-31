@@ -2,7 +2,7 @@
 
 test_contract_c82e33c.json is the last release before the rewrite and never changes. It is the
 list_tools output of that brain.py, which test_fixture_matches_c82e33c checks against Git.
-test_contract_current.json pins today's tools. Additions pass. To pin them as well, run the command below. It refuses a
+test_contract_current.json pins today's tools. An addition fails until it is pinned with the command below, which refuses a
 breaking change: if one is intended, edit test_contract_current.json by hand.
 
     UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract
@@ -233,9 +233,10 @@ class SchemaTest(Contract):
                          + "\n".join(problems))
         if os.environ.get("UPDATE_CONTRACT"):
             CURRENT.write_text(json.dumps(current, indent=1, sort_keys=True) + "\n")
-        elif additions(pinned, current):
-            print(f"\nNot pinned yet: {', '.join(additions(pinned, current))}. "
-                  "Run with UPDATE_CONTRACT=1 and commit test_contract_current.json.", file=sys.stderr)
+            pinned = current
+        self.assertEqual(additions(pinned, current), [], "\nNot pinned yet. Run with UPDATE_CONTRACT=1 and commit "
+                         + CURRENT.name + ".")
+        self.assertEqual(current, pinned, "\nThe contract changed. Run with UPDATE_CONTRACT=1.")
         self.assertTrue(pinned or os.environ.get("UPDATE_CONTRACT"), "test_contract_current.json is missing")
 
     async def test_original_tools_keep_their_schemas(self):
@@ -461,6 +462,11 @@ def differences(theirs, ours):
     return found
 
 
+def defaults(tool):
+    return [f"{name}={json.dumps(s['default'])}" if "default" in s else name
+            for name, s in tool["input"]["properties"].items()]
+
+
 def render(upstream, current, legacy):
     tools, cases = upstream["tools"], upstream["cases"]
     missing = [n for n in tools if n not in current]
@@ -485,16 +491,17 @@ def render(upstream, current, legacy):
         f"## Present tools ({len(rows)}, {len(partial)} partial)", "",
         "| Tool | Status | Upstream permission | Differences |", "|---|---|---|---|", *rows, "",
         "Value types and defaults are compared. Limits such as lengths and ranges are not.", "",
-        "## Behavior", "", "Each row is exercised over stdio and the local REST API.", "",
+        "## Behavior", "", "Each row is exercised over stdio and the local REST API. The Streamable HTTP `/mcp` endpoint serves the same "
+        "tools but these cases are not run over it, and results of the other tools are not compared over REST.", "",
         "| Case | Tool | Condition | Upstream | Here | Same |", "|---|---|---|---|---|---|",
         *[f"| {c['id']} | {c['tool']} | {c['condition']} | {c['upstream']} | {c['ours']} | "
           f"{'yes' if c['same'] else 'no'} |" for c in cases], "",
-        "## Upstream errors", "", "Summaries. Only the cases above are exercised.", "",
+        "## Upstream errors", "", "Summaries from reading the upstream source. Only the cases above are exercised, on this server.", "",
         "| Tool | Errors |", "|---|---|",
         *[f"| `{n}` | {'; '.join(t['errors']) or '-'} |" for n, t in tools.items()], "",
         "## Original aliases", "", "Not part of upstream. Pinned against commit c82e33c.", "",
-        "| Tool | Arguments |", "|---|---|",
-        *[f"| `{n}` | {', '.join(legacy[n]['input']['properties'])} |" for n in ORIGINAL], "",
+        "| Tool | Arguments and defaults | Errors at c82e33c |", "|---|---|---|",
+        *[f"| `{n}` | {', '.join(defaults(legacy[n]))} | {'; '.join(upstream['aliases'][n])} |" for n in ORIGINAL], "",
         "## Tools only here", "",
         ", ".join(f"`{n}`" for n in sorted(current) if n not in tools and n not in ORIGINAL), ""]
     return "\n".join(lines)
@@ -584,8 +591,18 @@ class UpstreamTest(Contract):
         self.assertIn("## identity\nI", result["text"])
         ran |= {"capsule-conflict", "capsule-two-slots", "capsule-unknown-slot"}
 
-        await note("Both", core, "capsule:project:site", "capsule-slot:principles")
-        self.assertIn("Both", (await capsule())["text"])
+        async def used(text):
+            found = [(await capsule())["text"]]
+            found += [(await capsule(kind="project", project=name))["text"] for name in ("x", "y")]
+            return [text in t for t in found]
+
+        x, y = "capsule:project:x", "capsule:project:y"
+        await note("CoreSlot", core, x, "capsule-slot:principles")
+        self.assertEqual(await used("CoreSlot"), [True, False, False])
+        await note("ProjectSlot", core, x, "capsule-slot:decisions")
+        self.assertEqual(await used("ProjectSlot"), [False, True, False])
+        await note("TwoProjects", x, y, "capsule-slot:current-state")
+        self.assertEqual(await used("TwoProjects"), [False, True, True])
         ran.add("capsule-two-targets")
 
         self.assertEqual(await capsule(), await capsule(project="site"))
