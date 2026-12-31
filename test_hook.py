@@ -14,7 +14,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import feed
 import hook
+import organize
 import store
 from test_feedback import waits_for_the_lock
 from test_brain import RepositoryTest
@@ -239,6 +241,153 @@ class RecallTest(HookTest):
         self.assertIn("Open work", text)
         self.assertNotIn("Shared plan", text)
         self.assertNotIn("Client terms", text)
+
+    def test_a_project_deep_in_an_excluded_folder_does_not_come_along(self):
+        self.repository("private/group/client")
+        brain.remember("Shared plan", "acme", tags=["in-project:client"])
+        self.config(json.dumps(dict(exclude=["~/private"])))
+        self.assertEqual(self.context(), "")
+        # The name of any other folder down there must not take away a project that only has the same name.
+        (self.home / "private" / "group" / "tool" / "default").mkdir(parents=True)
+        brain.remember("Open plan", "acme", tags=["in-project:default"])
+        self.assertIn("Open plan", self.context())
+
+    def seen(self, name):
+        """Return whether the hooks, a move and the lists of the page treat a project as allowed."""
+        hook.searched.cache_clear()
+        try:
+            listed = any(name in brain.projects_of(r) for r in organize.permitted(store.load()).values())
+        except ValueError:
+            listed = False
+        return [f"plan of {name}" in self.context(), "exclusion" not in brain.lost_exclusion(name, "new"), listed]
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_what_cannot_be_read_is_never_allowed(self):
+        for name in ("client", "other", "target"):
+            brain.remember(f"plan of {name}", "acme", tags=[f"in-project:{name}"])
+        work, closed = self.home / "Private", self.home / "closed"
+        for folder in (work / "x", work / "team" / "client", closed / "x", closed / "target", self.home / "plain"):
+            folder.mkdir(parents=True)
+        (work / "client").symlink_to(closed / "target")
+        linked = self.home / "linked"
+        linked.mkdir()
+        (linked / "client").symlink_to(closed / "target")
+        # Hidden folders and those in a repository are never searched, so a closed one says nothing new.
+        (linked / ".cache").mkdir(mode=0)
+        self.repository("shop")
+        (self.home / "shop" / "data").mkdir(mode=0)
+        at = str
+        cases = dict(
+            excluded_with_another_name=(work / "x", dict(exclude=[at(work / "x")], projects={at(work / "x"): "client"}), "client"),
+            only_named=(work / "x", dict(exclude=[at(self.home / "plain")], projects={at(work / "x"): "client"}), "client"),
+            parent=(closed, dict(exclude=[at(self.home / "plain")], projects={at(closed / "x"): "client"}), "client"),
+            link=(closed, dict(exclude=[at(linked), "~/shop"]), "client"),
+            target_of_a_link=(closed, dict(exclude=[at(linked)]), "target"),
+            inside_one_that_is_closed=(work / "team", dict(exclude=[at(work)]), "client"),
+            further_down=(work / "team" / "client", dict(exclude=[at(work)]), "client"))
+        for case, (locked, config, name) in cases.items():
+            with self.subTest(case):
+                self.config(json.dumps(config))
+                locked.chmod(0)
+                try:
+                    self.assertEqual(self.seen(name), [False] * 3)
+                    if case == "excluded_with_another_name":
+                        # The path of an entry is kept in small letters.
+                        self.assertEqual(hook.project_exclusion(name), {True})
+                    if at(linked) in config["exclude"]:
+                        # The names of a link are known, and what is behind it is not searched.
+                        self.assertEqual((self.seen("other")[1], hook.project_exclusion("other")), (True, set()))
+                    else:
+                        # Anything can be in a folder that cannot be read, or be the repository that it belongs to.
+                        self.assertRaises(PermissionError, hook.project_exclusion, "other")
+                finally:
+                    locked.chmod(0o700)
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_a_folder_elsewhere_does_not_answer_for_an_excluded_one_that_cannot_be_read(self):
+        brain.remember("plan of client", "acme", tags=["in-project:client"])
+        for folder in ("closed/client", "open/client", "one"):
+            self.repository(folder)
+        (self.home / "links").mkdir()
+        (self.home / "links" / "client").symlink_to(self.home / "open" / "client")
+        # A move is asked for by the user, who named the folder. A link says nothing like that.
+        for case, config, mode, moved in (("named", dict(exclude=["~/closed"], projects={"~/one": "client"}), 0, True),
+                                          ("linked", dict(exclude=["~/closed", "~/links"]), 0, False),
+                                          ("only_listed", dict(exclude=["~/closed"]), 0o444, False)):
+            with self.subTest(case):
+                self.config(json.dumps(config))
+                self.assertEqual(self.seen("client"), [False] * 3)
+                (self.home / "closed").chmod(mode)
+                try:
+                    self.assertEqual(self.seen("client"), [False, moved, False])
+                finally:
+                    (self.home / "closed").chmod(0o700)
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_a_folder_that_cannot_be_read_does_not_stop_the_feed(self):
+        brain.remember("mine", "acme")
+        brain.remember("both", "acme", tags=["in-project:client"])
+        brain.remember("elsewhere", "garden")
+        (self.home / "closed").mkdir()
+        self.config(json.dumps(dict(exclude=["~/closed"])))
+        feed.add("tool", ["garden"])
+        (self.home / "closed").chmod(0)
+        self.addCleanup((self.home / "closed").chmod, 0o700)
+        hook.searched.cache_clear()
+        self.assertEqual(sorted(store.load().entries[key]["text"] for key in feed.current(["acme"])), ["mine"])
+        feed.add("tool", ["acme"])
+        key = brain.remember("later", "acme")["id"]
+        self.assertEqual([e["note"] for e in feed.read("tool")["events"]], [key])
+        self.config("{")
+        with self.assertRaises((RuntimeError, ValueError)):
+            feed.read("tool")
+
+    def test_a_search_that_is_cut_off_says_so_and_one_out_of_time_allows_nothing(self):
+        for name in ("client", "other"):
+            brain.remember(f"plan of {name}", "acme", tags=[f"in-project:{name}"])
+        work = self.home / "private"
+        for number in range(30):
+            (work / f"g{number}" / "deep").mkdir(parents=True)
+        self.repository("private/z/client")
+        self.config(json.dumps(dict(exclude=["~/private"])))
+        self.assertEqual((self.seen("client"), self.seen("other"), hook.search_limit(), self.log()), ([False] * 3, [True] * 3, "", ""))
+        with patch.object(hook, "SEARCH_SECONDS", -1):
+            self.assertEqual(self.seen("client"), [False] * 3)
+            self.assertIn("not in time", hook.search_limit())
+        hook.searched.cache_clear()
+        for limit, value in (("SEARCHED", 5), ("SEARCH_DEPTH", 0)):
+            with self.subTest(limit), patch.object(hook, limit, value), patch.object(hook, "SEARCHED_FOR_A_MOVE", 5), \
+                    patch.object(hook.project_exclusion, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)), \
+                    patch.object(hook.below, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)):
+                hook.searched.cache_clear()
+                self.assertIn("exclude those by their names", hook.search_limit())
+                self.assertIn("exclude the new name first", brain.lost_exclusion("client", "new")["exclusion_limit"])
+                self.context()
+                self.assertIn("exclude those by their names", self.log())
+        # A new entry counts at once, although the last look is kept for a while.
+        hook.searched.cache_clear()
+        self.assertEqual(hook.project_exclusion("late"), set())
+        self.repository("other-place/a/late")
+        hook.configure(exclude="~/other-place")
+        self.assertEqual(hook.project_exclusion("late"), {True})
+        hook.configure(exclude="other")
+        self.assertEqual(hook.project_exclusion("other"), {True})
+
+    def test_an_exclusion_of_the_earlier_name_still_holds_after_a_rename(self):
+        brain.remember("A note", "client")
+        organize.set_project("client", "About it", apply=True)
+        brain.move_project("client", "acme", apply=True)
+        self.assertIn("A note", self.context())
+        notes = len(store.load().entries)
+        # Another computer made the change, so the list here has only the old name.
+        self.config(json.dumps(dict(exclude=["Client"])))
+        self.assertEqual(self.context(), "")
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        self.assertEqual(len(store.load().entries), notes)
+        self.assertEqual(organize.permitted(store.load()), {})
+        self.config(json.dumps(dict(exclude=["other"])))
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        self.assertEqual(len(store.load().entries), notes + 1)
 
     def test_excluded(self):
         brain.remember("A note", "acme")
@@ -1209,6 +1358,14 @@ class CaptureWithoutTranscriptTest(HookTest):
         os.utime(file, (0, 0))
         self.call("claude", "start", self.payload("claude", source="resume"))
         self.assertEqual(self.kept(), [])
+        folder = self.home / ".second-brain-github" / "hooks"
+        for name in ("x.compacted", "x.blocked", "y.compacted"):
+            (folder / name).touch()
+        for name in ("x.compacted", "x.blocked"):
+            os.utime(folder / name, (0, 0))
+        self.call("claude", "start", self.payload("claude", source="resume"))
+        # Without its mark, a conversation that was in an excluded folder could be saved later.
+        self.assertEqual({p.name for p in folder.glob("?.*")}, {"x.blocked", "y.compacted"})
         file = self.home / ".second-brain-github" / "sources.json"
         file.write_text('{"allow": ["opencode:acme"]}')
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)):
@@ -1261,6 +1418,22 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.devin("end")
         [item] = hook.waiting()
         self.assertEqual((item["client"], item["secrets"], self.kept(), self.saved()), ("devin", 1, [], []))
+        # What may not be saved any more stays here, and is not taken for saved.
+        rules = self.home / ".second-brain-github" / "sources.json"
+        rules.write_text('{"allow": ["opencode:acme"]}')
+        with self.assertRaisesRegex(ValueError, "sources.json"):
+            hook.settle(item["key"], "text")
+        rules.unlink()
+        brain.remember("A note", "client")
+        organize.set_project("client", "About it", apply=True)
+        brain.move_project("client", "acme", apply=True)
+        self.config('{"review": true, "exclude": ["client"]}')
+        with self.assertRaisesRegex(ValueError, "excluded"):
+            hook.settle(item["key"], "text")
+        self.assertEqual([i["key"] for i in hook.waiting()], [item["key"]])
+        self.config('{"review": true}')
+        hook.settle(item["key"], "text")
+        self.assertEqual((hook.waiting(), [r["text"] for r in self.saved()]), ([], ["text"]))
 
 if __name__ == "__main__":
     unittest.main()

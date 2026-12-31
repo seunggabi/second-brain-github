@@ -340,6 +340,17 @@ class DecisionTest(RepositoryTest):
             decisions.set_standing_instruction(older, "resume")
             self.assertEqual(brain.recall("날씨 알려줘")["standing_instruction"]["id"], older)
 
+    def test_a_trigger_that_an_update_put_in_is_checked_on_resume(self):
+        key = decisions.add_standing_instruction("Answer in Korean", "default", ["flight"])["id"]
+        brain.update(key, tags=["standing", "trigger:알려줘"])
+        self.assertRaisesRegex(ValueError, "nearly every question", decisions.set_standing_instruction, key, "resume")
+        brain.update(key, tags=["standing", "trigger:flight"])
+        decisions.set_standing_instruction(key, "resume")
+        # It was approved for one project only.
+        moved = decisions.add_standing_instruction("Be kind", "a", ["알려줘"])["id"]
+        brain.update(moved, project="default")
+        self.assertRaisesRegex(ValueError, "nearly every question", decisions.set_standing_instruction, moved, "resume")
+
     def test_capitals_count_only_for_every_recall(self):
         same = lambda texts: __import__("numpy").ones((len(texts), 1))
         for project, small in (("a", True), ("default", False)):

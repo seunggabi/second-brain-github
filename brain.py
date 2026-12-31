@@ -364,6 +364,15 @@ def named_project(snapshot, name):
     return found[0] if found else name
 
 
+def alias_note(snapshot, name):
+    """Say that a note begins a project whose name is an alias, because saving takes a name as it is."""
+    if any(name in projects_of(r) for r in snapshot.entries.values()):
+        return {}
+    same = [p for p, item in about_projects(snapshot).items() if name.casefold() in map(str.casefold, item["aliases"])]
+    return dict(new_project=f"This note began a project of its own with this name, which is another name of {digests.excerpt(', '.join(same), 200)['text']}. "
+                            "Ask the user whether to move it there with update.") if same else {}
+
+
 def known_project(snapshot, name, also=()):
     """Like named_project, but refuse a project that does not exist. For tools that only read.
 
@@ -753,16 +762,18 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written="", **given):
+def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written="", tell_alias=False, **given):
     """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
 
     offer: days to name in the answer for a new note that can still get a due date. sure: the one that is set if the user chose that.
-    written: when the text was written, for one that comes later.
+    written: when the text was written, for one that comes later. tell_alias: say in the answer that the name of the project
+    is another name of one that exists.
     """
     when = given.get("due")
 
     def change(snapshot):
-        fields = {**given, **(tasks.due_of(when) if when else {})}
+        # A note that has this text can hold such a year already.
+        fields = {**given, **(tasks.due_of(when, any_year=True) if when else {})}
         new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
         if written:
             # The words count from then, and the list of changes from now.
@@ -771,27 +782,24 @@ def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written=
         repeat = not way or not digests.passages(dict(new, text="", project=""))
         for row in live(snapshot) if repeat else ():
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
-                fields.update(tasks.due_of(when, row) if when else {})
-                # Saving the same text again must not turn the words of someone else into the user's own.
-                added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
-                         and not (k == "source" and store.from_others(row))
-                         # Without a chosen state, only a finished task opens again. One in work keeps its state.
-                         and not (k == "task" and v == "todo" and row.get("task") not in (None, "done"))}
-                if "valid_from" in added or "valid_until" in added:
-                    check_period({**row, **added})
-                tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
-                if tags:
-                    added["tags"] = replacing(row["tags"], tags)
-                if fields.get("due"):
-                    tags = dated(row, added.get("tags", row["tags"]), when_kind)
-                    if set(tags) != set(row["tags"]):
-                        added["tags"] = tags
-                if row.get("due_time") and fields.get("due_time", "") is None:
-                    added["due_time"] = None
-                after = store.revise(row, "update", **added) if added else row
+                after = repeated(row, fields)
                 # Another date alone keeps the time, and the answer has to say so.
                 kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
-                return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
+                return {"id": row["id"], "created": False, **kept}, {} if after is row else {row["id"]: after}
+        # Text by others, or text that waits for another reason than its words, would get a second note here.
+        # save_memory cannot say that a note waits.
+        if way and way.get("burst") != "list" and (twin := next(
+                (r for r in digests.waiting(snapshot) if digests.is_held(r) and store.same_request(r, new)), None)):
+            if store.from_others(twin) != store.from_others(new):
+                # The words of the user and of someone else do not take fields from each other.
+                lost = sorted(k for k, v in given.items() if v)
+                return dict(outcome({new["id"]: twin}, new["id"], snapshot.format, None), **dict(not_saved=lost) if lost else {}), {}
+            after = repeated(twin, fields)
+            # The answer says nothing about what the note held before, because nobody has released it.
+            return outcome({new["id"]: after}, new["id"], snapshot.format, None), {} if after is twin else {twin["id"]: after}
+        if when:
+            tasks.due_of(when)
+        said = alias_note(snapshot, project) if tell_alias else {}
         chosen = None
         # Without the date first, because a note that will wait for the user gets none.
         if sure and snapshot.format == 2 and dates.sets_due() and not digests.is_held(store.admit(new, None, snapshot, **way or {})):
@@ -799,7 +807,28 @@ def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written=
             # A version of its own, so that undo takes back only the date.
             new = store.revise(new, DATED, due=chosen["date"])
             new["history"][-1].update(store.signature("Save memory"))
-        return lambda rows: outcome(rows, new["id"], snapshot.format, chosen), {new["id"]: new}
+        return lambda rows: dict(outcome(rows, new["id"], snapshot.format, chosen), **said), {new["id"]: new}
+
+    def repeated(row, fields):
+        """Return a note with what saving its text again adds to it, or the note itself."""
+        fields.update(tasks.due_of(when, row) if when else {})
+        # Saving the same text again must not turn the words of someone else into the user's own.
+        added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
+                 and not (k == "source" and store.from_others(row))
+                 # Without a chosen state, only a finished task opens again. One in work keeps its state.
+                 and not (k == "task" and v == "todo" and row.get("task") not in (None, "done"))}
+        if "valid_from" in added or "valid_until" in added:
+            check_period({**row, **added})
+        tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
+        if tags:
+            added["tags"] = replacing(row["tags"], tags)
+        if fields.get("due"):
+            tags = dated(row, added.get("tags", row["tags"]), when_kind)
+            if set(tags) != set(row["tags"]):
+                added["tags"] = tags
+        if row.get("due_time") and fields.get("due_time", "") is None:
+            added["due_time"] = None
+        return store.revise(row, "update", **added) if added else row
 
     def outcome(rows, key, format, chosen):
         row = rows[key]
@@ -880,6 +909,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     update with the day as when.
     date_set in the result: the user turned on that the one later day in the text becomes the due date. Say which day it is.
     undo takes back only the date. time_not_set in it: a time that the text names and that was not set. Say that too.
+    new_project in the result: the name is an alias of another project, which did not get the note. Tell the user.
     when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
     this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
     the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
@@ -898,7 +928,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     tags = dated({}, tags, when_kind) if due else tags
     offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
     sure = dates.certain(text, today()) if offer else None
-    return _save(text, project, way, when_kind, offer, sure, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    return _save(text, project, way, when_kind, offer, sure, tell_alias=True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -1231,7 +1261,7 @@ def count_recalls(snapshot, results):
 
     # A mistake in hooks.json must not stop a recall. Nothing is counted then.
     with contextlib.suppress(RuntimeError, OSError, ValueError):
-        hidden = {p for p in {p for r in results for p in projects_of(r)} if True in hook.project_exclusion(p)}
+        hidden = hook.hidden_projects(snapshot, {p for r in results for p in projects_of(r)})
         path, ids = store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))]
         # Another program is writing: the answer is worth more than an exact count.
         with store.locked(path, wait=False) as free:
@@ -1460,20 +1490,26 @@ def lost_exclusion(source, target):
         # A folder proves nothing about the target, because an unknown one elsewhere can have the same name.
         if hook.name_excluded(target):
             return {}
-        if True not in hook.project_exclusion(source):
+        found = hook.project_exclusion(source, hook.SEARCHED_FOR_A_MOVE)
+        if True not in found:
             return dict(exclusion_limit=(
-                f"{file} on this computer leaves out whole folders. Only projects directly inside them were checked, and "
-                "they were not searched further. If the source project is deeper inside one, exclude the new name first."
+                f"{file} on this computer leaves out whole folders. The source project was not found in them, but hidden folders, links, "
+                f"folders further down that are no repository, repositories inside a repository and more than {hook.SEARCHED_FOR_A_MOVE:,} folders were not searched. If it is in one of "
+                "those, exclude the new name first."
             )) if hook.settings()[1] else {}
         unnamed = hook.is_path(target) or hook.unusable(target)
         if unnamed and hook.project_exclusion(target) == {True}:
             return dict(exclusion_limit=f"The new name cannot be an entry in {file}, so only the known folder of the target "
                                         "is left out. Other folders with that project name are not covered.")
+    except PermissionError:
+        return dict(exclusion=f"A folder in {file} on this computer cannot be read, or not in time, so it is unknown whether it holds "
+                              "the source project. Allow this program to read that folder. Or name the folder of the source project under "
+                              '"projects" in the file, or add the new name to "exclude" first.')
     except (RuntimeError, OSError, ValueError):
         return dict(exclusion=f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it "
                               "is unknown whether the hooks leave this project out. Fix the file first.")
     name = json.dumps(guard.redact(target) if guard.find(target) else target, ensure_ascii=False)
-    entry = f"The name {name} cannot be an entry, so add the full path of its folder" if unnamed else (
+    entry = f'Name the folder of the target under "projects" in that file with the name {name}, which cannot be an entry itself, and add the full path of the folder' if unnamed else (
         f"Add {name}")
     return dict(exclusion=(
         f"The session hooks on this computer leave the source project out, but not the target. {entry} to "
@@ -1494,7 +1530,8 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
     target. exclusion_limit says what was not checked. refused gives any other reason. damaged_files_not_moved counts
     note files that cannot be read, of any project. Every other computer has its own hooks.json, which this tool cannot
-    check. Tell the user to update those too.
+    check. Tell the user to update those too. standing_instructions_over_limit and capsule_slots_used_twice say what recall
+    and the prompt capsule leave out after a merge, until the user stops an instruction or retires a memory.
     """
     source, target = (store.composed(name.strip()) for name in (source, target))
     if not source or not target or source == target:
@@ -1516,7 +1553,20 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
                     **(dict(notes_added_from_other_projects=added) if added else {}),
                     **(dict(target_archived=True) if about_projects(snapshot).get(target, {}).get("archived") else {}),
                     **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}),
+                    **crowded(snapshot),
                     **(dict(damaged_files_not_moved=damaged) if damaged else {}))
+
+    def crowded(snapshot):
+        """Return what a merge brings together that the answers then leave out."""
+        both = {name: [r for r in live(snapshot) if r["project"] == name] for name in (source, target)}
+        if not all(both.values()):
+            return {}
+        on = sum(decisions.is_active(r, name) for name, rows in both.items() for r in rows)
+        slots = {name: {t[13:] for r in live(snapshot) if r["status"] == "canonical" and f"capsule:project:{name}" in map(store.composed, r["tags"])
+                        for t in r["tags"] if t.startswith("capsule-slot:")} for name in both}
+        twice = sorted(slots[source] & slots[target] & set(CAPSULE_SLOTS["project"]))
+        return dict(dict(standing_instructions_over_limit=on - decisions.ACTIVE_LIMIT) if on > decisions.ACTIVE_LIMIT else {},
+                    **(dict(capsule_slots_used_twice=twice) if twice else {}))
 
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""

@@ -119,7 +119,7 @@ def patterns(snapshot, project, on):
     return sorted(out, key=lambda p: (-len(p["notes"]), p["words"]))[:PATTERNS]
 
 
-def older(rows, on):
+def older(snapshot, rows, on):
     """Choose one confirmed note that nobody touched for a long time. It stays the same for the whole week.
 
     Nobody asked to see it now, so text by other people and projects that hooks.json excludes are left out.
@@ -128,12 +128,12 @@ def older(rows, on):
     monday, before = (day - timedelta(days=day.weekday())).isoformat(), (day - timedelta(days=OLDER_DAYS)).isoformat()
     rows = [r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
             and not store.from_others(r) and brain.is_current(r, on) and "" < digest.changed_on(r) < before]
-    closed = {}
+    closed, about = {}, brain.about_projects(snapshot)
     for row in sorted(rows, key=lambda r: key(monday, r["id"])):
         for name in brain.projects_of(row):
             if name not in closed:
                 try:
-                    closed[name] = True in hook.project_exclusion(name)
+                    closed[name] = hook.left_out(name, about)
                 except (RuntimeError, OSError):
                     # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
                     return None
@@ -192,7 +192,7 @@ def week(snapshot, project):
                  and digest.is_proposal(r) and brain.in_project(r, project)]
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
-    return dict(seen, older=older(rows, on), dates=dated(snapshot, rows, on), digests=digests_due(snapshot, names, on),
+    return dict(seen, older=older(snapshot, rows, on), dates=dated(snapshot, rows, on), digests=digests_due(snapshot, names, on),
                 patterns=[p for name in names for p in proposed(snapshot, name, on)],
                 links=sorted(links, key=lambda p: -p["confidence"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],

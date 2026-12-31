@@ -170,6 +170,16 @@ class ActionsTest(RepositoryTest):
         self.assertEqual(len(store.load().entries), 1)
         self.assertEqual(self.call(actions.main, ["off"])[0], 0)
 
+    def test_the_log_counts_damaged_notes_and_does_not_name_them(self):
+        self.on()
+        key = brain.remember("a note")["id"]
+        self.assertNotIn("damaged", self.cloud()[1])
+        self.github.files[store.entry_path(key)] = "{"
+        self.github.commits += 1
+        out = self.cloud()[1]
+        self.assertIn("1 damaged note file left out.", out)
+        self.assertNotIn(key, out)
+
     def test_setup_that_is_refused_leaves_nothing(self):
         self.github.visibility = "PUBLIC"
         self.assertIn("Only private", self.on()[1])

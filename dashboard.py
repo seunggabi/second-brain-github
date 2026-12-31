@@ -519,7 +519,7 @@ def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
     try:
         settings = hook.raw_settings()
-        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="")
+        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit())
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 
@@ -750,6 +750,9 @@ def stranger(request):
 async def api(request):
     if refused := stranger(request):
         return refused
+    sent = []
+    # The thread has a copy of the context, but the same list.
+    store.SENT.set(sent)
     try:
         body, backup = bytearray(), request.url.path == "/import"
         async for chunk in request.stream():
@@ -769,7 +772,10 @@ async def api(request):
                 return JSONResponse(await run_in_threadpool(missing, data), 410)
             except Exception:
                 pass
-        return JSONResponse(*await run_in_threadpool(failure, error))
+        answer, status = await run_in_threadpool(failure, error)
+        if answer["kind"] == "unknown" and not sent:
+            answer["kind"] = "failed"
+        return JSONResponse(answer, status)
 
 
 def failure(error):

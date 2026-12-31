@@ -186,15 +186,18 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 SHOWN = 50
 def left_out(snapshot):
     """Return the projects that the session hooks leave out. A bulk change never mentions them."""
-    return excluded({p for r in snapshot.entries.values() for p in brain.projects_of(r)})
+    return excluded({p for r in snapshot.entries.values() for p in brain.projects_of(r)}, snapshot)
 
 
-def excluded(names):
-    """Return the names that hooks.json leaves out, in any spelling."""
+def excluded(names, snapshot=None):
+    """Return the names that hooks.json leaves out, in any spelling. snapshot: count the earlier names of a project too."""
     import hook
 
     try:
-        return {name for name in names if True in hook.project_exclusion(name)}
+        return hook.hidden_projects(snapshot, names) if snapshot else {name for name in names if True in hook.project_exclusion(name)}
+    except PermissionError:
+        raise ValueError("A folder in ~/.second-brain-github/hooks.json cannot be read, or not in time, so it is unknown which projects "
+                         "to leave out. Allow this program to read that folder first.") from None
     except (RuntimeError, OSError, ValueError):
         raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "
                          "projects to leave out. Fix the file first.") from None
@@ -206,10 +209,8 @@ def permitted(snapshot):
     return {r["id"]: r for r in brain.live(snapshot) if not hidden & set(brain.projects_of(r))}
 
 
-def check_target(name):
-    import hook
-
-    if True in hook.project_exclusion(name):
+def check_target(name, snapshot):
+    if excluded({name}, snapshot):
         raise ValueError("Notes cannot be moved to this project here. Change them one at a time.")
 
 
@@ -310,11 +311,11 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
 
     def plan(snapshot, notes):
         for name in [target] * bool(target) + joining:
-            check_target(name)
+            check_target(name, snapshot)
         known = {p for r in notes.values() for p in brain.projects_of(r)}
         join, leave = ([brain.named_project(snapshot, p) for p in names] for names in (joining, leaving))
         for name in join:
-            check_target(name)
+            check_target(name, snapshot)
         if set(join) - known:
             raise ValueError("Project not found. A memory can only be added to a project that exists.")
         if set(join) & set(leave):

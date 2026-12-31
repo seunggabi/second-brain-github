@@ -48,7 +48,19 @@ def current(projects):
     names, folders, mapped, _ = hook.settings()
     closed = names | {hook.folded(Path(folder).name) for folder in folders} | {
         hook.folded(name) for path, name in mapped.items() if any(Path(path).is_relative_to(f) for f in folders)}
-    rows = sorted(brain.live(store.load()), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
+    snapshot = store.load()
+    rows = sorted(brain.live(snapshot), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
+    about = brain.about_projects(snapshot)
+
+    def left_out(name):
+        try:
+            return hook.left_out(name, about)
+        except PermissionError:
+            # Nobody can tell, so it counts as left out. The other notes still go to the tool.
+            return True
+
+    others = {p for own in map(brain.projects_of, rows) if not set(projects).isdisjoint(own) for p in own} - set(projects)
+    closed |= {hook.folded(name) for name in others if left_out(name)}
     found = {}
     for row in rows:
         own = brain.projects_of(row)

@@ -987,7 +987,16 @@ class ActionTest(RepositoryTest):
         with patch.object(store, "api", side_effect=KeyError("/private/path")):
             self.assertNotIn("private", json.dumps(self.call("load", 500, **blank)))
         broken = self.client.post("/api", content="{", headers={"content-type": "application/json"})
-        self.assertEqual((broken.status_code, broken.json()["kind"]), (500, "unknown"))
+        self.assertEqual((broken.status_code, broken.json()["kind"]), (500, "failed"))
+        # Only once a change is on its way can the text have been saved.
+        given = dict(text="x", project="p", tags=[], due="", task=False)
+        with patch.object(store, "api", side_effect=KeyError("read")):
+            self.assertEqual(self.call("save", 500, **given)["kind"], "failed")
+        store.load()
+        commits = self.github.commits
+        with patch.object(store, "write_cache", side_effect=KeyError("after the commit")):
+            self.assertEqual(self.call("save", 500, **given)["kind"], "unknown")
+        self.assertEqual(self.github.commits, commits + 1)
         self.call("format_disk", 500)
         with patch.dict(os.environ, BRAIN_REPO=""):
             self.assertIn("BRAIN_REPO", self.call("load", 400, **blank)["error"])

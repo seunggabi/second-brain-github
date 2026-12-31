@@ -137,18 +137,34 @@ def trusted(row):
         t == "standing" or t.startswith("capsule:") for t in row["tags"])
 
 
-def plan(snapshot, name, state, items, earlier):
+def named(item):
+    """Return the ID of a refused item if it can be shown. The service chose it, and an AI may read the answer."""
+    key = item.get("id") if isinstance(item, dict) else None
+    fine = isinstance(key, (str, int)) and str(key).strip() and len(str(key)) <= 200 and encodable(key)
+    return str(key) if fine and not guard.find(str(key)) and not digests.waits(str(key)) else digests.NOT_SHOWN
+
+
+def plan(snapshot, name, state, items, earlier, refused=None):
     """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed.
-"""
+
+    refused: a list that gets (place on the page, ID) of each refused item.
+    """
     counts, changed = dict.fromkeys(
         ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope", "held"), 0), {}
     entries = ChainMap(changed, earlier, snapshot.entries)
-    for item in items:
+    note = lambda place, item: None if refused is None else refused.append(dict(item=place, id=named(item)))
+    for place, item in enumerate(items, 1):
+        # One such item must not stop the others.
+        if not isinstance(item, dict) or item.get("id") in (None, "") or not isinstance(item.get("scope"), str):
+            counts["refused"] += 1
+            note(place, item)
+            continue
         if item["scope"] not in state["scopes"]:
             counts["out_of_scope"] += 1
             continue
         if not encodable(item["id"], item["scope"], item.get("text")):
             counts["refused"] += 1
+            note(place, item)
             continue
         source = f"sync:{name}:{item['id']}"
         key = digest(source)[:32]
@@ -167,11 +183,12 @@ def plan(snapshot, name, state, items, earlier):
                             or guard.find(text) or guard.find(source) or guard.find(str(item["id"]))
                             or guard.find(tag(name, item["scope"]))):
             counts["refused"] += 1
+            note(place, item)
         elif row and row.get("deleted_at"):
             counts["unchanged"] += 1
         elif row and text == row["text"]:
             counts["unchanged"] += 1
-        elif row and (checksum(row["text"]) != row.get("source_checksum") or trusted(row)):
+        elif row and (checksum(row["text"]) != row.get("source_checksum") or trusted(row) or row["status"] == "deprecated" and not deleted):
             counts["conflicts"] += 1
         elif item.get("deleted"):
             if row:
@@ -193,11 +210,14 @@ def plan(snapshot, name, state, items, earlier):
 
 
 def sync(name, provider, apply=False):
-    """Preview what a sync would change. With apply, write one commit per page and remember the cursor."""
+    """Preview what a sync would change. With apply, write one commit per page and remember the cursor.
+
+    refused_items names the first 20 refused ones by their page, place and ID.
+    """
     state = connected(name)
     if state["paused"]:
         raise ValueError(f"{name} is paused" + (" because access was revoked." if state["revoked"] else "."))
-    total, cursor, preview = {}, state["cursor"], {}
+    total, cursor, preview, number, refused = {}, state["cursor"], {}, 0, []
 
     def unchanged():
         """Stop when the source was paused, disconnected or changed while this run was going."""
@@ -209,7 +229,7 @@ def sync(name, provider, apply=False):
         try:
             page = provider.pages(cursor, state["scopes"])
         except RateLimited as error:
-            return dict(total, applied=apply, retry_after=error.retry_after)
+            return dict(total, applied=apply, retry_after=error.retry_after, **(dict(refused_items=refused[:20]) if refused else {}))
         except Revoked:
             with store.locked(state_path(name)):
                 if status(name):
@@ -220,12 +240,16 @@ def sync(name, provider, apply=False):
             unchanged()
             if snapshot.format == 1:
                 raise ValueError("Sync needs the current storage format. Run migrate first.")
-            counts, changed = plan(snapshot, name, state, page["items"], preview)
-            return (counts, changed), changed if apply else {}
+            # Begun again with each try of the commit.
+            left = []
+            counts, changed = plan(snapshot, name, state, page["items"], preview, left)
+            return (counts, changed, left), changed if apply else {}
 
         # Locked from the last look at the state to the saved cursor, so that a pause cannot fall between them.
         with store.locked(state_path(name)):
-            counts, changed = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
+            counts, changed, left = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
+            number += 1
+            refused += [dict(page=number, **item) for item in left]
             for kind, number in counts.items():
                 total[kind] = total.get(kind, 0) + number
             if not apply:
@@ -237,4 +261,4 @@ def sync(name, provider, apply=False):
                 save(name, {**state, "cursor": page["cursor"]})
         cursor = page["cursor"]
         if not page["more"]:
-            return dict(total, applied=apply)
+            return dict(total, applied=apply, **(dict(refused_items=refused[:20]) if refused else {}))

@@ -2755,6 +2755,11 @@ def captured_sessions(page):
         page.get_by_label("Project name, or full path").fill("secret-client")
         page.get_by_role("button", name="Leave out").click()
         expect(box).to_contain_text("secret-client")
+        expect(box).to_contain_text("Leave out any other project in it by its name too.")
+        expect(box).not_to_contain_text("The excluded folders hold more than")
+        with patch.object(hook, "search_limit", lambda: "The excluded folders hold more than 2,000 folders"):
+            page.evaluate("captured()")
+            expect(box).to_contain_text("The excluded folders hold more than 2,000 folders")
         page.once("dialog", lambda d: d.accept())
         box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
         expect(box).not_to_contain_text("secret-client")
@@ -3383,7 +3388,8 @@ def korean(page):
             left[name] = rest
         fits(page)
     page.reload()
-    expect(page.locator("#status")).to_contain_text("기억")
+    # The words shown while the page loads hold "기억" too, and before the end of that nobody can open a section.
+    expect(page.locator("#status")).to_have_text(re.compile(r"\d"))
     page.set_viewport_size(dict(width=320, height=900))
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
@@ -4502,6 +4508,51 @@ def backup_file(page):
     expect(box).to_contain_text("not valid JSON")
 
 
+def hanging_import(page):
+    """An import may take long while the server answers others. Once it answers nothing, the saves behind the import go on."""
+    import portability
+    with tempfile.TemporaryDirectory() as folder:
+        portability.export_notes(Path(folder, "notes.json"))
+        content = Path(folder, "notes.json").read_bytes()
+    world.github = FakeGitHub()
+    page.reload()
+    page.click("nav a[href='#settings']")
+    box, hung, asked = page.locator("#backup"), [], []
+    box.locator("input[type=file]").set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=content)])
+    expect(box.get_by_role("button", name="Import 43 memories")).to_be_visible()
+    page.clock.install()
+    page.route("**/import?*apply=1*", lambda route: hung.append(route))
+    page.route("**/clip", lambda route: (asked.append(route), route.continue_()))
+    box.get_by_role("button", name="Import 43 memories").click()
+    expect(page.locator("#toast")).to_contain_text("Importing")
+    page.click("nav a[href='#library']")
+    page.fill("#text", "Saved behind the import")
+    page.locator("#capture .primary").click()
+    for number in range(1, 7):
+        page.clock.fast_forward(31_000)
+        page.wait_for_timeout(200)
+        assert len(asked) == number, len(asked)
+    expect(page.locator("#capture .primary")).to_have_text("Saving…")
+    page.unroute("**/clip")
+    page.route("**/clip", lambda route: hung.append(route))
+    page.clock.fast_forward(31_000)
+    page.wait_for_timeout(200)
+    page.clock.fast_forward(119_000)
+    expect(page.locator("#capture .primary")).to_have_text("Saving…")
+    page.clock.fast_forward(2_000)
+    expect(page.locator("#text")).to_have_value("")
+    assert note_with("Saved behind the import")
+    page.click("nav a[href='#settings']")
+    # The server can still finish it, so nothing here says that it was not saved.
+    box.get_by_role("button", name="Import 43 memories").click()
+    page.wait_for_timeout(200)
+    page.clock.fast_forward(31_000)
+    page.wait_for_timeout(200)
+    page.clock.fast_forward(121_000)
+    expect(page.locator("#toast")).to_contain_text("It may have been saved. The dashboard does not answer.")
+    expect(box.get_by_role("button", name="Import 43 memories")).to_be_enabled()
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -4766,7 +4817,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

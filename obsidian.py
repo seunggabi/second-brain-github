@@ -342,6 +342,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     def listed(name):
         # Others chose the names of the pages, and an AI can read the report.
+        # A file in a vault keeps its name, so that the user can find it. hold_back looks at the names themselves.
         return digest.NOT_SHOWN if notion and (name in waiting or digest.waits(name)) else name
 
     for name, path in files.items():
@@ -458,4 +459,5 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         report["held"] = [listed(names[key]) for key in result["held"]]
     if undo and result["imported"]:
         report["rollback"] = undo
-    return dict(report, changed_reason=CHANGED) if changed else report
+    # In one place, so that no field is forgotten.
+    return digest.hold_back(dict(report, changed_reason=CHANGED) if changed else report)
