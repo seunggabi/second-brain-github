@@ -388,12 +388,33 @@ def board(page):
     expect(column("todo")).to_contain_text("회의록")
 
 
+def own_edit(page):
+    """An edit in this page is no change by another device, also before the list was read again."""
+    rows = page.locator("#list article")
+    rows.filter(has_text="Renew the library card").locator(".item").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.locator("#sheet").get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet textarea").first.fill("Renew the library card soon")
+    world.delay = 0.4
+    page.locator("#sheet form").get_by_role("button", name="Save").first.click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    page.keyboard.press("Escape")
+    rows.filter(has_text="Renew the library card").get_by_role("button", name="Done").first.click()
+    expect(page.locator("#toast")).to_contain_text("Marked done.")
+    world.delay = 0
+    answered(page)
+    row = note_with("library card soon")
+    assert row["task"] == "done", row["task"]
+
+
 def snoozed_card(page):
     """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
     page.click("nav a[href='#tasks']")
     card, toast = page.locator(".card").filter(has_text="회의록"), page.locator("#toast")
     day = lambda n: (date.today() + timedelta(days=n)).isoformat()
     opened = card.locator("summary", has_text="Snooze")
+    # A hidden page takes no focus.
+    expect(card).to_be_visible()
     # No card draws its menu before somebody opens it.
     expect(page.locator(".card [data-press=tomorrow]")).to_have_count(0)
     opened.focus()
@@ -5181,7 +5202,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

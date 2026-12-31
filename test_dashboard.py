@@ -914,7 +914,12 @@ class ActionTest(RepositoryTest):
         with patch.object(store, "mutate", watched):
             self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 450)
         self.assertEqual(seen[:2], [dict(written=0, total=0), dict(written=200, total=250)])
-        self.assertEqual(self.call("take_back_import", run=run), dict(removed=450, kept=0))
+        # An undo that stops says so, and what is in the trash by then.
+        calls.clear()
+        with patch.object(store, "commit", commit):
+            self.assertIn("GitHub request failed", self.call("take_back_import", run=run)["stopped"])
+        self.assertEqual(self.load()["total"], 251)
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=250, kept=0))
         self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
 
     def test_a_backup_larger_than_a_request_is_read(self):
