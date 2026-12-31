@@ -71,6 +71,8 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #capture .row{justify-content:space-between;margin-top:8px}
 #capture details{flex:1 1 300px}
 #capture .row button{align-self:end}
+#templates>div{padding:4px 20px 12px}
+#templates form>*+*,#templates div>*+*{margin-top:12px}
 #trash>p{max-width:68ch;margin-bottom:20px}
 #bin .note>button{align-self:start;justify-self:start}
 
@@ -198,6 +200,7 @@ h1{margin-top:32px}
 <button class="primary">Save memory</button>
 </div>
 </form>
+<details id="templates" hidden><summary>Start from a template</summary><div></div></details>
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
 <div id="drafts"></div>
@@ -560,6 +563,84 @@ function searches() {
     all.length > 0 && el('details', {open:!!managing}, el('summary', {}, 'Edit saved searches'), el('ul', {}, all.map(row)))].filter(Boolean))
 }
 
+// {{Name}} must be filled in, {{Name?}} may stay empty. :date takes a date, and :due takes one that is also the due date.
+const FIELD = /\{\{\s*([^{}:?]+?)\s*(\?)?\s*(?::\s*(date|due))?\s*\}\}/g
+const TEMPLATES = [
+  {name:'Decision', tags:['decision'], task:false,
+    text:'Decision: {{Decision}}\nWhy: {{Reason}}\nOther options: {{Other options?}}\nReview on: {{Review on:due}}'},
+  {name:'Meeting', tags:['meeting'], task:false,
+    text:'Meeting: {{Subject}}\nDate: {{Date:date}}\nPeople: {{People?}}\nDecided: {{Decided?}}\nNext steps: {{Next steps?}}'},
+  {name:'Task', tags:[], task:true, text:'{{What to do}}\nDone when: {{Done when?}}\nDue: {{Due date?:due}}'}]
+
+const fieldsOf = text => [...new Map([...text.matchAll(FIELD)].map(([, name, optional, type]) => [name, {name, optional, type}])).values()]
+/* Put the values in once, so that braces in a value stay text. A line whose fields are all empty is left out. */
+const fillIn = (text, values) => text.split('\n').filter(line => {
+  const names = fieldsOf(line)
+  return !names.length || names.some(f => values[f.name])
+}).map(line => line.replace(FIELD, (_, name) => values[name])).join('\n')
+
+/* Templates of this account and repository. They only fill the box above, so changing one never changes a note. */
+function templates(chosen) {
+  const box = $('templates').lastElementChild, key = 'templates:' + profile()
+  $('templates').hidden = !upgraded() || !profile()
+  if (chosen === undefined && box.dataset.key === key) return
+  box.dataset.key = key
+  const all = kept(key) || TEMPLATES, one = all.find(t => t.name === chosen) || (chosen !== '' && all[0]) || null
+  const pick = el('select', {aria:{label:'Template'}, onchange:() => templates(pick.value)},
+    all.map(t => new Option(t.name, t.name, false, t === one)), new Option('New template…', '', false, !one))
+  const store = (next, name, told) => {
+    if (!keepIn(key, next)) return say('Not saved. This browser does not let the page store anything more.')
+    delete box.dataset.key
+    templates(name)
+    say(told)
+    $('templates').querySelector('select').focus()
+  }
+  const parts = [pick]
+  if (one) {
+    const inputs = fieldsOf(one.text).map(f => ({...f, node:el(f.type ? 'input' : 'textarea',
+      {...(f.type ? {type:'date'} : {rows:1}), required:!f.optional, data:{field:f.type || ''}})}))
+    const preview = oldText('', 'The note this makes')
+    const values = () => Object.fromEntries(inputs.map(f => [f.name, f.node.value.trim()]))
+    const draw = () => {
+      // The browser counts spaces as an answer.
+      inputs.forEach(f => f.node.setCustomValidity(!f.optional && f.node.value && !f.node.value.trim() ? 'Fill in this field.' : ''))
+      preview.textContent = fillIn(one.text, values()) + (one.tags.length ? '\n\n' + one.tags.map(t => '#' + t).join(' ') : '')
+    }
+    draw()
+    parts.push(el('form', {oninput:draw, onsubmit:event => {
+      event.preventDefault()
+      if (['text', 'tags', 'due'].some(id => $(id).value) && !confirm('Replace what you typed in the box?')) return
+      $('text').value = fillIn(one.text, values())
+      $('tags').value = one.tags.join(', ')
+      $('due').value = inputs.find(f => f.type === 'due')?.node.value || ''
+      $('task').checked = one.task
+      $('capture').querySelector('details').open = true
+      templates(one.name)
+      $('text').focus()
+    }}, el('div', {className:'fields'}, inputs.map(f => el('label', {}, f.name + (f.optional ? ' (optional)' : ''), f.node))),
+      el('small', {}, 'The note this makes:'), preview, el('button', {}, 'Put it in the box')))
+  }
+  const name = el('input', {required:true, maxLength:80, defaultValue:one?.name || ''}), error = el('p', {className:'error', role:'alert'})
+  const text = el('textarea', {rows:5, required:true, defaultValue:one?.text || ''})
+  const tags = el('input', {defaultValue:one?.tags.join(', ') || ''}), task = el('input', {type:'checkbox', checked:!!one?.task})
+  parts.push(el('details', {open:!one}, el('summary', {}, one ? 'Change this template' : 'New template'), el('form', {onsubmit:event => {
+    event.preventDefault()
+    const made = {name:name.value.trim(), text:text.value.trim(), tags:split(tags.value), task:task.checked}
+    const names = fieldsOf(made.text)
+    error.textContent = !made.name || !made.text ? 'Enter a name and a text.'
+      : all.some(t => t !== one && t.name === made.name) ? 'Another template has this name.'
+      : /\{\{|\}\}/.test(made.text.replace(FIELD, '')) ? 'A field is not written correctly. Use {{Name}}, {{Name?}}, {{Name:date}} or {{Name:due}}.'
+      : names.filter(f => f.type === 'due').length > 1 ? 'Use only one :due field.' : ''
+    if (!error.textContent) store(one ? all.map(t => t === one ? made : t) : [...all, made], made.name, 'Template saved. Notes made from it before stay as they are.')
+  }}, el('label', {}, 'Name', name), el('label', {}, 'Text', text),
+    el('p', {className:'hint'}, 'Write {{Name}} for a field, {{Name?}} for one that may stay empty, {{Name:date}} for a date and {{Name:due}} for the due date.'),
+    el('label', {}, 'Default tags, separated by commas', tags), el('label', {className:'check'}, task, 'Track as a task'), error,
+    el('div', {className:'row'}, el('button', {}, 'Save template'),
+      one && el('button', {type:'button', className:'danger', onclick:() => confirm(`Delete the template "${one.name}"?`)
+        && store(all.filter(t => t !== one), undefined, 'Template deleted. Notes made from it stay.')}, 'Delete template')))))
+  box.replaceChildren(...parts)
+}
+
 /* Results in the order that the reader chose. The usual order puts the best match or the newest note first. */
 function ordered(rows) {
   const sort = $('sort').value, at = n => Date.parse(sort === 'changed' && n.updated_at || n.created_at)
@@ -631,6 +712,7 @@ function render(query, mode, message) {
 
   offerDrafts()
   searches()
+  templates()
   searchState(query, mode)
   home()
   needs()
@@ -1361,7 +1443,7 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || $('task').checked || dirty()) event.preventDefault() })
+  if (typed || [...document.querySelectorAll('[data-field]')].some(f => f.value) || $('task').checked || dirty()) event.preventDefault() })
 takeToken()
 drafts()
 route()

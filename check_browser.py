@@ -1587,7 +1587,54 @@ def saved_searches(page):
         assert names() == []
 
 
-CHECKS = dict(saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def note_templates(page):
+    page.get_by_text("Start from a template").click()
+    box = page.locator("#templates")
+    fields = box.locator("[data-field]")
+    put = box.get_by_role("button", name="Put it in the box")
+    fields.nth(0).fill("{{Reason}} $& " + SCRIPT)
+    fields.nth(1).fill("   ")
+    fields.nth(3).fill("2027-02-03")
+    put.click()
+    expect(page.locator("#text")).to_have_value("")
+    fields.nth(1).fill("바다가 가까워서")
+    text = "Decision: {{Reason}} $& " + SCRIPT + "\nWhy: 바다가 가까워서\nReview on: 2027-02-03"
+    expect(box.locator(".old")).to_have_text(text + "\n\n#decision")
+    put.click()
+    expect(page.locator("#text")).to_have_value(text)
+    expect(page.locator("#due")).to_have_value("2027-02-03")
+    page.click("#capture .primary")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    made = lambda: next(r for r in store.load().entries.values() if r["text"].startswith("Decision:"))
+    before = made()
+    assert (before["text"], before["tags"], before["due"]) == (text, ["decision"], "2027-02-03"), before
+    box.get_by_text("Change this template").click()
+    words = box.locator("details textarea")
+    words.fill("Chosen: {{Decision:number}}")
+    box.get_by_role("button", name="Save template").click()
+    expect(box.locator(".error")).to_contain_text("not written correctly")
+    words.fill("Chosen: {{Choice}}")
+    box.get_by_label("Default tags").fill("choice")
+    box.get_by_role("button", name="Save template").click()
+    expect(page.locator("#toast")).to_contain_text("Template saved")
+    assert made() == before
+    page.reload()
+    page.get_by_text("Start from a template").click()
+    expect(box.locator(".fields label")).to_have_text(["Choice"])
+    box.get_by_label("Template", exact=True).select_option("Task")
+    page.once("dialog", lambda d: d.accept())
+    box.get_by_text("Change this template").click()
+    box.get_by_role("button", name="Delete template").click()
+    assert box.get_by_label("Template", exact=True).locator("option").all_inner_texts() == ["Decision", "Meeting", "New template…"]
+    assert page.evaluate("window.hacked") is None
+    # Another account has its own templates.
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        page.get_by_text("Start from a template").click()
+        expect(box.locator(".fields label").nth(1)).to_have_text("Reason")
+
+
+CHECKS = dict(note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
