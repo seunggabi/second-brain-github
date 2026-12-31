@@ -147,6 +147,43 @@ def detail(key):
     return out
 
 
+GRAPH_NOTES, GRAPH_DEPTH, GRAPH_SUGGESTED = 40, 3, 5
+
+
+def graph(data):
+    """Return the notes around one note and their links, each once. Notes that recall leaves out are not followed."""
+    snapshot, start, depth = store.load(), data["id"], data["depth"]
+    if type(depth) is not int or not 1 <= depth <= GRAPH_DEPTH:
+        raise ValueError(f"Choose 1 to {GRAPH_DEPTH} steps.")
+    first = brain.pick(snapshot, start)
+    rows = {r["id"]: r for r in brain.live(snapshot) if not data["project"] or r["project"] == first["project"]} | {start: first}
+    links = {(r["id"], e["target"], e["type"]) for r in rows.values() for e in r["links"] if e["target"] in rows and e["target"] != r["id"]}
+    beside = {}
+    for source, target, _ in sorted(links):
+        beside.setdefault(source, []).append(target)
+        beside.setdefault(target, []).append(source)
+    steps, edge, more = {start: 0}, [start], False
+    for step in range(1, depth + 1):
+        found = [k for k in dict.fromkeys(t for key in edge for t in beside.get(key, [])) if k not in steps]
+        room = GRAPH_NOTES - len(steps)
+        more, edge = more or len(found) > room, found[:room]
+        steps.update((k, step) for k in edge)
+
+    def added(source, target, type):
+        """When the link was made, or None when the note always had it or its history no longer tells."""
+        past = [h["at"] for h in rows[source]["history"]
+                if not any((e["target"], e["type"]) == (target, type) for e in h["before"]["links"])]
+        return past[-1] if past else None
+    pairs = brain.digests.suggest(snapshot, first["project"], GRAPH_SUGGESTED, near=start)[0]
+    near = [p for p in pairs if p["source"]["id"] in rows and p["target"]["id"] in rows]
+    for pair in near:
+        for end in ("source", "target"):
+            steps.setdefault(pair[end]["id"], 1)
+    return dict(notes=[dict(id=k, text=rows[k]["text"][:300], project=rows[k]["project"], step=step) for k, step in steps.items()],
+                links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
+                suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
+
+
 def seen(row, expected):
     """Refuse to write over a version that the reader has not seen."""
     # The original format has no revisions, so the text and project are compared as well.
@@ -215,6 +252,7 @@ ACTIONS = dict(
     load=load,
     model=lambda d: brain.model_state(),
     detail=lambda d: detail(d["id"]),
+    graph=graph,
     save=lambda d: brain.remember(d["text"], d["project"], d["tags"], when=d["due"], task=d["task"]),
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),

@@ -2149,6 +2149,33 @@ def digest_citations(page):
     expect(page.locator("#needs")).to_contain_text("its source does not support")
 
 
+def graph(page):
+    """The picture and the list show the same links, and the list opens notes with the keyboard."""
+    keys = [brain.remember(t, "maps")["id"] for t in ("Alpha <b>x</b>", "Beta", "Gamma", "Alpha x gamma list")]
+    brain.link(keys[0], keys[1], "caused_by")
+    brain.link(keys[1], keys[2], "follows")
+    brain.link(keys[2], keys[0], "follows")
+    page.reload()
+    open_note(page, "Beta")
+    page.get_by_text("Graph of connections").click()
+    lines = page.locator("#sheet .edges li")
+    expect(lines).to_have_count(3)
+    expect(page.locator("#sheet svg path.saved")).to_have_count(3)
+    expect(page.locator("#sheet svg .node")).to_have_count(3)
+    expect(lines.filter(has_text="Caused by")).to_contain_text("Alpha <b>x</b>")
+    expect(lines.filter(has_text="Caused by")).to_contain_text("linked ")
+    lines.filter(has_text="Caused by").get_by_role("button").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#sheet .text")).to_have_text("Alpha <b>x</b>")
+    page.get_by_text("Graph of connections").click()
+    page.get_by_label("How far").select_option("1")
+    expect(lines).to_have_count(3)
+    page.locator("#sheet svg .node").nth(1).click()
+    expect(page.locator("#sheet .text")).not_to_have_text("Alpha <b>x</b>")
+    page.get_by_text("Graph of connections").click()
+    expect(lines).to_have_count(3)
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2210,7 +2237,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

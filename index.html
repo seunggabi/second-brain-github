@@ -167,6 +167,15 @@ dialog[open]{animation:enter .22s ease-out}
 #sheet section,#sheet>details{border-top:1px solid var(--line);padding-top:16px}
 #sheet section>*+*,#sheet form>*+*{margin-top:12px}
 .old{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:14px;margin:6px 0;max-height:260px;overflow:auto}
+.graph{width:100%;max-height:70vh}
+.graph .saved,.graph .suggested{fill:none;stroke:var(--muted);stroke-width:2}
+.graph .suggested{stroke-dasharray:8 6}
+.graph marker path,.graph text{fill:var(--ink)}
+.edges .item{display:inline;width:auto}
+.graph circle{fill:var(--paper);stroke:var(--ink);stroke-width:2}
+.graph .here circle{stroke-width:5}
+.graph text{font-size:18px;text-anchor:middle}
+.graph .node:not(.here){cursor:pointer}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
 .compare>*{white-space:pre-wrap;min-width:0;margin:0}
 .compare>small{grid-column:1/-1}
@@ -1796,7 +1805,66 @@ function connections(note, links) {
       return el('li', {}, el('small', {}, name), item(l),
         button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
-    el('details', {}, el('summary', {}, 'Link to another memory'), form))
+    el('details', {}, el('summary', {}, 'Link to another memory'), form), graph(note))
+}
+
+const draw = (tag, attributes, ...children) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const name in attributes) node.setAttribute(name, attributes[name])
+  node.append(...children.flat())
+  return node
+}
+
+/* The notes around this one. The list says the same as the picture and works with the keyboard. */
+function graph(note) {
+  const depth = el('select', {}, options({1:'1 step', 2:'2 steps', 3:'3 steps'}, '2'))
+  const own = el('input', {type:'checkbox', value:'on'}), out = el('div', {role:'status'})
+  let mine
+  const load = async () => {
+    if (!box.open) return
+    const now = mine = {}
+    out.replaceChildren(el('small', {}, 'Loading…'))
+    try {
+      const found = await request('graph', {id:note.id, depth:+depth.value, project:own.checked})
+      if (mine === now) out.replaceChildren(...connected(note, found))
+    } catch (error) { if (mine === now) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', load)) }
+  }
+  const box = el('details', {ontoggle:load}, el('summary', {}, 'Graph of connections'),
+    el('div', {className:'fields'}, el('label', {}, 'How far', depth), el('label', {className:'check'}, own, 'Only this project')), out)
+  depth.onchange = own.onchange = load
+  return box
+}
+
+function connected(note, {notes, links, suggested, more}) {
+  if (notes.length < 2) return [el('p', {}, 'Nothing is connected to this memory.')]
+  const at = {}, number = {}, rings = Math.max(...notes.map(n => n.step)), size = 150 + 170 * rings, by = Object.fromEntries(notes.map(n => [n.id, n]))
+  for (let step = 0; step <= rings; step++) notes.filter(n => n.step === step).forEach((n, i, ring) => {
+    const turn = 2 * Math.PI * (i + step / 3) / ring.length
+    at[n.id] = [size + 170 * step * Math.cos(turn), size + 170 * step * Math.sin(turn)]
+  })
+  notes.forEach((n, i) => { number[n.id] = i + 1 })
+  const line = (l, kind) => {
+    const [x, y] = at[l.source], [u, v] = at[l.target], p = (x + u) / 2 + (y - v) / 4, q = (y + v) / 2 + (u - x) / 4
+    // Bent to one side, so that a link back and a link past another note stay apart.
+    const near = (a, b) => { const cut = 24 / (Math.hypot(p - a, q - b) || 1); return `${a + (p - a) * cut} ${b + (q - b) * cut}` }
+    return draw('path', {class:kind, d:`M${near(x, y)}Q${p} ${q} ${near(u, v)}`, ...(kind === 'saved' ? {'marker-end':'url(#arrow)'} : {})},
+      draw('title', {}, kind === 'saved' ? LINKS[l.type]?.[0] || l.type : 'Suggested'))
+  }
+  const picture = draw('svg', {viewBox:`0 0 ${2 * size} ${2 * size}`, class:'graph', role:'img', 'aria-label':`${notes.length} connected memories. The list below says the same.`},
+    draw('defs', {}, draw('marker', {id:'arrow', viewBox:'0 0 10 10', refX:9, refY:5, markerWidth:9, markerHeight:9, orient:'auto'}, draw('path', {d:'M0 0L10 5L0 10z'}))),
+    suggested.map(l => line(l, 'suggested')), links.map(l => line(l, 'saved')),
+    notes.map(n => {
+      const [x, y] = at[n.id], node = draw('g', {class:n.id === note.id ? 'node here' : 'node'}, draw('circle', {cx:x, cy:y, r:20}),
+        draw('text', {x, y:y + 6}, String(number[n.id])), draw('text', {class:'name', x, y:y + 42}, shorten(n.text.split('\n')[0], 18)), draw('title', {}, n.text))
+      if (n.id !== note.id) node.onclick = () => settled() && view(n.id)
+      return node
+    }))
+  const name = id => id === note.id ? el('span', {}, `${number[id]}. This memory`) : el('span', {}, `${number[id]}. `, item(by[id]), el('small', {}, ' ' + by[id].project))
+  return [picture, el('ul', {className:'edges'},
+    links.map(l => el('li', {}, name(l.source), el('strong', {}, ` ${LINKS[l.type]?.[0] || l.type}: `), name(l.target),
+      el('small', {}, l.added ? ` · linked ${show(l.added)}` : ' · no date of the link is known'))),
+    suggested.map(l => el('li', {}, name(l.source), el('strong', {}, ' Suggested, not saved: '), name(l.target), el('small', {}, ` · both have the words ${l.words.join(', ')}`)))),
+    more && el('p', {}, `Only the nearest ${notes.length} memories are shown.`)].filter(Boolean)
 }
 
 /* Compare two lists. Returns runs of [same, items of a, items of b]. */

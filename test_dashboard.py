@@ -225,6 +225,34 @@ class ActionTest(RepositoryTest):
         self.assertFalse(self.call("finish", id=key, occurrence="2026-01-01")["changed"])
         self.assertIn("daily, ", self.call("detail", id=key)["facts"]["repeat"])
 
+    def test_graph(self):
+        a, b, c, d, far = (self.save(t, p) for t, p in (("start", "a"), ("second", "a"), ("third", "b"), ("gone", "a"), ("far", "a")))
+        for source, target, kind in ((a, b, "caused_by"), (b, a, "caused_by"), (a, b, "relates_to"), (b, c, "follows"), (c, a, "follows"),
+                                     (a, d, "relates_to"), (c, far, "follows")):
+            brain.link(source, target, kind)
+        brain.forget(d)
+        hidden = brain.remember("summary", "a", source="digest:2026-01-01/2026-01-08:")["id"]
+        brain.link(a, hidden, "relates_to")
+        brain.set_status(hidden, "draft")
+        found = lambda **more: self.call("graph", **{**dict(id=a, depth=1, project=False), **more})
+        ids = lambda result: {n["id"]: n["step"] for n in result["notes"]}
+        near = found()
+        self.assertEqual(ids(near), {a: 0, b: 1, c: 1})
+        self.assertEqual(len(near["links"]), 5)
+        self.assertTrue(all(l["added"] for l in near["links"]))
+        self.assertEqual(ids(found(depth=3)), {a: 0, b: 1, c: 1, far: 2})
+        self.assertEqual(ids(found(depth=3, project=True)), {a: 0, b: 1})
+        for depth in (0, 4, "2"):
+            self.call("graph", 400, id=a, depth=depth, project=False)
+        self.call("graph", 410, id=d, depth=1, project=False)
+        with patch.object(dashboard, "GRAPH_NOTES", 2):
+            self.assertEqual((len(found(depth=3)["notes"]), found()["more"]), (2, True))
+        one, two = self.save("The garden fence needs paint", "s"), self.save("Buy paint for the garden fence", "s")
+        self.save("Buy paint for the garden fence today", "other")
+        shown = found(id=one)
+        self.assertEqual((ids(shown), shown["links"]), ({one: 0, two: 1}, []))
+        self.assertEqual({shown["suggested"][0]["source"], shown["suggested"][0]["target"]}, {one, two})
+
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]
         old = brain.remember("old price", "a", valid_until="2020-01-01")["id"]

@@ -260,8 +260,8 @@ def words(text):
     return {w for w in found if w not in FILLER and w != "redacted"}
 
 
-def suggest(snapshot, project, limit, embed=None):
-    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words."""
+def suggest(snapshot, project, limit, embed=None, near=None):
+    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words. near: only its pairs."""
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
@@ -275,6 +275,7 @@ def suggest(snapshot, project, limit, embed=None):
         scores = [[len(a & b) / len(a | b) if len(a & b) > 1 else 0 for b in found[:i]] for i, a in enumerate(found)]
         lowest = 0.25
     pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= lowest
+             and (near is None or near in (rows[i]["id"], rows[j]["id"]))
              and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
     for score, i, j in sorted(pairs, reverse=True)[:limit]:
