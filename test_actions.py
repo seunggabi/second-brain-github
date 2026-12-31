@@ -208,6 +208,18 @@ class ActionsTest(RepositoryTest):
         self.cloud()
         self.assertEqual(len([i for i in self.github.issues if others[0] in i["body"]]), 2, "a new due date is a new issue")
 
+    def test_every_issue_of_a_resolved_note_is_closed(self):
+        self.on()
+        key = brain.remember("pay", when=brain.today(), task=True)["id"]
+        self.cloud()
+        [issue] = self.github.issues
+        self.github.issues += [dict(issue, id="i1"), dict(issue, id="i2", state="CLOSED")]
+        for step, states in ((lambda: None, ["OPEN", "OPEN", "CLOSED"]), (lambda: brain.resolve(key, "done"), ["CLOSED"] * 3)):
+            step()
+            self.at += timedelta(hours=1)
+            self.assertEqual(self.cloud()[0], 0)
+            self.assertEqual([i["state"] for i in self.github.issues], states)
+
     def test_a_note_that_comes_back_is_announced_again(self):
         self.on()
         key = brain.remember("pay", when=brain.today(), task=True)["id"]
