@@ -10,6 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `cli.py calendar_import` saves events of an exported `.ics` file as notes, without connecting an account.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
 - The dashboard speaks Korean when you choose it in **Settings**. English stays the default.
 - **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.

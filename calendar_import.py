@@ -15,6 +15,7 @@ import brain
 import digest
 import guard
 import privacy
+import sources
 import store
 import sync
 import tasks
@@ -22,11 +23,11 @@ import tasks
 SOURCE = "ics"
 SCOPE = "events"
 EVENT_LIMIT = 200
-FILE_LIMIT = 10_000_000
-VEVENT_LIMIT = 5_000
+FILE_LIMIT = 50_000_000
+VEVENT_LIMIT = 50_000
 DAYS_LIMIT = 366
-# How far a repeat with a COUNT is followed from its start, about 110 years.
-COUNT_SPAN = 40_000
+# Days that all repeats of one file may be followed together, so that a hostile file still ends.
+STEPS = 5_000_000
 DESCRIPTION_LIMIT = 4_000
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 FIELDS = dict(SUMMARY="first line of the note", DTSTART="due date, and the Date and Time lines", DTEND="Until or Time line",
@@ -36,6 +37,8 @@ LINE = re.compile(r'([A-Za-z0-9-]+)((?:;[A-Za-z0-9-]+=(?:"[^"]*"|[^";:,]*)(?:,(?
 PARAM = re.compile(r';([A-Za-z0-9-]+)=("[^"]*"|[^";:,]*)')
 LINK = re.compile(r"(?i)\b(?:(?:https?|ftp|zoommtg|msteams|webex|facetime|skype):[^\s<>\"']+|(?:mailto|tel|sip):[^\s<>\"']+"
                   r"|(?:[\w-]+\.)+[a-z]{2,}/[^\s<>\"']*|www\.[^\s<>\"']+)")
+# A number to call, also with the meeting ID and passcode after it, as in one-tap links.
+DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|,,+\s*\*?\d|\d{3,}#")
 CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|회의 ?id|암호|비밀번호)")
 
 
@@ -67,7 +70,7 @@ def parse(data):
                 raise ValueError("This is not a calendar file.")
             count += node[0] == "VEVENT"
             if count > VEVENT_LIMIT:
-                raise ValueError(f"The file has more than {VEVENT_LIMIT} events. Export a shorter period.")
+                raise ValueError(f"The file has more than {VEVENT_LIMIT} events. Export one calendar at a time.")
             (stack[-1][2] if stack else found).append(node)
             stack.append(node)
         elif name == "END":
@@ -201,7 +204,10 @@ def day_of(when):
 # ---- repeats ----
 
 def read_rule(text, start):
-    rule = dict(p.split("=", 1) for p in text.upper().split(";") if "=" in p)
+    parts = [p for p in text.upper().split(";") if p]
+    if not all("=" in p for p in parts):
+        raise Unsupported("repeat rule")
+    rule = dict(p.split("=", 1) for p in parts)
     freq = rule.get("FREQ")
     allowed = dict(DAILY={"BYDAY"}, WEEKLY={"BYDAY"}, MONTHLY={"BYDAY", "BYMONTHDAY"},
                    YEARLY={"BYDAY", "BYMONTHDAY", "BYMONTH"})
@@ -249,14 +255,15 @@ def on_rule(day, start, rule):
     return any(day.day == (n if n > 0 else size + 1 + n) for n in month_days or [start.day])
 
 
-def occurrences(start, text, low, high):
+def occurrences(start, text, low, high, steps):
     """Return the starts from low to high, in the zone of the event."""
     rule = read_rule(text, start)
     count, until, begin = rule[2], rule[3], day_of(start)
-    if count is not None and (high - begin).days > COUNT_SPAN:
-        raise Unsupported("repeat rule")
     day, found, number = begin if count is not None else max(begin, low), [], 0
     while day <= high and (count is None or number < count):
+        steps[0] -= 1
+        if steps[0] < 0:
+            raise Unsupported("too much repeating in this file")
         # The start is the first occurrence, also when the rule would not name it.
         if day == begin or on_rule(day, begin, rule):
             when = datetime.combine(day, start.timetz()) if isinstance(start, datetime) else day
@@ -286,7 +293,7 @@ def private(node):
     return first(node, "CLASS")[1].strip().upper() in ("PRIVATE", "CONFIDENTIAL")
 
 
-def pick(master, changes, zones, low, high, today, local):
+def pick(master, changes, zones, low, high, today, local, steps):
     """Return (the event to show, its start) for one series or single event, or None when no day is in the window."""
     found = {}
     if master:
@@ -297,7 +304,7 @@ def pick(master, changes, zones, low, high, today, local):
             raise Unsupported("repeat rule")
         # Two extra days, because the day on this clock can differ from the day where the event is.
         margin = timedelta(days=2)
-        starts = occurrences(start, text, low - margin, high + margin) if text else [start]
+        starts = occurrences(start, text, low - margin, high + margin, steps) if text else [start]
         found = {instant(w): (master, w) for w in starts}
         for name, params, value in master[1]:
             if name == "EXDATE":
@@ -322,8 +329,12 @@ def pick(master, changes, zones, low, high, today, local):
     return node, when
 
 
-def clean(value, dropped):
-    """Return text without links, addresses, numbers to call, access codes and markup."""
+def clean(value, dropped, title=False):
+    """Return text without links, addresses, numbers to call, access codes and markup.
+
+    A line with a link, a number to call or a code goes as a whole, because codes stand next to them. A title
+    keeps the rest of its line.
+    """
     value = unescaped(value)
     # Google puts the meeting link and its codes in a block that begins like this.
     value, block, _ = value.partition("-::~:~")
@@ -331,19 +342,22 @@ def clean(value, dropped):
     dropped["links"] += len(LINK.findall(value))
     value = re.sub(r"(?i)<br\s*/?>|</(?:p|div|li|tr|h\d)>", "\n", value)
     value = html.unescape(re.sub(r"<[^<>]*>", "", value))
-    value = LINK.sub("", value)
-    for name, pattern in privacy.EXTRA.items():
-        value, number = pattern.subn("", value)
-        dropped[name] += number
-    lines = [line.rstrip() for line in value.replace("\r", "").split("\n")]
-    kept = [line for line in lines if not CODE_LINE.search(line)]
-    dropped["lines with an access code"] += len(lines) - len(kept)
-    text = "\n".join(kept).replace("\x00", "")
+    kept = []
+    for line in value.replace("\r", "").split("\n"):
+        if not title and (LINK.search(line) or DIAL.search(line) or CODE_LINE.search(line)):
+            dropped["lines with a link, a number to call or a code"] += 1
+            continue
+        line = DIAL.sub("", LINK.sub("", line))
+        for name, pattern in privacy.EXTRA.items():
+            line, number = pattern.subn("", line)
+            dropped[name] += number
+        kept.append(line.rstrip())
+    text = "\n".join(kept)
     return re.sub(r"\n{3,}", "\n\n", "".join(c for c in text if c.isprintable() or c in "\n\t")).strip()
 
 
 def note_text(node, when, master, zones, local, dropped):
-    title = " ".join(clean(first(node, "SUMMARY")[1], dropped).split()) or "Event"
+    title = " ".join(clean(first(node, "SUMMARY")[1], dropped, title=True).split()) or "Event"
     start = local_time(when, local)
     lines = [title, f"Date: {day_of(start).isoformat()}"]
     params, value = first(node, "DTEND")
@@ -393,7 +407,7 @@ def select(calendars, today, days, past, include_private, local):
                     left["written by the calendar command of this program"] += 1
                 else:
                     series.setdefault(uid, []).append((child, cancel))
-    items, gone = [], []
+    items, gone, steps = [], [], [STEPS]
     for uid, found in series.items():
         masters = [(n, c) for n, c in found if not first(n, "RECURRENCE-ID")[1]]
         changes = [n for n, _ in found if first(n, "RECURRENCE-ID")[1]]
@@ -412,7 +426,7 @@ def select(calendars, today, days, past, include_private, local):
                 if not include_private and any(private(n) for n in ([main] if main else []) + others):
                     left["private or confidential"] += 1
                     continue
-                chosen = pick(main, others, zones, low, high, today, local)
+                chosen = pick(main, others, zones, low, high, today, local, steps)
                 if not chosen:
                     left["not in the window"] += 1
                     continue
@@ -425,14 +439,14 @@ def select(calendars, today, days, past, include_private, local):
                     lost[label] += sum(p[0] == name for p in node[1])
                 lost["alarms"] += sum(c[0] == "VALARM" for c in node[2])
                 dropped += lost
-                items.append(dict(id=key, scope=SCOPE, text=text, due=day.isoformat(), tags=[digest.EVENT]))
+                items.append(dict(id=key, scope=SCOPE, text=text, day=day.isoformat()))
         except (Unsupported, OverflowError, ValueError) as error:
             reason = str(error) if isinstance(error, Unsupported) else "unreadable date"
-            title = " ".join(clean(first(found[0][0], "SUMMARY")[1], Counter()).split())
+            title = " ".join(clean(first(found[0][0], "SUMMARY")[1], Counter(), title=True).split())
             hidden = not include_private and any(private(n) for n, _ in found) or guard.find(title)
             unsupported.append(dict(title="[withheld]" if hidden else title[:100], reason=reason))
     # Coming events first, so that the limit drops the far and the past ones.
-    items.sort(key=lambda i: (i["due"] < today.isoformat(), i["due"], i["id"]))
+    items.sort(key=lambda i: (i["day"] < today.isoformat(), i["day"], i["id"]))
     if len(items) > EVENT_LIMIT:
         left[f"over the limit of {EVENT_LIMIT}"] = len(items) - EVENT_LIMIT
     return items[:EVENT_LIMIT], gone, items, left, dropped, unsupported
@@ -459,10 +473,11 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
     with open(path, "rb") as file:
         data = file.read(FILE_LIMIT + 1)
     if len(data) > FILE_LIMIT:
-        raise ValueError("The file is too large. Export a shorter period.")
+        raise ValueError("The file is too large. Export one calendar at a time.")
     today = date.fromisoformat(today or brain.today())
     items, gone, present, left, dropped, unsupported = select(parse(data), today, days, past, include_private, local)
     keys = {i["id"]: sync.digest(f"sync:{SOURCE}:{i['id']}")[:32] for i in [*present, *gone]}
+    rules = sources.rules()
 
     def change(snapshot):
         if snapshot.format == 1:
@@ -473,18 +488,25 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
             key = keys[item["id"]]
             row = changed.get(key) or snapshot.entries.get(key)
             alive = row and not row.get("deleted_at")
-            if alive and row["text"] != item.get("text") and moved_here(row):
+            into = row["project"] if row else project
+            if not item.get("deleted") and not sources.allowed("import", into, rules):
+                counts, found = dict(refused=1), {}
+            elif alive and row["text"] != item.get("text") and moved_here(row):
                 counts, found = dict(conflicts=1), {}
             else:
-                state = dict(scopes=[SCOPE], project=row["project"] if row else project)
+                state = dict(scopes=[SCOPE], project=into)
                 counts, found = sync.plan(snapshot, SOURCE, state, [item], changed)
             changed.update(found)
             title = (item.get("text") or (row["text"] if row else "")).split("\n")[0][:100]
-            shown = dict(date=item.get("due") or (row or {}).get("due"), title="[withheld]" if guard.find(title) else title)
+            shown = dict(date=item.get("day") or (row or {}).get("due"), title="[withheld]" if guard.find(title) else title)
             for kind, name in (("added", "new"), ("updated", "updated"), ("trashed", "trashed"), ("unchanged", "unchanged"),
                                ("echoes", "unchanged"), ("conflicts", "conflicts"), ("held", "held"), ("refused", "refused")):
                 if counts.get(kind):
-                    report[name].append(shown)
+                    # New and changed text is shown whole, so that names left in it are seen before --apply.
+                    text = dict(text=item["text"], from_others=True) if name in ("new", "updated") else {}
+                    if name == "refused" and not sources.allowed("import", into, rules):
+                        text = dict(reason=sources.NOT_ALLOWED)
+                    report[name].append(dict(shown, **text))
         chosen = set(keys.values())
         report["not_in_selection"] = sorted(
             (dict(date=row.get("due"), title=row["text"].split("\n")[0][:100]) for key, row in snapshot.entries.items()

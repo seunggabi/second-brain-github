@@ -3,12 +3,14 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import brain
 import calendar_import
 import cli
 import digest
+import sources
 import store
 import tasks
 from test_brain import RepositoryTest
@@ -50,7 +52,8 @@ class CalendarImportTest(RepositoryTest):
     def test_preview_writes_nothing_and_apply_saves_an_event(self):
         parts = [event("a@google.com", day("20270105"))]
         report = self.bring(*parts, apply=False)
-        self.assertEqual((report["new"], self.notes()), ([dict(date="2027-01-05", title="Dentist")], {}))
+        self.assertEqual((report["new"], self.notes()), ([dict(
+            date="2027-01-05", title="Dentist", text="Dentist\nDate: 2027-01-05\nTime: all day", from_others=True)], {}))
         self.assertIn("SUMMARY", report["fields"])
         self.bring(*parts)
         row = self.notes()["Dentist"]
@@ -140,9 +143,12 @@ class CalendarImportTest(RepositoryTest):
         self.assertEqual(shown("FREQ=YEARLY", "16040203"), "2027-02-03")
         self.assertEqual(shown("FREQ=DAILY;COUNT=3"), {"not in the window": 1})
         self.assertEqual(shown("FREQ=DAILY;UNTIL=20261231"), {"not in the window": 1})
-        for rule in ("FREQ=SECONDLY", "FREQ=DAILY;INTERVAL=0", "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=-1", "FREQ=YEARLY;BYDAY=20MO"):
+        for rule in ("FREQ=SECONDLY", "FREQ=DAILY;INTERVAL=0", "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=-1", "FREQ=YEARLY;BYDAY=20MO", "FREQ=DAILY;http://x"):
             self.assertEqual(shown(rule), "repeat rule", rule)
-        self.assertEqual(shown("FREQ=DAILY;COUNT=99999999", "00010101"), "repeat rule")
+        self.assertEqual(shown("FREQ=DAILY;COUNT=99999999", "00010101"), "2027-01-01")
+        many = [event(str(n), day("00010101"), "R", "RRULE:FREQ=DAILY;COUNT=99999999") for n in range(20)]
+        reasons = [x["reason"] for x in self.bring(*many, apply=False)["unsupported"]]
+        self.assertEqual(set(reasons), {"too much repeating in this file"})
         self.assertEqual(shown("FREQ=DAILY", "99991230"), {"not in the window": 1})
 
     def test_private_details_and_hostile_text(self):
@@ -165,6 +171,26 @@ class CalendarImportTest(RepositoryTest):
         self.assertTrue(digest.is_held(store.load().entries[next(
             k for k, r in store.load().entries.items() if r["text"].startswith("Order"))]))
         self.assertNotIn(SECRET, str(self.github.files))
+
+    def test_invitations_of_meeting_services_keep_no_codes(self):
+        bodies = dict(
+            zoom="Agenda\\nOne tap mobile\\n+16465550100,,81234567890#,,,,*123456# US\\n+1 646 555 0100 US\\n"
+                 "Meeting ID: 812 3456 7890\\nPasscode: 123456\\nJoin https://us02web.zoom.us/j/81234567890?pwd=abc",
+            teams="Agenda\\nMicrosoft Teams meeting\\n+1 323-555-0100\\,\\,123456789# United States\\n"
+                  "Phone conference ID: 123 456 789#\\nJoin the meeting now<https://teams.microsoft.com/l/meetup-join/x>",
+            meet="Agenda\\nJoin with Google Meet: https://meet.google.com/abc-defg-hij\\nOr dial: (US) +1 555-010-0100 PIN: 123456789#")
+        for name, body in bodies.items():
+            text = self.bring(event(name, day("20270105"), name, f"DESCRIPTION:{body}"), apply=False)["new"][0]["text"]
+            self.assertIn("Agenda", text, name)
+            for gone in ("555", "123456", "812", "323", "http", "teams.microsoft", "abc-defg"):
+                self.assertNotIn(gone, text, name)
+
+    def test_capture_source_rules_apply_as_to_any_import(self):
+        with patch("calendar_import.sources.rules", return_value={("import", "work")}):
+            report = self.bring(event("a", day("20270105")))
+            self.assertEqual([x["reason"] for x in report["refused"]], [sources.NOT_ALLOWED])
+            self.assertEqual(self.notes(), {})
+            self.assertEqual(len(self.bring(event("a", day("20270105")), project="work")["new"]), 1)
 
     def test_folded_lines_broken_files_and_exit_codes(self):
         folded = event("f", day("20270105"), "치과 예약").encode().replace("약".encode(), "약".encode()[:1] + b"\r\n " + "약".encode()[1:])
