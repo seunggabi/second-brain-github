@@ -9,7 +9,7 @@ LIMIT = 100
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
 # Up to the first source line of this thread. Below it the user may quote other threads.
-COPY = r".*?\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/%d\nRevision: \S+"
+COPY = r".*?\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/%s\nRevision: \S+"
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
@@ -44,6 +44,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     redacted = guard.find(content)
     if redacted:
         content = guard.redact(content)
+    # Others write the thread. Indented, their lines cannot pass for the line that ends the copy.
+    content = re.sub(r"(?m)^(?=(?:Source|Revision):)", "  ", content)
     # The address comes from GitHub, so a renamed repository gets its current name.
     text = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
     # The ID stays the same when the repository is renamed or moved.
@@ -52,7 +54,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     found = next((r for r in snapshot.entries.values() if r.get("source") == source), None)
     if found:
         # What the user added below the copy stays.
-        copy = re.match(COPY % number, found["text"], re.DOTALL)
+        # A transferred thread has a new number, so the stored line no longer matches it.
+        copy = re.match(COPY % number, found["text"], re.DOTALL) or re.match(COPY % r"\d+", found["text"], re.DOTALL)
         text += found["text"][copy.end():] if copy else ""
     if len(text.encode()) > store.NOTE_LIMIT:
         raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")

@@ -135,12 +135,19 @@ def eligible(snapshot, project, tag, start, end):
     return sorted(rows, key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
 
 
+def marked(row, limit):
+    # store imports this module.
+    import store
+
+    return dict(excerpt(row["text"], limit), **store.mark(row))
+
+
 def gather(rows):
     """Return the newest notes that fit the limits, and how many were left out."""
     out, used = [], 0
     for row in rows[:MAX_SOURCES]:
         item = dict(id=row["id"], revision=row["revision"], date=changed_on(row), status=row["status"],
-                    **excerpt(row["text"], SOURCE_CHARS))
+                    **marked(row, SOURCE_CHARS))
         used += len(item["text"])
         if used > TOTAL_CHARS:
             break
@@ -216,7 +223,7 @@ def saved(snapshot, project, tag, limit=5):
         shown = not sources_gone(changes) and not any("text" in d for d in out)
         out.append(dict(id=row["id"], revision=row["revision"], start=start, end=end, confirmed=not is_proposal(row),
                         sources=drawn_from(row), source_changes=changes,
-                        **(excerpt(row["text"], DIGEST_CHARS) if shown else {})))
+                        **(marked(row, DIGEST_CHARS) if shown else {})))
     return out
 
 
@@ -253,7 +260,9 @@ def cited(snapshot, row):
         if item["change"] not in ("trashed", "missing"):
             versions = [source, *(h["before"] for h in reversed(source["history"]))]
             found = next((v for v in versions if fingerprint(v) in known), None)
-            item.update(text=(found or source)["text"], revision=(found or source)["revision"], exact=bool(found))
+            import store
+            item.update(text=(found or source)["text"], revision=(found or source)["revision"], exact=bool(found),
+                        **store.mark(source))
         out.append(item)
     return out
 
@@ -335,7 +344,7 @@ def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.
              and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
     for score, i, j in sorted(pairs, reverse=True)[:limit]:
-        both = [dict(id=r["id"], **excerpt(r["text"], 300)) for r in (rows[j], rows[i])]
+        both = [dict(id=r["id"], **marked(r, 300)) for r in (rows[j], rows[i])]
         shared = sorted(words(both[0]["text"]) & words(both[1]["text"]))[:5]
         out.append(dict(source=both[0], target=both[1], type="relates_to", score=round(score, 2), shared_words=shared))
     return out, len(rows)

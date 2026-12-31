@@ -4,6 +4,9 @@ from unittest.mock import patch
 import brain
 import cli
 import feed
+import hook
+import organize
+import store
 from test_brain import RepositoryTest
 
 
@@ -43,6 +46,37 @@ class FeedTest(RepositoryTest):
         brain.append(keys[2], "changed")
         self.assertEqual(sorted(self.kinds(feed.read("tool", second["cursor"]))), ["changed", "removed"])
 
+    def test_a_note_that_was_sent_but_not_confirmed_is_still_reported_gone(self):
+        key = brain.remember("short lived", "work")["id"]
+        feed.read("tool")
+        brain.delete_memory(key)
+        for _ in range(2):
+            self.assertEqual(self.kinds(feed.read("tool")), ["removed"])
+
+    def test_a_second_project_of_a_note_counts_too(self):
+        key = brain.remember("shared later", "home")["id"]
+        organize.bulk_edit([key], add_projects=["work"], apply=True)
+        first = feed.read("tool")
+        self.assertEqual([(e["note"], e["type"]) for e in first["events"]], [(key, "created")])
+        feed.add("tool", ["work", "home"])
+        self.assertEqual(feed.read("tool")["events"][0]["type"], "changed", "unconfirmed events come again")
+        feed.add("tool", ["work"])
+        organize.bulk_edit([key], remove_projects=["work"], apply=True)
+        self.assertEqual(self.kinds(feed.read("tool")), ["removed"])
+
+    def test_a_note_shared_with_an_excluded_project_is_not_announced(self):
+        brain.remember("other", "closed")
+        key = brain.remember("secret side", "work")["id"]
+        organize.bulk_edit([key], add_projects=["closed"], apply=True)
+        with patch.object(hook, "settings", return_value=({"closed"}, [], {}, [])):
+            self.assertEqual(feed.read("tool")["events"], [])
+        self.assertEqual(self.kinds(feed.read("tool")), ["created"])
+
+    def test_two_repositories_do_not_share_a_consumer(self):
+        with patch.object(store, "repository", return_value="octo/elsewhere"):
+            with self.assertRaisesRegex(ValueError, "not registered"):
+                feed.read("tool")
+
     def test_a_dropped_project_sends_nothing_and_a_removed_tool_is_refused(self):
         brain.remember("work news", "work")
         batch = feed.read("tool")
@@ -51,6 +85,9 @@ class FeedTest(RepositoryTest):
         self.assertEqual(feed.read("tool")["events"], [])
         with self.assertRaisesRegex(ValueError, "Unknown cursor"):
             feed.read("tool", batch["cursor"])
+        feed.state_path("tool").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            feed.read("tool")
         cli.main(["feed", "remove", "tool"])
         with self.assertRaisesRegex(ValueError, "not registered"):
             feed.read("tool")

@@ -45,7 +45,7 @@ MCP tools were compared by argument names and some routes by their request field
 | --- | --- | --- |
 | Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `--dry-run` and `uninstall`. Missing: npm release, repair command, measured install times |
 | Client detection | partial | `lib/clients.js` for Claude Code, Codex, Cursor and, on macOS, Claude Desktop. Missing: Claude Desktop on other systems |
-| Session hooks | partial | `hook.py`. Missing: preview before a draft is saved |
+| Session hooks | implemented | `hook.py`. With `review` on, a draft waits for your decision before it is saved |
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |
 | Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache. Missing: SQLite, full-text index, offline changes, diff for stale edits |
@@ -70,7 +70,7 @@ MCP tools were compared by argument names and some routes by their request field
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |
-| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Missing: real providers, so no command yet, Notion, calendars, mail |
+| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
 | Browser, phone and other client capture | partial | `hook.py` for three clients. Missing: extension, bookmarklet, shortcuts, other clients |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 

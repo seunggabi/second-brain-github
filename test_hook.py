@@ -1086,6 +1086,8 @@ class OtherClientsTest(HookTest):
             self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
             # The same session also runs the hook of Claude Code.
             self.assertIsNone(self.call("claude", session_id="s", cwd=folder, source="startup"))
+            # Claude Code started from a shell of Devin still recalls.
+            self.assertTrue(self.call("claude", session_id="s", cwd=folder, source="startup", transcript_path="/t"))
         self.assertIsNone(self.call("devin", session_id="s", source="startup"), "no project folder")
 
     def test_capture_events_of_these_clients_save_nothing(self):

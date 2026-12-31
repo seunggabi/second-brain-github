@@ -48,13 +48,13 @@ These get **recall only**. Turn it on with `setup --recall-in gemini,copilot,dev
 
 | Client | Recall | Capture | Settings file | Documentation read on 2026-12-31 |
 | --- | --- | --- | --- | --- |
-| Gemini CLI | `SessionStart` | not supported | `~/.gemini/settings.json` | [hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md), `main` branch, no version stated |
+| Gemini CLI | `SessionStart` | not supported | `~/.gemini/settings.json` | [hooks reference](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/hooks/reference.md), release v0.74.1 |
 | VS Code Copilot | `sessionStart` | not supported | `~/.copilot/hooks/second-brain.json` (or below `COPILOT_HOME`) | [hooks](https://code.visualstudio.com/docs/copilot/customization/hooks), dated 12/15/2026, and the [GitHub reference](https://docs.github.com/en/copilot/reference/hooks-reference), no version stated |
 | Devin | `SessionStart` | not supported | `~/.config/devin/config.json` | [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks), no version stated |
 | OpenCode | not supported | not supported | - | [plugin hooks](https://opencode.ai/docs/build/plugins/server/), no version stated: there is no session start event, only a hook before every model request inside a JavaScript plugin |
 
 - **No capture:** none of these pages describes the format of a transcript, so there is nothing that could be read safely.
-- **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there, so nothing is recalled twice.
+- **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there when the event names no transcript, as in the documented input of Devin, so nothing is recalled twice.
 - **Not tried with the real clients.** The tests use example input built from the pages above.
 - **Without a hook**, add the memory server by hand (see the [README](../README.md)) and ask the client to use `recall` when a session starts.
 

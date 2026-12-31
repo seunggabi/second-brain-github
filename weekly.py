@@ -32,7 +32,7 @@ def changes(rows, on):
         kinds.update(kind for _, kind in found)
         if found:
             at, kind = max(found)
-            recent.append(dict(id=row["id"], text=row["text"][:300], project=row["project"], at=at, kind=kind))
+            recent.append(dict(id=row["id"], text=row["text"][:300], project=row["project"], at=at, kind=kind, **store.mark(row)))
     recent.sort(key=lambda r: r["at"], reverse=True)
     return dict(days=[dict(day=d, count=by_day[d]) for d in days], kinds=dict(kinds.most_common()), recent=recent[:RECENT])
 
@@ -56,7 +56,7 @@ def patterns(snapshot, project, on):
         if len(notes) >= ENOUGH:
             groups.setdefault(tuple(r["id"] for r in notes), (notes, []))[1].append(word)
     out = [dict(key=key(*ids), project=project, words=sorted(words)[:5], start=start, end=end,
-                notes=[dict(id=r["id"], revision=r["revision"], text=r["text"][:300]) for r in notes])
+                notes=[dict(id=r["id"], revision=r["revision"], text=r["text"][:300], **store.mark(r)) for r in notes])
            for ids, (notes, words) in groups.items()]
     return sorted(out, key=lambda p: (-len(p["notes"]), p["words"]))[:PATTERNS]
 

@@ -9,6 +9,8 @@ import json
 import re
 from collections import ChainMap
 
+import brain
+import digest as digests
 import guard
 import store
 
@@ -26,12 +28,25 @@ class Revoked(Exception):
 def state_path(name):
     if not re.fullmatch(r"[a-z0-9-]{1,40}", name):
         raise ValueError("A source name has only a-z, 0-9 and hyphens.")
-    return store.cache_path(store.repository()).parent / "sync" / f"{name}.json"
+    copy = store.cache_path(store.repository())
+    return copy.parent / "sync" / f"{copy.stem}--{name}.json"
 
 
 def status(name):
     path = state_path(name)
-    return json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text())
+        if not {"repository", "project", "scopes", "cursor", "paused", "revoked"} <= set(data):
+            data = None
+    except (ValueError, TypeError, RecursionError):
+        data = None
+    if not data:
+        raise ValueError(f"{path} is damaged. Run disconnect and connect again; notes are not copied twice.")
+    if data["repository"] != store.repository():
+        raise ValueError(f"{name} is connected for another repository. Run disconnect first.")
+    return data
 
 
 def save(name, state):
@@ -39,6 +54,7 @@ def save(name, state):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(state))
+    temporary.chmod(0o600)
     temporary.replace(path)
     return state
 
@@ -53,7 +69,7 @@ def connected(name):
 def connect(name, project, scopes):
     if status(name):
         raise ValueError(f"{name} is already connected.")
-    return save(name, dict(project=store.composed(project), scopes=sorted(scopes), cursor=None,
+    return save(name, dict(repository=store.repository(), project=store.composed(project), scopes=sorted(scopes), cursor=None,
                            paused=False, revoked=False))
 
 
@@ -64,7 +80,16 @@ def pause(name, paused=True):
 
 def change_scopes(name, scopes):
     """Start over, so that newly chosen scopes bring their older items. Notes of dropped scopes stay."""
-    return save(name, {**connected(name), "scopes": sorted(scopes), "cursor": None})
+    state = connected(name)
+    dropped = {tag(name, scope) for scope in set(state["scopes"]) - set(scopes)}
+    rows = brain.live(store.load())
+    kept = {t: sum(t in row["tags"] for row in rows) for t in sorted(dropped)}
+    return dict(save(name, {**state, "scopes": sorted(scopes), "cursor": None}), kept_notes=kept,
+                find="These notes stay. Find them with find_memories and the tag shown." if any(kept.values()) else "")
+
+
+def tag(name, scope):
+    return store.composed(f"sync:{name}:{scope}".strip())
 
 
 def disconnect(name):
@@ -76,26 +101,64 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def checksum(text):
+    # Letters only: digit runs of a hex hash can pass for a card number in the secret check.
+    return digest(text).translate(str.maketrans("0123456789", "ghijklmnop"))
+
+
+def encodable(*values):
+    """A lone surrogate cannot be written, and would stop this page and every later one."""
+    try:
+        for value in values:
+            str(value).encode()
+    except UnicodeError:
+        return False
+    return True
+
+
+def trusted(row):
+    """Tell whether the user promoted or approved the note, so that new text from outside must not replace it."""
+    return row["status"] == "canonical" or "approved" in row or any(
+        t == "standing" or t.startswith("capsule:") for t in row["tags"])
+
+
+def held(text, counts):
+    """Return the tag that sends synced text to the review queue. The preview replaces the check for bursts."""
+    reason = digests.hold_reason(text)
+    if not reason:
+        return []
+    counts["held"] += 1
+    return [digests.HELD + reason]
+
+
 def plan(snapshot, name, state, items, earlier):
     """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed."""
     counts, changed = dict.fromkeys(
-        ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope"), 0), {}
+        ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope", "held"), 0), {}
     entries = ChainMap(changed, earlier, snapshot.entries)
     for item in items:
         if item["scope"] not in state["scopes"]:
             counts["out_of_scope"] += 1
             continue
+        if not encodable(item["id"], item["scope"], item.get("text")):
+            counts["refused"] += 1
+            continue
         source = f"sync:{name}:{item['id']}"
         key = digest(source)[:32]
         row = entries.get(key)
-        text = "" if item.get("deleted") else item["text"].strip()
-        if not item.get("deleted") and (not text or guard.find(text) or guard.find(str(item["id"]))):
+        deleted = item.get("deleted")
+        text = "" if deleted or not isinstance(item.get("text"), str) else item["text"].strip()
+        # One item that could not be written would stop every later page.
+        if not deleted and (not text or len(text.encode()) > store.NOTE_LIMIT or len(source) > 200
+                            or len(tag(name, item["scope"])) > 128
+                            or guard.find(text) or guard.find(source) or guard.find(str(item["id"]))
+                            or guard.find(tag(name, item["scope"]))):
             counts["refused"] += 1
         elif row and row.get("deleted_at"):
             counts["unchanged"] += 1
         elif row and text == row["text"]:
             counts["unchanged"] += 1
-        elif row and digest(row["text"]) != row.get("source_checksum"):
+        elif row and (checksum(row["text"]) != row.get("source_checksum") or trusted(row)):
             counts["conflicts"] += 1
         elif item.get("deleted"):
             if row:
@@ -103,14 +166,16 @@ def plan(snapshot, name, state, items, earlier):
                 changed[key] = store.revise(row, "forget", deleted_at=store.now())
         elif row:
             counts["updated"] += 1
-            changed[key] = store.revise(row, "update", text=text, source_checksum=digest(text))
+            # A held note keeps its tag, so that new text cannot release it.
+            tags = row["tags"] if digests.is_held(row) else [*row["tags"], *held(text, counts)]
+            changed[key] = store.revise(row, "update", text=text, tags=tags, source_checksum=checksum(text))
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])
                  for other in entries.values()):
             counts["echoes"] += 1
         else:
             counts["added"] += 1
-            changed[key] = dict(store.new_entry(text, state["project"], source=source, source_checksum=digest(text)),
-                                id=key)
+            changed[key] = dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
+                                id=key, tags=[tag(name, item["scope"]), *held(text, counts)])
     return counts, changed
 
 
@@ -120,16 +185,25 @@ def sync(name, provider, apply=False):
     if state["paused"]:
         raise ValueError(f"{name} is paused" + (" because access was revoked." if state["revoked"] else "."))
     total, cursor, preview = {}, state["cursor"], {}
+
+    def unchanged():
+        """Stop when the source was paused, disconnected or changed while this run was going."""
+        if status(name) != {**state, "cursor": cursor if apply else state["cursor"]}:
+            raise ValueError(f"{name} changed during the sync. Nothing more was written.")
+
     while True:
+        unchanged()
         try:
             page = provider.pages(cursor, state["scopes"])
         except RateLimited as error:
             return dict(total, applied=apply, retry_after=error.retry_after)
         except Revoked:
-            save(name, {**connected(name), "paused": True, "revoked": True})
+            if status(name):
+                save(name, {**status(name), "paused": True, "revoked": True})
             raise
 
         def change(snapshot):
+            unchanged()
             if snapshot.format == 1:
                 raise ValueError("Sync needs the current storage format. Run migrate first.")
             counts, changed = plan(snapshot, name, state, page["items"], preview)
@@ -142,8 +216,9 @@ def sync(name, provider, apply=False):
             preview.update(changed)
         if page["more"] and page["cursor"] == cursor:
             raise ValueError("The provider did not move to the next page.")
-        cursor = page["cursor"]
         if apply:
-            save(name, {**connected(name), "cursor": cursor})
+            unchanged()
+            save(name, {**state, "cursor": page["cursor"]})
+        cursor = page["cursor"]
         if not page["more"]:
             return dict(total, applied=apply)

@@ -13,6 +13,7 @@ import hook
 import organize
 import portability
 import store
+import vault
 from test_brain import RepositoryTest
 
 
@@ -98,6 +99,25 @@ class OthersTest(RepositoryTest):
         export = self.home / "notes.json"
         portability.export_notes(export)
         portability.import_notes(export)
+
+    def test_every_function_that_returns_their_text_marks_it_and_a_vault_keeps_the_mark(self):
+        mine, theirs = self.save_both()
+        brain.link(mine, theirs)
+        brain.append(theirs, "more")
+        for out in (brain.history(theirs), brain.connections(mine)):
+            self.assertEqual(out[0]["from_others"], brain.FROM_OTHERS)
+        found = brain.digest("acme")
+        sources = [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+        key = brain.save_digest("acme", "Summary of acme", found["start"], found["end"], sources)["id"]
+        self.assertEqual(brain.digest("acme")["saved"][0]["from_others"], brain.FROM_OTHERS)
+        stale = {i["id"]: i for i in brain.review_stale("acme")["items"]}
+        self.assertTrue(all("from_others" in stale[i] for i in {theirs, key} & set(stale)))
+        brain.set_status(key, "active")
+        vault.export_vault(self.home / "vault")
+        files = json.loads((self.home / "vault" / "export.json").read_text("utf-8"))["files"]
+        name = next(f["path"] for f in files if f["id"] == key)
+        read = vault.read((self.home / "vault" / name).read_text("utf-8"))
+        self.assertIs(read["from_others"], True)
 
 
 if __name__ == "__main__":
