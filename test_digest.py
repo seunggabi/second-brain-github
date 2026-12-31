@@ -376,7 +376,7 @@ class DigestTest(DigestCase):
 class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
-    WRITES = {"save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+    WRITES = {"bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     FILES = {"export", "import", "rollback", "obsidian"}  # A backup holds everything on purpose.

@@ -82,6 +82,23 @@ Check these yourself:
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
 
+## Change several notes
+
+```sh
+.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home
+.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home --apply
+.venv/bin/python cli.py undo_bulk GROUP --apply
+```
+
+Without `--apply` you see each note with its added and removed tags and its new project. With it, all notes change in one commit, or none if one of them cannot.
+
+- The result has a `group`. `undo_bulk` brings back the tags and projects of that group. A note that changed again since then is left alone and listed under `kept`.
+- `conflicts` lists notes whose text is already in the new project. Leave them out.
+- Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, cannot be changed here.
+- A standing instruction that moves to another project is off until you resume it, also after `undo_bulk`.
+- Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
+- Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

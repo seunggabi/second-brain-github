@@ -61,6 +61,59 @@
   },
   "output": null
  },
+ "bulk_edit": {
+  "input": {
+   "properties": {
+    "add_tags": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "ids": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "remove_tags": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "ids"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "calibration": {
   "input": {
    "properties": {
@@ -881,6 +934,24 @@
    },
    "required": [
     "id"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "undo_bulk": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "group": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "group"
    ],
    "type": "object"
   },

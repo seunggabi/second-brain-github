@@ -103,3 +103,138 @@ def find_memories(query: str, limit: int = 10) -> dict:
                      for p in parts if p["field"] == "text" and not p["exclude"])
     found, mode = brain.search(rows, words, "", "hybrid", drop_weak=True)
     return dict(filters=parts, mode=mode, total=len(found), results=[brain.view(r) for r in found[:limit]])
+
+
+# ---- changes to many notes ----
+
+SHOWN = 50
+RESERVED = re.compile(r"(standing|decision)$|(capsule|capsule-slot|trigger|confidence|outcome):")
+
+
+def permitted(snapshot):
+    """Return the notes that a bulk change may show. Projects that the session hooks leave out are never mentioned."""
+    import hook
+
+    try:
+        hidden = {name for name in {r["project"] for r in snapshot.entries.values()}
+                  if True in hook.project_exclusion(name)}
+    except (RuntimeError, OSError, ValueError):
+        raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "
+                         "projects to leave out. Fix the file first.") from None
+    return {r["id"]: r for r in brain.live(snapshot) if r["project"] not in hidden}
+
+
+def check_target(name):
+    import hook
+
+    if True in hook.project_exclusion(name):
+        raise ValueError("Notes cannot be moved to this project here. Change them one at a time.")
+
+
+def check_tags(*tags):
+    if found := [t for t in tags if RESERVED.match(fold(t))]:
+        raise ValueError(f"{found[0]} has a special meaning. Use the tool that sets it, or update for one memory.")
+
+
+def title(row):
+    return digests.excerpt(row["text"].strip().split("\n")[0].strip(), 80)["text"]
+
+
+def bulk(plan, apply, message):
+    """Preview or write plan(snapshot, permitted notes) -> (report, {id: changed fields}) as one group in one commit."""
+    import portability
+
+    def build(snapshot):
+        if snapshot.format == 1:
+            raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
+        report, fields = plan(snapshot, permitted(snapshot))
+        # The time in the history marks the group. The storage format needs no new field for it.
+        stamp, changed, notes, conflicts = store.now(), {}, [], []
+        for key, new in fields.items():
+            before = snapshot.entries[key]
+            row = store.revise(before, "bulk", **new)
+            row["updated_at"] = row["history"][-1]["at"] = stamp
+            if other := brain.duplicate(snapshot, changed, before, row):
+                conflicts.append(dict(id=key, same_text_as=other))
+            changed[key] = row
+            notes.append(dict(id=key, title=title(before), project=before["project"],
+                              **(dict(new_project=row["project"]) if row["project"] != before["project"] else {}),
+                              added=[t for t in row["tags"] if t not in before["tags"]],
+                              removed=[t for t in before["tags"] if t not in row["tags"]]))
+        shown = dict(report, applied=False, count=len(changed), notes=notes[:SHOWN], omitted=max(0, len(notes) - SHOWN))
+        problem = None
+        if conflicts:
+            shown["conflicts"] = conflicts
+            problem = "Another memory in the new project has the same text. Leave out the notes under conflicts."
+        elif len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
+            problem = "These are too many notes for one commit. Change fewer at a time."
+        elif changed:
+            try:
+                store.prepared(snapshot, changed)
+            except ValueError as error:
+                problem = str(error)
+        return shown, changed, problem, stamp
+
+    if not apply:
+        shown, _, problem, _ = build(store.load())
+        return dict(shown, **(dict(refused=problem) if problem else {}))
+
+    def change(snapshot):
+        shown, changed, problem, stamp = build(snapshot)
+        if problem:
+            raise ValueError(f"{problem} Nothing was changed.")
+        return dict(shown, applied=True, **(dict(group=stamp) if changed else {})), changed
+    return store.mutate(change, message)
+
+
+@brain.server.tool()
+def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
+              project: str = "", apply: bool = False) -> dict:
+    """Add or remove tags on several memories, or move them to another project. Read-only without apply.
+
+    Show the preview to the user and pass apply only after they agree. All notes change in one commit, or none if one
+    cannot. The result then has group: undo_bulk takes the whole group back. A standing instruction that changes this
+    way is off until it is resumed.
+    """
+    adding, removing, target = brain.clean_tags(add_tags), brain.clean_tags(remove_tags), store.composed(project.strip())
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        raise ValueError("Select at least one memory.")
+    if not (adding or removing or target):
+        raise ValueError("Nothing to change.")
+    if both := set(map(store.composed, adding)) & set(map(store.composed, removing)):
+        raise ValueError(f"{min(both)} cannot be added and removed at once.")
+    check_tags(*adding, *removing)
+    drop = set(map(store.composed, removing))
+
+    def plan(snapshot, notes):
+        if target:
+            check_target(target)
+        if unknown := [k for k in ids if k not in notes]:
+            raise ValueError(f"Memory not found: {', '.join(unknown[:5])}.")
+        fields = {}
+        for key in ids:
+            row = notes[key]
+            tags = [t for t in row["tags"] if store.composed(t) not in drop]
+            tags = brain.clean_tags([*tags, *(t for t in adding if t not in tags)])
+            new = dict(tags=tags, project=target or row["project"])
+            if any(row[k] != v for k, v in new.items()):
+                fields[key] = new
+        return dict(unchanged=len(ids) - len(fields)), fields
+    return bulk(plan, apply, "Edit several memories")
+
+
+@brain.server.tool()
+def undo_bulk(group: str, apply: bool = False) -> dict:
+    """Take back a bulk change by the group it returned: tags and projects return to what they were. Read-only without apply.
+
+    A memory that changed again since then keeps its later state and is listed under kept. The undo is a group too.
+    """
+    def plan(snapshot, notes):
+        found = {k: r for k, r in notes.items() if any((h["action"], h["at"]) == ("bulk", group) for h in r["history"])}
+        if not found:
+            raise ValueError("There is no such bulk change.")
+        last = {k: r["history"][-1] for k, r in found.items() if r["history"][-1]["at"] == group}
+        return dict(kept=[k for k in found if k not in last]), {
+            k: dict(tags=h["before"]["tags"], project=h["before"]["project"]) for k, h in last.items()}
+    return bulk(plan, apply, "Undo a bulk change")
