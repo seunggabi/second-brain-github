@@ -294,8 +294,8 @@ def statistics(snapshot, project="", period="days"):
 
 # ---- map ----
 
-# More would take over a second to place on a slower computer.
-MAP_NOTES, ALONE = 1500, 100
+# With 1,500, moving the map was no longer smooth in Safari, and opening it took over two seconds on a slow computer.
+MAP_NOTES, ALONE = 1000, 100
 
 
 def library_map(snapshot, project=""):

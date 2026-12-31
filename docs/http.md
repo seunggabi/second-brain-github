@@ -62,7 +62,7 @@ Routes without an MCP tool:
 | --- | --- |
 | `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, also in the trash, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
 | `GET /stats` | Counts of notes by day and source, projects, open tasks, links and the most linked notes, as in the Overview of the dashboard. Optional: `project`, `period` (`days`, `weeks` or `months`). Notes that are held or belong to excluded projects are left out. |
-| `GET /graph` | The linked notes in groups that hang together, their links and the notes without a link, as on the map of the dashboard: up to 1,500 linked notes and 100 others. `linked` and `alone_total` are the full numbers. Optional: `project`. The same notes are left out as in `/stats`. The answer has another shape than upstream's. |
+| `GET /graph` | The linked notes in groups that hang together, their links and the notes without a link, as on the map of the dashboard: up to 1,000 linked notes and 100 others. `linked` and `alone_total` are the full numbers. Optional: `project`. The same notes are left out as in `/stats`. The answer has another shape than upstream's. |
 | `GET /stats/recalled` | The notes that `recall` returned most often on this computer. Optional: `limit` (1 to 100, default 10), `project`. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
 | `GET /config` | Repository, search model state and limits. Read only. |
