@@ -64,7 +64,7 @@ Open **This week** below the task lists. It follows the project filter.
 
 - **Changes** of the last 7 days by day and by kind, and the notes that changed last.
 - **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
-- **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
+- **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. Notes by other people are left out. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
 - **Links to consider**: the pairs of `suggest_links`, compared by words.
 - **Maintenance**: the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
 

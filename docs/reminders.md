@@ -36,7 +36,7 @@ A computer that is asleep or switched off shows nothing. The next run announces 
 
 A note without a due date shows the dates that its text names when you open it in the dashboard, such as `by March 5`, `3월 5일`, `내일` or `next Friday`. Pick one to set the due date.
 
-- A date without a year is the next one. "Tomorrow" counts from the day the text was written.
+- A date without a year is the next one. "Tomorrow" counts from the day the note was made, or from the date of an added line. After you rewrite a note, check the day that is offered.
 - `3/4` and `next Friday` have more than one meaning, so you choose the day.
 - Reminders work by day. A time in the text is not used.
 - To put a note off, use **Snooze**. To change or remove its due date, use **Edit**.

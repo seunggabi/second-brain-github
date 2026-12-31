@@ -44,7 +44,8 @@ def key(*ids):
 def patterns(snapshot, project, on):
     """Return words that several notes of one project from this week share. The same notes are proposed once."""
     start, end = digest.period("", "", on)
-    rows = digest.eligible(snapshot, project, "", start, end)[:digest.MAX_SOURCES]
+    # A kept pattern copies first lines, and automatic recall must not get those of other people without their mark.
+    rows = [r for r in digest.eligible(snapshot, project, "", start, end) if not store.from_others(r)][:digest.MAX_SOURCES]
     found = {}
     for row in rows:
         for word in digest.words(row["text"]):
@@ -83,6 +84,8 @@ def keep_pattern(project, start, end, sources):
     def change(snapshot):
         fields = digest.draft(snapshot, project, "", start, end, sources)
         notes = [snapshot.entries[s["id"]] for s in sources]
+        if any(map(store.from_others, notes)):
+            raise ValueError("A pattern cannot use text that other people wrote.")
         shared = sorted(set.intersection(*(digest.words(r["text"]) for r in notes)) - {""})
         shared = [w for w in shared if not w.isdigit()][:5]
         if not shared:
