@@ -13,6 +13,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
 - `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
 - `migrate` shows before it starts how many commits and requests it takes, and the longest time. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
+- `setup --capture-in devin,opencode` saves a short extract of a finished session in Devin and OpenCode, off until you turn it on. Recall there also comes back after a compaction. Tested with events built from the documentation, not with the programs.
 - `cli.py calendar_import` saves events of an exported `.ics` file as notes, without connecting an account.
 - A due date can have a time of day with its time zone: `when` takes `2026-06-15T14:00`, and the dashboard has **Due time**. Such a task is overdue only after that moment and reminds once more then. `brief`, reminders as GitHub issues, session hooks and the calendar file show the time. `none` after the day, as in `"2026-06-15 none"`, removes only the time. `when_kind` takes `wake`.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
@@ -54,7 +55,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py notion` imports the ZIP of a Notion export. A renamed page stays the same note, links between pages become links between notes, and a database becomes a table.
 - `cli.py mail` saves chosen threads from exported `.eml` and `.mbox` files, without quoted history, addresses and phone numbers. A later export adds only the new messages.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
-- A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.
+- A browser bookmark sends the selected part of a page to a small page of the dashboard, which previews and saves it as text by others. Without the dashboard, `cli.py save_page` does the same from the clipboard. Private fields such as `token` are cut from the address.
 - Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
 - **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts only projects that already have a digest.

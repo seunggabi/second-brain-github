@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Save from a page · Second Brain</title>
+<style nonce="__NONCE__">
+:root{color-scheme:light dark}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 20px}
+h1{font-size:24px;margin:0 0 8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;border:1px solid;border-radius:8px;padding:12px;max-height:50vh;overflow:auto}
+label{display:block;margin:12px 0}
+input,button{font:inherit;min-height:44px;padding:6px 14px;box-sizing:border-box}
+input{display:block;width:100%}
+:lang(ko){word-break:keep-all}
+</style>
+</head>
+<body>
+<main>
+<h1>Save from a page</h1>
+<p id="status" role="status">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.</p>
+<div id="found" hidden>
+<p id="from" data-sent="Sent by" data-pasted="You pasted this. It names the site"></p>
+<pre id="text" tabindex="0" aria-label="What will be saved"></pre>
+<p>Others wrote this text. Automatic recall will leave the note out, and search will mark it.</p>
+<label>Project <input id="project" value="default" autocomplete="off"></label>
+<button id="save" disabled>Save this note</button>
+</div>
+</main>
+<script nonce="__NONCE__">
+'use strict'
+const $ = id => document.getElementById(id)
+const SAID = {}
+const say = text => { $('status').textContent = SAID[text] ?? text }
+try { document.documentElement.dataset.theme = localStorage.theme || '' } catch {}
+
+const LIMIT = 1_000_000, tried = new Set()
+let page = null, origin = '', heard = false, asked = 0, token = '', shown = false, busy = false, saved = false, armed = 0
+
+async function clip(apply) {
+  let response, result
+  try {
+    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
+      body:JSON.stringify({action:'clip', page, origin, project:$('project').value, apply})})
+    result = await response.json()
+  } catch {
+    throw {error:'The dashboard is not running. Start it, then try again.'}
+  }
+  if (response.ok) return result
+  if (result.kind === 'token') {
+    // Another tab may still hold the link of an earlier start.
+    tried.add(token)
+    token = ''
+    result.error = OPEN
+  }
+  throw result
+}
+
+/* A page could open or move this window right below a double click, so a click counts only when the window had the focus for a second. */
+const place = () => [screenX, screenY, innerWidth, innerHeight].join()
+let stood = place()
+function arm() {
+  clearTimeout(armed)
+  stood = place()
+  $('save').disabled = true
+  if (shown && !busy && !saved && document.hasFocus()) armed = setTimeout(() => { $('save').disabled = false }, 1000)
+}
+addEventListener('focus', arm)
+addEventListener('blur', arm)
+setInterval(() => { if (stood !== place()) arm() }, 100)
+
+async function preview() {
+  if (busy) return
+  busy = true
+  try {
+    const found = await clip(false)
+    $('text').textContent = found.text
+    $('found').hidden = false
+    shown = true
+    say(found.redacted.length ? 'Check the text. What looked like a secret was replaced. Nothing is saved yet.' : 'Check the text. Nothing is saved yet.')
+  } catch (error) {
+    say(error.error)
+  }
+  busy = false
+  arm()
+}
+
+$('save').onclick = async () => {
+  if (busy || saved) return
+  if (stood !== place() || !document.hasFocus()) return arm()
+  busy = true
+  arm()
+  try {
+    const found = await clip(true)
+    saved = true
+    $('project').disabled = true
+    say(found.held ? 'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'
+      : found.saved ? 'Saved. You can close this page.' : 'This note was already saved.')
+  } catch (error) {
+    say(error.error)
+  }
+  busy = false
+  arm()
+}
+
+// A dashboard that is open in another tab gives its link. Only pages of this address can hear or answer.
+const OPEN = 'No open dashboard was found in this browser. Your text is kept here. Open the dashboard with the link that it printed, in another tab, and this page goes on.'
+const link = new BroadcastChannel('second-brain')
+link.onmessage = ({data}) => {
+  if (!page || token || typeof data?.token !== 'string' || tried.has(data.token)) return
+  token = data.token
+  preview()
+}
+function ask() {
+  if (!page || token) return
+  link.postMessage('link?')
+  if (++asked === 3) say(OPEN)
+}
+setInterval(ask, 1000)
+
+/* Take one page and no other, so that what is saved is what was shown. sender: the origin that the browser names for a message. */
+function take(given, sender) {
+  if (page) return
+  const {title, url, text} = given ?? {}
+  if (![title, url, text].every(v => typeof v === 'string')) return say('This is not a copied page. Select text on a page, click the bookmark and try again.')
+  if (title.length + url.length + text.length > LIMIT) return say('This is too large. Select a shorter part of the page.')
+  let address
+  try { address = new URL(url) } catch { return say('This is not a copied page. Select text on a page, click the bookmark and try again.') }
+  if (!['http:', 'https:'].includes(address.protocol)) return say('Only pages with an http or https address can be saved.')
+  if (sender !== undefined && address.origin !== sender) return say('The page named an address of another site, so nothing was taken.')
+  origin = address.origin
+  // Only the address as the browser reads it goes on, so that the server cannot find another site in it.
+  page = JSON.stringify({title, url:address.href, text})
+  $('from').textContent = (sender === undefined ? $('from').dataset.pasted : $('from').dataset.sent) + ' ' + origin
+  say('Looking for the open dashboard.')
+  ask()
+}
+addEventListener('message', event => {
+  if (heard || !opener || event.source !== opener) return
+  // The first message counts, also a wrong one.
+  heard = true
+  take(event.data, event.origin)
+})
+addEventListener('paste', event => {
+  if (event.target === $('project')) return
+  let given
+  try { given = JSON.parse(event.clipboardData.getData('text/plain')) } catch {}
+  take(given)
+})
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Session hooks
 
-`hook.py` connects a session in Claude Code, Codex or Cursor to your memories. It has two parts. Both are off until you turn them on, and you can use either one alone.
+`hook.py` connects a session in Claude Code, Codex or Cursor to your memories. [Other clients](#gemini-cli-vs-code-copilot-devin-and-opencode) get a part of it. It has two parts. Both are off until you turn them on, and you can use either one alone.
 
 **Recall sends your notes to the AI provider of the client at the start of every session.** Leave a project out if its notes must not go there.
 
@@ -44,21 +44,27 @@ Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under
 
 ## Gemini CLI, VS Code Copilot, Devin and OpenCode
 
-These get **recall only**. Turn it on with `setup --recall-in gemini,copilot,devin,opencode` (any of them), and off with `setup --no-recall`, which turns recall off everywhere. Setup does not add the memory server to these clients. Recall sends your notes to the provider of that client.
+Turn recall on with `setup --recall-in gemini,copilot,devin,opencode` (any of them), and capture with `setup --capture-in devin,opencode`. `setup --no-recall` and `setup --no-capture` turn a part off everywhere. Setup does not add the memory server to these clients. Recall sends your notes to the provider of that client.
 
-| Client | Recall | Capture | Settings file | Documentation read on 2026-12-31 |
+| Client | Recall | Capture | Settings file | Documentation read on 2026-12-31, for Devin and OpenCode on 2027-01-01 |
 | --- | --- | --- | --- | --- |
 | Gemini CLI | `SessionStart` | not supported | `~/.gemini/settings.json` | [hooks reference](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/hooks/reference.md), release v0.74.1 |
 | VS Code Copilot | `sessionStart` | not supported | `~/.copilot/hooks/second-brain.json` (or below `COPILOT_HOME`) | [hooks](https://code.visualstudio.com/docs/copilot/customization/hooks), dated 12/15/2026, and the [GitHub reference](https://docs.github.com/en/copilot/reference/hooks-reference), no version stated |
-| Devin | `SessionStart` | not supported | `~/.config/devin/config.json` | [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks), no version stated |
-| OpenCode | `session.created` | not supported | `~/.config/opencode/plugins/second-brain.js` (or below `XDG_CONFIG_HOME`) | [server plugins](https://opencode.ai/docs/build/plugins/server/) and the [source of release 2.7.0](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/schema/src/session-event.ts) |
+| Devin | `SessionStart`, and `UserPromptSubmit` after a `PostCompaction` | `UserPromptSubmit`, `SessionEnd` | `~/.config/devin/config.json` | [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks), no version stated |
+| OpenCode | `session.created`, `session.compaction.ended` | see below | `~/.config/opencode/plugins/second-brain.js` (or below `XDG_CONFIG_HOME`) | [server plugins](https://opencode.ai/docs/build/plugins/server/) and the [source of release 2.7.0](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/schema/src/session-event.ts) |
 
-- **No capture:** none of these pages describes the format of a transcript, so there is nothing that could be read safely. Devin does document the text of each prompt (`UserPromptSubmit`), but using it would mean to keep every prompt on this computer until the session ends.
-- **OpenCode** has no command hooks, so setup writes a small plugin that starts `hook.py` for each new session and adds the notes with `ctx.session.synthetic`. It does not start an answer. Subagent sessions get no notes. Your first message does not wait for the notes, so a message sent at once may be answered without them.
+- **No capture in Gemini CLI and Copilot:** their pages do not describe the format of a transcript, so there is nothing that could be read safely.
+- **OpenCode** has no command hooks, so setup writes a small plugin that starts `hook.py`. It adds the notes to each new session, and again after a compaction, with `ctx.session.synthetic`. It does not start an answer. Subagent sessions get no notes and are not captured. Your first message does not wait for the notes, so a message sent at once may be answered without them.
+- **When OpenCode saves:** OpenCode has no event for the end of a session. A session is saved once, when it was quiet for 30 minutes, when you archive it, or when OpenCode unloads the plugin, for example at a normal exit or a reload. If the session goes on after that, nothing is added and no second note is made. A fork that still has the same last messages makes no second note either. A session that you delete before is not saved.
+- **Text that counts as typed in OpenCode:** the user messages of the session. Text that a command or another plugin sends as your message is among them, because OpenCode does not mark it.
+- **A session that moved to another folder** in OpenCode is not saved, because its messages name no folder.
+- **When Devin saves:** its events name no transcript. So each prompt is checked at once, and only what capture would save of the last 3 messages stays in `~/.second-brain-github/hooks`, readable only for your account. A message with a secret is never written. The file goes when the session ends or you use `--no-capture`. If Devin reported no end, the next session of any client with these hooks removes it once it is a week old. Uninstall names what is left and asks. Cloud sessions of Devin report none, so they are not saved.
+- **Devin and excluded folders:** after one event in an excluded folder, the whole session is never saved, as in Cursor.
+- **Devin after a compaction:** its pages name no way to add notes at that moment, so they come with your next prompt. For this, recall also runs a short program at every prompt, and capture runs another one.
 - **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there when the event names no transcript, as in the documented input of Devin, so nothing is recalled twice.
 - **Copilot:** the CLI and the app of Copilot read the same folder, so they recall as well.
 - **Comments:** setup does not edit a settings file with comments. Add the hook by hand there.
-- **Not tried with the real clients.** The tests use example input built from the pages above.
+- **Not tried with the real clients.** The tests use example events that were built from the pages above and, for OpenCode, from the source of release 2.7.0. They were not recorded with the programs.
 - **Without a hook**, add the memory server by hand (see the [README](../README.md)) and ask the client to use `recall` when a session starts.
 
 ## Leave projects out
@@ -91,7 +97,7 @@ Capture and imports can be limited to the sources and projects that you list. Wi
 .venv/bin/python cli.py sources --allow claude:home --allow "import:*" --apply
 ```
 
-The first command only shows which sources would open or close for your projects. The sources are `claude`, `codex`, `cursor`, `import` and `obsidian`. `*` means every project. The list replaces the earlier one, and what is not in it is refused.
+The first command only shows which sources would open or close for your projects. The sources are `claude`, `codex`, `cursor`, `devin`, `opencode`, `import` and `obsidian`. `*` means every project. The list replaces the earlier one, and what is not in it is refused.
 
 - **Leaving a project out in `hooks.json`, or turning capture off, always wins.** A rule here never opens such a project to the session hooks. An import is a command of your own, so `hooks.json` does not stop it.
 - An unknown source or a damaged file allows nothing until you fix it.
@@ -109,6 +115,8 @@ Capture saves a message only when it is proven to come from an allowed folder of
 | Claude Code | Each message names its folder. | The message is left out. |
 | Codex | Records before and after the message name the folder. Both must be in the project. | The message is left out. |
 | Cursor | Messages name no folder, so the workspace and the number of messages after each turn decide. | Nothing is saved. |
+| Devin | Each prompt comes with the project folder. | Nothing is saved. |
+| OpenCode | The folder of the session, if it never moved. | Nothing is saved. |
 
 A folder that was deleted counts as unknown. If the last folder of the session was deleted, such as a removed worktree, nothing is saved.
 

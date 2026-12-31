@@ -40,6 +40,7 @@ import proposals
 import store
 import tasks
 import trash
+import webpage
 import weekly
 import preferences
 import projects as whole_projects
@@ -85,7 +86,8 @@ def in_korean(page):
 
 
 async def index(request):
-    page = PAGE.read_text("utf-8")
+    # /clip is the small page that the bookmark opens.
+    page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
     if request.cookies.get("brain_lang") == "ko":
         page = in_korean(page)
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
@@ -677,6 +679,7 @@ ACTIONS = dict(
     set_project=set_project,
     move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
     export=export,
+    clip=lambda d: webpage.save_page(d["page"], d["project"], d.get("apply") is True, str(d["origin"])),
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
@@ -766,7 +769,7 @@ def failure(error):
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/clip", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
 
 
 async def protect(request, call_next):
@@ -776,6 +779,7 @@ async def protect(request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"

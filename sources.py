@@ -6,7 +6,7 @@ import tempfile
 import profiles
 
 # The clients whose sessions are captured, and the two imports.
-PROVIDERS = ("claude", "codex", "cursor", "import", "obsidian")
+PROVIDERS = ("claude", "codex", "cursor", "devin", "opencode", "import", "obsidian")
 NOT_ALLOWED = "sources.json does not allow this source for this project"
 
 
