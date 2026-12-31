@@ -1080,6 +1080,6 @@ test("setup asks every question as a line of text that the keyboard answers", (t
   for (const question of ["Account [1-2]: Account [1-2]:", "Create it? [Y/n] Create it? [Y/n]", "Connect Cursor? [Y/n]",
     "Recall: give your client related memories when a session starts? [y/N]",
     "Capture: let your client save memories from your sessions? [y/N]"]) assert(text.includes(question), question);
-  // No colour, cursor movement or redrawn line: a screen reader reads the text once, in order.
+  // Setup itself adds no colour, cursor movement or redrawn line. In a terminal, readline draws the typed line.
   assert.doesNotMatch(text, /[\x1b\r]/);
 });
