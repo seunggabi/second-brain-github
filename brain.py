@@ -26,6 +26,7 @@ import store
 from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
+import walkthrough
 
 
 # Clients of the original server may send more than these tools know, so they keep ignoring it.
@@ -42,7 +43,11 @@ class Server(FastMCP):
                 raise ToolError(f"Invalid arguments for {name}. Unknown: {unknown[:100]}. "
                                 f"Use: {', '.join(known) or 'none'}.")
         try:
-            return await super().call_tool(name, arguments)
+            result = await super().call_tool(name, arguments)
+            # Only a client of the MCP server reports a name. The command line calls without one.
+            with contextlib.suppress(LookupError, ValueError, AttributeError):
+                walkthrough.record(self.get_context().session.client_params.clientInfo.name, name, result)
+            return result
         except ToolError as error:
             if isinstance(error.__cause__, ValidationError):
                 # The default message repeats the rejected value, which may be a secret.

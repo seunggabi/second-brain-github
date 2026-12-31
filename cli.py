@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import walkthrough
 import bundle
 import chats
 import compare
@@ -128,6 +129,12 @@ def build_parser(tools):
                      help="comma-separated: title, body, comments (up to 100), labels, state")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
+    sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
+    sub.add_argument("--text", default="", help="the note to save first")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the note")
+    sub.add_argument("--finish", action="store_true", help="end it and remove the record of reads")
+    sub.add_argument("--skip", action="store_true", help="the same, without finishing")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -251,6 +258,8 @@ def run(name, arguments, confirmed):
         return chats.chats(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
+    if name == "walkthrough":
+        return walkthrough.walkthrough(**arguments)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

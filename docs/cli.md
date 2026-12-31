@@ -325,6 +325,20 @@ Save a thread that you choose as one note, with its address and the date of the 
 
 `--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
+## First memory
+
+A short walkthrough: save one note yourself, then ask a second AI client for it.
+
+```sh
+.venv/bin/python cli.py walkthrough
+.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home
+.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home --apply
+.venv/bin/python cli.py walkthrough
+.venv/bin/python cli.py walkthrough --finish
+```
+
+Nothing is saved without `--apply`. Run it without options to see where you are; it never saves a second copy. **While it is open**, a read of that one note by an AI client is recorded on this computer with the time and the name **reported by the client**. No other read is logged and nothing is sent anywhere. `--finish` or `--skip` removes the record.
+
 ## Export
 
 ```sh
