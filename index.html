@@ -2315,7 +2315,7 @@ function overview(opened = true) {
   // Reading every change is slow in a large library, so a save does not repeat it.
   if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
   // An undo that the user looks at stays. The next answer draws what is new.
-  else if (!$('ai-changes').querySelector('[data-plan]:not(:empty)')) $('ai-changes').draw()
+  else if (!$('ai-changes').querySelector('[data-plan] .primary')) $('ai-changes').draw()
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
