@@ -255,6 +255,9 @@ def speed(count=5000):
 if __name__ == "__main__":
     assert brain.cached_model(), "The search model is not cached."
     brain.model_state = lambda: "ready"
+    # What the user of this computer chose must not change the numbers. An older version has no such choice.
+    if hasattr(brain, "least_needed"):
+        brain.needed = lambda: dict(brain.NEEDED)
     if "--speed" in sys.argv:
         speed()
     else:

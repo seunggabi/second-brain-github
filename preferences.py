@@ -6,11 +6,13 @@ import contextlib
 import json
 from typing import NamedTuple
 
+import brain
 import hook
 import links
 import phone
 import profiles
 import proposals
+import search_text
 import sources
 import store
 import trash
@@ -29,6 +31,8 @@ class Setting(NamedTuple):
     lock: object = None
     # Names projects or people, so an AI client does not get it.
     private: bool = False
+    # One sentence for a choice that its name does not explain.
+    about: str = ""
 
 
 ALWAYS = lambda old, new: True
@@ -92,6 +96,26 @@ def counted(found):
     return dict(count=found["count"], left=found["left"])
 
 
+def search_setting(name, about):
+    low, high = search_text.RANGES[name]
+    return Setting(search_text.NEEDED[name], f"{low} to {high}", lambda: search_text.needed()[name],
+                   lambda value: search_text.set_needed(name, value), lambda old, new: False, about=about)
+
+
+def ranking():
+    """List what else decides the order of a search. These values were measured together, so nobody can change them here."""
+    rows = dict(
+        search_first=("words as typed", "A note whose ID is the query comes first, then those with all words of the query, then those with the words without particles or spacing."),
+        search_fusion=(brain.FUSION, "The other notes are ordered by the sum of 1 / (this number + place), with their place by meaning and their place by shared letters."),
+        search_long_note=(search_text.LONG_NOTE, "A long note counts as its closest part and has to be this many percent closer in meaning."),
+        search_part=(search_text.PART, "A note with more characters than this is compared in parts."),
+        search_letters=(search_text.MAX_GRAMS, "A query with more different pieces of words than this is not compared by letters."),
+        search_ties=("reviewed, own words, last change", "Notes that match the same come in this order: reviewed before drafts, your own before those of others and of sessions, then the last change first."),
+        search_days=("days in the question", "Notes of the days that a question names come first, beside the best of the others."),
+        search_model=(brain.MODEL, "This model on your computer compares the meaning."))
+    return [dict(name=name, value=value, fixed=True, about=about) for name, (value, about) in rows.items()]
+
+
 ON_OFF = "on or off"
 TABLE = dict(
     trash_days=Setting(0, f"0 to {trash.LONGEST} days, and 0 keeps notes in the trash", lambda: trash.days() or 0,
@@ -99,6 +123,8 @@ TABLE = dict(
     versions_kept=Setting(store.VERSIONS_KEPT, f"{store.FEWEST_VERSIONS} to {store.VERSIONS_KEPT}", store.versions_kept, keep_versions, ALWAYS),
     auto_link_confidence=Setting(0, f"{links.LOWEST} to 100, and 0 links nothing without you", links.lowest, links.set_lowest,
                                  lambda old, new: new > 0 and not 0 < (old or 0) <= new),
+    search_least_meaning=search_setting("meaning", "A note without the words of the query is found from this closeness in meaning, so a higher number gives fewer and closer results."),
+    search_least_letters=search_setting("letters", "A note is also found when it shares this part of the letters of the query, so a higher number forgives fewer other spellings."),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: hook.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, hook.include_others, configure("include_others"), TURNED_ON),
@@ -112,6 +138,8 @@ TABLE = dict(
                          source_rules, allow_sources, ALWAYS, check_sources, lambda: profiles.home() / "sources.json", private=True),
 )
 
+SEARCH = dict(search_least_meaning=search_text.RANGES["meaning"], search_least_letters=search_text.RANGES["letters"])
+
 
 def is_list(name):
     return TABLE[name].lock is not None
@@ -119,7 +147,7 @@ def is_list(name):
 
 def shown(name):
     setting = TABLE[name]
-    out = dict(name=name, default=setting.default, range=setting.range)
+    out = dict(name=name, default=setting.default, range=setting.range, **(dict(about=setting.about) if setting.about else {}))
     try:
         return dict(out, value=setting.read())
     except (ValueError, RuntimeError, OSError) as error:
@@ -186,7 +214,8 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
             raise ValueError(invalid)
         if name == "versions_kept" and not store.FEWEST_VERSIONS <= wanted <= store.VERSIONS_KEPT or (
                 name == "trash_days" and not 0 <= wanted <= trash.LONGEST) or (
-                name == "auto_link_confidence" and wanted and not links.LOWEST <= wanted <= 100):
+                name == "auto_link_confidence" and wanted and not links.LOWEST <= wanted <= 100) or (
+                name in SEARCH and not SEARCH[name][0] <= wanted <= SEARCH[name][1]):
             raise ValueError(invalid)
         found = setting.check(wanted)
         if is_list(name):

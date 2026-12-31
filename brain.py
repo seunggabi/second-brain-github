@@ -30,7 +30,7 @@ import memo
 import operations
 import search_text
 import store
-from search_text import PART, compared, exact_match, fold, parts, phrase_match, prepare, quoted, shared, snippet
+from search_text import LONG_NOTE, NEEDED, PART, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -105,11 +105,8 @@ server = Server("second-brain-github", instructions=(
     "identity names the repository, account and profile that saves go to. "
     "If a result has proposal, nothing changed yet: the user reviews it first. Give them its url. "
     "reason, where a tool takes it, is one sentence on why. The history of the memory and that review show it."))
-# A note found by meaning or shared letters alone must reach one of these. Measured with benchmarks/search.py,
-# so they belong to the pinned model.
-MIN_SIMILARITY, MIN_SHARED = 0.2, 0.34
-# The closest of many parts is close to anything by chance, so a long note needs more.
-MIN_PART_SIMILARITY = 0.3
+# How much a first place counts more than the next ones, when the order by meaning and the one by letters are joined.
+FUSION = 60
 MODEL = "minishlab/potion-multilingual-128M"
 # A fixed commit, so a change to the model's main branch never reaches users unreviewed.
 MODEL_REVISION = "73908c3438cf03b6a01bcb9611d62b23d0726f08"
@@ -663,9 +660,10 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
     close = vectors @ wanted
     best = {i: at[close[at].argmax()] for i, at in places.items()}
     similarity = close[:len(rows)].astype(float).round(4)
-    least = [MIN_SIMILARITY] * len(rows)
+    least_similar, least_part, least_shared = least_needed()
+    least = [least_similar] * len(rows)
     for i, at in best.items():
-        similarity[i], least[i] = round(float(close[at]), 4), MIN_PART_SIMILARITY
+        similarity[i], least[i] = round(float(close[at]), 4), least_part
     exact = letters = None
     if mode == "semantic":
         order = (-similarity).argsort(kind="stable")
@@ -680,7 +678,7 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
                 yield text
 
         letters = shared(quoted(fold(query))[1], read())
-        order = fuse(exact, similarity, letters, drop_weak, least)
+        order = fuse(exact, similarity, letters, drop_weak, least, least_shared)
     if chosen is not None:
         order = [chosen, *(i for i in order if i != chosen)]
     found = [dict(rows[i], similarity=float(similarity[i]), **(dict(part=texts[best[i]]) if i in best else {})) for i in order]
@@ -689,22 +687,28 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
             row["why"] = dict(words=3 if i == chosen else exact[i] if exact else None, meaning=row["similarity"],
                               letters=round(float(letters[i]), 2) if exact else None)
             row["why"]["weak"] = bool(exact and not row["why"]["words"] and similarity[i] < least[i]
-                                      and letters[i] < MIN_SHARED)
+                                      and letters[i] < least_shared)
     return found
 
 
-def fuse(exact, similarity, letters, drop_weak, least):
+def least_needed():
+    """Return what a note found by meaning or shared letters alone must reach: by meaning, the same for a long note, by letters."""
+    chosen = needed()
+    return chosen["meaning"] / 100, (chosen["meaning"] + LONG_NOTE) / 100, chosen["letters"] / 100
+
+
+def fuse(exact, similarity, letters, drop_weak, least, least_shared):
     """Order notes by exact words, then by reciprocal rank fusion of meaning and shared letters. Weak ones go last."""
     import numpy as np
 
     def reciprocal(signal):
         places = np.empty(len(signal))
         places[(-signal).argsort(kind="stable")] = np.arange(1, len(signal) + 1)
-        return 1 / (60 + places)
+        return 1 / (FUSION + places)
 
     exact = np.asarray(exact)
-    fused = reciprocal(similarity) + np.where(letters >= MIN_SHARED, reciprocal(letters), 0)
-    weak = (exact == 0) & (similarity < least) & (letters < MIN_SHARED)
+    fused = reciprocal(similarity) + np.where(letters >= least_shared, reciprocal(letters), 0)
+    weak = (exact == 0) & (similarity < least) & (letters < least_shared)
     order = np.lexsort((-fused, -exact, weak))
     return order[~weak[order]] if drop_weak else order
 
@@ -749,8 +753,11 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, **given):
-    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time."""
+def _save(text, project, way=None, when_kind=None, offer=(), **given):
+    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
+
+    offer: days to name in the answer for a new note that can still get a due date.
+    """
     when = given.get("due")
 
     def change(snapshot):
@@ -781,11 +788,13 @@ def _save(text, project, way=None, when_kind=None, **given):
                 # Another date alone keeps the time, and the answer has to say so.
                 kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
                 return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
-        return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
+        return lambda rows: outcome(rows, new["id"], snapshot.format), {new["id"]: new}
 
-    def outcome(rows, key):
+    def outcome(rows, key, format):
         row = rows[key]
-        return {"id": row["id"], "created": row["id"] == key, **({"held": reason} if (reason := digests.hold_of(row)) else {})}
+        if reason := digests.hold_of(row):
+            return {"id": row["id"], "created": row["id"] == key, "held": reason}
+        return {"id": row["id"], "created": row["id"] == key, **({"offered_dates": offer} if offer and row["id"] == key and format == 2 else {})}
     return store.mutate(change, "Save memory", **way or {})
 
 
@@ -854,6 +863,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
 
     held in the result: the text reads like orders to an AI, or many notes came at once. No search finds it until the
     user releases it in the dashboard or with cli.py settle_held. Say so.
+    offered_dates in the result: later days that the text names. None is set. Ask the user, and only after a yes call
+    update with the day as when.
     when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
     this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
     the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
@@ -870,7 +881,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
-    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
+    return _save(text, project, way, when_kind, offer, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -1052,7 +1064,7 @@ def evidence(row, query, by_id=False):
             tags_only = not any(exact_match(word)([text]) for word in words.split())
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
-    elif row.get("similarity", 0) >= (MIN_PART_SIMILARITY if "part" in row else MIN_SIMILARITY):
+    elif row.get("similarity", 0) >= least_needed()["part" in row]:
         reason = "similar meaning"
         if "part" in row:
             # No word shows the place, so the model picks it.
