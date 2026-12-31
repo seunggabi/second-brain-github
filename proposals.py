@@ -16,6 +16,7 @@ import profiles
 import store
 
 PREFIX = "second-brain/proposal-"
+WRITERS = ("ADMIN", "MAINTAIN", "WRITE")
 ALWAYS = ("Move project", "Propose digest")
 # What brain.py and organize.py call a change, and the title of its pull request.
 TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "Undo a bulk change", "Rename tag": "Rename a tag",
@@ -30,7 +31,7 @@ UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u206
 OPEN = """query($owner:String!,$name:String!,$ref:String!,$state:PullRequestState!){repository(owner:$owner,name:$name){
 id visibility viewerPermission ref(qualifiedName:$ref){id}
 pullRequests(states:[$state],first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{
-id number title createdAt mergeable changedFiles headRefName headRefOid isCrossRepository headRef{id}
+id number title createdAt mergeable changedFiles headRefName headRefOid isCrossRepository headRef{id target{oid}}
 commits(first:1){nodes{commit{oid parents(first:1){nodes{oid}}}}}}}}}"""
 CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}"
 RESET_REF = "mutation($input:UpdateRefInput!){updateRef(input:$input){ref{id}}}"
@@ -101,12 +102,17 @@ def show():
     """List the open proposals, newest first."""
     states = dict(MERGEABLE="ready", CONFLICTING="conflict")
     repo = store.repository()
+    found, items = opened(repo)
+    # Merged on GitHub, where the branch stays unless the repository deletes it by itself. The list does not depend on this.
+    with contextlib.suppress(RuntimeError):
+        for done in opened(repo, state="MERGED")[1] if found["viewerPermission"] in WRITERS else ():
+            discard_merged(done)
     return [dict(number=p["number"], url=link(repo, p["number"]), title=p["title"], created_at=p["createdAt"],
                  files=p["changedFiles"], state=states.get(p["mergeable"], "checking"),
                  **(dict(next=f"A note changed after this proposal, so GitHub cannot merge it. Make it again from the "
                               f"notes as they are now: cli.py proposals again {p['number']}")
                     if p["mergeable"] == "CONFLICTING" else {}))
-            for p in opened(repo)[1]]
+            for p in items]
 
 
 def page():
@@ -269,6 +275,14 @@ def discard_branch(ref):
         store.graphql(DELETE_REF, input=dict(refId=ref))
 
 
+def discard_merged(item):
+    """Delete the branch of a merged proposal, unless somebody changed it after the merge."""
+    ref = item["headRef"]
+    # A proposal that asks for the same again uses the same branch name, and its branch then has another commit too.
+    if ref and re.fullmatch(f"{PREFIX}[0-9a-f]{{20}}", item["headRefName"]) and ref["target"]["oid"] == item["headRefOid"]:
+        discard_branch(ref["id"])
+
+
 def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     """Open one pull request with these notes, or return the one that already asks for the same."""
     import portability
@@ -302,7 +316,7 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
 
     if number := next((p["number"] for p in others if p["headRefName"] == branch), None):
         return answer(number, True)
-    if found["viewerPermission"] not in ("ADMIN", "MAINTAIN", "WRITE"):
+    if found["viewerPermission"] not in WRITERS:
         raise ValueError(f"This GitHub account has no write access to {repo}, so it cannot open a pull request. "
                          "Nothing was changed.")
     title = f"{TITLES.get(message, message)}: {len(changed)} note{'s' * (len(changed) != 1)}"
@@ -355,7 +369,7 @@ def merge(number):
     repo = store.repository()
     # The answer to an earlier try may have been lost.
     if done := next((p for p in opened(repo, state="MERGED")[1] if p["number"] == number), None):
-        discard_branch((done["headRef"] or {}).get("id"))
+        discard_merged(done)
         return dict(number=number, merged=True)
     item = pull(repo, number)
     if item["headRefOid"] != item["commits"]["nodes"][0]["commit"]["oid"]:

@@ -622,6 +622,41 @@ class MergeTest(ProposalTest):
         with self.assertRaisesRegex(ValueError, "no open proposal 7"):
             proposals.merge(7)
 
+    def merge_on_github(self, number):
+        pull = self.github.pulls[number - 1]
+        store.graphql(proposals.MERGE, input=dict(pullRequestId=pull["id"], expectedHeadOid=self.github.refs[pull["headRefName"]]))
+        return pull["headRefName"]
+
+    def test_the_branch_of_a_merge_on_github_goes_with_the_next_list(self):
+        keys = self.notes("one", "two")
+        for number, tag in enumerate(("first", "open", "fork", "pushed"), 1):
+            self.tag(keys, tag)
+        gone, still, fork, pushed = (p["headRefName"] for p in self.github.pulls)
+        for number in (1, 3, 4):
+            self.merge_on_github(number)
+        self.github.pulls[2]["isCrossRepository"] = True
+        # Somebody went on with this branch after the merge.
+        self.github.refs[pushed] = "later"
+        # A branch that a person named alike, and one that has no pull request.
+        own = proposals.PREFIX + "mine"
+        self.github.pulls.append(dict(self.github.pulls[0], id="P9", number=9, headRefName=own))
+        self.github.refs.update({own: self.github.pulls[0]["headRefOid"], proposals.PREFIX + "0" * 20: "x"})
+        before = set(self.github.refs)
+        self.github.permission = "READ"
+        proposals.show()
+        self.assertEqual(set(self.github.refs), before)
+        self.github.permission = "ADMIN"
+        self.assertEqual([p["number"] for p in proposals.show()], [2])
+        self.assertEqual(set(self.github.refs), before - {gone})
+
+    def test_a_branch_that_cannot_be_removed_does_not_stop_the_list(self):
+        self.tag(self.notes("one", "two"))
+        self.tag(self.notes("three", "four"))
+        name = self.merge_on_github(1)
+        self.github.refuse = {"deleteRef"}
+        self.assertEqual([p["number"] for p in proposals.show()], [2])
+        self.assertIn(name, self.github.refs)
+
     def test_a_pull_request_from_a_fork_is_no_proposal(self):
         keys = self.notes("one", "two")
         self.tag(keys)

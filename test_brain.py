@@ -88,8 +88,9 @@ class FakeGitHub:
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
             state = values.get("state", "OPEN")
             if state != "OPEN":
-                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=False, headRef=(
-                    dict(id=p["headRefName"]) if p["headRefName"] in self.refs else None)) for p in self.pulls if p["state"] == state]
+                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=p.get("isCrossRepository", False), headRef=(
+                    dict(id=p["headRefName"], target=dict(oid=self.refs[p["headRefName"]])) if p["headRefName"] in self.refs else None))
+                    for p in self.pulls if p["state"] == state]
                 return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
                                             pullRequests=dict(nodes=nodes)))
             nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
@@ -132,6 +133,7 @@ class FakeGitHub:
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
             self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
             self.commits += 1
+            pull["headRefOid"] = data["expectedHeadOid"]
             pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True))
         elif action == "closePullRequest":
             pull["state"], answer = "CLOSED", dict(pullRequest=dict(closed=True))
