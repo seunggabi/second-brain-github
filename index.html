@@ -2555,15 +2555,15 @@ function largeChanges(rows) {
   const box = el('ul', {className:'changed'})
   grow(box, rows, change => {
     const title = LARGE[change.kind](change), plan = el('div', {role:'status', data:{plan:''}})
-    const list = (label, all, count, row) => count > 0 && el('ul', {className:'old', tabIndex:0, aria:{label}}, all.map(row), count > all.length && el('li', {}, `And ${count - all.length} more.`))
+    const list = (label, rows, count, row) => count > 0 && el('ul', {className:'old', tabIndex:0, aria:{label}}, rows.map(row), count > rows.length && el('li', {}, `And ${count - rows.length} more.`))
     const preview = el('button', {type:'button', data:{press:'large' + change.key}, aria:{label:'Preview undo: ' + title}, onclick:async () => {
       plan.replaceChildren(el('p', {}, 'Checking…'))
       try {
-        const r = await request('take_back', {key:change.key}), apply = button(`Undo in ${notes(r.count)}`, () => takeLarge(change.key, apply), 'primary')
-        plan.replaceChildren(...[el('p', {}, !r.count ? 'Nothing would change.' : change.kind === 'import' ? `${notes(r.count)} would go to the trash.` : `${notes(r.count)} would go back to ${change.project}.`),
-          list('Notes that change back', r.notes, r.count, n => el('li', {}, n.title)),
-          list('Notes that stay as they are', r.kept, r.kept_count, n => el('li', {}, `Stays as it is: ${n.title} `, el('small', {}, named(n.why)))),
-          r.count > 0 && el('div', {className:'row'}, apply, button('Cancel', () => { plan.replaceChildren(); preview.focus() }))].filter(Boolean))
+        const report = await request('take_back', {key:change.key}), apply = button(`Undo in ${notes(report.count)}`, () => takeLarge(change.key, apply), 'primary')
+        plan.replaceChildren(...[el('p', {}, !report.count ? 'Nothing would change.' : change.kind === 'import' ? `${notes(report.count)} would go to the trash.` : `${notes(report.count)} would go back to ${change.project}.`),
+          list('Notes that change back', report.notes, report.count, n => el('li', {}, n.title)),
+          list('Notes that stay as they are', report.kept, report.kept_count, n => el('li', {}, `Stays as it is: ${n.title} `, el('small', {}, named(n.why)))),
+          report.count > 0 && el('div', {className:'row'}, apply, button('Cancel', () => { plan.replaceChildren(); preview.focus() }))].filter(Boolean))
       } catch (error) { plan.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
     }}, 'Preview undo')
     return el('li', {}, el('div', {}, el('p', {}, title), el('small', {}, minute(change.at) + (change.kind === 'import' || !change.count ? '' : ` · ${notes(change.count)}`) + (change.stopped ? ' · It stopped halfway' : ''))), preview, plan)

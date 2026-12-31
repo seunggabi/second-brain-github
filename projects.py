@@ -279,6 +279,9 @@ def delete(project, target="default", apply=False, seen=None):
                   target_archived=bool(brain.about_projects(first).get(target, {}).get("archived")), linked=sum(any(e["target"] in described for e in r["links"]) for r in brain.live(first)), settings=settings, readers=readers, damaged=len(first.skipped),
                   seen=hashlib.sha256(" ".join([target, *sorted(moved), *sorted(described), *sorted(others)]).encode()).hexdigest())
     undo = begun("delete", name, target, bool(report["about"].get("archived")))
+    # What an earlier run that stopped has moved already.
+    earlier, sizes = set(undo["notes"]), lambda: [len(undo[k]) for k in ("notes", "added", "marks", "about")]
+    start = sizes()
 
     def change(snapshot):
         changed, _, _, about = leaving(snapshot, name, target)
@@ -313,7 +316,7 @@ def delete(project, target="default", apply=False, seen=None):
     if not apply or seen != report["seen"]:
         return report
     error = steps(change, "Move project")
-    if error and not any(undo[k] for k in ("notes", "added", "marks", "about")):
+    if error and sizes() == start:
         raise error
     undo["stopped"] = bool(error)
     keep(undo)
@@ -322,7 +325,7 @@ def delete(project, target="default", apply=False, seen=None):
     now = {}
     with contextlib.suppress(ValueError, RuntimeError):
         now = store.load().entries
-    late = undo["notes"].keys() - moved
+    late = undo["notes"].keys() - moved - earlier
     return dict(report, applied=True, undo=undo, late=sum(k in now and now[k]["project"] == target for k in late),
                 elsewhere=dict(Counter(now[k]["project"] for k in {*moved, *described} if k in now and now[k]["project"] not in (name, target))),
                 **(dict(stopped=str(error)) if error else {}))

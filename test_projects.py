@@ -718,7 +718,10 @@ class TakeBackTest(ProjectsCase):
             self.assertIn("stopped", self.deleted())
         self.assertTrue(projects.large_changes()[0]["stopped"])
         with patch.object(store, "FILES_PER_COMMIT", 3):
-            self.assertNotIn("stopped", self.deleted())
+            with self.commits("lost"), patch.object(projects, "note"), self.assertRaisesRegex(RuntimeError, "no answer"):
+                self.deleted()
+            done = self.deleted()
+            self.assertEqual(("stopped" in done, done["late"]), (False, 0))
             # Both runs are one change, and its undo can stop and go on too.
             key = self.only()
             with self.commits("ok", "ok", "lost"):

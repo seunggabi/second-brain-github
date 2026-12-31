@@ -638,6 +638,8 @@ def import_file(data):
     try:
         if apply:
             run["receipts"] |= portability.receipts_of(data["file"])
+            if not run["record"]["receipts"]:
+                run["record"]["at"] = store.now()
             run["record"].update(receipts=sorted(run["receipts"]), stopped=True)
         with store.checked(whole_projects.importing(run["record"], run["wrote"])):
             found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
