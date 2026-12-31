@@ -146,6 +146,16 @@ The search model is about 530 MB. To use it on a computer without a network conn
 
 `model-bundle/manifest.json` names the model, its revision and the SHA-256 of each file. Check and import compare the files with the hashes of this version and say what is wrong. The Python packages must already be installed.
 
+## Compare search models
+
+Before you think about another model, run it beside the active one. A model is a folder with `config.json`, `tokenizer.json` and `model.safetensors` that [Model2Vec](https://github.com/MinishLab/model2vec) can load. Nothing is downloaded.
+
+```sh
+.venv/bin/python cli.py compare_models active OTHER_MODEL_FOLDER
+```
+
+It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
+
 ## Export
 
 ```sh
