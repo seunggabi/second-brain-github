@@ -15,6 +15,7 @@ import activity
 import brain
 import cli
 import digest
+import operations
 import organize
 import proposals
 import store
@@ -212,6 +213,21 @@ class CheckedTest(ProposalTest):
         self.assertIn(store.FROM_OTHERS, body)
         self.assertEqual(self.cli("proposals", "pick", "1", "--ids", made["id"], "--apply")[0], 0)
         self.assertTrue(digest.is_held(self.row(made["id"])))
+
+    def test_one_operation_opens_one_pull_request(self):
+        keys = self.notes("one", "two")
+
+        def once():
+            token = operations.CURRENT.set("bulk-1")
+            try:
+                return self.tag(keys)
+            finally:
+                operations.CURRENT.reset(token)
+        first = once()
+        # Another request with the same notes finds the open one, but after a change it would ask for something else.
+        brain.append(keys[0], "more")
+        self.assertEqual(once(), first)
+        self.assertEqual(len(self.github.pulls), 1)
 
     def test_orders_put_on_the_branch_later_wait(self):
         """Somebody with write access can change the branch. Neither way of the program takes that text into use."""

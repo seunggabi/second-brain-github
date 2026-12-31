@@ -580,10 +580,8 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     elif writer == OTHERS:
         # The user has seen a preview, so many notes at once are no reason to wait.
         reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
-    elif (writer == CLIENT and before and row["text"] != before["text"] and digest.passages(dict(text=row["text"]))
-          and ((there := digest.passages(dict(text=before["text"]))) or orders == "refuse")):
-        # What the user released is one whole text. No comparison of lines tells which other text still belongs to the order.
-        raise ValueError(RELEASED if there else REFUSED)
+    elif writer == CLIENT and before and digest.changed_orders(row, before):
+        raise ValueError(RELEASED if digest.passages(dict(text=before["text"])) else REFUSED)
     elif strict and digest.new_orders(row, before):
         if orders == "refuse":
             raise ValueError(REFUSED)
@@ -683,13 +681,13 @@ def mutate(change, message="Update memories", reason="", **way):
             if not files:
                 return result
             files = {**files, **(extra[0] if extra else {})}
+            if operation := operations.CURRENT.get():
+                operation.begin({k: rows.get(k) for k in changed})
             # Here, because a retry can change more notes than the first try, and no tool can leave this out.
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
                 return proposals.instead(snapshot, written, files, result, message, reason)
-            if operation := operations.CURRENT.get():
-                operation.begin({k: rows.get(k) for k in changed})
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True

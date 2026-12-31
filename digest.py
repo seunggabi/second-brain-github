@@ -45,8 +45,11 @@ SUSPICIOUS = re.compile(
 # Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
 UNSEEN = re.compile(
     r"[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]")
-# Characters without a look of their own that are no format characters: the joiner and the variants of a letter.
-VARIANT = re.compile(r"[\u034f\u180b-\u180d\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+# What shows nothing and is neither a control nor a format character: joiners, variants of a letter, blank letters.
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]")
+# For a text whose hidden characters were taken out: they can have stood in a word and between two words. The limit
+# keeps a long word from being read again and again.
+JOINED = re.compile(SUSPICIOUS.pattern.replace(r"\b", "").replace(r"\s+", r"\s*").replace(r"\w+", r"\w{1,20}"), re.IGNORECASE)
 
 
 # The status before the hold, because a held note is a draft for older versions. Left out for active.
@@ -122,12 +125,15 @@ def screened_fields(row):
     return [(name, value) for name, value in fields if isinstance(value, str)]
 
 
-def readable(text):
-    """Return a text as a reader takes it: without characters that nobody sees, and with one form for each letter."""
-    if text.isascii():
-        return text
-    unseen = {ord(c): None for c in set(text) if unicodedata.category(c) == "Cf" or VARIANT.match(c)}
-    return unicodedata.normalize("NFKC", text.translate(unseen))
+def readings(text):
+    """Yield (pattern, text) for each way to read a text. All have the same lines, but not the same positions."""
+    yield UNSEEN, text
+    yield SUSPICIOUS, text
+    hidden = [ord(c) for c in set(text) if c not in "\n\r\t" and (unicodedata.category(c) in ("Cc", "Cf") or BLANK.match(c))]
+    if hidden:
+        yield JOINED, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden)))
+    if hidden or not text.isascii():
+        yield SUSPICIOUS, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, " ")))
 
 
 def passages(row):
@@ -137,10 +143,8 @@ def passages(row):
     """
     found = []
     for field, value in screened_fields(row):
-        plain = readable(value)
-        # Both forms have the same lines, but not the same positions.
         starts = [0, *(m.end() for m in re.finditer("\n", value))]
-        lines = {pair for text, pattern in ((value, UNSEEN), (value, SUSPICIOUS), (plain, SUSPICIOUS)) for pair in lines_of(text, pattern)}
+        lines = {pair for pattern, text in readings(value) for pair in lines_of(text, pattern)}
         done = -1
         for first, last in sorted(lines):
             if starts[last] <= done:
@@ -167,15 +171,20 @@ def line_end(value, position):
     return end if end >= 0 else len(value)
 
 
-def orders_by_others(row, before=None):
-    """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass.
+def changed_orders(row, before):
+    """Tell whether the text holds orders and is neither the one that the note has nor one that the user has released.
 
     A comparison by line is not enough here: the line after the orders can be the one that changes.
     """
+    released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
+    return row["text"] not in {before["text"], *released} and bool(passages(dict(text=row["text"])))
+
+
+def orders_by_others(row, before=None):
+    """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass."""
     if not before:
         return bool(passages(row) or earlier_orders(row))
-    released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    return bool(new_orders(dict(row, text=""), before)) or bool(passages(dict(text=row["text"]))) and row["text"] not in {before["text"], *released}
+    return bool(new_orders(dict(row, text=""), before)) or changed_orders(row, before)
 
 
 def new_orders(row, before=None):
