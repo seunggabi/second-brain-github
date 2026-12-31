@@ -6,9 +6,10 @@
 2. Inside each group, two rankings are combined with reciprocal rank fusion: similarity of meaning, and the share of Korean letter pairs and words that a note holds. Shared letters count only from about a third of the query, because a few can match by accident.
 3. A note with no word match, a similarity below 0.2 and less than about a third of the query is weak. Hybrid `search_memories` and the dashboard put weak notes last. `recall` leaves them out, so it can return fewer than `topK` results, or none.
 4. A query with more than 64 different letter pairs and words, such as a pasted page, is ranked by word matches and meaning only, and its snippet is the first line of the note.
-5. `"quoted words"` must appear together on one line to count as a word match.
+5. `"quoted words"` must appear together on one line to count as a word match. This also holds while hybrid search and `recall` match words only because the model is not ready.
+6. When the whole query is the ID of a note, or at least its first 8 characters, that note comes first in every mode. If several of the notes searched begin that way, none is moved. Filters apply before, so an ID finds only what other words could find.
 
-Each `recall` result has a `snippet` and a `reason`. A note is one result. Scope, status and `as_of` filters apply before ranking. Keyword mode and semantic mode rank as before.
+Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
 
 ## Benchmark
 
@@ -22,11 +23,13 @@ It uses fixed synthetic notes and queries, and needs the search model in the cac
 
 | Top 5, tune half / other half | Before | Hybrid | `recall` |
 | --- | --- | --- | --- |
-| Recall | 0.931 / 0.897 | 0.966 / 0.897 | 0.966 / 0.897 |
-| MRR | 0.856 / 0.853 | 0.891 / 0.871 | 0.891 / 0.871 |
-| Results that do not answer the query | 136 / 137 | 135 / 137 | 73 / 83 |
+| Recall | 0.935 / 0.903 | 0.968 / 0.903 | 0.968 / 0.903 |
+| MRR | 0.866 / 0.863 | 0.898 / 0.879 | 0.898 / 0.879 |
+| Results that do not answer the query | 144 / 145 | 143 / 145 | 78 / 91 |
 | Results for queries without an answer | 20 / 20 | 20 / 20 | 11 / 11 |
 
 The queries include English questions about Korean notes, which only the similarity of meaning can answer. They score the same before and after.
 
-The limits in steps 2 and 3 were chosen with both halves in view, so the second half is not an untouched check. Freshness boosts lowered the scores and ranking long notes by paragraph changed nothing, so neither is used. Link boosts were not tried.
+The limits in steps 2 and 3 were chosen with both halves in view, so the second half is not an untouched check. Ranking long notes by paragraph changed nothing, so it is not used.
+
+Search uses no freshness, link or reranking boost. Freshness boosts lowered the scores. Link and reranking boosts were not measured, so there is no evidence that they help. An old note, such as one with an old ticket number, ranks by its words and meaning only. Newer notes come first only when notes match equally well. An identifier also matches inside a longer one, so `v2.1` finds `v2.10` too.

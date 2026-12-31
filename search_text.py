@@ -1,11 +1,17 @@
 """Word matching for search, and text preparation for the static embedding model."""
 import re
+import unicodedata
+from bisect import bisect_right
 
 FILLER = {"방법", "법", "하는", "것", "관련", "대한", "위한", "절차", "요령",
           "how", "to", "a", "an", "the", "of", "in", "is", "with", "for"}
 PARTICLE = re.compile(r"(?<=[가-힣]{2})(으로|에서|에게|까지|부터|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
 # The tokenizer splits these loanwords into unrelated syllables, so their English form carries the meaning.
 LOANWORDS = {"레시피": "recipe", "릴리스": "release", "릴리즈": "release"}
+
+
+def fold(text):
+    return unicodedata.normalize("NFKC", text).casefold()
 
 
 def spaced(term):
@@ -26,10 +32,16 @@ def exact_match(query):
     def score(fields):
         # A line break between fields keeps a spaced match from joining two of them.
         text = "\n".join(fields)
-        if all(word in text for word in words):
+        # Plain loops: this runs for every note, where all() with a generator takes much longer.
+        for word in words:
+            if word not in text:
+                break
+        else:
             return 2
-        return int(all(term in text or pattern is not None and pattern.search(text) is not None
-                       for term, pattern in terms))
+        for term, pattern in terms:
+            if term not in text and (pattern is None or pattern.search(text) is None):
+                return 0
+        return 1
     return score
 
 
@@ -92,10 +104,15 @@ def shared(query, texts):
 def snippet(query, text, size=200):
     """Return the line of the note that holds most of the query, cut to size around the first match."""
     wanted = compared(query)
-    line = max((part for part in text.split("\n") if part.strip()),
-               key=lambda part: sum(g in part.casefold() for g in wanted), default="")
-    starts = [at for at in (line.casefold().find(g) for g in wanted) if at >= 0]
-    start = max(0, min(min(starts, default=0) - size // 4, len(line) - size))
+    # Composed letters, so that the size counts syllables and a cut never splits one.
+    line = max((part for part in unicodedata.normalize("NFC", text).split("\n") if part.strip()),
+               key=lambda part: sum(g in fold(part) for g in wanted), default="")
+    folded = fold(line)
+    first = min((at for at in map(folded.find, wanted) if at >= 0), default=0)
+    if len(folded) != len(line) > size:
+        # Folding changed the length, so find the letter of the line that became the match.
+        first = bisect_right(range(len(line)), first, key=lambda end: len(fold(line[:end]))) - 1
+    start = max(0, min(first - size // 4, len(line) - size))
     return line[start:start + size].strip()
 
 

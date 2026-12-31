@@ -18,8 +18,10 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import brain
+import dashboard
 import guard
 import store
+from search_text import snippet
 
 
 REAL_API = store.api
@@ -135,6 +137,107 @@ class CompatibilityTest(RepositoryTest):
                 [[1, 0] if "close" in t or t == texts[0] else [0, 1] for t in texts])
             found = brain.recall(query)["results"]
         self.assertEqual([(r["text"], r["reason"]) for r in found], [("close in meaning", "similar meaning")])
+
+    def ready(self, similarity=lambda text: 0):
+        """Stand in for the search model with one that gives each note the wanted similarity to any query."""
+        import numpy as np
+
+        def encode(texts):
+            # The query is always the first text.
+            return np.array([[1, 0], *[[similarity(t), (1 - similarity(t) ** 2) ** 0.5] for t in texts[1:]]])
+
+        model = Mock(encode=encode)
+        for item in (patch.object(brain, "embedding_model", lambda: model),
+                     patch.object(brain, "prepare", lambda text, _: text),
+                     patch.object(brain, "model_state", return_value="ready")):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def everywhere(self, query, **filters):
+        """Return the result IDs of every search a person or client can run."""
+        page = dict(query=query, project=filters.get("project", ""), tag="")
+        found = [brain.search_memories(query, mode=mode, **filters) for mode in dashboard.MODES]
+        found += [dashboard.load(dict(page, mode=mode))["rows"] for mode in dashboard.MODES]
+        return [[r["id"] for r in rows] for rows in [*found, brain.recall(query, **filters)["results"]]]
+
+    def test_a_memory_id_finds_its_note_first(self):
+        key = brain.save_memory("rent is due", "a")["id"]
+        for i in range(3):
+            # These hold the ID as a word, which is a weaker claim than being that note.
+            brain.save_memory(f"see {key} {i}", "a")
+        for ready in (False, True):
+            if ready:
+                self.ready(lambda text: 0.0 if "rent" in text else 0.9)
+            for query in (key, key[:8], f" {key[:12].upper()} "):
+                with self.subTest(query=query, ready=ready):
+                    for ids in self.everywhere(query):
+                        self.assertEqual(ids[0], key)
+                        self.assertEqual(len(ids), len(set(ids)))
+                    results = brain.recall(query)["results"]
+                    self.assertEqual([r["reason"] for r in results], ["memory ID"] + ["words as typed"] * 3)
+            self.assertNotIn(key, [r["id"] for r in brain.search_memories(key[:7])])
+
+    def test_a_memory_id_passes_no_filter(self):
+        key = brain.remember("rent is due", "a", valid_from="2020")["id"]
+        brain.save_memory("other", "b")
+        self.ready()
+        for ids in self.everywhere(key, project="b"):
+            self.assertNotIn(key, ids)
+        self.assertEqual(brain.recall(key, tag="x")["results"], [])
+        self.assertEqual(brain.recall(key, as_of="2001")["results"], [])
+        with patch.object(brain.digests, "hidden_reason", lambda _, row: "hidden" if row["id"] == key else None):
+            self.assertEqual(brain.search_memories(key), [])
+            self.assertEqual(brain.recall(key)["results"], [])
+        brain.set_status(key, "deprecated")
+        self.assertEqual(brain.search_memories(key), [])
+        self.assertEqual(brain.recall(key)["results"], [])
+        brain.delete_memory(key)
+        for ids in self.everywhere(key):
+            self.assertNotIn(key, ids)
+
+    def test_only_visible_notes_make_an_id_ambiguous(self):
+        rows = [dict(id="12345678" + c * 24, text="t", project=p, tags=[]) for c, p in (("a", "a"), ("b", "b"))]
+        self.assertEqual(brain.rank(rows, "12345678", "", "keyword"), [])
+        # A second match in another project must not show through as a missing result.
+        self.assertEqual(brain.rank(rows, "12345678", "a", "keyword"), rows[:1])
+        self.assertEqual(brain.rank(rows, rows[1]["id"], "", "keyword"), rows[1:])
+
+    def test_old_identifiers_are_found_by_exact_words(self):
+        old = {name: brain.save_memory(f"{name} was closed by the night shift")["id"]
+               for name in ("ERR-4521", "INC-20394", "v2.14.3", "KX-7719/B")}
+        for i in range(60):
+            brain.save_memory(f"ERR-{4600 + i} INC-{20400 + i} v2.15.{i} KX-{7800 + i}/B")
+        for ready in (False, True):
+            if ready:
+                self.ready(lambda text: 0.1 if "night" in text else 0.9)
+            for name, key in old.items():
+                with self.subTest(name=name, ready=ready):
+                    for mode in ("keyword", "hybrid"):
+                        self.assertEqual(brain.search_memories(name.lower(), mode=mode)[0]["id"], key)
+                    self.assertEqual(brain.recall(name)["results"][0]["id"], key)
+
+    def test_a_match_in_the_tags_quotes_no_line(self):
+        brain.remember("Rotate the keys", tags=["kafka deploy", "성산일출봉"])
+
+        def found(query):
+            row = brain.recall(query)["results"][0]
+            return row["snippet"], row["reason"]
+        self.assertEqual(found("kafka"), ("", "words as typed, only in the tags"))
+        self.assertEqual(found('"kafka deploy"'), ("", "words as typed, only in the tags"))
+        self.assertEqual(found("kafka keys"), ("Rotate the keys", "words as typed, partly in the tags"))
+        self.assertEqual(found("keys"), ("Rotate the keys", "words as typed"))
+        self.ready()
+        self.assertEqual(found("성산일출 여행"), ("", "shares part of the words, only in the tags"))
+        self.assertEqual(found('"rotate the" zebra'), ("Rotate the keys", "quoted words"))
+
+    def test_quoted_words_are_required_without_the_model(self):
+        brain.save_memory("notes of the release")
+        brain.save_memory("the release notes")
+        for found in (brain.recall('"release notes"')["results"], brain.search_memories('"release notes"', mode="hybrid")):
+            self.assertEqual([r["text"] for r in found], ["the release notes"])
+        self.assertEqual(len(brain.recall("release notes")["results"]), 2)
+        # Keyword mode takes quote marks as typed.
+        self.assertEqual(brain.search_memories('"release notes"'), [])
 
     def test_search_limit_keeps_matches_as_typed(self):
         brain.save_memory("고양이 사료 주문")
@@ -856,6 +959,15 @@ class RankingTest(unittest.TestCase):
     def test_decomposed_korean_matches(self):
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]
         self.assertEqual(brain.rank(rows, "제주", "", "keyword"), rows)
+
+    def test_snippet_of_a_decomposed_note_shows_the_match(self):
+        note = "첫 줄\n" + "가나다라 " * 80 + "제주 여행 일정 " + "마바사아 " * 80
+        for form in ("NFC", "NFD"):
+            found = snippet("제주 여행", unicodedata.normalize(form, note))
+            self.assertIn("제주 여행 일정", found)
+            self.assertLessEqual(len(found), 200)
+        # Folding makes three letters of each of these, which must not move the cut past the match.
+        self.assertIn("Jeju", snippet("jeju", "… " * 200 + "Jeju trip " + "x " * 200))
 
     def test_korean_particles_and_spacing(self):
         import numpy as np
