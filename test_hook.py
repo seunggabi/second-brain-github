@@ -1079,6 +1079,9 @@ class OtherClientsTest(HookTest):
         folder = str(self.project)
         out = self.call("gemini", session_id="s", cwd=folder, source="startup")
         self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
+        # The plugin of OpenCode reads the same shape.
+        out = self.call("opencode", session_id="s", cwd=folder, source="startup")
+        self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
         out = self.call("copilot", sessionId="s", cwd=folder, source="new")
         self.assertIn("acme note", out["additionalContext"])
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=folder):

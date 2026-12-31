@@ -34,9 +34,9 @@ import sources
 import store
 
 CLIENTS = dict(claude="Claude Code", codex="Codex", cursor="Cursor", gemini="Gemini CLI", copilot="VS Code Copilot",
-               devin="Devin")
+               devin="Devin", opencode="OpenCode")
 # Their documentation names no transcript format, so there is nothing that capture could safely read.
-RECALL_ONLY = ("gemini", "copilot", "devin")
+RECALL_ONLY = ("gemini", "copilot", "devin", "opencode")
 SECONDS = dict(start=5, stop=2, end=2.5, save=60)
 OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000

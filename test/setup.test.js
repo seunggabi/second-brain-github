@@ -1002,6 +1002,48 @@ test("recall-only clients get their hook on request, keep it and lose it at unin
   assert.deepEqual(json(box.file(".gemini", "settings.json")), { theme: "x" });
 });
 
+test("the OpenCode plugin adds notes once to a new session of its own folder", async (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".config", "opencode", "plugins", "second-brain.js");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "export default {}");
+  assert.match(box.run(["setup", "--yes", "--clients", "", "--recall-in", "opencode"]).text, /was not made by setup/);
+  assert.equal(read(file), "export default {}");
+  fs.rmSync(file);
+  box.ok(["setup", "--yes", "--clients", "", "--recall-in", "opencode"]);
+  const command = JSON.parse(/^const \[file, \.\.\.args\] = (.*)$/m.exec(read(file))[1]);
+  assert.deepEqual(command.slice(-4), ["--client", "opencode", "--event", "start"]);
+  assert(command.includes("-I") && command[1].startsWith("BRAIN_REPO="));
+  const before = snapshot(box.home);
+  box.ok(["setup", "--yes", "--clients", ""]);
+  assert.deepEqual(snapshot(box.home), before);
+
+  // A stand-in for hook.py that answers with what it was given.
+  const echo = `let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
+    const p = JSON.parse(s); if (p.cwd === "/broken") process.exit(1);
+    console.log(JSON.stringify({ hookSpecificOutput: { additionalContext: p.session_id + " in " + p.cwd } })) })`;
+  const copy = box.file("plugin.mjs");
+  fs.writeFileSync(copy, read(file).replace(/^const \[file.*$/m, () => `const [file, ...args] = ${JSON.stringify([process.execPath, "-e", echo])}`));
+  const plugin = (await import(require("node:url").pathToFileURL(copy))).default;
+  const session = (sessionID, directory, more) => ({ type: "session.created", data: { sessionID, location: { directory }, ...more } });
+  const added = async (directory, events) => {
+    const calls = [];
+    let asked;
+    const stop = plugin.setup({ location: { directory }, session: { synthetic: async (input) => calls.push(input) },
+      event: { subscribe: async function* (options) { asked = options; yield* events; } } });
+    for (let i = 0; i < 100 && !calls.length; i++) await new Promise((done) => setTimeout(done, 20));
+    stop();
+    assert.deepEqual(asked.types, ["session.created"]);
+    assert(asked.signal.aborted);
+    return calls;
+  };
+  const calls = await added("/work", [session("child", "/work", { parentID: "one" }), session("other", "/else"), session("one", "/work")]);
+  assert.deepEqual(calls.map(({ sessionID, text, resume }) => [sessionID, text, resume]), [["one", "one in /work", false]]);
+  assert.deepEqual(await added("/broken", [session("two", "/broken")]), []);
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(file));
+});
+
 test("a settings file with comments that only names our folder does not stop setup, repair or uninstall", (t) => {
   const box = sandbox(t, { hook: true, clients: ["cursor"] });
   const file = box.file(".gemini", "settings.json");
