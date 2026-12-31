@@ -3,7 +3,6 @@
 start prints notes for the project. end saves a short extract without messages that hold a secret. stop only remembers where Cursor keeps the
 transcript. Always exits 0. Failures go to ~/.second-brain-github/hooks.log.
 """
-import contextlib
 import os
 import sys
 
@@ -16,6 +15,7 @@ if __name__ == "__main__":
     sys.path[:] = [HERE, *(p for p in sys.path if os.path.isabs(p)
                            and os.path.realpath(p).startswith(tuple(installed)))]
 
+import contextlib
 import hashlib
 import json
 import re
