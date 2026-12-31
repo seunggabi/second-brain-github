@@ -1533,7 +1533,61 @@ def unsaved_edits(page):
     assert saved() == 0
 
 
-CHECKS = dict(unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def saved_searches(page):
+    names = lambda: page.locator("#searches > button").all_inner_texts()
+
+    def keep_as(name):
+        page.get_by_text("Save this search").click()
+        page.get_by_label("Name of this search").fill(name)
+        page.locator("#searches").get_by_role("button", name="Save", exact=True).click()
+
+    page.select_option("#in-project", "home")
+    page.select_option("#sort", "old")
+    expect(page.locator("#list .item").first).to_contain_text("A car with four wheels")
+    page.select_option("#sort", "new")
+    expect(page.locator("#list .item").first).to_contain_text("Pick a paint color")
+    keep_as("House <b>")
+    page.select_option("#in-project", "")
+    page.select_option("#sort", "")
+    page.select_option("#mode", "keyword")
+    page.fill("#query", "walks")
+    page.press("#query", "Enter")
+    keep_as("Walks")
+    assert names() == ["House <b>", "Walks"]
+    page.reload()
+    page.get_by_role("button", name="House <b>", exact=True).click()
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    expect(page.locator("#sort")).to_have_value("new")
+    expect(page.locator("#query")).to_have_value("")
+    # Without access nothing from before may stand under the name.
+    world.offline = True
+    page.get_by_role("button", name="Walks", exact=True).click()
+    expect(page.locator("#problem")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#list article")).to_have_count(0)
+    world.offline = False
+    page.get_by_text("Edit saved searches").click()
+    page.get_by_role("button", name="Move up Walks").click()
+    assert names() == ["Walks", "House <b>"]
+    page.get_by_label("Name of Walks").fill("House <b>")
+    page.get_by_role("button", name="Rename Walks").click()
+    expect(page.locator("#toast")).to_contain_text("Another search has this name")
+    page.get_by_label("Name of Walks").fill("Daily")
+    page.get_by_role("button", name="Rename Walks").click()
+    assert names() == ["Daily", "House <b>"]
+    page.get_by_role("button", name="Delete Daily").click()
+    assert names() == ["House <b>"]
+    for note in list(store.load().entries.values()):
+        if note["project"] == "home" and not note.get("deleted_at"):
+            brain.forget(note["id"])
+    page.get_by_role("button", name="House <b>", exact=True).click()
+    expect(page.locator("#list")).to_contain_text('No note is in the project "home" now.')
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("39 memories")
+        assert names() == []
+
+
+CHECKS = dict(saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

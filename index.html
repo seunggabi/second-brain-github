@@ -98,7 +98,12 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #needs{padding:14px 0;border-bottom:1px solid var(--line)}
 #needs .note:first-child{border-top:0}
 #needs .row{margin-top:8px}
-#filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,170px)) auto;gap:8px}
+#filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,minmax(0,150px)) auto;gap:8px}
+#searches{display:flex;flex-wrap:wrap;gap:0 8px;margin-top:8px}
+#searches>button{margin-bottom:8px}
+#searches details[open]{flex-basis:100%}
+#searches form,#searches li{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:4px 0;border:0}
+#searches input{flex:1 1 180px;width:auto}
 #status{display:block;padding:18px 0 12px}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
 .note .item{font-size:18px;width:100%}
@@ -154,7 +159,7 @@ dialog #toast{left:auto;right:16px;transform:none}
 
 @media(max-width:900px){
 #board{grid-template-columns:1fr}.column{min-height:0;padding-bottom:12px}
-#filters{grid-template-columns:repeat(3,minmax(0,1fr))}#filters input{grid-column:1/3}#filters button{grid-row:1;grid-column:3}
+#filters{grid-template-columns:repeat(4,minmax(0,1fr))}#filters input{grid-column:1/4}#filters button{grid-row:1;grid-column:4}
 .note{grid-template-columns:minmax(0,1fr)}.note time{padding:0}
 }
 @media(max-width:680px){
@@ -162,7 +167,7 @@ nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;
 #theme{margin-left:auto}#repo{order:2;width:100%}
 h1{margin-top:32px}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
-#filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:auto}
+#filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
 }
 /* Scrolling to a focused control stops above the message instead of under it. */
 @media(max-width:680px),(max-height:500px){html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}}
@@ -209,8 +214,12 @@ h1{margin-top:32px}
 <select id="mode" aria-label="Search by">
 <option value="hybrid">Best match</option><option value="semantic">Meaning</option><option value="keyword">Exact words</option>
 </select>
+<select id="sort" aria-label="Order">
+<option value="">Usual order</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="changed">Last changed first</option>
+</select>
 <button>Search</button>
 </form>
+<div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
 <small id="status" role="status">Loading your notes from GitHub…</small>
 <div id="list"></div>
@@ -499,6 +508,64 @@ function offerDrafts() {
     }}, 'Continue editing'), button('Discard changes', () => { unkeep(d.key); offerDrafts(); heading().focus() })))))
 }
 
+const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
+
+/* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
+function searches() {
+  const box = $('searches'), key = 'searches:' + profile(), all = profile() && kept(key) || []
+  // An unchanged list is not drawn again, because a name may be half typed.
+  if (box.dataset.key === key + JSON.stringify(all)) return
+  const managing = box.querySelector('ul')?.parentNode.open
+  box.dataset.key = key + JSON.stringify(all)
+  if (!profile()) return box.replaceChildren()
+  const change = (edit, focus) => {
+    if (!keepIn(key, edit(kept(key) || []))) return say('Not saved. This browser does not let the page store anything more.')
+    searches()
+    ;(box.querySelector(focus) || $('query')).focus()
+  }
+  const run = found => {
+    for (const [name, id] of Object.entries(FILTERS)) {
+      const field = $(id), value = found[name] || ''
+      // A project or tag that is gone stays visible as the filter, as in fill.
+      if (field.options && ![...field.options].some(o => o.value === value)) field.append(new Option(value, value))
+      field.value = value
+    }
+    // The results of the search before must not stand under this name while GitHub is asked again.
+    $('list').replaceChildren()
+    load()
+  }
+  const name = el('input', {required:true, maxLength:80, placeholder:'Name', aria:{label:'Name of this search'}})
+  const save = el('form', {onsubmit:event => {
+    event.preventDefault()
+    const named = {name:name.value.trim(), ...Object.fromEntries(Object.entries(FILTERS).map(([k, id]) => [k, $(id).value.trim()]))}
+    if (named.name) change(now => now.some(s => s.name === named.name) ? now.map(s => s.name === named.name ? named : s) : [...now, named], 'summary')
+  }}, name, el('button', {}, 'Save'))
+  const row = (s, i) => {
+    const text = el('input', {required:true, maxLength:80, defaultValue:s.name, aria:{label:'Name of ' + s.name}})
+    return el('li', {}, el('form', {onsubmit:event => {
+      event.preventDefault()
+      const to = text.value.trim()
+      if (!to || all.some(o => o !== s && o.name === to)) return say(to ? 'Another search has this name.' : 'Enter a name.')
+      change(now => now.map(o => o.name === s.name ? {...o, name:to} : o), `li:nth-child(${i + 1}) input`)
+    }}, text, el('button', {aria:{label:'Rename ' + s.name}}, 'Rename'),
+      i > 0 && el('button', {type:'button', aria:{label:'Move up ' + s.name}, onclick:() => change(now => {
+        const at = now.findIndex(o => o.name === s.name)
+        return at < 1 ? now : now.toSpliced(at - 1, 2, now[at], now[at - 1])
+      }, `li:nth-child(${i}) input`)}, 'Move up'),
+      el('button', {type:'button', className:'danger', aria:{label:'Delete ' + s.name},
+        onclick:() => change(now => now.filter(o => o.name !== s.name), 'summary')}, 'Delete')))
+  }
+  box.replaceChildren(...[...all.map(s => button(s.name, () => run(s))),
+    el('details', {}, el('summary', {}, 'Save this search'), save),
+    all.length > 0 && el('details', {open:!!managing}, el('summary', {}, 'Edit saved searches'), el('ul', {}, all.map(row)))].filter(Boolean))
+}
+
+/* Results in the order that the reader chose. The usual order puts the best match or the newest note first. */
+function ordered(rows) {
+  const sort = $('sort').value, at = n => Date.parse(sort === 'changed' && n.updated_at || n.created_at)
+  return sort ? rows.toSorted((a, b) => (sort === 'old' ? 1 : -1) * (at(a) - at(b))) : rows
+}
+
 // ---- library, home strip, board and trash ----
 
 async function load(message = '') {
@@ -545,22 +612,25 @@ function render(query, mode, message) {
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
 
-  const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value])
+  const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('sort').value])
   // A refresh after a change must not fold up what the reader already opened.
   const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown) : 30
   list.dataset.key = key
   const filtered = query || $('in-project').value || $('in-tag').value
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
   $('status').textContent = [message, filtered ? `${data.rows.length} of ${count}` : count].filter(Boolean).join(' ')
-  grow($('list'), data.rows, note => el('article', {className:'note', data:{row:note.id}},
+  grow($('list'), ordered(data.rows), note => el('article', {className:'note', data:{row:note.id}},
     el('time', {dateTime:note.created_at}, show(note.created_at)), el('div', {}, item(note), labels(note), upkeep(note, 'list'))), 30, first)
+  const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
+    .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
   if (!data.rows.length) $('list').append(filtered && data.total
-    ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, 'Try fewer words, or look in every project.'),
+    ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, ...gone, 'Try fewer words, or look in every project.'),
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
     : el('div', {className:'empty'}, el('h2', {}, 'Your library is empty'),
         el('p', {}, 'Write something in the box above and press Save memory. Notes your AI clients save appear here too.')))
 
   offerDrafts()
+  searches()
   searchState(query, mode)
   home()
   needs()
@@ -1262,7 +1332,7 @@ $('text').onkeydown = event => {
   if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
 $('filters').onsubmit = event => { event.preventDefault(); load() }
-$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('decision-project').onchange = load
+$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('sort').onchange = $('decision-project').onchange = load
 $('decision-state').onchange = () => data && decided()
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.
