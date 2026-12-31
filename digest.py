@@ -101,13 +101,39 @@ def screened_fields(row):
 
 
 def passages(row):
-    """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order."""
+    """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order.
+
+    After a colon the order is in the next line, so that one belongs to it.
+    """
     found = []
     for field, value in screened_fields(row):
+        done = -1
         for match in SUSPICIOUS.finditer(value):
-            end = value.find("\n", match.end())
-            found.append((field, value[value.rfind("\n", 0, match.start()) + 1:end if end >= 0 else None].strip()))
+            # A line can hold thousands of matches, and a copy for each would fill the memory.
+            if match.end() <= done:
+                continue
+            start = line = value.rfind("\n", 0, match.start()) + 1
+            done = line_end(value, match.end())
+            while value[line:done].rstrip().endswith((":", "\uff1a")) and (more := re.compile(r"\S").search(value, done)):
+                line, done = more.start(), line_end(value, more.start())
+            found.append((field, value[start:done].strip()))
     return list(dict.fromkeys(found))
+
+
+def line_end(value, position):
+    end = value.find("\n", position)
+    return end if end >= 0 else len(value)
+
+
+def orders_by_others(row, before=None):
+    """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass.
+
+    A comparison by line is not enough here: the line after the orders can be the one that changes.
+    """
+    if not before:
+        return bool(passages(row))
+    released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
+    return bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
 
 
 def new_orders(row, before=None):

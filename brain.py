@@ -91,7 +91,8 @@ def clean(text, project):
 
 
 def clean_tags(tags):
-    tags = list(dict.fromkeys(t.strip().lstrip("#") for t in tags or [] if t.strip().lstrip("#")))
+    # Both together, so that cleaning again changes nothing. "# held:x" must not turn into a reserved tag later.
+    tags = list(dict.fromkeys(t for t in (re.sub(r"^[\s#]+", "", t).rstrip() for t in tags or []) if t))
     if len(tags) > 64 or any(len(t) > 128 for t in tags):
         raise ValueError("Use at most 64 tags of 128 characters each.")
     return tags
@@ -106,10 +107,11 @@ def own_tags(tags, row=None):
 
     def fixed(tag):
         return digests.queue_tag(tag) or digests.BY_CLIENT.get() and organize.has_own_tool(tag)
-    tags, have = clean_tags(tags), [t for t in row["tags"] if fixed(t)] if row else []
+    have = [t for t in row["tags"] if fixed(t)] if row else []
+    tags = clean_tags([*clean_tags(tags), *have])
     if wrong := next((t for t in tags if fixed(t) and t not in have), None):
         raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
-    return clean_tags([*tags, *have])
+    return tags
 
 
 def check_period(row):
@@ -524,12 +526,12 @@ def save_approved(text, project, **fields):
 
 
 def update_approved(id, text, expected_revision=0):
-    """Replace text by others with a version that the user approved in a preview. New orders in it send the note to review."""
+    """Replace text by others with a version that the user approved in a preview. Orders in it send the note to review."""
     def change(snapshot):
         row = pick(snapshot, id)
         if expected_revision and row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        fields, held = dict(text=text), snapshot.format == 2 and digests.new_orders(dict(row, text=text), row)
+        fields, held = dict(text=text), snapshot.format == 2 and digests.orders_by_others(dict(row, text=text), row)
         if held:
             waits = digests.hold(row, "instructions")
             fields.update(tags=waits["tags"], status=waits["status"])

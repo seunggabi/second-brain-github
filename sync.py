@@ -138,7 +138,7 @@ def trusted(row):
 def screened(row, counts, before=None):
     """Send a synced note to the review queue if needed. The preview replaces the check for bursts."""
     # A held note keeps its hold, so that new text cannot release it.
-    if digests.is_held(row) or not digests.new_orders(row, before):
+    if digests.is_held(row) or not digests.orders_by_others(row, before):
         return row
     counts["held"] += 1
     return digests.hold(row, "instructions")
