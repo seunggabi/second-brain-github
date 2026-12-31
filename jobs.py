@@ -1,0 +1,237 @@
+"""Remember on this computer which scheduled jobs ran, so that a missed one runs once and two workers never share one.
+
+The file holds job names, times and counts, never note text. Nothing here starts by itself: reminders.py calls it from the
+scheduler that the user set up. A job key is JOB@PERIOD. It depends only on the job, the moment and the time zone, so
+another runner that is given the same time zone gets the same key.
+"""
+import json
+import os
+import re
+import tempfile
+import uuid
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import limits
+import profiles
+import store
+
+# How often each job has to succeed. Reminders run on every call, because they remember themselves what they announced.
+EVERY = dict(reminders="hour", weekly="week", maintain="day", index="day")
+DAYS = dict(day=1, week=7)
+# Shorter than the hour between two calls, so the next call can take over from a run that was stopped.
+LEASE = timedelta(minutes=30)
+RETRIES = 3
+LONGEST_WAIT = timedelta(days=1)
+ERRORS = ("", "offline", "limited", "failed", "stopped")
+# done is the key of the last success, and tried the local day that failed counts for.
+EMPTY = dict(done="", tried="", success="", next="", wait="", failed=0, count=0, error="", lease=None)
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def stamp(at):
+    return at.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def zone_name():
+    """Return the name of the time zone of this computer, or its offset if the system does not tell the name."""
+    for name in (os.environ.get("TZ", "").lstrip(":"), os.path.realpath("/etc/localtime").rpartition("zoneinfo/")[2]):
+        try:
+            if name and not name.startswith("/"):
+                return ZoneInfo(name).key
+        except (ValueError, OSError, KeyError):
+            pass
+    return datetime.now().astimezone().strftime("%z")
+
+
+def period(job, at, zone=None):
+    """Return the hour in UTC, so that a repeated hour in autumn stays two, or the local day, or the Monday of the week."""
+    if EVERY[job] == "hour":
+        return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%HZ")
+    day = at.astimezone(zone).date()
+    return (day - timedelta(days=day.weekday() * (EVERY[job] == "week"))).isoformat()
+
+
+def today(at, zone=None):
+    return at.astimezone(zone).date().isoformat()
+
+
+def key(job, at, zone=None):
+    return f"{job}@{period(job, at, zone)}"
+
+
+def state_path():
+    return store.cache_path(store.repository()).with_suffix(".schedule")
+
+
+def usable(job, row):
+    def moment(value):
+        return value == "" or datetime.fromisoformat(value).tzinfo is not None
+
+    def known(value):
+        found, _, when = value.partition("@")
+        return value == "" or found == job and (EVERY[job] == "hour" or date.fromisoformat(when).isoformat() == when)
+    try:
+        lease = row["lease"]
+        return (set(row) == set(EMPTY) and known(row["done"]) and (row["tried"] == "" or date.fromisoformat(row["tried"])) and row["error"] in ERRORS
+                and all(moment(row[k]) for k in ("success", "next", "wait"))
+                and all(type(row[k]) is int and row[k] >= 0 for k in ("failed", "count"))
+                and (lease is None or bool(re.fullmatch("[0-9a-f]{32}", lease["owner"]) and lease["until"] and moment(lease["until"]))))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def read():
+    """Return {zone, jobs}. A damaged part counts as never run: each job also remembers itself what it announced."""
+    try:
+        state = json.loads(state_path().read_text("utf-8"))
+        rows, zone = state["jobs"], state["zone"]
+        return dict(zone=zone if isinstance(zone, str) else "",
+                    jobs={job: rows[job] if usable(job, rows.get(job)) else dict(EMPTY) for job in EVERY})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return dict(zone="", jobs={job: dict(EMPTY) for job in EVERY})
+
+
+def write(state):
+    path = state_path()
+    handle, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            json.dump(dict(state, zone=zone_name()), file)
+        if not profiles.removed():
+            os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def ahead(value, at, limit):
+    """Say whether a stored time is still to come. One too far away was written before the clock went back."""
+    return bool(value) and at < datetime.fromisoformat(value) <= at + limit
+
+
+def held(row, at):
+    # Twice the limit: a clock that goes back a little must not let a second worker in.
+    return bool(row["lease"]) and ahead(row["lease"]["until"], at, 2 * LEASE)
+
+
+def finished(job, row, at, zone=None):
+    if EVERY[job] == "hour" or not row["done"]:
+        return False
+    current = date.fromisoformat(period(job, at, zone))
+    # One period later means an earlier time zone. More than that means that the clock was wrong.
+    return current <= date.fromisoformat(row["done"].partition("@")[2]) <= current + timedelta(days=DAYS[EVERY[job]])
+
+
+def blocked(job, row, at, zone=None):
+    """Return why a job does not run at this moment, or an empty text."""
+    if held(row, at):
+        return "running"
+    if EVERY[job] == "hour":
+        return ""
+    if finished(job, row, at, zone):
+        return "done"
+    if ahead(row["wait"], at, LONGEST_WAIT):
+        return "waiting"
+    return "gave up" if row["tried"] == today(at, zone) and row["failed"] >= RETRIES else ""
+
+
+def next_run(job, row, at, zone=None):
+    """Return the earliest moment at which the job can run again."""
+    why = blocked(job, row, at, zone)
+    if why in ("running", "waiting"):
+        return datetime.fromisoformat(row["lease"]["until"] if why == "running" else row["wait"])
+    if EVERY[job] == "hour":
+        start = at.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        return start + timedelta(hours=1) if row["done"] == key(job, at) else at
+    if not why:
+        return at
+    # A weekly job that gave up is tried again the next day, so one bad morning does not cost the whole week.
+    last, days = (row["done"].partition("@")[2], DAYS[EVERY[job]]) if why == "done" else (row["tried"], 1)
+    # The start of a local day, which is 23 or 25 hours away when the clock changes.
+    start = datetime.combine(date.fromisoformat(last) + timedelta(days=days), time())
+    return start.replace(tzinfo=zone) if zone else start.astimezone()
+
+
+def claim(job, again=False):
+    """Take the lease. Return (owner, "") or ("", why not). again starts over a job that is done or gave up."""
+    with store.locked(state_path()):
+        state, at = read(), now()
+        row = state["jobs"][job]
+        if held(row, at):
+            return "", "running"
+        if row["lease"]:
+            # That run never came back. It counts, or a job that crashes would start every hour.
+            row.update(lease=None, failed=row["failed"] + 1, error="stopped")
+        if again:
+            row.update(done="", wait="", failed=0)
+        elif why := blocked(job, row, at):
+            row["next"] = stamp(next_run(job, row, at))
+            write(state)
+            return "", why
+        if row["tried"] != today(at):
+            row.update(tried=today(at), failed=0)
+        owner = uuid.uuid4().hex
+        row.update(wait="", lease=dict(owner=owner, until=stamp(at + LEASE)))
+        write(state)
+        return owner, ""
+
+
+def release(job, owner, **result):
+    with store.locked(state_path()):
+        state, at = read(), now()
+        row = state["jobs"][job]
+        # A run that took longer than its lease may have lost it to another worker.
+        if row["lease"] and row["lease"]["owner"] == owner:
+            failed = row["failed"] + (result.get("error") == "failed")
+            row.update(result, lease=None, failed=failed)
+            row["next"] = stamp(next_run(job, row, at))
+            write(state)
+
+
+def attempt(job, action, again=False):
+    """Run action() if the job is due. It returns (settled, count). Return how that went, and raise what it raised.
+
+    An unsettled job had nothing to do yet and is asked again on the next call.
+    """
+    started = now()
+    try:
+        owner, why = claim(job, again)
+    except OSError:
+        # A reminder keeps its own list of what it announced, so a problem with this file cannot hold it back.
+        if EVERY[job] == "hour":
+            action()
+        raise
+    if not owner:
+        return why
+    try:
+        settled, count = action()
+    except store.Offline:
+        release(job, owner, error="offline")
+        return "offline"
+    except limits.RateLimited as error:
+        release(job, owner, error="limited", wait=stamp(datetime.fromtimestamp(error.retry_at, timezone.utc)))
+        return "limited"
+    except Exception:
+        release(job, owner, error="failed")
+        raise
+    except BaseException:
+        # Stopped by the user or the system in an orderly way.
+        release(job, owner, error="stopped")
+        raise
+    # The period in which it started: a run across midnight still leaves the new day to do.
+    release(job, owner, error="", success=stamp(now()), count=count, failed=0, **dict(done=key(job, started)) if settled else {})
+    return "ran"
+
+
+def status():
+    """Return times and counts for each job. It reads only the local file."""
+    state, at = read(), now()
+    return dict(zone=zone_name(), before=state["zone"], jobs=[
+        dict(job=job, key=key(job, at), state=blocked(job, row, at) or "due", success=row["success"],
+             next=stamp(next_run(job, row, at)), failed=row["failed"] if row["tried"] == today(at) else 0,
+             retries=RETRIES, count=row["count"], error=row["error"])
+        for job, row in state["jobs"].items()])

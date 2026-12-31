@@ -105,6 +105,29 @@ def daily():
         run()
 
 
+def check_index():
+    """Read the notes into the local copy that every search uses, and fetch again what is damaged there. Return their number.
+
+    Vectors are kept only in the memory of each program, so there is no file of them to repair. The model is tried only
+    when it is already here: a download needs the user.
+    """
+    repo = store.repository()
+    if cached := store.read_cache(repo):
+        def whole(sha, text):
+            try:
+                return store.blob_sha(text) == sha
+            except UnicodeEncodeError:
+                return False
+        good = {path: [sha, text] for path, (sha, text) in cached["blobs"].items() if whole(sha, text)}
+        if len(good) < len(cached["blobs"]):
+            # Without the head the next read asks for the list of files, and fetches the missing ones.
+            store.write_cache(repo, "", good)
+    snapshot = store.load()
+    if brain.model_state() == "ready":
+        brain.embed(["check"])
+    return len(snapshot.entries)
+
+
 def main():
     try:
         found = run()
