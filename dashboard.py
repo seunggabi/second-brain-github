@@ -439,14 +439,11 @@ def seen(row, expected):
 def as_seen(action):
     """Run a change of one note only while the note has the revision that the page showed."""
     def run(data):
-        def check(snapshot):
+        def check(snapshot, _):
             if snapshot.entries[data["id"]]["revision"] != data["seen"]:
                 raise store.Conflict("This memory changed elsewhere.")
-        token = store.CHECK.set(check if "seen" in data else None)
-        try:
+        with store.checked(check if "seen" in data else None):
             return action(data)
-        finally:
-            store.CHECK.reset(token)
     return run
 
 
@@ -636,13 +633,18 @@ def import_file(data):
     added: how many notes this run wrote, for take_back_import.
     """
     key = data.get("run") or secrets.token_hex(16)
-    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0)
+    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0, record=dict(key=key, kind="import", at=store.now(), receipts=[], wrote=[]))
     before, apply = len(run["wrote"]), "apply" in data
     try:
         if apply:
             run["receipts"] |= portability.receipts_of(data["file"])
-        found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
-                                         progress=lambda written, total: run.update(written=written, total=total))
+            run["record"].update(receipts=sorted(run["receipts"]), stopped=True)
+        with store.checked(whole_projects.importing(run["record"])):
+            found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
+                                             progress=lambda written, total: run.update(written=written, total=total))
+        if run["wrote"]:
+            run["record"]["stopped"] = False
+            whole_projects.keep(run["record"])
     except RuntimeError as error:
         if len(run["wrote"]) == before:
             raise
@@ -663,6 +665,9 @@ def import_progress(data):
 def take_back_import(data):
     run = run_of(data)
     found = finished(lambda: portability.rollback_import(run["receipts"], True, run["wrote"]))
+    if found["removed"]:
+        whole_projects.dropped(data["run"])
+        run["record"]["wrote"] = []
     run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
@@ -713,13 +718,15 @@ ACTIONS = dict(
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
     set_project=set_project,
-    move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
+    move_project=lambda d: finished(lambda: whole_projects.rename(d["source"], d["target"], d.get("apply") is True)),
     export=export,
     clip=lambda d: webpage.save_page(d["page"], d["project"], d.get("apply") is True, str(d["origin"])),
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: ai_changes(store.load(), d["project"]),
+    large_changes=lambda d: whole_projects.large_changes(),
+    take_back=lambda d: whole_projects.take_back(d["key"], d.get("apply") is True),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),

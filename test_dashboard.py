@@ -829,6 +829,38 @@ class ActionTest(RepositoryTest):
         self.call("append", id=first[1], text="more")
         self.assertEqual(self.call("take_back_import", run=one), dict(removed=5, kept=1))
 
+    def test_after_a_restart_one_import_goes_back_and_the_other_of_the_same_file_stays(self):
+        for n in range(4):
+            self.save(f"note {n}")
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        one, two = self.load_file(text)["run"], self.load_file(text)["run"]
+        self.load_file(text, run=one, apply=1)
+        first = sorted(store.load().entries)
+        # Deleted for good, so the second import adds it again under the same ID.
+        self.call("forget", id=first[0])
+        self.call("purge", id=first[0], revision=2)
+        self.load_file(text, run=two, apply=1)
+        self.call("append", id=first[1], text="more")
+        self.call("append", id=self.save("mine"), text=f"See {first[2]}")
+        dashboard.RUNS.clear()
+        self.assertEqual([(c["key"], c["kind"], c["count"]) for c in self.call("large_changes")], [(two, "import", 1), (one, "import", 3)])
+        plan, commits = self.call("take_back", key=one), self.github.commits
+        self.assertEqual((plan["count"], [(n["id"], n["why"]) for n in plan["kept"]], self.load()["total"]), (2, [(first[1], "changed since the import")], 5))
+        self.assertEqual(self.github.commits, commits)
+        self.assertEqual(self.call("take_back", key=one, apply=True)["count"], 2)
+        self.assertEqual({r["text"].split("\n")[0] for r in self.load()["rows"]} & {f"note {n}" for n in range(4)}, {store.load().entries[k]["text"].split("\n")[0] for k in first[:2]})
+        self.assertEqual([c["key"] for c in self.call("large_changes")], [two])
+        self.assertIn("no longer kept", self.call("take_back", 400, key=one, apply=True)["error"])
+
+    def test_a_rename_in_the_page_can_be_taken_back_later(self):
+        key = self.save("fence", "b")
+        self.assertNotIn("undo", self.call("move_project", source="b", target="c"))
+        self.assertEqual(self.call("large_changes"), [])
+        made = self.call("move_project", source="b", target="c", apply=True)
+        self.assertEqual(self.call("take_back", key=made["undo"], apply=True)["count"], 1)
+        self.assertEqual((store.load().entries[key]["project"], self.call("large_changes")), ("b", []))
+
     def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
         for n in range(450):
             row = store.new_entry(f"note {n}", "p")

@@ -219,7 +219,7 @@ def graphql_errors(output):
 
 # A list that a caller sets to learn whether a change was on its way to GitHub before an error.
 SENT = contextvars.ContextVar("sent", default=None)
-# A function of the snapshot that refuses a change. mutate asks it on every try, so a change that lands in between counts too.
+# See checked. mutate asks it on every try, so a change that lands in between counts too.
 CHECK = contextvars.ContextVar("check", default=None)
 
 
@@ -865,7 +865,7 @@ def mutate(change, message="Update memories", reason="", **way):
             if operation := operations.CURRENT.get():
                 operation.begin({k: rows.get(k) for k in changed}, snapshot)
             if check := CHECK.get():
-                check(snapshot)
+                check(snapshot, rows)
             # Here, because a retry can change more notes than the first try, and no tool can leave this out.
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
@@ -880,6 +880,16 @@ def mutate(change, message="Update memories", reason="", **way):
                 if attempt == RETRIES - 1:
                     raise
                 time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
+
+
+@contextlib.contextmanager
+def checked(check):
+    """Call check(snapshot, {id: entry}) before each commit in this block. An error that it raises stops the commit."""
+    token = CHECK.set(check)
+    try:
+        yield
+    finally:
+        CHECK.reset(token)
 
 
 def activity_path():

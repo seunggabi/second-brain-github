@@ -3852,7 +3852,7 @@ def delete_project(page):
     expect(box).to_contain_text("Notes that link to the description: 1.")
     expect(box).to_contain_text("are not saved yet and name the project: 1.")
     expect(box).to_contain_text("or with one of its other names, makes a new project")
-    expect(box).to_contain_text("Undo works only until you reload this page")
+    expect(box).to_contain_text("You can undo this later too")
     assert state() == before
     fits(page)
     # Another place needs another preview.
@@ -4575,6 +4575,77 @@ def change_projects(page):
     box.get_by_role("button", name="Apply").click()
     expect(page.locator("#toast")).to_contain_text("1 memory moved to home.")
     assert note_with("Morning walks")["project"] == "home"
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
+    assert note_with("Morning walks")["project"] == "journal"
+
+
+def large_changes(page):
+    """An import, a merge and a delete made here can be taken back after a reload, each alone and after a preview."""
+    import dashboard
+    import portability
+    import projects
+    box, toast = page.locator("#large-changes"), page.locator("#toast")
+    change = lambda text: box.locator("li", has=page.locator("p", has_text=text)).first
+    state = lambda: {k: (r["project"], sorted(r["tags"]), r["text"], bool(r.get("deleted_at"))) for k, r in store.load().entries.items()}
+    with tempfile.TemporaryDirectory() as folder:
+        portability.export_notes(Path(folder, "notes.json"))
+        data = Path(folder, "notes.json").read_bytes()
+    world.github = FakeGitHub()
+    brain.remember("Only here", "home")
+    page.reload()
+    page.click("nav a[href='#overview']")
+    expect(box).to_contain_text("Nothing here can be undone.")
+    page.click("nav a[href='#settings']")
+    page.locator("#backup").get_by_label("Bring back notes").set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=data)])
+    page.locator("#backup").get_by_role("button", name="Import 43 memories").click()
+    expect(toast).to_contain_text("43 memories imported.")
+    brain.remember("Broken gate " + SCRIPT, "journal")
+    imported = state()
+    # Restarted: only what is on the disk is left.
+    projects.rename("journal", "home", True)
+    projects.delete("travel", "home", True, projects.delete("travel", "home")["seen"])
+    dashboard.RUNS.clear()
+    page.reload()
+    page.click("nav a[href='#overview']")
+    expect(box.locator(".changed > li")).to_have_count(3)
+    assert "Deleted the project travel. Its notes went to home" in box.locator(".changed > li").first.inner_text()
+    # One that somebody moved on stays, and the preview says so.
+    away = next(k for k, r in imported.items() if r[0] == "journal" and "Broken" not in r[2])
+    brain.update(away, project="work")
+    merge = change("Merged the project journal into home")
+    merge.get_by_role("button", name="Preview undo").focus()
+    page.keyboard.press("Enter")
+    expect(merge).to_contain_text("would go back to journal.")
+    expect(merge).to_contain_text("It moved again since then.")
+    expect(merge).to_contain_text("Broken gate <script>")
+    for width in (320, 1280):
+        page.set_viewport_size(dict(width=width, height=900))
+        fits(page)
+    merge.get_by_role("button", name="Cancel").click()
+    expect(merge.get_by_role("button", name="Preview undo")).to_be_focused()
+    page.keyboard.press("Enter")
+    merge.get_by_role("button", name="Undo in").click()
+    expect(toast).to_contain_text("changed back. 1 memory stayed: It moved again since then.")
+    expect(box.locator(".changed > li")).to_have_count(2)
+    assert page.evaluate("document.activeElement.textContent") == "Overview"
+    assert {k for k, r in state().items() if r[0] == "journal"} == {k for k, r in imported.items() if r[0] == "journal"} - {away}
+    change("Deleted the project travel").get_by_role("button", name="Preview undo").click()
+    change("Deleted the project travel").get_by_role("button", name="Undo in").click()
+    expect(box.locator(".changed > li")).to_have_count(1)
+    assert {k: r for k, r in state().items() if k != away} == {k: r for k, r in imported.items() if k != away}
+    change("Import of 43 memories").get_by_role("button", name="Preview undo").click()
+    expect(box).to_contain_text("would go to the trash.")
+    expect(box).to_contain_text("changed since the import")
+    # The connection breaks, and Undo in the message tries again.
+    world.offline = True
+    box.get_by_role("button", name="Undo in").click()
+    expect(toast).to_contain_text("GitHub")
+    world.offline = False
+    toast.get_by_role("button").first.click()
+    expect(toast).to_contain_text("moved to the trash.")
+    kept = {r[2] for r in state().values() if not r[3]}
+    assert "Only here" in kept and len(kept) < 8, kept
 
 
 def backup_file(page):
@@ -4983,7 +5054,7 @@ def what_is_new(page):
 CHECKS = dict(snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, delete_project=delete_project, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,

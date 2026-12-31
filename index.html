@@ -211,6 +211,7 @@ dialog[open]{animation:enter .22s ease-out}
 .changed li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
 .changed li>div{flex:1 1 260px;min-width:0}
 .changed li+li{margin-top:0;padding-top:6px}
+.changed li>[data-plan]{flex-basis:100%}
 .figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
 .figures dd{margin:0;font:34px/1.2 var(--serif)}
 .figures dt{font-size:14px;color:var(--muted)}
@@ -388,6 +389,9 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
 <p class="hint">Writes of the last 30 days. A note keeps who changed it, so edits from your other computers are here too. It does not keep who first saved it, so a new note is listed only on the computer that saved it, except for a captured session. A change is missing here when the note no longer keeps that version.</p>
 <div id="ai-changes"></div></section>
+<section aria-labelledby="large-title" data-v2><h2 id="large-title">Large changes made here</h2>
+<p class="hint">Imports, and projects that you renamed, merged or deleted in this dashboard on this computer, the last 20 of the last 30 days. The preview says what stays, because somebody changed it since then.</p>
+<div id="large-changes"></div></section>
 <section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
 <section aria-labelledby="recalled-title" data-v2><h2 id="recalled-title">Most recalled</h2>
 <p class="hint">What recall gave your AI clients most often on this computer. Search in this page does not count.</p>
@@ -1669,11 +1673,11 @@ function projectbook(chosen) {
     event.preventDefault()
     const target = to.value.trim()
     projectPlan(move, 'move_project', {source:name, target}, () => move.isConnected && to.value.trim() === target,
-      r => [`Moves ${notes(r.notes)} from ${r.source} to ${r.target}.`, r.target_exists && `${r.target} exists already, so the two become one. That cannot be undone in one step.`,
+      r => [`Moves ${notes(r.notes)} from ${r.source} to ${r.target}.`, r.target_exists && `${r.target} exists already, so the two become one. Undo separates them again, also later: open the Overview and look under “Large changes made here”.`,
         r.target_archived && `${r.target} is archived.`, r.same_titles.length > 0 && `Both have notes that begin with: ${r.same_titles.join(' · ')}`,
         r.damaged_files_not_moved && `${r.damaged_files_not_moved} damaged files do not move.`].filter(Boolean),
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
-        $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
+        $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`, made.undo && (() => takeLarge(made.undo))) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
   const gone = el('div', {role:'status'}), into = el('select', {onchange:() => gone.replaceChildren()}, [...new Set(['default', ...data.projects])].filter(p => p !== name).map(p => new Option(p, p)))
   const remove = el('form', {onsubmit:event => { event.preventDefault(); deleteProject(name, into.value, gone) }},
@@ -1736,7 +1740,7 @@ async function deleteProject(name, target, box) {
   const blocking = r.blocking && el('ul', {aria:{label:'Notes that stop the delete'}})
   if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))), 10)
   box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'),
-    el('p', {className:'hint'}, 'Undo works only until you reload this page, also for a delete that stopped halfway: after that, move the notes back and take the description out of the trash.'),
+    el('p', {className:'hint'}, 'You can undo this later too, for 30 days on this computer: open the Overview and look under “Large changes made here”.'),
     r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply, blocking].filter(Boolean))
 }
 async function undelete(name, all) {
@@ -2467,6 +2471,7 @@ function overview(opened = true) {
   if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
   // An undo that the user looks at stays. The next answer draws what is new.
   else if (!$('ai-changes').querySelector('[data-plan] .primary')) $('ai-changes').draw()
+  if (opened || !$('large-changes').key) part('large-changes', 'large_changes', {}, largeChanges)
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
@@ -2536,6 +2541,52 @@ function aiChanges({groups, more}) {
       open.length > 1 && preview, plan)
   }, 10)
   return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
+}
+
+/* What was changed here in many notes at once. The server keeps what the undo needs, so it also works after a reload or a restart. */
+const LARGE = {
+  import:c => `Import of ${notes(c.count)}`,
+  rename:c => `Renamed the project ${c.project} to ${c.target}`,
+  merge:c => `Merged the project ${c.project} into ${c.target}`,
+  delete:c => `Deleted the project ${c.project}. Its notes went to ${c.target}`
+}
+function largeChanges(rows) {
+  if (!rows.length) return [el('p', {}, 'Nothing here can be undone.')]
+  const box = el('ul', {className:'changed'})
+  grow(box, rows, change => {
+    const title = LARGE[change.kind](change), plan = el('div', {role:'status', data:{plan:''}})
+    const list = (label, all, count, row) => count > 0 && el('ul', {className:'old', tabIndex:0, aria:{label}}, all.map(row), count > all.length && el('li', {}, `And ${count - all.length} more.`))
+    const preview = el('button', {type:'button', data:{press:'large' + change.key}, aria:{label:'Preview undo: ' + title}, onclick:async () => {
+      plan.replaceChildren(el('p', {}, 'Checking…'))
+      try {
+        const r = await request('take_back', {key:change.key}), apply = button(`Undo in ${notes(r.count)}`, () => takeLarge(change.key, apply), 'primary')
+        plan.replaceChildren(...[el('p', {}, !r.count ? 'Nothing would change.' : change.kind === 'import' ? `${notes(r.count)} would go to the trash.` : `${notes(r.count)} would go back to ${change.project}.`),
+          list('Notes that change back', r.notes, r.count, n => el('li', {}, n.title)),
+          list('Notes that stay as they are', r.kept, r.kept_count, n => el('li', {}, `Stays as it is: ${n.title} `, el('small', {}, named(n.why)))),
+          r.count > 0 && el('div', {className:'row'}, apply, button('Cancel', () => { plan.replaceChildren(); preview.focus() }))].filter(Boolean))
+      } catch (error) { plan.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+    }}, 'Preview undo')
+    return el('li', {}, el('div', {}, el('p', {}, title), el('small', {}, minute(change.at) + (change.kind === 'import' || !change.count ? '' : ` · ${notes(change.count)}`) + (change.stopped ? ' · It stopped halfway' : ''))), preview, plan)
+  }, 20)
+  return [box]
+}
+async function takeLarge(key, pressed) {
+  if (pressed) pressed.disabled = true
+  say('Undoing…')
+  try {
+    const made = await write('take_back', {key, apply:true})
+    if (made.stopped) say(`Only a part is undone. ${worded(made.stopped)} Undo goes on with it.`, () => takeLarge(key))
+    else say((!made.count ? 'Nothing was changed back.' : made.kind === 'import' ? `${notes(made.count)} moved to the trash.` : `${notes(made.count)} changed back.`)
+      + (made.kept_count ? ` ${notes(made.kept_count)} stayed: ${named(made.kept[0].why)}` : ''))
+    // The filter follows the name back, or the library would look empty.
+    if (made.count && $('in-project').value === made.target && made.kind === 'rename') { $('in-project').append(new Option(made.project, made.project)); $('in-project').value = made.project }
+  } catch (error) {
+    if (pressed) pressed.disabled = false
+    say(failed('changed', error), () => takeLarge(key))
+  }
+  await load()
+  overview()
+  refocus()
 }
 
 /* Notes that repel each other and links that pull, from fixed places, so that the same library always looks the same. */
@@ -2703,7 +2754,7 @@ function backup() {
           else apply.textContent = 'Continue the import'
           out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
             : el('p', {}, `${notes(wrote)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
-            back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
+            back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay. You can do it later too: open the Overview and look under “Large changes made here”.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
           ;(made.stopped ? apply : back || file).focus()
         } catch (error) {
