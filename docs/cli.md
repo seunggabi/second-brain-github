@@ -642,8 +642,6 @@ The file holds every note with its trash state, history and links. It also holds
 
 Only your user account can read the file, but the notes in it are **not encrypted**. Keep it out of shared folders and Git repositories.
 
-`gone` in the file lists notes that were [deleted for good](#empty-the-trash) but are still named by a link. The import keeps these links. An older version of this program refuses the notes that have one, so upgrade it before you import.
-
 The file is checked before it is saved. Notes that `import` would refuse are still in the file, and `refused` lists each ID with the reason. A note whose ID is not valid is listed by its position in the file, such as `note 2`.
 
 Repositories in the original format can be exported too.
@@ -690,7 +688,8 @@ The first command only shows what would happen. The second one writes.
 | `conflicting` | Keeps your note. Adds the note from the file under `new_id` and points links from other added notes to it. |
 | `refused` | Skips the note because it has an invalid field, is too large, or looks like it contains a secret. Its history is checked too. Only the ID, or the position in the file if the ID is not valid, and the reason are shown. |
 
-- Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
+- Links to refused notes are removed, and so are links to notes that are neither in the file nor in the repository, for example after a [permanent delete](#empty-the-trash). `removed_links` counts them, also in the preview, but not those in earlier versions of a note. The notes themselves are imported.
+- Refused notes do not stop the others. The exit code is then 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
 - There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.

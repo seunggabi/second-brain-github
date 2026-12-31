@@ -2181,6 +2181,7 @@ function backup() {
       out.replaceChildren(...[el('p', {}, 'Nothing is saved yet. This file holds:'), el('ul', {}, [list('New', plan.new, plan.counts.new), list('Already here', plan.identical, plan.counts.identical),
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
+        plan.removed_links > 0 && el('p', {}, `Links that will be left out, because their note is refused, or is neither in the file nor here: ${plan.removed_links}.`),
         fresh > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
     } catch (error) { if (here()) wrong(error) }
   }

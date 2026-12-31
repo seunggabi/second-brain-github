@@ -33,7 +33,7 @@ def since(row):
 def expired(row, before):
     try:
         at = since(row)
-    except (ValueError, OverflowError):
+    except (ValueError, OverflowError, TypeError):
         return False
     return bool(at) and at < before
 

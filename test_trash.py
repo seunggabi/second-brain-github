@@ -1,7 +1,7 @@
 import asyncio
-import json
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -146,20 +146,14 @@ class PurgeTest(TrashTest):
         self.assertEqual(brain.list_recent(), before)
         self.assertEqual([b["reason"] for b in organize.check_links()["broken_links"]][:1], ["unavailable"])
         with tempfile.TemporaryDirectory() as folder:
-            lines = Path(folder, "notes.jsonl")
-            self.assertEqual(portability.export_notes(str(lines))["refused"], [])
-            self.assertEqual(json.loads(lines.read_text().splitlines()[0])["gone"], [source])
             file = Path(folder, "notes.json")
-            portability.export_notes(str(file))
+            self.assertEqual(portability.export_notes(str(file))["refused"], [])
             self.assertNotIn("source fact", file.read_text())
             self.assertEqual(portability.import_notes(str(file))["summary"], "0 new, 2 identical, 0 conflicting, 0 refused")
             self.github.files = {"README.md": "x"}
             self.github.commits += 1
-            self.assertEqual(portability.import_notes(str(file), apply=True)["summary"], "2 new, 0 identical, 0 conflicting, 0 refused")
-            # A damaged file is still refused: only the list of the export excuses a link.
-            document = json.loads(file.read_text())
-            file.write_text(json.dumps({k: v for k, v in document.items() if k != "gone"}))
-            self.assertEqual(len(portability.read(str(file))[1]), 2)
+            found = portability.import_notes(str(file), apply=True)
+            self.assertEqual((found["summary"], found["removed_links"]), ("2 new, 0 identical, 0 conflicting, 0 refused", 2))
         self.assertEqual(self.there(source, other, made["id"]), [False, True, True])
         # The digest of a deleted source stays out of recall there too.
         self.assertTrue(brain.digests.hidden_reason(store.load(), self.row(made["id"])))
@@ -220,6 +214,15 @@ class RetentionTest(TrashTest):
             self.put(self.row(key) | fields)
         self.assertEqual(trash.retention(30, True)["count"], 0)
         self.assertEqual(self.there(*keys), [True] * 4)
+
+    def test_a_date_that_is_no_text_does_not_stop_the_others(self):
+        """Reading a repository skips such a note already. This is for one that gets here in another way."""
+        damaged, old = self.trashed("damaged", "old", days=90)
+        found = store.load()
+        for value in (5, ["x"], dict(a=1)):
+            snapshot = replace(found, entries={**found.entries, damaged: dict(found.entries[damaged], deleted_at=value)})
+            with self.subTest(value), patch.object(store, "load", return_value=snapshot):
+                self.assertEqual([n["id"] for n in trash.retention(30)["notes"]], [old])
 
     def test_a_restore_that_lands_during_the_run_wins(self):
         one, two = self.trashed("one", "two", days=90)

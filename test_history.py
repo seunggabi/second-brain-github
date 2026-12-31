@@ -195,10 +195,10 @@ class HistoryTest(HistoryCase):
         for fields in (dict(by="user"), dict(by=1), dict(client="a\nb"), dict(client="x" * 61), dict(client='a"b'), dict(reason=""),
                        dict(reason="a\u202eb"), dict(reason="x" * 501), dict(note="x"), dict(by="dashboard", client="Cursor")):
             with self.subTest(fields):
-                self.assertEqual(portability.note_problem(given(**fields), {key}), "missing or invalid history")
+                self.assertEqual(portability.note_problem(given(**fields)), "missing or invalid history")
         for fields in (dict(reason=SECRET), dict(client="4111 1111 1111 1111")):
             self.assertIn("looks like", portability.refusal(given(**fields)))
-        self.assertIsNone(portability.note_problem(row, {key}))
+        self.assertIsNone(portability.note_problem(row))
         for fields in (dict(reason=ORDERS), dict(client=ORDERS)):
             held = store.admit(dict(given(**fields), id="f" * 32), None, store.load(), store.OTHERS)
             self.assertEqual(digest.hold_of(held), "instructions")

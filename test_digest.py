@@ -364,7 +364,7 @@ class DigestTest(DigestCase):
         key = self.propose(tag="t" * 128)
         row = store.load().entries[key]
         self.assertEqual(len(row["links"]), len(rows))
-        self.assertIsNone(portability.note_problem(row, {*rows, key}))
+        self.assertIsNone(portability.note_problem(row))
 
     def test_original_format(self):
         self.legacy("one")

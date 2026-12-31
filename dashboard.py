@@ -433,7 +433,7 @@ def import_file(data):
         run.update(written=0, total=0)
     RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
-    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
+    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
                 added=len(run["wrote"]), run=key)
 
 

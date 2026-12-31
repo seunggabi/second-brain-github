@@ -6,6 +6,8 @@ Notable changes to this project. Versions follow [Semantic Versioning](https://s
 
 Nothing has been released yet. This is what the first version holds so far.
 
+**Update all computers that use the same repository together.** An older version cannot import its own export of notes that a newer version changed: it refuses each note whose history names the program, the AI client or a reason. The notes in the repository are not affected, and the newer version imports such a file.
+
 ### Added
 
 - The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.

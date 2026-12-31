@@ -40,9 +40,6 @@ def export_notes(path, overwrite=False):
     notes = sorted(snapshot.entries.values(), key=note_order)
     document = dict(format=KIND, version=VERSION, count=len(notes),
                     sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
-    # A note can still name one that was deleted for good. Without this list the import would take it for a damaged note.
-    if gone := {e["target"] for n in notes for s in states(n) for e in s["links"]} - set(snapshot.entries):
-        document["gone"] = sorted(gone)
     path = Path(path)
     if not path.parent.is_dir():
         raise ValueError(f"The folder {path.parent} does not exist.")
@@ -131,15 +128,15 @@ def problem(row, rules):
         return "invalid valid_until, it must be after valid_from"
 
 
-def note_problem(note, ids):
+def note_problem(note):
     found = problem(note, dict(REQUIRED, id=is_text, history=is_history))
     if found:
         return found
     for item in note["history"]:
         if found := problem(item["before"], REQUIRED):
             return f"{found} in its history"
-    if any(e["target"] not in ids or e["target"] == note["id"] for s in states(note) for e in s["links"]):
-        return "invalid links, one points to itself or to a note that is not in this file"
+    if any(e["target"] == note["id"] for s in states(note) for e in s["links"]):
+        return "invalid links, one points to itself"
 
 
 def parse(text):
@@ -177,8 +174,7 @@ def read(path, compose=True):
         intact = False
     if not intact:
         raise ValueError("The checksum does not match. The file is damaged or was changed.")
-    found, notes, refused, gone = {}, {}, {}, document.get("gone", [])
-    gone = {k for k in gone if isinstance(k, str)} if isinstance(gone, list) else set()
+    found, notes, refused = {}, {}, {}
     for number, row in enumerate(rows, 1):
         key = row.get("id") if isinstance(row, dict) else None
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or key in found:
@@ -186,7 +182,7 @@ def read(path, compose=True):
         else:
             found[key] = row
     for key, row in found.items():
-        reason = note_problem(row, gone | set(found))
+        reason = note_problem(row)
         if not reason:
             notes[key] = unapproved(row)
             reason = refusal(row)
@@ -227,11 +223,11 @@ def relink(note, targets):
     return dict(fix(note), history=[dict(h, before=fix(h["before"])) for h in note["history"]])
 
 
-def matches(row, note, originals, refusals):
+def matches(row, note, originals, lost):
     """Compare a stored note with the file, allowing for the link changes an import makes."""
     row = relink(row, originals)
     kept = {e["target"] for state in states(row) for e in state["links"]}
-    return unapproved(row) == relink(note, {key: None for key in refusals if key not in kept})
+    return unapproved(row) == relink(note, {key: None for key in lost if key not in kept})
 
 
 def fingerprint(note):
@@ -285,6 +281,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
     originals = {copy: key for key, copy in copies.items()}
+    # Such a note may have been deleted for good before the export.
+    missing = {e["target"] for n in notes.values() for s in states(n) for e in s["links"]} - set(notes) - set(refusals)
     written, receipt, given = {}, receipt_path(notes), sources.rules()
 
     def screened(note, targets, key, snapshot):
@@ -298,7 +296,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             raise ValueError("The rules in sources.json changed during this import.")
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
-        targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
+        lost = dict.fromkeys([*refusals, *missing])
+        targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries}, **{k: r["id"] for k, r in written.items()}}, []
         # Read again on every retry. Earlier versions count, so an edited note does not come back.
         texts = set() if copy_conflicts else {
             (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
@@ -307,8 +306,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 continue
             row, item = snapshot.entries.get(key), dict(
                 id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
-            if row and (matches(row, note, originals, refusals) or matches(
-                    brain.digests.unheld(row), brain.digests.unheld(note), originals, refusals)):
+            if row and (matches(row, note, originals, lost) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(note), originals, lost)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:
