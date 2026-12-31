@@ -49,7 +49,8 @@ class PageTest(RepositoryTest):
         for name in """oauth_token private_token reset_password_token confirmation_token invite_token magic_token x-api-key accessToken authkey login_key
                 access_token api_key apikey auth auth_token authorization client_secret code id_token jsessionid jwt key otp passwd password phpsessid pwd
                 refresh_token secret session session_id sessionid sid sig signature ticket token x-amz-credential x-amz-security-token x-amz-signature
-                x-goog-credential x-goog-signature user[token] user.token token2 tokens accesstoken APIKey access_key session_date""".split():
+                x-goog-credential x-goog-signature user[token] user.token token2 tokens accesstoken APIKey access_key session_date
+                otp_code passcode SAMLResponse verification_code JSessionID PHPSessID PassWord PassWd""".split():
             encoded = "".join(f"%{ord(c):02x}" for c in name)
             for written in (name, name.upper(), encoded, encoded.upper()):
                 with self.subTest(written):
