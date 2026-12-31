@@ -101,8 +101,11 @@ class SwitchTest(ProposalTest):
         keys = self.notes("one", "two")
         for text in ("{", "[]", '{"large_changes": "no"}'):
             (self.home / "review.json").write_text(text)
-            with self.subTest(text), self.assertRaisesRegex(Exception, "cannot be read"):
+            with self.subTest(text), self.assertRaisesRegex(Exception, "review.json cannot be read") as caught:
                 self.tag(keys)
+            self.assertNotIn(str(self.home), str(caught.exception))
+            with self.assertRaisesRegex(ValueError, re.escape(str(self.home))):
+                proposals.on()
         self.assertEqual(self.row(keys[0])["tags"], [])
 
 

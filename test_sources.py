@@ -28,7 +28,7 @@ class SourceTest(BulkCase):
         self.assertFalse(self.file.exists())
         self.assertNotIn("closed", json.dumps(shown))
         self.assertEqual({(f["source"], f["project"]) for f in shown["flows"]},
-                         {("claude", "b"), *((s, p) for s in ("codex", "cursor", "obsidian") for p in "ab")})
+                         {("claude", "b"), *((s, p) for s in ("codex", "cursor", "devin", "opencode", "obsidian") for p in "ab")})
         sources.show(["claude:A", "import:*"], apply=True)
         self.assertEqual(sources.rules(), [("claude", "A"), ("import", "*")])
         change, = sources.show(["claude:a", "claude:b", "import:*"])["flows"]

@@ -3,6 +3,7 @@
 Also the past days that a question names, which limit a recall.
 """
 import re
+from bisect import bisect
 from datetime import date, timedelta
 
 LIMIT = 5
@@ -27,6 +28,29 @@ PATTERN = re.compile(rf"""
     | (?P<konear>오늘|내일|모레)
     | (?:(?P<kowhich>다음|이번)\ ?주\ ?)?(?P<koweekday>[{KOREAN}])요일
     """, re.VERBOSE | re.IGNORECASE)
+# Words that make a date something else than a day to do something on: a day of every year, or the number of a version.
+YEARLY = re.compile(r"\b(?:(?:birthdays?|anniversar(?:y|ies))(?!\ (?:gifts?|presents?|party|cards?|cakes?|dinner|lunch|trip)\b)|born|date\ of\ birth|dob|b-?day|every\ year|each\ year)\b"
+                    r"|(?:생일|생신|기념일)(?!\ ?(?:선물|파티|잔치|카드|케이크|여행))|출생|태어|매년|해마다", re.IGNORECASE)
+LATEST = re.compile(r"\b(?:due|by|until|till|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
+REPEATED = re.compile(r"(?:\b(?:every|each|since|last(?:\ year(?:\ on)?)?)|매주|매월|매달|(?:재?작년|지난\ ?(?:주|달|해)?)에?)\s*$", re.IGNORECASE)
+VERSION = re.compile(r"(?:\bv(?:er(?:sion)?)?\.?|버전)\s*[:=]?\s*$", re.IGNORECASE)
+# image:2027-02-03, but not due:2027-02-03.
+TAGGED = re.compile(r"(?<![A-Za-z])(?!(?:due|by|until|deadline|date|when|on)[:=])[a-z0-9_./-]*[a-z0-9][:=@]$")
+COUNTER = re.compile(r"(?:\b(?:chapter|ch|pages?|part|step|lesson|episode|ep|section|slide|unit|vol(?:ume)?|round|phase|scored?)\.?|챕터|단계|진도)\s*$", re.IGNORECASE)
+# 6월 5일생, 내일배움카드 and 3일 후기 only begin like a date.
+GOES_ON = dict(koday=re.compile("생"), konear=re.compile("배움|의집"), kodays=re.compile("기"))
+LAST_YEAR = re.compile(r",?\ (?:of\ )?last\ year\b", re.IGNORECASE)
+# 2027.6.5 is how a date is written in Korean, and how many programs number their versions.
+DOTTED = re.compile(r"\d{4}\.\d")
+RELEASE = re.compile(r"(?:\b(?:release|build|tag|upgrade|update)(?:d?\ to)?|[=<>@]|릴리[스즈]|빌드|업데이트)\s*$", re.IGNORECASE)
+NUMBERED = re.compile(r"\.?[a-z0-9]|[+_]|\s*(?:버전|릴리[스즈]|빌드)", re.IGNORECASE)
+HANGUL = re.compile("[가-힣]")
+DEADLINE = re.compile(r"\b(?:due|by|until|till|on|before|deadline)(?:\ on|:)?\s*$", re.IGNORECASE)
+SENTENCE = re.compile(r"(?<!\bjan)(?<!\bfeb)(?<!\bmar)(?<!\bapr)(?<!\bjun)(?<!\bjul)(?<!\baug)(?<!\bsep)(?<!\bsept)(?<!\boct)(?<!\bnov)(?<!\bdec)[.!?;]\s", re.IGNORECASE)
+# "June 5 - call Kim" and "June 5 - 14:00" are one day. "June 5 - 7" is not.
+UP_TO = re.compile(rf"\s*(?:\([^)]{{1,12}}\)\s*)?(?:(?:[-–—~〜]|\b(?:to|through|until|till)\b|부터)\s*(?:the\ )?(?!\d{{1,2}}(?::\d|\s?[ap]\.?m\b))(?:\d|(?:{MONTH}|{'|'.join(WEEKDAYS)})\b|[{KOREAN}]요일)|부터.{{0,20}}까지)", re.IGNORECASE)
+UP_FROM = re.compile(r"(?:\d(?:st|nd|rd|th|일)?\s*(?:[-–—~〜]|\b(?:to|through|until|till)\b)|\w[~〜]|\bbetween)\s*$", re.IGNORECASE)
+BETWEEN = re.compile(r"\s*(?:\([^)]{1,12}\)\s*)?,?\s*(?:[-–—~〜]|to|through|until|till|부터|and)\s*(?:the\ )?", re.IGNORECASE)
 WRITTEN = re.compile(r"\[(\d{4}-\d\d-\d\d)\] ")
 
 
@@ -72,6 +96,39 @@ def meant(m, base):
     return [coming, coming + timedelta(days=7)] if m["which"] or coming == base else [coming]
 
 
+def to_do_on(part):
+    """Yield the matches that name one day to do something on: no birthday, no range, no version number."""
+    # Once for each part, because a long text can hold thousands of dates.
+    ends = [e.end() for e in SENTENCE.finditer(part)]
+    yearly, korean = {bisect(ends, y.start()) for y in YEARLY.finditer(part)}, HANGUL.search(part)
+    last = None
+    for m in PATTERN.finditer(part):
+        before, after = part[max(0, m.start() - 20):m.start()], part[m.end():m.end() + 40]
+        # The rest of a range whose first day was left out.
+        rest = last and 0 <= m.start() - last.end() <= 40 and BETWEEN.fullmatch(part, last.end(), m.start())
+        last = None
+        if rest or UP_TO.match(after) or UP_FROM.search(before):
+            last = m
+            continue
+        if bisect(ends, m.start()) in yearly and not (LATEST.search(before) or re.match(r"\s*까지", after)) or REPEATED.search(before) or VERSION.search(before):
+            continue
+        if DOTTED.match(m[0]) and (not (korean or DEADLINE.search(before)) or RELEASE.search(before) or NUMBERED.match(after)):
+            continue
+        if m["year"] and TAGGED.search(before) or m["a"] and COUNTER.search(before) or LAST_YEAR.match(after) or any(m[k] and p.match(after) for k, p in GOES_ON.items()):
+            continue
+        if m["name"] and not m["nameyear"] and COUNTED.match(after):
+            continue
+        yield m
+
+
+def clear(text, on):
+    """Return [{words, date}] for a text of today: later days that its words can only mean once. Nothing is set by this."""
+    found = [(d["words"], d["days"][0]) for d in proposed(text, on, on) if len(d["days"]) == 1]
+    # In January, "December 28" is more likely the last one than the next.
+    near = (date.fromisoformat(on) + timedelta(days=183)).isoformat()
+    return [dict(words=words, date=day) for words, day in found if on < day and (day <= near or re.search(r"\d{4}", words))]
+
+
 def proposed(text, written, on):
     """Return [{words, days}] for days from on. written: the day of the text, which "tomorrow" counts from."""
     out, seen, today = [], set(), date.fromisoformat(on)
@@ -79,7 +136,7 @@ def proposed(text, written, on):
         if stamp := WRITTEN.match(part):
             # An added line has its own date.
             written, part = stamp[1], part[stamp.end():]
-        for m in PATTERN.finditer(part):
+        for m in to_do_on(part):
             try:
                 days = sorted({d.isoformat() for d in meant(m, date.fromisoformat(written)) if d >= today})
             except (ValueError, OverflowError):
@@ -118,11 +175,11 @@ NOT_AFTER = re.compile(r"(?:\b(?:before|since|until|till|by|from|after|(?:as|wee
                        r"|not|except|excluding|without|besides|starting|within|past|beyond|ahead\ of)(?:\ (?:the|for))?|\d"
                        r"|작년|재작년|지난해|내년|올해|매년|매달|다음)\s*$", re.IGNORECASE)
 NOT_BEFORE = re.compile(rf"\s*[-–—~/:]\s*\d|[.,]?\d|%|\ \d|\ (?:and|or|to|through|until|till)\ (?:\d|later\b|earlier\b|{MONTH}\ )|\ (?:onwards?|excluded|excepted|aside)\b|\ (?:of\ )?(?:last|next|every|this)\ year"
-                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니"
+                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준(?:으?로|일|에|은|의)?(?!\w)|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니(?![메스])"
                         r"|(?:(?:하루|이틀|사흘|나흘|며칠|일주일|\d+\ ?(?:일|주|달))\s*)?(?:전|후|뒤)(?:에\w{0,2}|엔|의|까지|부터|으?로)?(?!\w))", re.IGNORECASE)
 # More than one of something, as in "call Jun 5 times" and "March 2000 steps".
 COUNTED = re.compile(r"\s+(?:(?!(?:notes|memories|tasks|meetings|events|plans|decisions|changes|was|is|has|this)\b)[a-z]+(?<![su])s|people|men|women|children)\b", re.IGNORECASE)
-LEAD = re.compile(r"(?:\b(?P<around>around)|\bon|\bin|\bduring|(?P<last>\blast|지난))\ $", re.IGNORECASE)
+LEAD = re.compile(r"(?:\b(?P<around>around(?:\ the)?)|\bon|\bin|\bduring|(?P<last>\blast|지난))\ $", re.IGNORECASE)
 KOREAN_END = re.compile(r"(?P<around>\ ?(?:쯤|경|무렵|즈음|전후))?(?:에는|에도|에|엔|의|은|는|도|자|날)?(?!\w)")
 AROUND = timedelta(days=3)
 ENGLISH = {"어제": "yesterday", "오늘": "today", "지난": "last", "저번": "last", "이번": "this", "주": "week", "달": "month", "일": "day"}
@@ -149,10 +206,12 @@ def written(question, on):
     ordinal = re.search(r"\d(?:st|nd|rd|th)", m[0], re.IGNORECASE)
     verb = word.lower().rstrip(".") in ("may", "mar", "march")
     unsure = (verb and not (given.get("name") and ordinal) and " of " not in m[0].lower()) or given.get("dayfirst") and not ordinal
-    if unsure and not year and not lead and re.match(r"\s+\w", after):
+    # "Around the 5 June bugs" is no date either.
+    direct = lead and not lead[0].lower().endswith("the ")
+    if unsure and not year and not direct and re.match(r"\s+\w", after):
         return None
     # "What may 2026 bring" has a small letter and goes on.
-    if not lead and not ordinal and not (day and year) and word and (
+    if not direct and not ordinal and not (day and year) and word and (
             COUNTED.match(after) or not day and verb and word[0].islower() and re.match(r"\s+\w", after)):
         return None
 

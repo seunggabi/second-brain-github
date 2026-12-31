@@ -51,7 +51,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |
 | Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache that is checked on each read and goes on after an interruption. SQLite with a full-text index is not planned: it would not shorten the slow parts. Missing: offline changes, diff for stale edits |
-| Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. Missing: estimate, replay of later changes before a rollback |
+| Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. `migrate` starts with an estimate. A rollback keeps later notes and changes, and names what the original format cannot hold |
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
 | Capture, edit and history | implemented | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. `history` names the program, the AI client and the reason of a change |
 | Forget, undo and restore | implemented | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. `trash.purge` and `trash.retention` delete for good, only for the user |
@@ -73,7 +73,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
-| Browser, phone and other client capture | partial | `hook.py`: capture for three clients, recall for seven. `webpage.py` saves a copied part of a page. `phone.py` saves issues written on a phone. Missing: capture in one step from the browser, other clients |
+| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -381,14 +381,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `agent-hooks-core` | implemented | `hook.py` |
-| `bookmarklet.js` | partial | A bookmark copies the page, then `cli.py save_page` saves it. Two steps and a terminal, one click upstream |
+| `bookmarklet.js` | partial | A bookmark opens a small page of the dashboard with a preview and a Save button. It holds no token, unlike upstream, so a dashboard tab must be open |
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | partial | `hook.py`, recall only. Upstream also captures |
+| `devin-hooks` | partial | `hook.py` with `setup --recall-in devin --capture-in devin`. Tested with events built from the documentation, not with Devin |
 | `gemini-cli-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 | `ios-shortcuts` | partial | `phone.py` imports notes that were written on a phone as GitHub issues. No shortcuts for text, voice or sharing |
-| `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode`, recall only. Upstream also captures, and recalls again after a compaction |
+| `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode --capture-in opencode`, and recall again after a compaction. Tested with events built from the documentation, not with OpenCode |
 | `vscode-copilot-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 
 ### src
@@ -400,7 +400,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `capture` | partial | `brain.remember`, `brain.suggest_merges`. No classification |
 | `commitments` | implemented | `owed_by` and `owed_to` in `brain.remember`, `owed_to_you` and `you_owe` in `brain.brief`, `received` in `brain.resolve` |
 | `compression` | partial | `digest.py`. The AI client writes the summary, on request |
-| `config.ts` | partial | `preferences.py` has 9 settings with default and range. Upstream has about 50, most of them for search and for its models. Here these are constants |
+| `config.ts` | partial | `preferences.py` has 12 settings with default and range, two of them for search. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models |
 | `constants.ts` | partial | Constants in each module |
 | `db` | replaced | GitHub files and a local cache in `store.py` |
 | `decisions` | implemented | `decisions.py` |
@@ -428,7 +428,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" in a question, but no dates such as "June 5" |
 | `ui` | implemented | `explorer.html` |
 | `vectorize` | partial | `memo.embed`, in memory and in a private local file |
-| `when` | partial | `dates.proposed` offers dates in a saved or open note, `brain.day` reads explicit ones, and `when_kind` names the kind. Nothing is set by itself |
+| `when` | partial | `dates.proposed` offers dates in a saved or open note, `remember` names a clear one in `offered_dates`, `brain.day` reads explicit ones, and `when_kind` names the kind. Nothing is set by itself |
 
 ### installer/src
 

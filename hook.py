@@ -1,6 +1,6 @@
 """Session hooks: `python -I hook.py --client claude|codex|cursor --event start|stop|end`, JSON on stdin.
 
-start prints notes for the project. end saves a short extract without messages that hold a secret. stop only remembers where Cursor keeps the
+Devin also uses prompt, compact and again, see below. start prints notes for the project. end saves a short extract without messages that hold a secret. stop only remembers where Cursor keeps the
 transcript. Always exits 0. Failures go to ~/.second-brain-github/hooks.log.
 """
 import os
@@ -37,8 +37,10 @@ import store
 CLIENTS = dict(claude="Claude Code", codex="Codex", cursor="Cursor", gemini="Gemini CLI", copilot="VS Code Copilot",
                devin="Devin", opencode="OpenCode")
 # Their documentation names no transcript format, so there is nothing that capture could safely read.
-RECALL_ONLY = ("gemini", "copilot", "devin", "opencode")
+RECALL_ONLY = ("gemini", "copilot")
 SECONDS = dict(start=5, stop=2, end=2.5, save=60)
+# The further events of Devin.
+SECONDS |= dict(again=5, prompt=2, compact=2)
 OUTPUT_LIMIT = 6000
 INPUT_LIMIT = 5_000_000
 TAIL = 4_000_000
@@ -47,6 +49,8 @@ MESSAGES, MESSAGE_LIMIT, SESSION_MINIMUM, PASTE = 3, 500, 100, 20_000
 INSPECT = 100_000
 # Longer than a worker can run.
 ABANDONED = 120
+# Devin reports no end after a crash, so its kept messages go after a week.
+PROMPT_DAYS = 7
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
@@ -74,6 +78,7 @@ def home():
 #   transcript path and file            transcript()
 #   folder of each message              extract()         Claude Code and Codex
 #   messages seen at each stop          stop() and end()  Cursor, where messages name no folder
+#   folder at each prompt               prompt()          Devin, which names no transcript
 
 
 # ---- which project a session belongs to ----
@@ -482,7 +487,7 @@ def typed(client, row):
             return [event["message"]]
         item = event["item"] if event.get("type") == "item_completed" else {}
         return [b["text"] for b in item["content"] if b["type"] == "text"] if item.get("type") == "UserMessage" else []
-    if row.get("type" if client == "claude" else "role") != "user" or any(
+    if row.get("role" if client == "cursor" else "type") != "user" or any(
             row.get(k) for k in ("isMeta", "isSidechain", "isCompactSummary", "toolUseResult")):
         return []
     content = row["message"]["content"]
@@ -501,11 +506,15 @@ def extract(client, path, project, secrets=None):
     A session can move between folders and the hook input names only the last one. Messages from another project or an
     unknown folder are left out. Nothing is returned when the search meets an excluded folder. Cursor transcripts have
     no folders, so the caller checks the workspace. secrets: a list that gets one item for each message with a secret.
+    path: the transcript, or a list of records in the shape of Claude Code for a client without one.
     """
-    with open(path, "rb") as file:
-        size = file.seek(0, os.SEEK_END)
-        file.seek(max(0, size - TAIL))
-        lines = file.read(TAIL).split(b"\n")
+    if isinstance(path, list):
+        size, lines = 0, [json.dumps(row).encode() for row in path]
+    else:
+        with open(path, "rb") as file:
+            size = file.seek(0, os.SEEK_END)
+            file.seek(max(0, size - TAIL))
+            lines = file.read(TAIL).split(b"\n")
     checked, found, waiting, inside = {}, {}, [], True
     # Cursor names no folders.
     any_text, any_folder = False, client == "cursor"
@@ -542,7 +551,7 @@ def extract(client, path, project, secrets=None):
                 keep(waiting)
             waiting, inside = [], here
         any_text, any_folder = any_text or bool(texts), any_folder or isinstance(folder, str)
-        if client == "claude" and texts:
+        if client not in ("codex", "cursor") and texts:
             # Before any filter, or a message that is left out would hide that the session was in an excluded folder.
             here = belongs(folder)
             if here is None:
@@ -581,10 +590,53 @@ def blocked(client, payload):
 
 
 def block(client, payload):
-    """Never save this Cursor conversation: its transcript does not show which text came from which folder."""
-    if client == "cursor":
+    """Never save this conversation: Cursor's transcript does not show which text came from which folder, and Devin has none."""
+    if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
+        prompts(client, payload).unlink(missing_ok=True)
+
+
+def prompts(client, payload):
+    return session_files(client, payload)[1].with_suffix(".prompts")
+
+
+def drop_old_prompts():
+    for old in (home() / "hooks").glob("*.prompts"):
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - old.stat().st_mtime > PROMPT_DAYS * 86400:
+                old.unlink()
+
+
+def prompt(client, payload, folders):
+    """Keep what capture would save of one message until the session of Devin ends. The message itself is never written."""
+    file, claim = prompts(client, payload), session_files(client, payload)[2]
+    project, message = common_project(folders), payload.get("prompt")
+    if blocked(client, payload).exists() or claim.exists() and claim.read_text("utf-8") or not isinstance(message, str):
+        return
+    if not project or not sources.allowed(client, project_for(folders[0]), sources.rules()):
+        return
+    kept = json.loads(file.read_text("utf-8")) if file.exists() else dict(rows=[], secrets=0)
+    row, secrets = dict(type="user", cwd=folders[0]), []
+    found = extract(client, [dict(row, message=dict(content=message))], project, secrets)
+    kept["rows"] = [*kept["rows"], *(dict(row, message=dict(content=text)) for text in found)][-MESSAGES:]
+    kept["secrets"] += len(secrets)
+    replace(file, json.dumps(kept))
+
+
+def compact(client, payload, folders):
+    """Remember that the notes of this session are gone. Devin documents no way to add them here, only at the next prompt."""
+    session_files(client, payload)[1].with_suffix(".compacted").touch()
+
+
+def again(client, payload, folders):
+    """Recall at the first prompt after a compaction."""
+    mark = session_files(client, payload)[1].with_suffix(".compacted")
+    if not mark.exists():
+        return None
+    mark.unlink(missing_ok=True)
+    found = start(client, dict(payload, source="compact"), folders)
+    return found and dict(hookSpecificOutput=dict(found["hookSpecificOutput"], hookEventName="UserPromptSubmit"))
 
 
 def all_typed(path):
@@ -637,10 +689,21 @@ def end(client, payload, folders):
         if not project or earlier.get("project") != project:
             return block(client, payload)
         path = path or earlier["path"]
-    if not path:
-        return
-    real = transcript(client, path)
     secrets = []
+    if client == "devin":
+        if blocked(client, payload).exists() or not prompts(client, payload).exists():
+            return
+        kept = json.loads(prompts(client, payload).read_text("utf-8"))
+        real, secrets = kept["rows"], [True] * kept["secrets"]
+    elif client == "opencode":
+        # Its plugin sends the messages, because OpenCode names no transcript.
+        real = payload["messages"]
+        if not isinstance(real, list):
+            raise ValueError("The plugin sent no list of messages.")
+    elif not path:
+        return
+    else:
+        real = transcript(client, path)
     messages = extract(client, real, project, secrets)
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
@@ -676,6 +739,14 @@ def end(client, payload, folders):
         raise
 
 
+def end_devin(client, payload, folders):
+    """Drop the kept messages unless a worker is saving them. After a failure they stay for the next end."""
+    end(client, payload, folders)
+    claim = session_files(client, payload)[2]
+    if not claim.exists() or claim.read_text("utf-8"):
+        prompts(client, payload).unlink(missing_ok=True)
+
+
 def save(client, job):
     source = f"{client}-session:{job['key']}"
     if guard.find(source):
@@ -687,6 +758,10 @@ def save(client, job):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
+            return None, {}
+        # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
+        if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] == job["project"]
+                                        and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
@@ -700,7 +775,8 @@ def save(client, job):
         guard.check(job["text"], job["project"])
         store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture",))
         claim.write_text("saved", "utf-8")
-        claim.with_suffix(".path").unlink(missing_ok=True)
+        for kept in (".path", ".prompts"):
+            claim.with_suffix(kept).unlink(missing_ok=True)
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
@@ -796,8 +872,11 @@ def run(client, event, stream):
         # Cursor also runs the hooks registered for Claude Code, which would recall everything twice.
         if client != "cursor" and ("cursor_version" in payload or "workspace_roots" in payload):
             return None
-        if client in RECALL_ONLY and event != "start":
+        if client in RECALL_ONLY and event != "start" or client != "devin" and event in ("prompt", "compact", "again"):
             return None
+        # Any client does this, because Devin may never run again.
+        if event in ("start", "prompt"):
+            drop_old_prompts()
         # Devin also runs the hooks of Claude Code. Its documented payload, unlike Claude Code's, names no transcript.
         if client == "claude" and "DEVIN_PROJECT_DIR" in os.environ and "transcript_path" not in payload:
             return None
@@ -817,11 +896,12 @@ def run(client, event, stream):
             block(client, payload)
             raise
         missing = settings()[3]
-        if missing:
+        if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
         protect_path(folders)
-        return dict(start=start, end=end)[event](client, payload, folders)
+        ends = end_devin if client == "devin" else end
+        return dict(start=start, again=again, compact=compact, prompt=prompt, end=ends)[event](client, payload, folders)
     finally:
         if hasattr(signal, "setitimer"):
             signal.setitimer(signal.ITIMER_REAL, 0)

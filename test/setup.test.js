@@ -472,17 +472,22 @@ test("migrate is a dry run by default", (t) => {
   box.ok(["--yes"]);
   assert.match(box.ok(["migrate"]), /already current: 0 memories/);
   fs.writeFileSync(path.join(runtime(box), "store.py"),
-    "def migrate(apply): return dict(status=f'apply={apply}', memories=3)\n"
+    "REQUEST_SECONDS = 10\n"
+    + "def migrate(apply): return dict(status='migrated', memories=3) if apply else dict(status='dry run', memories=3, estimate=dict(notes=3, commits=2, requests=7, minutes=2))\n"
     + "def rollback(apply=False):\n    if apply: raise ValueError('no room')\n"
-    + "    return dict(status='dry run', memories=3, trashed_left_out=2, digests_left_out=4, from_others_left_out=5, deprecated_active_again=1)\n");
-  assert.match(box.ok(["migrate"]), /apply=False: 3/);
-  assert.match(box.ok(["migrate", "--apply"]), /apply=True: 3/);
-  assert.match(box.ok(["migrate", "--apply", "--dry-run"]), /apply=False: 3/);
+    + "    return dict(status='dry run', memories=3, trashed_left_out=2, digests_left_out=4, from_others_left_out=5, deprecated_active_again=1,\n"
+    + "                written_later=6, left_out=dict(n1='in the trash'), loses={'due_time': ['n2'], '\\x1b[2Jx': ['n3']}, backup='backup/x.json')\n");
+  assert.match(box.ok(["migrate"]), /dry run: 3[^]*3 memories, 2 commits, about 7 requests to GitHub\. At 10 seconds for each request that is 2 minutes[^]*nor a limit[^]*--apply/);
+  // The estimate comes before the first write with --apply too.
+  assert.match(box.ok(["migrate", "--apply"]), /that is 2 minutes[^]*migrated: 3/);
+  assert.doesNotMatch(box.ok(["migrate", "--apply", "--dry-run"]), /migrated/);
+  assert(!box.ok(["migrate", "--rollback"]).includes("\u001b[2J"));
+  assert.match(box.ok(["migrate", "--rollback"]), /6 written after the migration, kept[^]*Left out: n1 \(in the trash\)[^]*Without due_time: 1 memories: n2[^]*backup\/x\.json/);
   assert.match(box.ok(["migrate", "--rollback", "--yes"]), /dry run: 3[^]*2 in the trash[^]*4 digests[^]*5 written by someone else[^]*1 deprecated[^]*--apply/);
   assert.match(box.ok(["migrate", "--rollback", "--apply", "--dry-run"]), /dry run: 3/);
   const result = box.run(["migrate", "--rollback", "--apply"]);
   assert.equal(result.code, 1);
-  assert.match(result.text, /no room/);
+  assert.match(result.text, /dry run: 3[^]*no room/);
   assert(!result.text.includes("Traceback"));
 });
 
@@ -532,8 +537,15 @@ test("uninstall keeps hook files unless the user agrees", (t) => {
   fs.writeFileSync(log, "x");
   // A choice such as automatic links must not come back unseen with the next setup.
   fs.writeFileSync(box.file(".second-brain-github", "links.json"), "{}");
-  assert.match(box.ok(["uninstall", "--yes"]), /hooks\.log[^]*links\.json[^]*kept/);
-  assert(fs.existsSync(log));
+  const work = box.file(".second-brain-github", "profiles", "work");
+  fs.mkdirSync(path.join(work, "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(work, "hooks", "session.json"), "{}");
+  const said = box.ok(["uninstall", "--yes"]);
+  assert.match(said, /hooks\.log[^]*links\.json[^]*kept/);
+  // The settings and unsaved sessions of a profile are named too.
+  assert.match(said, / 1 files of automatic memory/);
+  assert(said.includes(`\n  ${work}\n`), said);
+  assert(fs.existsSync(log) && fs.existsSync(work));
   box.ok(["uninstall"], "y\ny\n");
   assert(!fs.existsSync(box.file(".second-brain-github")));
 });
@@ -1016,7 +1028,7 @@ test("the OpenCode plugin adds notes once to a new session of its own folder", a
   fs.rmSync(file);
   box.ok(["setup", "--yes", "--clients", "", "--recall-in", "opencode"]);
   const command = JSON.parse(/^const \[file, \.\.\.args\] = (.*)$/m.exec(read(file))[1]);
-  assert.deepEqual(command.slice(-4), ["--client", "opencode", "--event", "start"]);
+  assert.deepEqual(command.slice(-3), ["--client", "opencode", "--event"]);
   assert(command.includes("-I") && command[1].startsWith("BRAIN_REPO="));
   const before = snapshot(box.home);
   box.ok(["setup", "--yes", "--clients", ""]);
@@ -1033,19 +1045,123 @@ test("the OpenCode plugin adds notes once to a new session of its own folder", a
   const added = async (directory, events) => {
     const calls = [];
     let asked;
-    const stop = plugin.setup({ location: { directory }, session: { synthetic: async (input) => calls.push(input) },
+    const stop = plugin.setup({ location: { directory }, session: { synthetic: async (input) => calls.push(input),
+      get: async ({ sessionID }) => ({ location: { directory: sessionID === "else" ? "/else" : "/work" }, ...(sessionID === "child" ? { parentID: "one" } : {}) }) },
       event: { subscribe: async function* (options) { asked = options; yield* events; } } });
     for (let i = 0; i < 100 && !calls.length; i++) await new Promise((done) => setTimeout(done, 20));
-    stop();
-    assert.deepEqual(asked.types, ["session.created"]);
+    await stop();
+    assert.deepEqual(asked.types, ["session.created", "session.compaction.ended"]);
     assert(asked.signal.aborted);
     return calls;
   };
   const calls = await added("/work", [session("child", "/work", { parentID: "one" }), session("other", "/else"), session("one", "/work")]);
   assert.deepEqual(calls.map(({ sessionID, text, resume }) => [sessionID, text, resume]), [["one", "one in /work", false]]);
   assert.deepEqual(await added("/broken", [session("two", "/broken")]), []);
+  const compacted = (sessionID) => ({ type: "session.compaction.ended", data: { sessionID, reason: "auto", text: "a summary" } });
+  assert.deepEqual((await added("/work", ["child", "else", "one"].map(compacted))).map(({ sessionID, resume }) => [sessionID, resume]), [["one", false]]);
   box.ok(["uninstall", "--yes"]);
   assert(!fs.existsSync(file));
+});
+
+test("the OpenCode plugin hands over the typed messages of a finished session once", async (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".config", "opencode", "plugins", "second-brain.js"), log = box.file("ends.jsonl"), copy = box.file("capture.mjs");
+  box.ok(["setup", "--yes", "--clients", "", "--capture-in", "opencode"]);
+  const note = `let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => require("fs").appendFileSync(${JSON.stringify(log)}, process.argv.at(-1) + " " + s + "\\n"))`;
+  fs.writeFileSync(copy, read(file).replace(/^const \[file.*$/m, () => `const [file, ...args] = ${JSON.stringify([process.execPath, "-e", note])}`)
+    .replace("30 * 60_000", "300"));
+  const plugin = (await import(require("node:url").pathToFileURL(copy))).default;
+  const user = (id, text) => ({ id, type: "user", text, time: { created: 1 } }), other = (type) => ({ id: "x", type, text: "not typed" });
+  // Examples in the shape of session-event.ts and session-message.ts of release 2.7.0, not recorded with the program.
+  const run = async (steps, wait = 0) => {
+    fs.rmSync(log, { force: true });
+    let messages = [], asked;
+    const stop = plugin.setup({ location: { directory: "/work" },
+      session: { context: async () => messages, synthetic: async () => assert.fail("capture alone recalls nothing"),
+        get: async ({ sessionID }) => ({ location: { directory: sessionID === "else" ? "/else" : "/work" }, ...(sessionID === "child" ? { parentID: "one" } : {}) }) },
+      event: { subscribe: async function* (options) {
+        asked = options.types;
+        for (const [type, sessionID, now] of steps) {
+          messages = now ?? messages;
+          yield { type: `session.${type}`, data: { sessionID } };
+          await new Promise((done) => setTimeout(done, 20));
+        }
+      } } });
+    await new Promise((done) => setTimeout(done, 20 * steps.length + 40 + wait));
+    const early = fs.existsSync(log);
+    await stop();
+    assert(!asked.includes("session.created"));
+    const lines = fs.existsSync(log) ? read(log).trim().split("\n") : [];
+    return { early, ends: lines.map((line) => { assert(line.startsWith("end ")); return JSON.parse(line.slice(4)); }) };
+  };
+  const texts = ({ ends }) => ends.map(({ session_id, cwd, messages }) => [session_id, cwd, messages.map(({ message }) => message.content)]);
+  const one = [user("a", "first"), other("synthetic"), other("assistant"), user("b", "second")];
+  const done = "execution.succeeded";
+  const unloaded = await run([[done, "one", one], [done, "child"], [done, "else"]]);
+  assert.equal(unloaded.early, false);
+  assert.deepEqual(texts(unloaded), [["one", "/work", ["first", "second"]]]);
+  assert.deepEqual(unloaded.ends[0].messages[0], { type: "user", cwd: "/work", message: { content: "first" } });
+  const quiet = await run([[done, "one", one]], 900);
+  assert.equal(quiet.early, true);
+  assert.equal(quiet.ends.length, 1);
+  // A turn that runs for long is not a quiet session.
+  assert.equal((await run([[done, "one", one], ["execution.started", "one"]], 600)).early, false);
+  assert.equal((await run([[done, "one", one], ["execution.started", "one"], ["compaction.started", "one"]], 600)).early, false);
+  assert.equal((await run([[done, "one", one], ["compaction.started", "one"]], 900)).early, true);
+  assert.equal((await run([[done, "one", one], ["archived", "one"]], 300)).early, true);
+  assert.deepEqual(texts(await run([["compaction.started", "one", one], [done, "one", [other("compaction"), user("b", "second"), user("c", "third")]]])),
+    [["one", "/work", ["first", "second", "third"]]]);
+  // Going back in a session without a compaction drops the message there, and here.
+  assert.deepEqual(texts(await run([[done, "one", one], [done, "one", [user("a", "first")]]])), [["one", "/work", ["first"]]]);
+  for (const steps of [[[done, "one", one], ["deleted", "one"]], [[done, "one", one], ["moved", "one"], [done, "one"]], [[done, "one", [...one, other("location-switched")]]]]) {
+    assert.deepEqual((await run(steps)).ends, []);
+  }
+});
+
+test("recall and capture of Devin and OpenCode turn on and off alone and leave other hooks as they are", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const devin = box.file(".config", "devin", "config.json"), plugin = box.file(".config", "opencode", "plugins", "second-brain.js");
+  const mine = { theme: "x", hooks: { UserPromptSubmit: [{ matcher: "", hooks: [{ type: "command", command: "mine" }] }] } };
+  const original = JSON.stringify(mine, null, 2) + "\n";
+  fs.mkdirSync(path.dirname(devin), { recursive: true });
+  fs.writeFileSync(devin, original);
+  const setup = (...more) => box.ok(["setup", "--yes", "--clients", "", ...more]);
+  const state = () => [Object.entries(json(devin).hooks).flatMap(([event, items]) => items.flatMap(({ hooks }) => hooks)
+    .filter(({ command }) => command !== "mine").map(({ command }) => `${event} ${command.split(" ").at(-1)}`)).sort().join(", "),
+  fs.existsSync(plugin) ? /^const EVENTS = (.*)$/m.exec(read(plugin))[1] : "none"];
+  const recall = ["PostCompaction compact", "SessionStart start", "UserPromptSubmit again"], capture = ["SessionEnd end", "UserPromptSubmit prompt"];
+  assert.match(box.run(["setup", "--yes", "--capture-in", "gemini"]).text, /--capture-in takes devin, opencode, not gemini/);
+  assert.match(box.run(["setup", "--yes", "--capture-in", "devin", "--no-capture"]).text, /not both/);
+  assert.match(setup("--capture-in", "devin,opencode"), /Before you turn on capture/);
+  assert.deepEqual(state(), [capture.join(", "), '["end"]']);
+  setup("--recall-in", "devin,opencode");
+  const both = [[...recall, ...capture].sort().join(", "), '["start","end"]'];
+  assert.deepEqual(state(), both);
+  const before = snapshot(box.home);
+  setup();
+  assert.deepEqual(snapshot(box.home), before);
+  const left = box.file(".second-brain-github", "hooks", "a.prompts"), other = box.file(".second-brain-github", "hooks", "a.review");
+  const profile = box.file(".second-brain-github", "profiles", "work", "hooks", "b.prompts");
+  for (const file of [left, other, profile]) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "{}");
+  }
+  assert.match(box.ok(["uninstall", "--dry-run"]), /last messages of open Devin sessions/);
+  setup("--no-capture");
+  assert(!fs.existsSync(left) && !fs.existsSync(profile) && fs.existsSync(other));
+  assert.deepEqual(state(), [recall.join(", "), '["start"]']);
+  setup("--capture-in", "devin,opencode", "--no-recall");
+  assert.deepEqual(state(), [capture.join(", "), '["end"]']);
+  assert.deepEqual(json(devin).hooks.UserPromptSubmit[0], mine.hooks.UserPromptSubmit[0]);
+  // A plugin of the version before capture only recalls, and an update keeps that.
+  fs.writeFileSync(plugin, read(plugin).replace(/^const EVENTS.*$/m, ""));
+  setup("--no-capture");
+  assert.deepEqual(state(), ["", '["start"]']);
+  assert.equal(fs.readFileSync(devin, "utf8"), original);
+  setup("--capture-in", "devin,opencode");
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(plugin));
+  assert.equal(fs.readFileSync(devin, "utf8"), original);
 });
 
 test("a settings file with comments that only names our folder does not stop setup, repair or uninstall", (t) => {
@@ -1060,9 +1176,11 @@ test("a settings file with comments that only names our folder does not stop set
 });
 
 test("the bookmark of the command line guide copies the selection and asks when it may not", async () => {
-  const code = /^javascript:(.*)$/m.exec(read(path.join(REPO, "docs", "cli.md")))[1];
+  const codes = [...read(path.join(REPO, "docs", "cli.md")).matchAll(/^javascript:(.*)$/gm)].map(([, code]) => code);
+  const [, code] = codes;
   // Browsers decode a percent sign and cut the address at a hash.
-  assert(!/[%#]/.test(code));
+  assert.equal(codes.length, 2);
+  assert(!codes.some((text) => /[%#]/.test(text)));
   const page = (navigator) => {
     const said = [];
     new Function("document", "location", "getSelection", "navigator", "alert", "prompt", code)({ title: "T" }, { href: "https://example.org/" },

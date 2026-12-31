@@ -13,6 +13,7 @@ import hook
 import http_api
 import preferences
 import proposals
+import search_text
 import sources
 import store
 import trash
@@ -26,7 +27,8 @@ class SettingsTest(HistoryCase):
 
     def test_every_setting_is_read_changed_and_set_back(self):
         wanted = dict(auto_link_confidence=80, trash_days=30, versions_kept=20, review_large_changes=True, review_captures=True, include_others=True,
-                      phone_import_at_start=True, phone_allowed_logins=["octocat"], excluded=["client"], source_rules=["claude:a"])
+                      phone_import_at_start=True, phone_allowed_logins=["octocat"], excluded=["client"], source_rules=["claude:a"],
+                      search_least_meaning=40, search_least_letters=60)
         self.assertEqual(set(wanted), set(preferences.TABLE))
         for name, value in wanted.items():
             preferences.change(name, value, apply=True)
@@ -37,7 +39,7 @@ class SettingsTest(HistoryCase):
 
     def test_an_invalid_value_changes_nothing_and_names_the_range(self):
         for name, value, words in (("versions_kept", 9, "10 to 50"), ("versions_kept", "51", "10 to 50"), ("versions_kept", True, "10 to 50"),
-                                   ("trash_days", -1, "0 to 3650"), ("auto_link_confidence", 59, "60 to 100"), ("auto_link_confidence", 101, "60 to 100"), ("include_others", "yes", "on or off"), ("excluded", 1, "project names")):
+                                   ("trash_days", -1, "0 to 3650"), ("auto_link_confidence", 59, "60 to 100"), ("auto_link_confidence", 101, "60 to 100"), ("search_least_meaning", 9, "10 to 60"), ("search_least_meaning", 61, "10 to 60"), ("search_least_letters", 19, "20 to 100"), ("include_others", "yes", "on or off"), ("excluded", 1, "project names")):
             with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, f"{words}.*Nothing was changed"):
                 preferences.change(name, value, apply=True)
         self.assertEqual(self.values(), {name: setting.default for name, setting in preferences.TABLE.items()})
@@ -178,7 +180,8 @@ class SettingsTest(HistoryCase):
         def run(*words):
             return cli.settings_command(**{k: v for k, v in vars(cli.build_parser([]).parse_args(["settings", *words])).items()
                                            if k != "_command"})
-        self.assertEqual(len(run()), len(preferences.TABLE))
+        self.assertEqual([s["name"] for s in run() if not s.get("fixed")], list(preferences.TABLE))
+        self.assertEqual([s for s in run() if s.get("fixed")], preferences.ranking())
         self.assertFalse(run("versions_kept", "12")["applied"])
         self.assertEqual(run("versions_kept", "12", "--apply")["value"], 12)
         self.assertEqual(run("versions_kept", "--reset", "--apply")["value"], 50)
@@ -215,6 +218,74 @@ class SettingsTest(HistoryCase):
             self.assertEqual(dashboard.whats_new(), "One line.")
         with patch.object(dashboard.Path, "read_text", lambda *a, **k: "# Changelog\n\n## [Unreleased]\n\n- x\n"):
             self.assertEqual(dashboard.whats_new(), "")
+
+
+class SearchTest(HistoryCase):
+    """Notes that only the meaning or only letters find, with made-up closeness, so that no model is needed."""
+
+    def found(self, similarity, letters, long=False):
+        import numpy as np
+
+        text = "a garden " * 200 if long else "a garden"
+        row = dict(id="a" * 32, project="p", text=text, tags=[], status="active", created_at="2026-01-01")
+        with patch.object(brain, "embedding_model", lambda: None), patch.object(brain, "shared", lambda *given: list(given[1]) and np.array([letters])), \
+                patch.object(brain.memo, "embed", lambda model, query, texts, embed: (np.array([1.0]), np.array([[similarity]] * len(texts)))):
+            return bool(brain.rank([row], "flowers", "", "hybrid", drop_weak=True))
+
+    def test_the_defaults_are_the_measured_values(self):
+        self.assertEqual(brain.least_needed(), (0.2, 0.3, 0.34))
+        for similarity, letters, long, there in ((0.2, 0, False, True), (0.1999, 0, False, False), (0.3, 0, True, True), (0.2999, 0, True, False), (0, 0.34, False, True), (0, 0.33, False, False)):
+            with self.subTest(similarity=similarity, letters=letters, long=long):
+                self.assertEqual(self.found(similarity, letters, long), there)
+
+    def test_a_choice_decides_what_is_found(self):
+        preferences.change("search_least_meaning", 40)
+        self.assertEqual([self.found(*given) for given in ((0.39, 0), (0.4, 0), (0.49, 0, True), (0.5, 0, True), (0, 0.34))], [False, True, False, True, True])
+        preferences.change("search_least_letters", 60)
+        self.assertEqual([self.found(*given) for given in ((0, 0.59), (0, 0.6), (0.4, 0))], [False, True, True])
+        preferences.change("search_least_meaning", reset=True)
+        self.assertEqual(brain.least_needed(), (0.2, 0.3, 0.6))
+
+    def test_recall_names_a_higher_setting_when_it_finds_nothing(self):
+        def recalled(similarity=0.1):
+            import numpy as np
+
+            with patch.object(brain, "model_state", lambda: "ready"), patch.object(brain, "embedding_model", lambda: None), \
+                    patch.object(brain, "embed", lambda texts: np.ones((len(texts), 1))), \
+                    patch.object(brain.memo, "embed", lambda model, query, texts, embed: (np.array([1.0]), np.array([[similarity]] * len(texts)))):
+                return brain.recall("flowers")
+        preferences.change("search_least_meaning", 40)
+        # Without notes no setting is the reason.
+        self.assertNotIn("settings_help", recalled())
+        brain.save_memory("a garden")
+        self.assertIn("search_least_meaning is 40, above its default of 20,", recalled()["settings_help"])
+        self.assertNotIn("letters", recalled()["settings_help"])
+        self.assertNotIn("settings_help", recalled(0.5))
+        preferences.change("search_least_meaning", 10)
+        self.assertNotIn("settings_help", recalled(0.05))
+        preferences.change("search_least_meaning", reset=True)
+        self.assertEqual(set(recalled()), {"mode", "semantic_model", "results"})
+
+    def test_a_damaged_file_means_the_defaults(self):
+        for text in ("{", "[]", "null", '{"meaning": "40"}', '{"meaning": true}', '{"meaning": 0, "letters": 101}'):
+            with self.subTest(text):
+                search_text.needed_file().parent.mkdir(parents=True, exist_ok=True)
+                search_text.needed_file().write_text(text)
+                self.assertEqual(search_text.needed(), search_text.NEEDED)
+
+    def test_a_client_reads_what_decides_the_order_and_changes_nothing(self):
+        token = store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.reset, token)
+        with patch.object(store, "repository", lambda: "me/notes"):
+            told = http_api.config()
+        for setting in told["settings"]:
+            if setting["name"].startswith("search_"):
+                self.assertTrue(setting["about"].endswith(".") and setting["range"] and setting["default"] == setting["value"])
+        self.assertEqual({r["name"]: r["value"] for r in told["search_order"] if type(r["value"]) is int},
+                         dict(search_fusion=brain.FUSION, search_long_note=search_text.LONG_NOTE, search_part=search_text.PART, search_letters=search_text.MAX_GRAMS))
+        self.assertRaisesRegex(ValueError, "Only the user", preferences.change, "search_least_meaning", 40, apply=True)
+        self.assertRaisesRegex(ValueError, "Only the user", preferences.change, "search_fusion", 1, apply=True)
+        self.assertEqual(search_text.needed(), search_text.NEEDED)
 
 
 if __name__ == "__main__":

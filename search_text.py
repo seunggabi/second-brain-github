@@ -1,4 +1,5 @@
 """Word matching for search, and text preparation for the static embedding model."""
+import json
 import re
 import unicodedata
 from bisect import bisect_right
@@ -52,6 +53,38 @@ def exact_match(query):
 
 
 MAX_GRAMS = 64
+
+
+# How close in meaning, and how much of its letters in common, a note without the words of the query needs to be found, in
+# percent. Measured with benchmarks/search.py, so the defaults belong to the pinned model.
+NEEDED = dict(meaning=20, letters=34)
+RANGES = dict(meaning=(10, 60), letters=(20, 100))
+# The closest of many parts is close to anything by chance, so a long note needs more.
+LONG_NOTE = 10
+
+
+def needed_file():
+    import hook
+
+    return hook.home() / "search.json"
+
+
+def needed():
+    """Return the least values that the user chose. What is damaged or out of its range counts as not chosen."""
+    try:
+        found = json.loads(needed_file().read_text("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        found = {}
+    found = found if isinstance(found, dict) else {}
+    return {k: v if type(v := found.get(k)) is int and RANGES[k][0] <= v <= RANGES[k][1] else default for k, default in NEEDED.items()}
+
+
+def set_needed(name, value):
+    import hook
+    import store
+
+    with store.locked(needed_file()):
+        hook.replace(needed_file(), json.dumps(dict(needed(), **{name: value})) + "\n")
 
 
 def quoted(query):

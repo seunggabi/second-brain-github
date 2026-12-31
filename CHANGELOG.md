@@ -10,13 +10,17 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
+- `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
+- `migrate` shows before it starts about how many commits, requests and minutes it takes. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
+- `setup --capture-in devin,opencode` saves a short extract of a finished session in Devin and OpenCode, off until you turn it on. Recall there also comes back after a compaction. Tested with events built from the documentation, not with the programs.
 - `cli.py calendar_import` saves events of an exported `.ics` file as notes, without connecting an account.
 - A due date can have a time of day with its time zone: `when` takes `2026-06-15T14:00`, and the dashboard has **Due time**. Such a task is overdue only after that moment and reminds once more then. `brief`, reminders as GitHub issues, session hooks and the calendar file show the time. `none` after the day, as in `"2026-06-15 none"`, removes only the time. `when_kind` takes `wake`.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
 - The dashboard speaks Korean when you choose it in **Settings**, also in errors that hold a value. English stays the default.
 - **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
 - **Settings** in the dashboard says how to connect a client, check an installation and update it. It can tell you about newer versions, which is off until you turn it on.
-- **Show formatted** makes links only of http and https addresses. A `mailto:` address stays text.
+- **Show formatted** makes links only of http and https addresses. A `mailto:` address stays text. It says the site that a link opens when the words of the link do not name it.
 - **Today** in the dashboard lists what others owe you and what you owe, with the name and the due date.
 - A note can link to a person or a project: `link` has the types `about_person` and `part_of_project`, and the dashboard finds or makes the note that stands for them.
 - `recall`, `list_recent`, `brief` and the other tools that read one project say when the project does not exist, and name the known ones.
@@ -51,7 +55,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py notion` imports the ZIP of a Notion export. A renamed page stays the same note, links between pages become links between notes, and a database becomes a table.
 - `cli.py mail` saves chosen threads from exported `.eml` and `.mbox` files, without quoted history, addresses and phone numbers. A later export adds only the new messages.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
-- A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.
+- A browser bookmark sends the selected part of a page to a small page of the dashboard, which previews and saves it as text by others. Without the dashboard, `cli.py save_page` does the same from the clipboard. Private fields such as `token` are cut from the address.
 - Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
 - **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts only projects that already have a digest.
@@ -119,6 +123,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
 - Korean words that the search model splits into syllables, such as 백업, count in search by meaning. Before, they were left out. This repairs a fault and is no clear gain: of 40 Korean questions in other words kept for the final score, 14 were found before and 16 after. Stored vectors are computed again once, at the first search after the update.
+- The dashboard waits at most 120 seconds for an answer about one note, then says that the change may have been saved.
+- A time that comes twice when clocks go back is refused if it is the second one, and so is a time in the years 1 and 9999.
+- In the project `default`, a trigger that is a common word in capitals, such as `IT`, matches only capitals.
 - While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.

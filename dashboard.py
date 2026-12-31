@@ -40,6 +40,7 @@ import proposals
 import store
 import tasks
 import trash
+import webpage
 import weekly
 import preferences
 import projects as whole_projects
@@ -85,7 +86,8 @@ def in_korean(page):
 
 
 async def index(request):
-    page = PAGE.read_text("utf-8")
+    # /clip is the small page that the bookmark opens.
+    page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
     if request.cookies.get("brain_lang") == "ko":
         page = in_korean(page)
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
@@ -276,7 +278,7 @@ def load(data):
         tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), days_left=trash.days_left(r, kept))
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), back=trash.comes_back(r), days_left=trash.days_left(r, kept))
                for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
         trash_days=kept)
 
@@ -453,8 +455,10 @@ def landed(data):
 
     None stands for a try that may still arrive, still runs, has no record, or is older than the records or the history. latest: whether the try is
     still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
+    there: whether the note still holds what a saved try added. False after an undo or an edit, None when only parts of the text say so.
     """
-    operation = operations.Operation(data["try"])
+    # As append stores it. A browser leaves some blanks that Python strips.
+    operation, text = operations.Operation(data["try"]), data.get("text", "").strip()
     # Asked first, because a run that ends in between has written what is read next.
     with LOCK:
         running = operation.key in RUNNING
@@ -464,11 +468,15 @@ def landed(data):
         return dict(saved=None, note=None, latest=False)
     found = operation.landed(snapshot)
     saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
-        f"] {data['text']}" in row["text"][len(data["was"]):])
+        f"] {text}" in row["text"][len(data["was"]):])
     # A running one tries again when another device was faster.
-    failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or data["text"] not in row["text"])
-    return dict(saved=True if saved else False if failed else None,
-                note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
+    failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or text not in row["text"])
+    wrote, latest = operation.wrote(row, snapshot.format), found.get(row["id"], False)
+    # With its date, because the same words can stand there from another day.
+    date = wrote["text"].removesuffix(f"] {text}")[-10:] if wrote else brain.today()
+    there = latest or f"\n\n[{date}] {text}\n\n" in f"\n\n{row['text']}\n\n"
+    return dict(saved=True if saved else False if failed else None, note=brain.view(row) if saved else None, latest=latest,
+                there=True if there else None if text in row["text"] else False)
 
 
 def annotate(data):
@@ -677,6 +685,7 @@ ACTIONS = dict(
     set_project=set_project,
     move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
     export=export,
+    clip=lambda d: webpage.save_page(d["page"], d["project"], d.get("apply") is True, str(d["origin"])),
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
@@ -766,7 +775,7 @@ def failure(error):
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/clip", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
 
 
 async def protect(request, call_next):
@@ -776,6 +785,7 @@ async def protect(request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = (
         f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; connect-src 'self'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'"

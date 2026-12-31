@@ -1116,10 +1116,87 @@ def appended_twice(page):
     page.unroute("**/api")
     brain.append(note_with("Morning walks")["id"], "THEIRS")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator("#toast")).to_contain_text("it was not added again")
     assert note_with("Morning walks")["text"].count("MINE") == 1
     # The latest change is now the other device's, so no Undo is offered for it.
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+
+
+def appended_after_closing(page):
+    """The same update sent again after the note was closed, or the page loaded again, is stored once. A server that hangs ends a save."""
+    hung = []
+
+    def answer_lost(route):
+        action = route.request.post_data_json["action"]
+        if action == "append":
+            route.fetch()
+        route.abort() if action in ("append", "landed") else route.continue_()
+    add, error, toast = "#sheet textarea[data-draft=add]", page.locator("#sheet .error >> visible=true"), page.locator("#toast")
+    page.on("dialog", lambda d: d.accept())
+    for words, leave in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
+        open_note(page, "Morning walks")
+        page.route("**/api", answer_lost)
+        page.fill(add, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(error).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        leave()
+        assert words not in page.evaluate("JSON.stringify({...sessionStorage, ...localStorage})")
+        open_note(page, "Morning walks")
+        page.fill(add, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(toast).to_contain_text("Your earlier try had saved this update, so it was not added again.")
+        assert note_with("Morning walks")["text"].count(words) == 1
+        page.keyboard.press("Escape")
+    # When the server cannot say what became of a try, closing the note and adding the text again stores it, and the page says so.
+    unknown = dict(landed=dict(status=200, json=dict(saved=None, note=None, latest=False)),
+                   append=dict(status=502, json=dict(error="An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.", kind="unconfirmed")))
+
+    first = []
+
+    def answer(*known, abort=()):
+        def route(route):
+            sent = route.request.post_data_json
+            action = sent["action"]
+            if action == "append":
+                first.append(sent["operation"])
+            # The server knows no other operation than the first one.
+            other = action == "append" and sent["operation"] != first[0]
+            route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known and not other else route.continue_()
+        page.unroute("**/api")
+        page.route("**/api", route)
+    for setting, said in ((lambda: answer(abort=("append", "landed")), "may have been saved"), (lambda: answer("append", "landed"), None)):
+        open_note(page, "Morning walks")
+        setting()
+        page.fill(add, "UNKNOWN")
+        page.get_by_role("button", name="Add update").click()
+        expect(error if said else toast).to_contain_text(said or "Added. It may be there twice, because an earlier try may have saved it too.")
+        expect(page.locator(add)).to_have_value("UNKNOWN" if said else "")
+        page.unroute("**/api")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+    assert note_with("Morning walks")["text"].count("UNKNOWN") == 1
+    # Once it is known to be saved, the same words are a new update.
+    open_note(page, "Morning walks")
+    page.fill(add, "RELOADED")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text").first).to_have_text(re.compile(r"RELOADED[\s\S]*RELOADED"))
+    page.keyboard.press("Escape")
+    page.clock.install()
+    open_note(page, "Morning walks")
+    page.route("**/api", lambda route: hung.append(route) if route.request.post_data_json["action"] == "append" else route.continue_())
+    page.fill(add, "HANGING")
+    page.get_by_role("button", name="Add update").click()
+    page.wait_for_timeout(300)
+    page.clock.fast_forward(119_000)
+    expect(page.get_by_role("button", name="Saving")).to_have_count(1)
+    page.clock.fast_forward(2_000)
+    expect(error).to_contain_text("It may have been saved. The dashboard does not answer.")
+    expect(page.locator(add)).to_have_value("HANGING")
+    page.unroute("**/api")
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    assert note_with("Morning walks")["text"].count("HANGING") == 1
 
 
 def hidden_digest(page):
@@ -1530,7 +1607,7 @@ def update_after_outcome(page):
     expect(page.locator("#toast")).to_contain_text("Outcome saved.")
     expect(page.locator(UPDATE)).to_have_value("ONCE")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator("#toast")).to_contain_text("it was not added again")
     expect(page.locator(UPDATE)).to_have_value("")
     assert store.load().entries[key]["text"].count("ONCE") == 1
     # The latest change is the outcome, so an Undo offered for the update would take that back.
@@ -1552,12 +1629,94 @@ def home_project(page):
     expect(counts).to_have_text(["1", "1", "2"])
 
 
+def taken_back(page):
+    """A save whose answer was lost and that was taken back since then is not called saved. The same text is stored again."""
+    toast, error = page.locator("#toast"), page.locator("#sheet .error >> visible=true")
+    page.on("dialog", lambda d: d.accept())
+
+    def lose(action):
+        def route(route):
+            sent = route.request.post_data_json["action"]
+            if sent == action:
+                route.fetch()
+            route.abort() if sent in (action, "landed") else route.continue_()
+        page.route("**/api", route)
+    key, before = note_with("Morning walks")["id"], note_with("Morning walks")["text"]
+    text = lambda: store.load().entries[key]["text"]
+    close = lambda: page.keyboard.press("Escape")
+    twice = "Added. It may be there twice"
+    for words, leave, change, said in (
+            ("UNDONE", page.reload, lambda: brain.undo(key), "Added."), ("STILLOPEN", None, lambda: brain.undo(key), "Added."),
+            ("EDITED", close, lambda: brain.update(key, content=before), "Added."),
+            ("MOVED", page.reload, lambda: brain.update(key, content=before + " MOVED"), twice)):
+        open_note(page, "Morning walks")
+        lose("append")
+        page.fill(UPDATE, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(error).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        assert words in text()
+        change()
+        if leave:
+            leave()
+            open_note(page, "Morning walks")
+            page.fill(UPDATE, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(page.locator(UPDATE)).to_have_value("")
+        expect(toast).to_contain_text(said)
+        assert said == twice or "twice" not in toast.inner_text(), toast.inner_text()
+        assert text().count(f"] {words}") == 1, text()
+        close()
+        expect(page.locator("#detail")).to_be_hidden()
+        before = text()
+    # The same words of today were there before, and only the lost try was undone. Nothing is stored, and the page says so.
+    brain.append(key, "TWIN")
+    page.reload()
+    open_note(page, "Morning walks")
+    lose("append")
+    page.fill(UPDATE, "TWIN")
+    page.get_by_role("button", name="Add update").click()
+    expect(error).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    brain.undo(key)
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("it was not added again")
+    assert text().count("] TWIN") == 1, text()
+    close()
+    expect(page.locator("#detail")).to_be_hidden()
+    # A new note that was deleted, changed or moved to another project since then is not there any more either.
+    for words, change in (("GONENOTE", brain.delete_memory), ("NEWNOTE", lambda id: brain.update(id, content="Something else")),
+                          ("FARNOTE", lambda id: brain.update(id, project="far"))):
+        lose("save")
+        page.fill("#text", words)
+        page.locator("#capture .primary").click()
+        expect(page.locator("#capture .error")).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        change(note_with(words)["id"])
+        page.locator("#capture .primary").click()
+        expect(toast).to_contain_text("Saved.")
+        expect(page.locator("#text")).to_have_value("")
+        assert [r for r in brain.live(store.load()) if r["text"] == words and r["project"] != "far"], words
+    # An edit that the server did not answer in time can still end, so the page does not say that nothing was saved.
+    page.clock.install()
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.route("**/api", lambda route: None if route.request.post_data_json["action"] == "edit" else route.continue_())
+    form = page.locator("#sheet form[data-editing]")
+    form.locator("textarea").first.fill("Morning walks, later")
+    form.locator(".primary").click()
+    expect(form.locator(".primary")).to_have_text("Saving…")
+    page.wait_for_timeout(300)
+    page.clock.fast_forward(121_000)
+    expect(form.locator(".error")).to_contain_text("It may have been saved. The dashboard does not answer.")
+
+
 def not_written(page):
     """A failure before the write speaks only about this try. A lost answer still says that it may have been saved."""
     import dashboard
     toast, error = page.locator("#toast"), page.locator("#sheet .error")
     add = page.get_by_role("button", name="Add update")
-    # The first try is stored and its answer lost. The page forgets it when the note is closed or the page reloaded.
+    # The first try is stored and its answer lost. The page still knows of it after the note is closed or the page reloaded.
     for text, again in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
         open_note(page, "Morning walks")
         page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.abort())
@@ -1569,16 +1728,14 @@ def not_written(page):
         again()
         open_note(page, "Morning walks")
         page.fill(UPDATE, text)
-        nothing = "This try saved nothing. "
         world.offline = True
         add.click()
-        expect(error).to_contain_text(nothing + "GitHub could not be reached")
-        expect(error).to_contain_text("check the note before you try again")
+        expect(error).to_contain_text("It may have been saved. GitHub could not be reached")
         expect(error).not_to_contain_text("Not saved")
         world.offline = False
         with patch.object(dashboard, "TOKEN", "second-run"):
             add.click()
-            expect(error).to_contain_text(nothing + "This page needs the link")
+            expect(error).to_contain_text("This try saved nothing. This page needs the link")
         expect(page.locator(UPDATE)).to_have_value(text)
         page.fill(UPDATE, "")
         page.keyboard.press("Escape")
@@ -2081,6 +2238,27 @@ def formatted(page):
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("nothing to change")
     assert store.load().entries[note]["text"] == text
+    # The words of a link cannot hide the site that it opens.
+    for source, words in (("[bank.example](https://evil.example/a)", "bank.example (evil.example)"),
+                          ("[https://bank.example/](https://evil.example/)", "https://bank.example/ (evil.example)"),
+                          ("[https://bank.example.evil.example/](https://evil.example/)", "https://bank.example.evil.example/ (evil.example)"),
+                          ("https://bank.example@evil.example/", "https://bank.example@evil.example/ (evil.example)"),
+                          (r"https://evil.example\@bank.example/", r"https://evil.example\@bank.example/ (evil.example)"),
+                          ("[**bank.example**](https://evil.example/)", "bank.example (evil.example)"),
+                          ("[https://Example.org/b](https://example.org/a)", "https://Example.org/b"),
+                          ("https://example.org/a?b=1", "https://example.org/a?b=1"),
+                          ("[https://evil.example/\u202emoc.elpmaxe.knab](https://evil.example/)", "https://evil.example/\u202emoc.elpmaxe.knab (evil.example)")):
+        assert page.evaluate("t => [...formatted(t).querySelectorAll('a')].map(a => a.textContent)", source) == [words], source
+    # Text cannot turn the letters of that site around: its first letter stays left of its last one.
+    for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)",
+                   "\u202e https://evil.example/", "\u202e [https://evil.example/](https://evil.example/)"):
+        assert page.evaluate("""t => {
+            const shown = formatted(t); document.body.append(shown)
+            const site = shown.querySelector('a bdi:last-of-type').firstChild
+            const at = site.data.indexOf('evil')
+            const left = i => { const r = document.createRange(); r.setStart(site, i); r.setEnd(site, i + 1); return r.getBoundingClientRect().left }
+            const ok = at >= 0 && left(at) < left(at + 11)
+            shown.remove(); return ok }""", source), source
     # Above the limits the source is shown.
     wide = "|a" * 1500 + "|\n" + "|-" * 1500 + "|\n" + "|b|\n" * 10
     count = page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('td,th').length, d.textContent] }", wide)
@@ -2581,6 +2759,14 @@ def captured_sessions(page):
         box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
         expect(box).not_to_contain_text("secret-client")
         assert hook.raw_settings() == {"exclude": [str(places["three"])], "review": True}
+        # Only a yes ends the review.
+        page.once("dialog", lambda d: d.dismiss())
+        page.get_by_label("Review captured sessions here").click()
+        expect(page.get_by_label("Review captured sessions here")).to_be_checked()
+        page.once("dialog", lambda d: d.accept())
+        page.get_by_label("Review captured sessions here").click()
+        expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
+        assert not hook.raw_settings().get("review")
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
@@ -2710,6 +2896,9 @@ def project_summary(page):
     # The way back stays in the trash after a reload. One that stops on the way offers to go on.
     box.get_by_role("button", name="Move all notes to the trash").click()
     expect(toast).to_contain_text(f"{count} memories moved to the trash.")
+    # A rename counts a revision of each note in the trash, and leads back to the same version.
+    brain.move_project("barn", "shed", apply=True)
+    brain.move_project("shed", "barn", apply=True)
     page.reload()
     page.click("nav a[href='#trash']")
     real, calls = store.commit, []
@@ -3004,6 +3193,158 @@ ENGLISH = """() => {
     for (const name of ['aria-label', 'placeholder', 'title']) read(n.getAttribute(name) || '')
   return [...found]
 }"""
+
+
+def clip(page):
+    """The bookmark brings the selected part of a page of another site, and only a click saves it."""
+    context, here = page.context, page.url.split("/#")[0].rstrip("/")
+    code = next(line for line in Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8").splitlines() if line.startswith("javascript:"))[11:]
+    code = code.replace("http://127.0.0.1:8765", here)
+    article = "<title>How to paint</title><p>Use &lt;img src=x onerror=alert(1)&gt; two coats.</p>"
+    context.route(re.compile(r"^https?://\w+\.example\.org/"), lambda route: route.fulfill(
+        content_type="text/html", body=article, headers={"Cross-Origin-Opener-Policy": "same-origin"} if "//cut." in route.request.url else {}))
+    other = context.new_page()
+
+    def opened(script, address="https://www.example.org/fence?p=1&token=abc#part"):
+        other.goto(address)
+        other.evaluate("getSelection().selectAllChildren(document.querySelector('p'))")
+        with context.expect_page() as found:
+            other.evaluate(f"() => {{ {script} }}")
+        found.value.wait_for_load_state()
+        return found.value
+    commits = world.github.commits
+    small = opened(code)
+    expect(small.locator("[data-id=status]")).to_have_text("Check the text. Nothing is saved yet.")
+    expect(small.locator("[data-id=text]")).to_have_text(
+        "Web page: How to paint\n\nUse <img src=x onerror=alert(1)> two coats.\n\nSource: https://www.example.org/fence?p=1", use_inner_text=True)
+    assert not small.locator("img, a").count()
+    expect(small.locator("[data-id=from]")).to_have_text("Sent by https://www.example.org")
+    assert small.evaluate("[JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + location.href].every(t => !t.includes(token)) && token.length > 20")
+    # A window behind another one never gets a working button.
+    small.evaluate("document.hasFocus = () => false; dispatchEvent(new Event('blur'))")
+    small.wait_for_timeout(1300)
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    small.evaluate("delete document.hasFocus")
+    small.evaluate("dispatchEvent(new Event('focus'))")
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    expect(small.locator("[data-id=save]")).to_be_enabled()
+    size = small.viewport_size
+    small.set_viewport_size(dict(size, width=size["width"] - 40))
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    small.set_viewport_size(size)
+    # Quick clicks that began before the button worked do not count, and nothing is saved from a tiny window.
+    small.set_viewport_size(dict(width=size["width"], height=size["height"] - 40))
+    spot = small.locator("[data-id=save]").bounding_box()
+    for _ in range(16):
+        small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+        small.wait_for_timeout(100)
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    small.set_viewport_size(dict(width=250, height=200))
+    small.wait_for_timeout(1300)
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    small.close()
+    # The page that opened the window cannot move the focus to the button by the address, for a key that is pressed next.
+    for name in ("save", "project"):
+        small = opened(code.replace("/clip", "/clip#" + name))
+        expect(small.locator("[data-id=save]")).to_be_enabled()
+        assert small.url.endswith("/clip#" + name), small.url
+        for address in ("#" + name, "#", "#" + name):
+            small.evaluate("a => { location.href = a }", address)
+            small.wait_for_timeout(100)
+            assert small.evaluate("document.activeElement === document.body")
+            small.keyboard.press("Space")
+        small.wait_for_timeout(300)
+        expect(small.locator("[data-id=save]")).to_be_enabled()
+        small.close()
+    assert world.github.commits == commits, "a closed preview saved something"
+    small = opened(code)
+    small.locator("[data-id=project]").fill("reading")
+    small.locator("[data-id=save]").click()
+    expect(small.locator("[data-id=status]")).to_have_text("Saved. You can close this page.")
+    small.wait_for_timeout(1300)
+    expect(small.locator("[data-id=save]")).to_be_disabled()
+    [row] = [r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]
+    assert row["project"] == "reading" and store.from_others(row), row
+    small.close()
+    small = opened(code)
+    small.locator("[data-id=project]").fill("reading")
+    small.locator("[data-id=save]").click()
+    expect(small.locator("[data-id=status]")).to_have_text("This note was already saved.")
+    small.close()
+    # A page that names another site, sends no text, or changes the text after it was shown.
+    send = "const w = open('%s/clip'); let n = 0; const i = setInterval(() => { n++ > 20 ? clearInterval(i) : w.postMessage(%s, '%s') }, 100)"
+    said = lambda text: send % (here, text, here)
+    small = opened(said("{title:'T', url:'https://bank.example/', text:'x'}"))
+    expect(small.locator("[data-id=status]")).to_have_text("The page named an address of another site, so nothing was taken.")
+    expect(small.locator("[data-id=found]")).to_be_hidden()
+    small.close()
+    # A browser reads the first one as a page of its sender, and urlsplit in Python as one of the bank.
+    hostile = {"'https://www.example.org\\\\@bank.example/a'": "Sent by https://www.example.org", "'https://bank.example@www.example.org/'": None}
+    for address, sender in hostile.items():
+        small = opened(said("{title:'T', url:%s, text:'x'}" % address))
+        if sender:
+            expect(small.locator("[data-id=text]")).to_contain_text("Source: https://www.example.org/@bank.example/a")
+            expect(small.locator("[data-id=from]")).to_have_text(sender)
+        else:
+            expect(small.locator("[data-id=status]")).to_contain_text("can be read in two ways, or holds a name")
+            expect(small.locator("[data-id=found]")).to_be_hidden()
+        small.close()
+    small = opened(said("{title:'T', url:location.href, text:'x'.repeat(1_000_001)}"))
+    expect(small.locator("[data-id=status]")).to_contain_text("This is too large.")
+    small.close()
+    # The first message counts, also a wrong one, and a page that did not open the window is not heard.
+    small = opened(said("n < 3 ? {title:'T'} : {title:'T', url:location.href, text:'late'}"))
+    expect(small.locator("[data-id=status]")).to_contain_text("This is not a copied page.")
+    small.wait_for_timeout(600)
+    expect(small.locator("[data-id=found]")).to_be_hidden()
+    small.close()
+    small = opened(f"open('{here}/clip')")
+    small.evaluate("postMessage({title:'T', url:location.href, text:'x'}, '*')")
+    small.wait_for_timeout(300)
+    expect(small.locator("[data-id=status]")).to_contain_text("Waiting for the page.")
+    small.close()
+    # No page can frame it.
+    logged = []
+    other.on("console", lambda message: logged.append(message.text))
+    # Without https, or WebKit refuses the frame for another reason.
+    other.goto("http://www.example.org/")
+    other.evaluate(f"document.body.append(Object.assign(document.createElement('iframe'), {{src:'{here}/clip'}}))")
+    other.wait_for_timeout(500)
+    # WebKit names the reason and never answers a question about such a frame. Chromium shows its error page there.
+    assert other.frames[1].url.startswith("chrome-error:") or any("frame-ancestors" in text or "X-Frame-Options" in text for text in logged), logged
+    small = opened(said("{title:'T', url:location.href, text:{}}"))
+    expect(small.locator("[data-id=status]")).to_contain_text("This is not a copied page.")
+    small.close()
+    small = opened(said("{title:'T', url:location.href, text:'version ' + n}"))
+    expect(small.locator("[data-id=text]")).to_contain_text("version")
+    shown = small.locator("[data-id=text]").inner_text()
+    small.wait_for_timeout(1500)
+    assert small.locator("[data-id=text]").inner_text() == shown
+    small.locator("[data-id=save]").click()
+    expect(small.locator("[data-id=status]")).to_have_text("Saved. You can close this page.")
+    assert any(r["text"] == shown for r in store.load().entries.values()), shown
+    small.close()
+    # Such a site cuts the connection, so the bookmark shows the text and the user pastes it.
+    asked = []
+    other.on("dialog", lambda dialog: (asked.append(dialog.default_value), dialog.dismiss()))
+    small = opened(code, "https://cut.example.org/")
+    other.wait_for_timeout(2500)
+    small.evaluate("""text => { const data = new DataTransfer(); data.setData('text/plain', text)
+        document.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true})) }""", asked[0])
+    expect(small.locator("[data-id=text]")).to_contain_text("Source: https://cut.example.org/")
+    small.close()
+    # Without an open dashboard the page waits for one.
+    link = f"{here}/#token={page.evaluate('token')}"
+    # The dashboard says nothing about its token until it is asked.
+    page.evaluate("() => { window.heard = []; new BroadcastChannel('second-brain').onmessage = e => { heard.push(e.data) } }")
+    page.wait_for_timeout(1200)
+    assert page.evaluate("heard.length") == 0
+    page.goto("about:blank")
+    small = opened(code)
+    expect(small.locator("[data-id=status]")).to_contain_text("No open dashboard was found in this browser. Your text is kept here.")
+    expect(small.locator("[data-id=found]")).to_be_hidden()
+    page.goto(link)
+    expect(small.locator("[data-id=text]")).to_contain_text("two coats")
 
 
 def korean(page):
@@ -3343,6 +3684,10 @@ def ai_changes(page):
     group.get_by_role("button", name="Preview undo of 3 changes").click()
     expect(group).to_contain_text("goes to the trash")
     assert world.github.commits == commits
+    # Another note that waits does not close the undo that is looked at.
+    page.evaluate("data.held.push({id:'other', revision:1}); overview(false)")
+    answered(page)
+    expect(group).to_contain_text("goes to the trash")
     brain.append(second, "mine")
     group.get_by_role("button", name="Undo in 3 memories").click()
     expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
@@ -3358,8 +3703,14 @@ def ai_changes(page):
         writer = store.WRITER.set(store.CLIENT)
         held = as_ai(brain.remember, order, "home")["id"]
         store.WRITER.reset(writer)
-    page.get_by_role("button", name="Refresh").click()
     waits = group.locator("article")
+    # The list of changes can arrive before the notes that wait. These must appear when they arrive.
+    answered(page)
+    page.evaluate("overview()")
+    expect(group).to_contain_text("1 memory not named here")
+    page.evaluate("load()")
+    expect(waits).to_have_count(1)
+    page.get_by_role("button", name="Refresh").click()
     expect(waits.get_by_role("group", name="Held text")).to_have_text(order)
     expect(group.locator("summary").first).to_contain_text("AI client (garden-client): 4 memories")
     assert store.load().entries[held]["tags"]
@@ -3368,6 +3719,16 @@ def ai_changes(page):
     expect(group.locator(".changed li")).to_have_count(4)
     expect(waits).to_have_count(0)
     assert not brain.digests.is_held(store.load().entries[held])
+    # Another note that waits does not open a group that was closed.
+    answered(page)
+    group.locator("summary").first.click()
+    answered(page)
+    page.evaluate("data.held.push({id:'another', revision:1}); overview(false)")
+    answered(page)
+    assert group.get_attribute("open") is None
+    group.locator("summary").first.click()
+    page.evaluate("load()")
+    answered(page)
     page.click("nav a[href='#library']")
     open_note(page, "library card")
     page.locator("#sheet summary").filter(has_text="History").click()
@@ -3545,6 +3906,14 @@ def saved_receipt(page):
     box.locator(".item").click()
     expect(page.locator("#sheet .text")).to_contain_text("aint")
     page.get_by_role("button", name="Move to trash").click()
+    later = (day + timedelta(days=3)).isoformat()
+    for text in (f"The birthday of Mina is {day.isoformat()}", f"Trip {day.isoformat()} to {later}", f"Python {day.year}.{day.month}.{day.day}"):
+        # The answer for the note before must not count for this one.
+        if box.is_visible():
+            box.get_by_role("button", name="Close").click()
+        save(page, text)
+        expect(box).to_contain_text("Saved in the project")
+        expect(box.locator(".dates")).to_have_count(0)
     save(page, SCRIPT + " #<b>x</b>")
     expect(box).to_contain_text("Saved in the project")
     page.evaluate("load()")
@@ -3907,6 +4276,18 @@ def backup_file(page):
     page.reload()
     expect(page.locator("#status")).to_have_text("1 memory")
     choose = box.get_by_label("Bring back notes")
+    # Another file under the same name is not what the preview showed.
+    with tempfile.TemporaryDirectory() as folder:
+        chosen = Path(folder, "notes.json")
+        chosen.write_bytes(Path(path).read_bytes())
+        choose.set_input_files(chosen)
+        expect(box).to_contain_text("New: 43")
+        chosen.write_bytes(b"[]" + chosen.read_bytes())
+        os.utime(chosen, (1, 1))
+        box.get_by_role("button", name="Import 43 memories").click()
+        expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
+        expect(page.locator("#status")).to_have_text("1 memory")
+        assert choose.evaluate("f => f.value") == ""
     choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
     expect(box).to_contain_text("New: 43")
     page.set_viewport_size(dict(width=375, height=900))
@@ -4035,6 +4416,10 @@ def proposed_changes(page):
       window.fetch = async (...a) => { const r = await real(...a); if (held && String(a[1]?.body).includes('"proposals"')) { held = false; await new Promise(done => setTimeout(done, 700)) }; return r } }""")
     page.evaluate("void proposed()")
     page.wait_for_timeout(300)
+    page.once("dialog", lambda d: d.dismiss())
+    page.get_by_label("Review bulk edits, merges").click()
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
+    page.once("dialog", lambda d: d.accept())
     page.get_by_label("Review bulk edits, merges").uncheck()
     expect(page.locator("#toast")).to_contain_text("are saved right away")
     page.wait_for_timeout(900)
@@ -4071,7 +4456,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(10)
+    expect(box.locator("form")).to_have_count(12)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -4090,6 +4475,19 @@ def all_settings(page):
     days.get_by_role("button", name="Set back to default").click()
     expect(versions).to_have_value("50")
     assert store.versions_kept() == 50 and len(asked) == 2, asked
+    close = box.locator("form").filter(has_text="Least closeness in meaning")
+    expect(close).to_contain_text("a higher number gives fewer and closer results")
+    close.get_by_role("textbox").fill("40")
+    close.get_by_role("button", name="Save").click()
+    # The page puts the cursor back when it has read the new value. "Saved." can still be the one from before.
+    expect(close.get_by_role("textbox")).to_be_focused()
+    expect(close.get_by_role("textbox")).to_have_value("40")
+    assert brain.least_needed()[:2] == (0.4, 0.5) and len(asked) == 2, asked
+    close.get_by_role("textbox").fill("9")
+    close.get_by_role("button", name="Save").click()
+    expect(close.get_by_role("alert")).to_contain_text("10 to 60")
+    close.get_by_role("button", name="Set back to default").click()
+    expect(close.get_by_role("textbox")).to_have_value("20")
     rules = box.locator("form").filter(has_text="Which source")
     rules.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Nothing to save.")
@@ -4147,7 +4545,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
@@ -4165,7 +4563,7 @@ CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

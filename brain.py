@@ -30,7 +30,7 @@ import memo
 import operations
 import search_text
 import store
-from search_text import PART, compared, exact_match, fold, parts, phrase_match, prepare, quoted, shared, snippet
+from search_text import LONG_NOTE, NEEDED, PART, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -105,11 +105,8 @@ server = Server("second-brain-github", instructions=(
     "identity names the repository, account and profile that saves go to. "
     "If a result has proposal, nothing changed yet: the user reviews it first. Give them its url. "
     "reason, where a tool takes it, is one sentence on why. The history of the memory and that review show it."))
-# A note found by meaning or shared letters alone must reach one of these. Measured with benchmarks/search.py,
-# so they belong to the pinned model.
-MIN_SIMILARITY, MIN_SHARED = 0.2, 0.34
-# The closest of many parts is close to anything by chance, so a long note needs more.
-MIN_PART_SIMILARITY = 0.3
+# How much a first place counts more than the next ones, when the order by meaning and the one by letters are joined.
+FUSION = 60
 MODEL = "minishlab/potion-multilingual-128M"
 # A fixed commit, so a change to the model's main branch never reaches users unreviewed.
 MODEL_REVISION = "73908c3438cf03b6a01bcb9611d62b23d0726f08"
@@ -161,7 +158,7 @@ def tagging(volatility, owed=(), due=None):
 def dates_of(when, kind, valid_until=""):
     """Return the due date and the end date that a call sets. An event has a due date too, with a tag for its kind."""
     # Any zone will do to see whether there is a date. The one that counts can be that of the note.
-    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due="2000-01-01", due_time="00:00 UTC"))["due"]
+    found = day(when, "when") if kind == "valid_until" else tasks.due_of(when, dict(due="2000-01-01", due_time="00:00 UTC"), any_year=True)["due"]
     until = day(valid_until, "valid_until")
     if kind and not found:
         raise ValueError("when_kind needs when.")
@@ -451,7 +448,7 @@ def edit(key, action, message, check=None, reason="", **fields):
             check(before)
         row = store.revise(before, action, **fields)
         refuse_duplicate(snapshot, {}, before, row)
-        return shown(snapshot, row), {key: row}
+        return shown(snapshot, tasks.current(row)), {key: row}
     return store.mutate(change, message, reason)
 
 
@@ -663,9 +660,10 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
     close = vectors @ wanted
     best = {i: at[close[at].argmax()] for i, at in places.items()}
     similarity = close[:len(rows)].astype(float).round(4)
-    least = [MIN_SIMILARITY] * len(rows)
+    least_similar, least_part, least_shared = least_needed()
+    least = [least_similar] * len(rows)
     for i, at in best.items():
-        similarity[i], least[i] = round(float(close[at]), 4), MIN_PART_SIMILARITY
+        similarity[i], least[i] = round(float(close[at]), 4), least_part
     exact = letters = None
     if mode == "semantic":
         order = (-similarity).argsort(kind="stable")
@@ -680,7 +678,7 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
                 yield text
 
         letters = shared(quoted(fold(query))[1], read())
-        order = fuse(exact, similarity, letters, drop_weak, least)
+        order = fuse(exact, similarity, letters, drop_weak, least, least_shared)
     if chosen is not None:
         order = [chosen, *(i for i in order if i != chosen)]
     found = [dict(rows[i], similarity=float(similarity[i]), **(dict(part=texts[best[i]]) if i in best else {})) for i in order]
@@ -689,22 +687,28 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
             row["why"] = dict(words=3 if i == chosen else exact[i] if exact else None, meaning=row["similarity"],
                               letters=round(float(letters[i]), 2) if exact else None)
             row["why"]["weak"] = bool(exact and not row["why"]["words"] and similarity[i] < least[i]
-                                      and letters[i] < MIN_SHARED)
+                                      and letters[i] < least_shared)
     return found
 
 
-def fuse(exact, similarity, letters, drop_weak, least):
+def least_needed():
+    """Return what a note found by meaning or shared letters alone must reach: by meaning, the same for a long note, by letters."""
+    chosen = needed()
+    return chosen["meaning"] / 100, (chosen["meaning"] + LONG_NOTE) / 100, chosen["letters"] / 100
+
+
+def fuse(exact, similarity, letters, drop_weak, least, least_shared):
     """Order notes by exact words, then by reciprocal rank fusion of meaning and shared letters. Weak ones go last."""
     import numpy as np
 
     def reciprocal(signal):
         places = np.empty(len(signal))
         places[(-signal).argsort(kind="stable")] = np.arange(1, len(signal) + 1)
-        return 1 / (60 + places)
+        return 1 / (FUSION + places)
 
     exact = np.asarray(exact)
-    fused = reciprocal(similarity) + np.where(letters >= MIN_SHARED, reciprocal(letters), 0)
-    weak = (exact == 0) & (similarity < least) & (letters < MIN_SHARED)
+    fused = reciprocal(similarity) + np.where(letters >= least_shared, reciprocal(letters), 0)
+    weak = (exact == 0) & (similarity < least) & (letters < least_shared)
     order = np.lexsort((-fused, -exact, weak))
     return order[~weak[order]] if drop_weak else order
 
@@ -749,8 +753,11 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, **given):
-    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time."""
+def _save(text, project, way=None, when_kind=None, offer=(), **given):
+    """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
+
+    offer: days to name in the answer for a new note that can still get a due date.
+    """
     when = given.get("due")
 
     def change(snapshot):
@@ -781,11 +788,13 @@ def _save(text, project, way=None, when_kind=None, **given):
                 # Another date alone keeps the time, and the answer has to say so.
                 kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
                 return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
-        return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
+        return lambda rows: outcome(rows, new["id"], snapshot.format), {new["id"]: new}
 
-    def outcome(rows, key):
+    def outcome(rows, key, format):
         row = rows[key]
-        return {"id": row["id"], "created": row["id"] == key, **({"held": reason} if (reason := digests.hold_of(row)) else {})}
+        if reason := digests.hold_of(row):
+            return {"id": row["id"], "created": row["id"] == key, "held": reason}
+        return {"id": row["id"], "created": row["id"] == key, **({"offered_dates": offer} if offer and row["id"] == key and format == 2 else {})}
     return store.mutate(change, "Save memory", **way or {})
 
 
@@ -854,6 +863,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
 
     held in the result: the text reads like orders to an AI, or many notes came at once. No search finds it until the
     user releases it in the dashboard or with cli.py settle_held. Say so.
+    offered_dates in the result: later days that the text names. None is set. Ask the user, and only after a yes call
+    update with the day as when.
     when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
     this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
     the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
@@ -870,7 +881,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
-    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
+    return _save(text, project, way, when_kind, offer, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -898,7 +910,7 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
         refuse_duplicate(snapshot, {}, before, row)
         if until:
             check_period(row)
-        return lambda rows: shown(snapshot, rows[id]), {id: row}
+        return lambda rows: shown(snapshot, tasks.current(rows[id])), {id: row}
     return store.mutate(change, "Append to memory", reason, owns=tagging(volatility, due=due))
 
 
@@ -942,12 +954,12 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         # Nothing is left to change after a shown date comes back or a missing end date is removed.
         empty = any(not row.get(k) for k in cleared) or due and given["due"] != shown_day
         if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
-            return shown(snapshot, row), {}
+            return shown(snapshot, tasks.current(row)), {}
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
             check_period(row)
-        return lambda rows: shown(snapshot, rows[id]), {id: row}
+        return lambda rows: shown(snapshot, tasks.current(rows[id])), {id: row}
     return store.mutate(change, "Update memory", reason, owns=tagging(volatility, due=due))
 
 
@@ -1052,7 +1064,7 @@ def evidence(row, query, by_id=False):
             tags_only = not any(exact_match(word)([text]) for word in words.split())
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
-    elif row.get("similarity", 0) >= (MIN_PART_SIMILARITY if "part" in row else MIN_SIMILARITY):
+    elif row.get("similarity", 0) >= least_needed()["part" in row]:
         reason = "similar meaning"
         if "part" in row:
             # No word shows the place, so the model picks it.
@@ -1180,6 +1192,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
+    if used == "hybrid" and not results and any(in_project(r, project) for r in rows) and (
+            higher := [f"search_least_{k} is {v}, above its default of {NEEDED[k]}" for k, v in needed().items() if v > NEEDED[k]]):
+        found["settings_help"] = f"Nothing was close enough. {' and '.join(higher)}, which may be the reason. Only the user can change it, in the dashboard or with cli.py settings."
     count_recalls(snapshot, results)
     return found
 
@@ -1764,8 +1779,9 @@ def save_digest(project: str, text: str, start: str, end: str,
                 reason: str = "") -> dict:
     """Save a summary as a proposal that stays out of recall. Pass project, tag, start and end as digest returned them.
 
-    sources: the id and revision of every note the summary uses. After the user approves the text, call set_status
-    with active to confirm it, then link it to the digest it replaces with supersedes. To reject it, call forget.
+    sources: the id and revision of every note the summary uses. Only the user can confirm it, in the
+    dashboard or with cli.py set_status ID active. After that, link it to the digest it replaces with supersedes. To
+    reject it, call forget.
     """
     text, project = clean(text, project)
     if len(text) > digests.DIGEST_CHARS:
@@ -1820,7 +1836,7 @@ def keep(id: str, expected_revision: int) -> dict:
         if row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Review it again.")
         if digests.is_proposal(row) or row["status"] == "deprecated":
-            raise ValueError("Only a memory in use can be kept. Use set_status to confirm or bring back this one.")
+            raise ValueError("Only a memory in use can be kept. Use set_status to bring back this one. A draft digest is confirmed by the user.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))
         return lambda rows: view(rows[id]), {id: row}
     return store.mutate(change, "Keep memory", burst="list", owns=("digest",))

@@ -492,10 +492,50 @@ class StaleTest(DigestCase):
         with self.assertRaisesRegex(ValueError, "Only a memory in use"):
             brain.keep(keys[2], 2)
 
+    def test_no_report_of_an_import_shows_a_withheld_digest(self):
+        source = self.save("roof is fixed")
+        key = self.propose("Summary of the private plan")
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "notes.json")
+            portability.export_notes(file)
+            self.github.files = {k: v for k, v in self.github.files.items() if key not in k and source not in k}
+            self.github.commits += 1
+            self.assertIn("private plan", str(portability.import_notes(file)))
+            portability.import_notes(file, apply=True)
+            self.assertIn("private plan", str(portability.rollback_import(file)))
+            brain.forget(source)
+            for report in (portability.import_notes(file), portability.rollback_import(file)):
+                self.assertNotIn("private plan", str(report))
+                self.assertIn("Text hidden", str(report))
+
+    def test_only_the_user_confirms_a_digest(self):
+        self.save("roof is fixed")
+        key = self.propose()
+        call = lambda name, **given: asyncio.run(brain.server.call_tool(name, given))
+        call("update", id=key, tags=["standing"])
+        for name, given in (("set_status", dict(status="active")), ("set_status", dict(status="canonical")),
+                            ("set_standing_instruction", dict(action="resume"))):
+            with self.assertRaisesRegex(Exception, "Only the user can confirm this digest"):
+                call(name, id=key, **given)
+        # It stays a proposal, also after a client retired it.
+        call("set_status", id=key, status="deprecated")
+        with self.assertRaisesRegex(Exception, "Only the user can confirm"):
+            call("set_status", id=key, status="active")
+        self.assertNotIn(key, [r["id"] for r in brain.recall("roof")["results"]])
+        brain.set_status(key, "active")
+        brain.set_status(key, "draft")
+        with self.assertRaisesRegex(Exception, "Only the user can confirm"):
+            call("undo", id=key)
+        # One that the user confirmed, here on the command line, can be retired and come back.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["set_status", key, "active"]), 0)
+        call("set_status", id=key, status="deprecated")
+        call("set_status", id=key, status="active")
+
     def test_keep_settles_a_digest(self):
         keys = [self.save(f"fact {i}") for i in range(3)]
         key = self.propose()
-        with self.assertRaisesRegex(ValueError, "set_status"):
+        with self.assertRaisesRegex(ValueError, "confirmed by the user"):
             brain.keep(key, 1)
         brain.set_status(key, "active")
         brain.append(keys[0], "more")

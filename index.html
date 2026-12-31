@@ -589,7 +589,7 @@ let cellsLeft = 0
 const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?([^\s<>()]{1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<?(https?:\/\/[^\s<>()\]]{1,2000})>?/g
 
 /* Text with marks as nodes. It makes elements itself and never reads HTML, so tags in a note stay text. */
-function inline(text, depth = 0) {
+function inline(text, depth = 0, linked = false) {
   // Matching a long run of backticks takes the square of its length.
   if (depth > 5 || /`{31}/.test(text)) return [text]
   const out = []
@@ -598,14 +598,23 @@ function inline(text, depth = 0) {
     const [all, escaped, , code, image, label, target, mark, inner, bare] = m
     out.push(text.slice(at, m.index))
     at = m.index + all.length
-    const link = (to, words) => el('a', {href:to, target:'_blank', rel:'noopener noreferrer'}, words)
+    // The words of a link can name another site than the one it opens, so that site is said beside them.
+    const link = (to, words, said = to) => {
+      let host = to
+      try { host = new URL(to).host } catch {}
+      const named = /^https?:\/\/([^/?#]*)/i.exec(said)?.[1].toLowerCase()
+      // Marks that turn the direction of text could also turn the name of the site, so it stands apart from the words.
+      const turned = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069]/.test(said)
+      return el('a', {href:to, target:'_blank', rel:'noopener noreferrer'},
+        named === host && !turned ? el('bdi', {dir:'ltr'}, words) : [el('bdi', {}, words), ' (', el('bdi', {dir:'ltr'}, host), ')'])
+    }
     if (escaped) out.push(escaped)
     else if (code) out.push(el('code', {}, code))
-    else if (mark) out.push(el({'**':'strong', '~~':'s', '*':'em'}[mark], {}, inline(inner, depth + 1)))
-    else if (bare) out.push(link(bare, bare))
+    else if (mark) out.push(el({'**':'strong', '~~':'s', '*':'em'}[mark], {}, inline(inner, depth + 1, linked)))
+    else if (bare) out.push(linked ? bare : link(bare, bare))
     // Only links that open a page. A picture is named and not loaded, because loading it tells its server.
     else if (!/^https?:\/\//i.test(target)) out.push(all)
-    else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1)))
+    else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1, true), label))
   }
   out.push(text.slice(at))
   return out.filter(Boolean)
@@ -675,17 +684,25 @@ function reasons({words, meaning, letters, weak}) {
 
 // ---- talking to the dashboard server ----
 
-const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}))
+// These change or read one note. With no answer for so long the server hangs, and a form may not wait for ever. Others,
+// such as a move of a whole project, can take longer.
+const ONE_NOTE = ['save', 'edit', 'append', 'landed', 'detail', 'check', 'resolve', 'review', 'reopen', 'annotate', 'accept', 'keep', 'set_due', 'settle', 'move', 'finish', 'link', 'unlink', 'forget', 'delete', 'undo'], PATIENCE = 120000
+const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}), ONE_NOTE.includes(action))
 // The server keeps no copy of a backup, so each step of an import sends the file.
-const importing = (file, fields) => send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
-async function send(address, body) {
+const importing = async (file, fields) => {
+  // A browser reads a file only now, and refuses if it is another one by then. Sending it would name no cause, or never end.
+  try { await file.slice(0, 1).arrayBuffer() } catch { throw {kind:'file'} }
+  return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
+}
+async function send(address, body, limited) {
+  const stop = new AbortController(), timer = limited && setTimeout(() => stop.abort(), PATIENCE)
   let response, result
   try {
-    response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body})
+    response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body, signal:stop.signal})
     result = await response.json()
   } catch {
-    throw {kind:'stopped'}
-  }
+    throw {kind:stop.signal.aborted ? 'silent' : 'stopped'}
+  } finally { clearTimeout(timer) }
   // Another tab removed it, so the lists here are old.
   if (['trashed', 'gone'].includes(result.kind)) load()
   if (!response.ok) throw result
@@ -698,6 +715,8 @@ function explain(error) {
     return ['You are offline.', 'Reconnect to the internet, then try again.']
   return {
     stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
+    silent:['The dashboard does not answer.', 'Look at the memory before you try again. If it still does not answer, start it again in a terminal. Your text stays here.'],
+    file:['The file changed or moved since you chose it.', 'Choose it again. Nothing was imported from it this time.'],
     token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
     repo:['The dashboard now uses another repository.', 'Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
@@ -710,7 +729,7 @@ const sentence = error => explain(error).join(' ').trim()
 // These failures come before the write, so after them only an earlier try of the same save can be in GitHub.
 const UNREAD = ['github', 'signin', 'install']
 /* The change may be in GitHub although no answer says so. */
-const lost = error => !error.unsaved && (['stopped', 'unknown', 'unconfirmed'].includes(error.kind)
+const lost = error => !error.unsaved && (['stopped', 'silent', 'unknown', 'unconfirmed'].includes(error.kind)
   || error.unsure && UNREAD.includes(error.kind))
 // An earlier try may have saved the same text before the note was closed, so the words are only about this one.
 const NOTHING = {saved:'This try saved nothing. ', changed:'This try changed nothing. '}
@@ -1032,7 +1051,7 @@ async function captured(given) {
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
   rules.replaceChildren(problem ? el('p', {className:'error'}, problem) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
-        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
+        agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
@@ -1078,7 +1097,7 @@ async function proposed(given) {
         p.state === 'checking' && el('p', {}, 'GitHub is still checking whether it can be merged.'))))) : '')
   rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, problem),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
-        change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
+        agreed('review_large_changes', event) && change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
         'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
   if (inside && !given) (inside.querySelector('input,button,a') || heading()).focus()
 }
@@ -2184,6 +2203,7 @@ function whatsNew() {
 // ---- all settings ----
 
 const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
+  search_least_meaning:'Least closeness in meaning for a search, in percent (10 to 60)', search_least_letters:'Least part of shared letters for a search, in percent (20 to 100)',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
   include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
   phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
@@ -2202,6 +2222,9 @@ const SETTING_WARNINGS = {
   source_rules:(rules, now, done) => !rules ? `Let every source add notes again? ${done.note ? worded(done.note) : ''}`
     : rules.length ? `Change which sources may add notes? ${entriesOf(done)}`
       : `Allow no source to add notes? Captures and imports then save nothing. ${entriesOf(done)}`}
+
+/* A switch of the same setting elsewhere asks the same question before it ends a review. */
+const agreed = (name, {target}) => target.checked || confirm(SETTING_WARNINGS[name]()) || !(target.checked = true)
 
 async function preferred(given) {
   const box = $('all-settings')
@@ -2246,6 +2269,7 @@ async function preferred(given) {
     return el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
       name === 'versions_kept' ? el('p', {className:'hint'}, 'A smaller number removes older versions with the next change of a note. The Git history keeps them.') : '',
+      setting.about ? el('p', {className:'hint'}, worded(setting.about)) : '',
       whole ? el('p', {className:'hint'}, 'An entry holds a comma, so change this list on the command line:', el('code', {}, ` cli.py settings ${name} --add ENTRY --remove ENTRY`))
         : el('div', {className:'row'}, el('button', {}, 'Save'), button('Set back to default', event => save({reset:true}, event))), told)
   }))
@@ -2268,8 +2292,14 @@ async function part(name, action, fields, render) {
     box.key = null
     return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', overview))
   }
-  const key = JSON.stringify([fields, found])
-  if (box.mine !== mine || box.key === key) return
+  if (box.mine !== mine) return
+  box.draw = () => drawPart(box, fields, found, render)
+  box.draw()
+}
+function drawPart(box, fields, found, render) {
+  // The changes by AI tools also show the notes that wait, which come with the library and not with this answer.
+  const key = JSON.stringify([fields, found, render === aiChanges && data.held.filter(n => !going.has(n.id)).map(n => [n.id, n.revision])])
+  if (box.key === key) return
   box.key = key
   const focused = box.contains(document.activeElement) && document.activeElement.dataset.press
   const lost = box.contains(document.activeElement)
@@ -2284,6 +2314,8 @@ function overview(opened = true) {
   if (!upgraded()) return
   // Reading every change is slow in a large library, so a save does not repeat it.
   if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
+  // An undo that the user looks at stays. The next answer draws what is new.
+  else if (!$('ai-changes').querySelector('[data-plan] .primary')) $('ai-changes').draw()
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
@@ -2293,8 +2325,8 @@ $('overview-project').onchange = overview
 
 const minute = at => dated(at, {dateStyle:'medium', timeStyle:'short'})
 const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash', earlier:'goes back to its earlier version'}
-// The groups that the reader opened, by the time they began.
-const unfoldedGroups = new Set()
+// Whether the reader opened or closed a group, by the time it began.
+const unfoldedGroups = new Map()
 
 /* Write the undo of a group or of one note. The answer says how to take that back in the same way. */
 async function revert(items, pressed, action = 'undo_changes') {
@@ -2322,7 +2354,7 @@ function aiChanges({groups, more}) {
   const back = n => ({id:n.id, revision:n.revision, to:n.to})
   const box = el('div')
   grow(box, groups, group => {
-    const open = group.notes.filter(n => n.to != null), plan = el('div', {role:'status'}), count = group.notes.length + group.omitted
+    const open = group.notes.filter(n => n.to != null), plan = el('div', {role:'status', data:{plan:''}}), count = group.notes.length + group.omitted
     const preview = button(`Preview undo of ${open.length === 1 ? 'one change' : open.length + ' changes'}`, async () => {
       plan.replaceChildren(el('p', {}, 'Checking…'))
       try {
@@ -2345,7 +2377,7 @@ function aiChanges({groups, more}) {
         n.trashed && 'in the trash', n.from_others && 'Written by someone else', n.kept].filter(Boolean).join(' · '))),
       n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
     // The button of a longer list needs something to focus.
-    return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
+    return el('details', {open:unfoldedGroups.get(group.start) ?? (group === groups[0] && !unfoldedGroups.size), ontoggle:event => unfoldedGroups.set(group.start, event.target.open)},
       el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}${group.clients.length ? ` (${group.clients.join(', ')})` : ''}: ${notes(count + group.waiting.length)}, ${minute(group.end)}`), rows,
       waiting.length > 0 && el('p', {}, `${notes(waiting.length)} held for review. Read everything shown before you release one.`), waits,
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
@@ -2523,7 +2555,11 @@ function backup() {
             back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
           ;(made.stopped ? apply : back || file).focus()
-        } catch (error) { say(sentence(error)) }
+        } catch (error) {
+          say(sentence(error))
+          // The same name can only be chosen again after this.
+          if (error.kind === 'file') file.value = ''
+        }
         clearInterval(watch)
         bar.remove()
         count.remove()
@@ -2763,7 +2799,7 @@ function reviewForm(note, decision) {
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   const together = {}
-  for (const n of data.trash) (together[n.deleted_at] ??= []).push(n)
+  for (const n of data.trash) if (n.back) (together[n.deleted_at] ??= []).push(n)
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
       note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),
@@ -2772,9 +2808,10 @@ function bin() {
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
       // A project that was emptied comes back at once, also after the message with Undo is gone.
       together[note.deleted_at]?.[0] === note && together[note.deleted_at].length > 1 && button(`Restore ${together[note.deleted_at].length} moved together`,
-        event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.revision - 1})), event.target, 'restore_project')),
+        event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.back})), event.target, 'restore_project')),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
-        empty('purge', {id:note.id, revision:note.revision}, () => 'Deleted for good. Git history still has its text.', event.target), 'danger'))), 30)
+        empty('purge', {id:note.id, revision:note.revision}, done => 'Deleted for good. Git history still has its text.'
+          + (done.still_deprecated.length ? ` It had replaced ${notes(done.still_deprecated.length)}, still marked Outdated. To use one again, set its status to Active.` : ''), event.target), 'danger'))), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
   const now = data.trash_days || 0, choices = {0:'Never', 30:'After 30 days', 90:'After 90 days', 365:'After a year'}
@@ -3094,9 +3131,11 @@ function editor() {
           remember()
         }
         const now = (conflict || lost(error)) && await current().catch(() => null)
-        if (now && !holds(now, sent)) error.unsaved = true
+        const there = now && holds(now, sent)
+        // A save that the server did not answer in time can still end.
+        if (now && !there) error.unsaved = error.kind !== 'silent'
         if (['trashed', 'gone'].includes(error.kind)) offerCopy()
-        if (!now || error.unsaved) throw error
+        if (!there) throw error
         result = now
       }
     })
@@ -3161,23 +3200,59 @@ function editor() {
   text.focus()
 }
 
+/* Updates that may be saved, also for after the note was closed or the page was loaded again. Of the text only a mark is kept,
+   because a page must not store what the reader did not ask it to. An hour later the same words are a new update. */
+const TRIED_LIFE = 60 * 60 * 1000
+const triedList = () => { try { return JSON.parse(sessionStorage.tried).filter(t => Math.abs(Date.now() - t.at) < TRIED_LIFE) } catch { return [] } }
+const setTried = list => { try { sessionStorage.tried = JSON.stringify(list) } catch {} }
+const markOf = async (operation, text) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(operation + text))), b => b.toString(16).padStart(2, '0')).join('')
+async function triedBefore(id, text) {
+  for (const t of triedList()) if (t.note === id && t.mark === await markOf(t.operation, text)) return {operation:t.operation, stored:true}
+}
+
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
-  // The saved note if an earlier attempt was saved although its answer was lost, false if it was not, null if unknown.
+  // The saved note if an earlier attempt was saved although its answer was lost and the note still holds it, false if it was
+  // not saved, null if unknown. An undo or an edit can have taken it back since then.
   const landed = async tried => {
     const found = await request('landed', {id:note.id, try:tried.operation, was:tried.was, text:text.value.trim()})
     tried.latest = found.latest
-    return found.saved ? found.note : found.saved
+    tried.gone = found.saved && !found.there
+    tried.twice = found.saved && found.there === null
+    return found.saved ? found.there ? found.note : null : found.saved
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     const sent = text.value.trim()
-    let result, tried = open.added.get(sent)
-    const operation = tried?.operation || crypto.randomUUID()
+    let result, tried = open.added.get(sent), operation, twice = false, already = false
+    const forget = () => {
+      setTried(triedList().filter(t => t.operation !== operation))
+      open?.added.delete(sent)
+      tried = null
+      operation = crypto.randomUUID()
+    }
     const saved = await submit(form, async () => {
+      tried ||= await triedBefore(note.id, sent)
+      const before = tried?.stored
+      operation = tried?.operation || crypto.randomUUID()
       try {
-        if (tried && (result = await landed(tried))) return
-        result = await write('append', {id:note.id, text:sent, operation})
+        if (tried && (result = await landed(tried))) {
+          // With a later change, the words there can also be the same ones from another update of that day.
+          already = tried.stored || !tried.latest
+          return
+        }
+        if (tried?.gone) {
+          twice = tried.twice
+          forget()
+        }
+        const add = () => write('append', {id:note.id, text:sent, operation})
+        result = await add().catch(error => {
+          // Nobody can say any more whether a try from before the note was closed arrived. Text that is there twice is better than none.
+          if (!before || !tried || !error.error?.startsWith('An earlier try')) throw error
+          twice = true
+          forget()
+          return add()
+        })
         tried = null
       } catch (error) {
         error.unsure = !!tried
@@ -3190,20 +3265,26 @@ function addition(note) {
           throw error
         }
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (!tried) open.added.set(sent, tried = {was:note.text, operation})
-        result = await landed(tried).catch(() => null)
+        if (!tried) {
+          open?.added.set(sent, tried = {was:note.text, operation})
+          setTried([...triedList(), {note:note.id, operation, mark:await markOf(operation, sent), at:Date.now()}])
+        }
+        // A server that hangs would let this wait as long again.
+        result = error.kind === 'silent' ? null : await landed(tried).catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
       }
     })
     if (!saved) return
+    setTried(triedList().filter(t => t.operation !== operation))
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || tried.latest
     text.value = ''
     later.replaceChildren()
     open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
-    say('Added.', upgraded() && latest && (() => undo(result)))
+    say(already ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
+      : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.', upgraded() && latest && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
     el('p', {className:'error', role:'alert'}), later, el('button', {className:'primary'}, 'Add update'))
@@ -3641,6 +3722,9 @@ addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
   if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
+// The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
+const clips = new BroadcastChannel('second-brain')
+clips.onmessage = ({data}) => { if (data === 'link?' && token && loaded) clips.postMessage({token}) }
 drafts()
 route()
 load()

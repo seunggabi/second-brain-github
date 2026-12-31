@@ -256,6 +256,8 @@ The first command shows every setting of this computer with its range and defaul
 - A setting that can delete notes or versions, or open what is left out, only shows the change without `--apply`.
 - `auto_link_confidence` lets the program [link notes without asking](digests.md) from that percentage, 60 to 100. 0 turns it off.
 - `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
+- `search_least_meaning` (10 to 60, default 20) is how close in meaning a note without the words of the query must be, in percent. A long note needs 10 more. `search_least_letters` (20 to 100, default 34) is the part of the letters that it must share instead, which also finds other spellings. `recall` leaves out notes below both, and the other searches list them last. Higher numbers give fewer results. If `recall` then finds nothing, `settings_help` names the higher setting. A change counts from the next search and needs no `--apply`. The defaults are [measured](search.md).
+- The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
 
@@ -273,13 +275,13 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 **This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow GitHub's guide on [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 
-- The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`.
+- The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`. It deletes nothing while the clock of the computer is more than a day ahead.
 - Only you can do this. AI clients and programs over HTTP have no tool or route for it.
 - A note goes only if it is still in the trash with the revision you saw. If one of the named notes changed or was restored, none is deleted. The retention period skips a restored note, and one whose dates cannot be read or are in the future.
 - Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
 - `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
 - A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
-- An older note that the deleted one replaced stays out of recall too. `set_status ID active` makes it current again.
+- An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again.
 - Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
 
 ## Who changed a note, and why
@@ -323,7 +325,8 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Lists, reminders and the dashboard sort a time into the day that it has on this computer. Near midnight that can be another day than `due`.
 - A new day without a time keeps the time, and the answer shows it in `due_time`. To remove only the time, write `none` after the day or empty **Due time** in the dashboard.
 - A time without a day, or one that cannot be read, counts as none and is not shown. The next change of a note without a day removes the first. The second stays in the file until you set another time or `none`.
-- A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time.
+- A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time. The second one is refused with its offset: give it in UTC.
+- A time in the years 1 and 9999 is refused, because in another zone it can lie outside the calendar. A note that has one already keeps it when you send it back.
 - `valid_from`, `valid_until`, a snooze, the review date of a decision and the form for a phone take days only.
 - Older versions show the day and keep the time, but refuse the note when they import an export file.
 
@@ -649,21 +652,42 @@ Save a thread that you choose as one note, with its address and the date of the 
 Save a part of a page that you select in the browser. Make a bookmark with this address:
 
 ```text
+javascript:(()=>{const a='http://127.0.0.1:8765',d={title:document.title,url:location.href,text:String(getSelection())},w=open(a+'/clip','_blank','width=640,height=760');let n=0;const i=setInterval(()=>{if(!w||w.closed||n++>40){clearInterval(i);if(n<8)prompt('Copy this text:',JSON.stringify(d))}else w.postMessage(d,a)},250)})()
+```
+
+Keep the [dashboard](../README.md) open in a tab of the same browser. Select text on a page and click the bookmark. A small page shows what would be saved. Choose the project and click **Save this note**. If you set `BRAIN_PORT`, change 8765 in the bookmark.
+
+- **Nothing is saved without your click.** The button works only after the window had the focus for one second. It waits again when the text appears or the window moves, so that a page cannot put it under a double click.
+- **The bookmark holds no token.** The small page asks an open dashboard tab, which only pages of the dashboard's own address can do. A tab answers only when it is asked and shows your notes. The small page keeps the token in memory only. Without an open dashboard it says so and keeps your text until you open one.
+- **Any web page can open the small page and send its own text.** It takes one message, only from the page that opened it, and only with an address of that same site. It shows the site that the browser names as the sender.
+- The text goes from page to page inside the browser. It is not part of an address, because an address stays in the browser history and may be synced to other devices.
+- Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window.
+- Some pages do not allow bookmarks that run code. Nothing happens there.
+- The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
+- Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address. The rest stays, also a secret inside the path or in another field. The preview shows the address that is saved.
+  - Cut when it is the whole name, also with signs or digits around it, as in `code[]`: `code`, `key`, `pass`, `sess`, `sid`, `sig`, `ticket`
+  - Cut when it is a part of the name, also with an `s`: `auth`, `authorization`, `credential`, `jwt`, `oauth`, `otp`, `passcode`, `passwd`, `password`, `pwd`, `secret`, `session`, `signature`, `token`
+  - Cut when a part ends with it: `accesskey`, `apikey`, `authkey`, `loginkey`, `oobcode`, `password`, `privatekey`, `samlresponse`, `secret`, `secretkey`, `sessid`, `sessionid`, `token`, `verificationcode`
+  - Cut when the part `key` or `keys` comes right after it: `access`, `activation`, `api`, `auth`, `login`, `private`, `secret`
+  - Cut when the part `code` comes right after it: `access`, `confirmation`, `invite`, `login`, `oob`, `reset`, `verification`, `verify`
+  - Cut when the part `response` comes right after it: `saml`
+  - A name is split into parts at every sign and digit and where a capital follows a small letter, so `reset_password_token`, `x-api-key` and `accessToken` are cut, and `sort_key`, `author` and `tokenizer` stay. Capitals make no other difference.
+  - Only the name counts. A shop that uses `?code=KR` for a country and a page with `?session_date=` lose that field, and the saved address may open another page.
+- An address with a name or password, a backslash, a blank or a control character is refused, because two programs can read it as two different sites.
+- A repository in the original format cannot keep the mark, so saving needs `migrate` first.
+
+Without the dashboard, this bookmark copies the same text for the command line:
+
+```text
 javascript:(()=>{const t=JSON.stringify({title:document.title,url:location.href,text:String(getSelection())});(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>alert('Copied for second brain'),()=>prompt('Copy this text:',t))})()
 ```
 
-Select text on a page and click the bookmark. It copies the title, the address and the selection. Then preview and save it. This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
+This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
 
 ```sh
 pbpaste | .venv/bin/python cli.py save_page -
 pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
 ```
-
-- The page never reaches the dashboard or this program, and no token is stored in the browser. Nothing is read from the web.
-- The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
-- Text that looks like a secret is replaced with `[redacted]`. A name, a password and the part after `#` are cut from the address. The rest of the address stays, so check it in the preview.
-- Some pages do not allow bookmarks that run code. Nothing is copied there.
-- A repository in the original format cannot keep the mark, so saving needs `migrate` first.
 
 ## Notes from a phone
 
@@ -799,6 +823,24 @@ The first command only shows what would happen. The second one writes.
   node bin/second-brain-github.js migrate --apply
   ```
 
+## Convert the original format, and go back
+
+```sh
+node bin/second-brain-github.js migrate
+node bin/second-brain-github.js migrate --apply
+node bin/second-brain-github.js migrate --rollback
+node bin/second-brain-github.js migrate --rollback --apply
+```
+
+Without `--apply` each one only shows what it would do. With `--apply` the same text comes before the first write.
+
+- The estimate names memories, commits, requests and minutes. The number of requests is about right: a large backup takes one more. The minutes count 10 seconds for each request. That is neither a measured speed nor a limit: a request over a slow connection can take up to 60 seconds, and GitHub can make the program wait when its request limit is reached.
+- A rollback writes the list from the notes as they are now, so notes and changes from after the migration stay.
+- What the original format cannot hold is named by ID: notes that are left out with the reason, and for the other notes each field that goes, such as `tags`, `links`, `history` or `due_time`. After 50 IDs in one list, only the number of the others is shown.
+- All of it stays in `backup/memories.v2.json`, or in a file with a longer name if that one exists. No backup is ever replaced. Migrating again does not bring these fields back.
+- If another computer writes at the same moment, the run stops and changes nothing. Run it again.
+- If a run stops halfway, run the same command again. A note that only a left-over file holds, for example from a proposal that was merged in between, goes to another backup before the file is removed, and its ID is shown. After a migration that stopped, this can also be the earlier text of a note that you changed or deleted since. Remove that backup file on GitHub if you do not want it. The Git history has the text in any case.
+
 ## Roll back an import
 
 ```sh
@@ -853,3 +895,8 @@ The first command only shows what would happen. Each page becomes a note, and ea
 - The field `Tags` of a page becomes the tags of the note, without tags that make this program do something. Other fields stay in the text.
 - Pictures and other files are only counted, under `other_files_left_out`. A page or a table over 100 KB, a link, and a path that leads outside the export are listed under `refused`.
 - Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.
+
+## Limits to know
+
+- The dashboard waits 120 seconds for an answer about one note. Then it says that the change may have been saved, and keeps your text. Longer work, such as moving a project, has no such limit.
+- A trigger of a standing instruction in the project `default` that is a common word in capitals, such as `IT`, matches only capitals: "it" does not bring it up. In other projects letter case does not count.

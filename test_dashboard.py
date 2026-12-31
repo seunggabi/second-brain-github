@@ -124,6 +124,29 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.said(key, "b"), (True, False))
         self.assertNotIn("walk", operations.path().read_text())
 
+    def test_a_saved_try_is_told_from_one_whose_text_is_still_there(self):
+        there = lambda name, text="ok": self.call("landed", id=key, **{"try": name}, was="walk", text=text)["there"]
+        update = f"[{brain.today()}] ok"
+        for change, expected in (
+                (lambda: None, True), (lambda: brain.append(key, "more"), True), (lambda: brain.undo(key), False),
+                (lambda: brain.update(key, content="walk"), False), (lambda: brain.update(key, content=f"walk\n\n{update}, or not"), None)):
+            key = brain.remember("walk", "p")["id"]
+            self.call("append", id=key, text="ok", operation=key)
+            change()
+            self.assertEqual(there(key), expected)
+            brain.delete_memory(key)
+        # A blank at the end that only the server strips.
+        key = brain.remember("walk", "p")["id"]
+        self.call("append", id=key, text="ok\x85", operation="blank")
+        brain.append(key, "more")
+        self.assertIs(there("blank", "ok\x85"), True)
+        # The same words from another day do not stand for this try.
+        key = brain.remember("walk\n\n[2020-01-01] ok", "p")["id"]
+        self.call("append", id=key, text="ok", operation="c")
+        self.assertIs(there("c"), True)
+        brain.undo(key)
+        self.assertIsNone(there("c"))
+
     def test_a_try_that_nobody_can_know_about_is_not_called_unsaved(self):
         key = brain.remember("walk", "p")["id"]
         self.assertEqual(self.said(key, "never arrived"), (None, False))
@@ -614,10 +637,14 @@ class ActionTest(RepositoryTest):
             self.assertIn(shown, korean)
         for left in ("__NONCE__", "__VERSION__", "__MIGRATE__", ">Save memory<"):
             self.assertNotIn(left, korean)
+        clip = self.client.get("/clip").text
+        self.assertIn(">이 기억 저장<", clip)
+        for english in (r"say\('[A-Z]", r": '[A-Z]", r">[A-Z][a-z]"):
+            self.assertNotRegex(clip.replace("Second Brain", ""), english)
         self.client.cookies.set("brain_lang", "../ko")
         self.assertIn('<html lang="en">', self.client.get("/").text)
         # A text that was changed in the page needs its Korean words again.
-        self.assertEqual([k for k in words["page"] if k not in source], [])
+        self.assertEqual([k for k in words["page"] if k not in source + dashboard.PAGE.with_name("clip.html").read_text("utf-8")], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
         dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
@@ -845,6 +872,29 @@ class ActionTest(RepositoryTest):
                                         headers={"x-brain-token": value.encode("latin-1")})
             self.assertEqual((response.status_code, response.json()["kind"]), (401, "token"))
         self.assertNotIn(dashboard.TOKEN, self.client.get("/").text)
+
+    def test_the_page_of_the_bookmark_saves_only_for_this_address_with_a_token(self):
+        page = json.dumps(dict(title="Fence", url="https://example.org/a?p=1&access_token=x#part", text="Two coats"))
+        body = dict(action="clip", page=page, origin="https://example.org", project="home", apply=True)
+        shown = self.client.get("/clip")
+        self.assertNotIn(dashboard.TOKEN, shown.text)
+        self.assertNotIn("__NONCE__", shown.text)
+        self.assertIn("frame-ancestors 'none'", shown.headers["content-security-policy"])
+        self.assertEqual(shown.headers["x-frame-options"], "DENY")
+        self.assertEqual(self.client.get("/clip", headers={"host": "example.org"}).status_code, 403)
+        for headers, status in ((dict(origin="https://example.org"), 403), (dict(origin="null"), 403), ({"x-brain-token": "old"}, 401)):
+            self.assertEqual(self.client.post("/api", json=body, headers=headers).status_code, status)
+        for origin in ("https://bank.example", "http://example.org", "null", "", None):
+            refused = dict(body, origin=origin)
+            self.assertEqual(self.client.post("/api", json=refused).status_code, 400)
+        preview = self.call("clip", page=page, origin="https://example.org", project="home")
+        self.assertEqual((preview["saved"], preview["text"], self.github.commits),
+                         (False, "Web page: Fence\n\nTwo coats\n\nSource: https://example.org/a?p=1", 0))
+        self.assertTrue(self.call("clip", page=page, origin="https://example.org", project="home", apply=True)["saved"])
+        self.assertFalse(self.call("clip", page=page, origin="https://example.org", project="home", apply=True)["saved"])
+        [row] = store.load().entries.values()
+        self.assertTrue(store.from_others(row))
+        self.assertEqual((row["text"], row["project"]), (preview["text"], "home"))
 
     def test_body_limit(self):
         response = self.client.post("/api", content=iter([b"x" * 1024 * 1024] * 3),
