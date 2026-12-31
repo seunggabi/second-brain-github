@@ -353,7 +353,7 @@ The first command only lists what would happen, the text that would be saved and
 
 - Days and times are those of the clock of this computer. An all-day event keeps its date.
 - An event of several days that began before the window and still runs is included, with the day it began.
-- An event with a broken line is left out and listed under `unsupported`, with the line number. A file that is no calendar, or whose `BEGIN` and `END` do not match, is refused.
+- An event with a broken line is left out and listed under `unsupported`, with the line number. Its title is shown only with `--include-private`, because the broken line may be the one that marks it private. A file that is no calendar, or whose `BEGIN` and `END` do not match, is refused.
 - A repeating event is one note on its next date in the window, with its rule shown as text. It does not repeat as a task. Run the command again to move it on. Rules that cannot be worked out exactly, such as `BYSETPOS` or `RDATE`, are listed under `unsupported`, and so are unknown time zones.
 - The same file again changes nothing. A changed event updates its note, and a cancelled one moves it to the trash. A note whose text or date you changed is left alone (`conflicts`). An event that is deleted from the calendar or has left the window keeps its note (`not_in_selection`).
 - Saved are the title, date, time, place and description. Attendees, the organizer, alarms, attachments, links, e-mail addresses and phone numbers are left out, and so is each line of a place or description that holds a link, a number to call or an access code. Names that are written in a title or description stay, so read the preview.

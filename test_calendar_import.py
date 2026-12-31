@@ -300,7 +300,9 @@ class CalendarImportTest(RepositoryTest):
             self.file.write_bytes(content.replace(b"VERSION:2.0", b"VERSION:2.0\r\nstray"))
             report = calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL)
             self.assertEqual([x["title"] for x in report["new"]], ["Fine"])
-            self.assertEqual([x["title"] for x in report["unsupported"]], ["Odd"])
+            self.assertEqual([x["title"] for x in report["unsupported"]], ["[withheld]"])
+            shown = calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL, include_private=True)
+            self.assertEqual([x["title"] for x in shown["unsupported"]], ["Odd"])
             self.assertRegex(report["unsupported"][0]["reason"], r"^broken line \d+$")
         for broken in (b"", b"hello", b"BEGIN:VCALENDAR\nBEGIN:VEVENT\n", b"BEGIN:VCALENDAR\nEND:VEVENT\n", b"\xff\xfe"):
             self.file.write_bytes(broken)

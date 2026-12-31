@@ -540,7 +540,8 @@ def select(calendars, today, days, past, include_private, local):
         changes = [n for n, _ in found if first(n, "RECURRENCE-ID")[1]]
         master, cancel = max(masters, key=lambda x: sequence(x[0]), default=(None, False))
         if broken := next((value for n, _ in found for name, _, value in n[1] if name == BROKEN), None):
-            report_unsupported(found[0][0], f"broken line {broken}", any(private(n) for n, _ in found) and not include_private)
+            # The broken line may be the one that says the event is private.
+            report_unsupported(found[0][0], f"broken line {broken}", not include_private)
             continue
         try:
             # A change without its series, such as one invitation to one date, is an event of its own.
