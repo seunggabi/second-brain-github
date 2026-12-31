@@ -183,6 +183,33 @@ class CacheTest(StoreTest):
         self.assertIn("Garden plan", self.github.files[name])
         self.assertEqual(self.github.blob_reads, reads + 1)
 
+    def test_an_empty_text_in_the_copy_is_read_again_and_one_from_github_is_named_once(self):
+        key = brain.remember("Garden plan")["id"]
+        path, name = store.cache_path("user/notes"), store.entry_path(key)
+        cached = json.loads(path.read_text("utf-8"))
+        cached["blobs"][name][1] = ""
+        path.write_text(json.dumps(cached), "utf-8")
+        self.assertEqual(self.texts(), {"Garden plan"})
+        # GitHub answers with an empty text for a file that is not empty.
+        path.unlink()
+        real, raw = self.github.api, []
+
+        def api(where, payload=None):
+            if "/git/blobs/" in where:
+                raw.append(where)
+                return dict(content="")
+            answer = real(where, payload)
+            if "isTruncated" in str(payload):
+                for blob in answer["data"]["repository"].values():
+                    blob["text"] = "" if "Garden" in blob["text"] else blob["text"]
+            return answer
+        for _ in range(2):
+            out = io.StringIO()
+            with patch.object(store, "api", api), contextlib.redirect_stderr(out):
+                self.assertEqual(store.load().skipped, (name,))
+            self.assertIn(f"Skipped a broken note file: {name}", out.getvalue())
+        self.assertEqual(len(raw), 1)
+
     def test_a_copy_of_another_repository_or_version_is_not_used(self):
         brain.remember("one")
         path = store.cache_path("user/notes")

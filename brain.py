@@ -1,5 +1,6 @@
 import contextlib
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, wraps
+from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Literal
@@ -500,9 +502,15 @@ def embedding_model():
             _download.update(broken=True, damaged=bool(folder) and files_differ(folder), refetched=damaged)
         raise
     _download.update(error=None, broken=False, damaged=False, refetched=False)
-    # Whatever changes a vector is part of the rule, so that stored ones are computed again after an update.
-    model.rule = f"{MODEL_REVISION} {hashlib.sha256(Path(search_text.__file__).read_bytes()).hexdigest()}"
+    model.rule = vector_rule()
     return model
+
+
+def vector_rule():
+    """Name everything that changes a vector, so that stored ones are computed again after an update."""
+    made_by = [MODEL_REVISION, metadata.version("model2vec-rs"), metadata.version("tokenizers"), inspect.getsource(embed),
+               Path(search_text.__file__).read_text("utf-8")]
+    return hashlib.sha256("\0".join(made_by).encode()).hexdigest()
 
 
 def cached_model():
@@ -1008,8 +1016,13 @@ def evidence(row, query, by_id=False):
             tags_only = not any(exact_match(word)([text]) for word in words.split())
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
-    elif row.get("similarity", 0) >= MIN_SIMILARITY:
+    elif row.get("similarity", 0) >= (MIN_PART_SIMILARITY if "part" in row else MIN_SIMILARITY):
         reason = "similar meaning"
+        if "part" in row:
+            # No word shows the place, so the model picks it.
+            pieces = parts(row["part"], 200)
+            wanted, *close = embed([query, *pieces])
+            return dict(snippet=" ".join(pieces[max(range(len(pieces)), key=lambda i: close[i] @ wanted)].split()), reason=reason)
     else:
         tags_only = not any(gram in text for gram in compared(query))
         reason = "shares part of the words" + (", only in the tags" if tags_only else "")

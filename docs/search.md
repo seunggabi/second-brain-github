@@ -9,14 +9,16 @@
 5. `"quoted words"` must appear together on one line to count as a word match. This also holds while hybrid search and `recall` match words only because the model is not ready.
 6. When the whole query is the ID of a note, or at least its first 8 characters, that note comes first in every mode. If several of the notes searched begin that way, none is moved. Filters apply before, so an ID finds only what other words could find.
 
-The model reads only about the first 512 tokens of a text. So a note of more than 1,000 characters is compared by meaning in parts, split at the end of a line or a word, and counts as its closest part. The closest of many parts can be close by chance, so such a note counts as weak below a similarity of 0.3 instead of 0.2. Word search always reads the whole note.
+The model reads only about the first 512 tokens of a text. So a note of more than 1,000 characters is compared by meaning in parts, split at the end of a line or a word, and counts as its closest part. When only the meaning matched, the `snippet` of a `recall` result is the closest passage of that part, and the first 30 results in the dashboard quote it too. The closest of many parts can be close by chance, so such a note counts as weak below a similarity of 0.3 instead of 0.2. Word search always reads the whole note.
 
 | LongMemEval "s", all 500 questions | Whole notes | Parts |
 | --- | --- | --- |
 | Recall in the first 5 | 0.833 | 0.859 |
 | Recall in the first 10 | 0.885 | 0.890 |
 
-Its notes are long conversations. In 4 of the 10 groups of 50 questions the parts scored lower in the first 5 or in the first 10, so the gain is an average. Notes of up to 1,000 characters rank as before.
+Its notes are long conversations. In 4 of the 10 groups of 50 questions the parts scored lower in the first 5 or in the first 10, so the gain is an average. Notes of up to 1,000 characters keep their score as before. In hybrid search their order can still change when long notes are among the results, because places in the ranking by meaning count.
+
+One line inside a long note can still be missed by meaning: a part has one vector for all that it says, so a line about something else hardly counts. Short notes with one subject are found best.
 
 The vectors of all notes and parts are kept in a private file next to the local copy, so a new process computes only new and changed text. The first search among 10,000 notes of 20 words then takes 0.1 s instead of 1.9 s, and 0.2 s instead of 6.5 s with 80 words, without the 1.6 s to load the model. Measured on 2026-12-31 on an Apple M1 Max with a load of 6 to 8. An update of the model or of the text preparation makes them again. A run that is stopped goes on where it was. The file never goes to GitHub, and vectors of deleted or changed text leave it with the next read.
 

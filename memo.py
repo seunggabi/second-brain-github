@@ -49,11 +49,16 @@ def read(place, only_keys=False):
             keys = saved.read(32 * count)
             rows = b"" if only_keys else saved.read()
         if head["repo"] == place[0] and len(keys) == 32 * count and (
-                only_keys or len(rows) == count * width and hashlib.sha256(keys + rows).hexdigest() == head["sum"]):
+                only_keys or len(rows) == count * width and head.pop("sum") == checksum(head, keys + rows)):
             return head["rule"], {keys[32 * i:32 * i + 32]: rows[width * i:width * i + width] for i in range(count)}
     except Exception:
         pass  # Whatever is wrong with the file, its vectors can be computed again.
     return "", {}
+
+
+def checksum(head, body):
+    """Also over the head, so that a wrong size or rule there counts as damage."""
+    return hashlib.sha256(json.dumps(head).encode() + body).hexdigest()
 
 
 def write(place, rule, rows):
@@ -61,8 +66,8 @@ def write(place, rule, rows):
 
     body, width = b"".join([*rows, *rows.values()]), len(next(iter(rows.values())))
     # care.leftover knows a half-written file by how it begins.
-    head = json.dumps(dict(vectors=1, repo=place[0], rule=rule, count=len(rows), width=width, sum=hashlib.sha256(body).hexdigest()))
-    store.write_file(place[1], head.encode() + b"\n" + body)
+    head = dict(vectors=1, repo=place[0], rule=rule, count=len(rows), width=width)
+    store.write_file(place[1], json.dumps(dict(head, sum=checksum(head, body))).encode() + b"\n" + body)
 
 
 def embed(model, query, texts, compute):
@@ -90,11 +95,18 @@ def embed(model, query, texts, compute):
                 _vectors.update(new)
         found.update(new)
 
-    if place:
+    def stored():
         made_with, saved = read(place)
-        add({k: np.frombuffer(saved[k], np.float32) for k in missing if k in saved} if made_with == rule else {})
+        # Vectors of another length cannot be compared, whatever the file says about itself.
+        return saved if made_with == rule and all(len(row) == 4 * len(wanted) for row in saved.values()) else {}
+
+    wanted = None
+    if place:
+        wanted = compute([query])[0]
+        saved = stored()
+        add({k: np.frombuffer(saved[k], np.float32) for k in missing if k in saved})
         missing = {k: t for k, t in missing.items() if k not in found}
-    left, wanted = list(missing), None
+    left = list(missing)
     while left or wanted is None:
         batch, left = left[:BATCH], left[BATCH:]
         # Not under the lock: a long first search must not hold up the reads that call keep.
@@ -105,13 +117,13 @@ def embed(model, query, texts, compute):
         add(new)
         if place and new:
             # Read again, because another program may have added some. What is lost in a race is computed again.
-            made_with, saved = read(place)
-            write(place, rule, {**(saved if made_with == rule else {}), **{k: row.astype(np.float32).tobytes() for k, row in new.items()}})
+            write(place, rule, {**stored(), **{k: row.astype(np.float32).tobytes() for k, row in new.items()}})
     return wanted, np.stack([found[k] for k in keys])
 
 
 def keep(rows):
-    """Drop the vectors of text that no note outside the trash holds any more, here and in the file."""
+    """Drop the vectors of text that no searched note holds any more, here and in the file. Held notes are not searched."""
+    from digest import is_held
     from search_text import parts
 
     place = file()
@@ -119,7 +131,7 @@ def keep(rows):
     if not _vectors and not places:
         return
     # Whole texts too: the weekly review compares notes, not parts.
-    wanted = {key(t) for r in rows if not r.get("deleted_at") for t in {r["text"], *parts(r["text"])}}
+    wanted = {key(t) for r in rows if not r.get("deleted_at") and not is_held(r) for t in {r["text"], *parts(r["text"])}}
     with _lock:
         for stale in [k for k in _vectors if k not in wanted]:
             del _vectors[stale]

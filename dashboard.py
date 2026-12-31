@@ -182,6 +182,16 @@ def rename_tag(data):
     return dict(organize.rename_tag(data["source"], data["target"], "", data.get("apply") is True), searches=using)
 
 
+# The first batch of the list. A quote takes the model about a millisecond, and a library can hold many long notes.
+QUOTED = 30
+
+
+def quoted(row, query):
+    """Quote the place of a long note that matched, when the start of the note, which the list shows, does not hold it."""
+    quote = brain.evidence(row, query)["snippet"] if "part" in row else ""
+    return dict(quote=quote) if quote and quote not in " ".join(row["text"][:400].split()) else {}
+
+
 def waits(snapshot, row):
     """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
     found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
@@ -219,7 +229,7 @@ def load(data):
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
-        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), **(quoted(r, query) if i < QUOTED else {})) for i, r in enumerate(rows)],
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),

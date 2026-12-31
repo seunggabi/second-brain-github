@@ -1279,7 +1279,7 @@ function listNotes(message = '') {
           $('bulk').plan.replaceChildren()
           bulk()
         }}), 'Select')),
-    el('div', {}, item(note), labels(note), note.why && el('small', {className:'why'}, reasons(note.why)), upkeep(note, 'list'))), 30, first)
+    el('div', {}, item(note), note.quote && el('small', {}, `Matches: ${note.quote}`), labels(note), note.why && el('small', {className:'why'}, reasons(note.why)), upkeep(note, 'list'))), 30, first)
   const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
     .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
   if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
