@@ -68,6 +68,19 @@ def narrow(notes, query):
     return list(filter(organize.matcher(parts), notes)), words, parts, ""
 
 
+def rename_tag(data):
+    """Rename or merge a tag, and name the saved searches of the page that look for the old one."""
+    wanted, using = organize.fold(data["source"]), []
+    for search in data["searches"]:
+        try:
+            parts = organize.parse(search.get("query", ""))
+        except ValueError:
+            parts = []
+        if wanted in [organize.fold(v) for v in (search.get("tag", ""), *(p["value"] for p in parts if p["field"] == "tag"))]:
+            using.append(search["name"])
+    return dict(organize.rename_tag(data["source"], data["target"], "", data.get("apply") is True), searches=using)
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
@@ -181,6 +194,8 @@ ACTIONS = dict(
     resolve=resolve,
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
+    tags=lambda d: organize.list_tags(),
+    rename_tag=rename_tag,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )

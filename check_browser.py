@@ -1716,7 +1716,38 @@ def many_notes(page):
     expect(plan.get_by_role("button")).to_have_count(0)
 
 
-CHECKS = dict(many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def tag_names(page):
+    for text, tags in (("Paint the gate", ["Spring"]), ("Sow beans", ["spring", "Spring"]), ("Old plan", ["spring"])):
+        note = brain.remember(text, "home", tags=tags)["id"]
+    brain.forget(note)
+    page.evaluate("""localStorage['searches:example@example/notes'] = JSON.stringify([
+        {name:'By filter', tag:'spring'}, {name:'By words', query:'beans -tag:SPRING'}, {name:'Other', query:'spring'}, {name:'Broken', query:'tag:"'}])""")
+    page.reload()
+    page.get_by_text("Rename or merge tags").click()
+    box = page.locator("#tagbook")
+    expect(box).to_contain_text("Written in more than one way")
+    box.get_by_role("button", name="Merge into #Spring", exact=True).click()
+    plan = box.locator("[role=status]")
+    expect(plan).to_contain_text("#Spring is already on 2 memories, so the two tags become one. 1 memory with both keep one.")
+    expect(plan).to_contain_text("1 memory in the trash will keep the old tag.")
+    expect(plan).to_contain_text("afterwards: By filter, By words. Save")
+    expect(plan.locator("li")).to_have_count(2)
+    count = lambda tag: sum(tag in r["tags"] and not r.get("deleted_at") for r in store.load().entries.values())
+    assert (count("spring"), count("Spring")) == (2, 2)
+    plan.get_by_role("button", name="Apply to 2 memories").click()
+    expect(page.locator("#toast")).to_contain_text("Changed 2 memories.")
+    assert (count("spring"), count("Spring")) == (0, 3)
+    expect(box).not_to_contain_text("Written in more than one way")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories changed back.")
+    assert (count("spring"), count("Spring")) == (2, 2)
+    expect(box).to_contain_text("Written in more than one way")
+    box.get_by_label("New name").fill("capsule:core")
+    box.get_by_role("button", name="Preview changes").click()
+    expect(plan).to_contain_text("has a special meaning")
+
+
+CHECKS = dict(tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

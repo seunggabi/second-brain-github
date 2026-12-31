@@ -111,8 +111,9 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #searches details[open]{flex-basis:100%}
 #searches form,#searches li{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:4px 0;border:0}
 #searches input{flex:1 1 180px;width:auto}
-#bulk>*+*{margin-top:12px}
-#bulk .old{max-height:320px}
+#bulk>*+*,#tagbook>div>*+*,#tagbook form>*+*{margin-top:12px}
+#tagbook li+li{margin-top:0;padding-top:4px}
+#bulk .old,#tagbook .old{max-height:320px}
 #status{display:block;padding:18px 0 12px}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
 .note .item{font-size:18px;width:100%}
@@ -233,6 +234,7 @@ h1{margin-top:32px}
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
 <div id="bulk"></div>
+<details id="tagbook" hidden><summary>Rename or merge tags</summary><div></div></details>
 <small id="status" role="status">Loading your notes from GitHub…</small>
 <div id="list"></div>
 </section>
@@ -788,13 +790,14 @@ async function takeBack(group) {
     say(`${notes(made.count)} changed back.` + (made.kept.length ? ` ${notes(made.kept.length)} changed again since then and stayed.` : ''))
   } catch (error) { say(failed('changed', error), error.kind !== 'invalid' && (() => takeBack(group))) }
   load()
+  if ($('tagbook').open) tagbook()
   refocus()
 }
 
 /* Notes that a search no longer shows are no longer selected, so nothing out of sight changes. */
 function bulk() {
   const box = $('bulk')
-  box.hidden = !upgraded() || !data.total
+  box.hidden = $('tagbook').hidden = !upgraded() || !data.total
   if (!chosen) {
     if (box.dataset.on === 'no') return
     box.dataset.on = 'no'
@@ -836,6 +839,43 @@ function bulk() {
   if (before !== chosen.size) box.plan.replaceChildren()
   box.querySelector('[data-count]').textContent = `${chosen.size} selected`
 }
+
+/* Every tag with its count and other spellings, and one form that renames or merges. Read when it is opened. */
+async function tagbook() {
+  const box = $('tagbook').lastElementChild
+  box.replaceChildren(el('small', {role:'status'}, 'Loading…'))
+  let tags
+  try { tags = await request('tags') } catch (error) { return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', tagbook)) }
+  if (!tags.length) return box.replaceChildren(el('p', {}, 'No tags yet.'))
+  const from = el('select', {}, tags.map(t => new Option(`${t.tag} (${t.memories})`, t.tag)))
+  const to = el('input', {required:true, maxLength:128}), plan = el('div', {role:'status'}), list = el('ul')
+  const form = el('form', {oninput:() => plan.replaceChildren(), onsubmit:async event => {
+    event.preventDefault()
+    const fields = {source:from.value, target:to.value.trim(), searches:kept('searches:' + profile()) || []}
+    const now = () => from.value === fields.source && to.value.trim() === fields.target
+    plan.replaceChildren(el('p', {}, 'Checking…'))
+    try {
+      const report = await request('rename_tag', fields)
+      if (!now()) return
+      const out = el('div')
+      planned(out, 'rename_tag', fields, report, tagbook)
+      plan.replaceChildren(...[report.target_in_use > 0 && report.source !== report.target && el('p', {},
+        `#${report.target} is already on ${notes(report.target_in_use)}, so the two tags become one. ${notes(report.has_both)} with both keep one.`),
+        report.in_trash > 0 && el('p', {}, `${notes(report.in_trash)} in the trash will keep the old tag.`),
+        report.searches.length > 0 && el('p', {}, `These saved searches look for #${report.source} and will not find these notes afterwards: ${report.searches.join(', ')}. Save them again with the new tag.`),
+        out].filter(Boolean))
+    } catch (error) { if (now()) plan.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+  }}, el('div', {className:'fields'}, el('label', {}, 'Tag', from), el('label', {}, 'New name, or a tag to merge it into', to)), el('button', {}, 'Preview changes'))
+  const spelled = tags.filter(t => t.variants.length)
+  grow(list, spelled, t => el('li', {}, `#${t.tag} (${t.memories}) `, t.variants.map(v => button(`Merge into #${v}`, () => {
+    from.value = t.tag
+    to.value = v
+    form.requestSubmit()
+    to.focus()
+  }, 'link'))), 20)
+  box.replaceChildren(...[form, plan, spelled.length > 0 && el('p', {}, 'Written in more than one way:'), spelled.length > 0 && list].filter(Boolean))
+}
+$('tagbook').ontoggle = event => { if (event.target.open) tagbook() }
 
 /* The parts of a search with filters. Each can be changed or removed, and the server reads the joined query again. */
 function chips() {
