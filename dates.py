@@ -137,6 +137,9 @@ CHANGED = re.compile(r"\b(?:cancel\w*|call(?:ed|ing)?\ (?:\w+\ ){0,3}off|scrappe
                      r"|취소|무산|연기|미뤄|미룬|미룸|미뤘|보류|옮겨|옮긴|옮김|옮겼|변경|바뀌|바뀜", re.IGNORECASE)
 NEGATED = re.compile(r"\b(?:not|never|cannot|neither|nor|except|no(?!\.?\s*\d))\b|\b\w+n['’]t\b|\b(?:do|does|did|is|are|was|were|wo|ca|could|should|would)nt\b"
                      r"|(?<![가-힣])안\ ?(?:됨|돼|되|된|함|해|하|감|갈|간|옴|온)|아니|아님|아닌|않|못|말고|없|제외", re.IGNORECASE)
+# It may not happen, happens without the user, or is what somebody said.
+DOUBTED = re.compile(r"\b(?:if|unless|whether|maybe|perhaps|probably|possibly|might|tentative\w*|around|skip\w*|fell\ through|closed|said|says|told)\b"
+                     r"|아마|혹시|만약|[일날]\ ?(?:쯤|경|정도)|깨[졌짐진]|파토|패스|휴무|휴관|[다라]고\ ", re.IGNORECASE)
 # These ask for the day all the more.
 REMINDING = re.compile(r"\b(?:do\ not|don['’]?t|never|not\ to)\ (?:ever\ )?forget\b|\bn(?:o|ot)\ later\ than\b|잊지\ ?(?:말|않)[가-힣]*|늦지\ ?않[가-힣]*", re.IGNORECASE)
 # Words of someone else, code, and what is struck out. An apostrophe inside a word is no quote.
@@ -161,7 +164,7 @@ def certain(text, on, day=""):
         seen += 1
         line, before = lines[at], "\n".join([*lines[:at], lines[at][:start]])
         after = "\n".join([line[end:], *lines[at + 1:]])
-        if (seen > LIMIT or days != [found[0]["date"]] or NEGATED.search(REMINDING.sub("", line)) or QUOTED_LINE.match(line)
+        if (seen > LIMIT or days != [found[0]["date"]] or NEGATED.search(REMINDING.sub("", line)) or DOUBTED.search(line) or QUOTED_LINE.match(line)
                 or len(FENCE.findall(before)) % 2 or OPENS.search(before) and CLOSES.search(after)):
             return None
     clock = CLOCK.search(text)

@@ -64,7 +64,7 @@ class DatesTest(unittest.TestCase):
         day = lambda text, on="2027-01-01": (dates.certain(text, on) or {}).get("date")
         for text in ("Call Kim on June 5", "Met Kim today. Call him on June 5", "Signed on 2026-12-20, pay by June 5", "Don't forget the dentist on June 5", "Pay no later than June 5",
                      "It's Kim's party on June 5, don’t forget", "Bring 'Dune' by June 5", "- [ ] Pay by June 5", "    - Pay by June 5", "```\ncode\n```\nPay by June 5", "Run `make`, then ship by June 5",
-                     "June 5: dentist. Leave early on June 5", "6월 5일 안과 예약", "6월 5일 회의, 잊지 말 것", "Invoice no. 4 is due June 5"):
+                     "June 5: dentist. Leave early on June 5", "6월 5일 안과 예약", "6월 5일 회의, 잊지 말 것", "6월 5일 가족 경주 여행", "6월 5일 냉장고 배송", "Gift for Kim by June 5", "Invoice no. 4 is due June 5"):
             with self.subTest(text):
                 self.assertEqual(day(text), "2027-06-05")
         for text in ("The meeting on June 5 is cancelled", "The meeting on June 5 was canceled", "Meeting June 5\nKim called it off", "6월 5일 회의 취소됨", "Not on June 5", "I can't come on June 5", "I cant come on June 5",
@@ -72,6 +72,8 @@ class DatesTest(unittest.TestCase):
                      "> See you on June 5", "- > See you on June 5", 'Kim said "see you on June 5"', "Kim: 'see you on June 5'", "Kim said “see you\non June 5” again", "김: '6월 5일에 봐'라고 함", "「6월 5일」 노래", "~~Pay by June 5~~",
                      "```\ndue = June 5\n```", "```\ndue = June 5", "Set `June 5` there", "Like this:\n\n    due June 5", "June 5" + " word" * 5_000,
                      "The meeting on June 5 is postponed", "The meeting moved from June 5 to June 9", "회의가 6월 5일에서 6월 9일로 연기", "Moved from 2026-12-28 to June 5",
+                     "The June 5 trip fell through", "We skip June 5", "Maybe June 5", "If it rains on June 5", "Closed on June 5", "Kim says he comes on June 5", "6월 5일 약속 깨짐", "6월 5일 모임 파토",
+                     "6월 5일은 패스", "아마 6월 5일", "6월 5일쯤 방문", "6월 5일 휴무", "6월 5일에 온다고 민수가 말함",
                      "June 5 or June 8", "June 5 or 3/4", "June 5 or next Friday", "Pay by June 5 or December 28", "June 5 or 2027-02-30"):
             with self.subTest(text):
                 self.assertIsNone(day(text))
