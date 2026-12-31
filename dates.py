@@ -196,9 +196,9 @@ _DO = ("add answer apply arrange ask back\\ up bake book bring buy call change c
 TO_DO = re.compile(rf"(?:^|[-:–—,.!;*\])]|\b(?:then|and|please|to|must|I['’]ll|we['’]ll))\s*(?:{_DO})\b|^\W*(?:I|we)(?:['’](?:ll|m|re)|\ (?:will|must|fly|have|leave|meet|go|move|start))\b", re.IGNORECASE)
 APPOINTMENT = re.compile(r"""(?<!\bfor\ )(?<!\bfor\ the\ )(?<!\bfor\ a\ )\b(?:dentist|doctor|vet|haircut|hairdresser|check-?up|vaccination|surgery|appointment|meeting|call|interview|exam|test|lesson|class|course|workshop|training|rehearsal
       |recital|concert|play|show|theat(?:re|er)|opera|party|wedding|funeral|christening|graduation|ceremony|dinner|lunch|breakfast|brunch|picnic|barbecue|reunion|visit|trip|flight|train|ferry|holiday\ flat|check-?(?:in|out)
-      |hearing|inspection|viewing|audit|delivery|pick-?up|kick-?off|off-?site|standup|review|demo|presentation|conference|marathon|race|match|parents['’]?\ evening|open\ house|book\ club|practi[cs]e|physio\w*|barber|swimming|drinks|donation|moving\ day|photo\ shoot|date\ night)\b
+      |hearing|inspection|viewing|audit|delivery|pick-?up|kick-?off|off-?site|standup|retro(?:spective)?|deploy(?:ment)?|migration|review|demo|presentation|conference|marathon|race|match|parents['’]?\ evening|open\ house|book\ club|practi[cs]e|physio\w*|barber|swimming|drinks|donation|moving\ day|photo\ shoot|date\ night)\b
     | 치과|안과|내과|외과|피부과|병원|미용실|검진|접종|수술|진료|예약|시험|면접|회의|미팅|면담|상담|모임|약속|여행|출장|비행기|기차|버스|공연|콘서트|연극|결혼식|장례식|졸업식|입학식|잔치|파티|이사|계약|검사|점검|제출|납부|접수|신청|등록|배송|택배
-    | 수업|강습|강의|교육|발표|마감|반납|갱신|교체|방문|면회|점심|저녁|식사|회식|킥오프|워크숍|대회|행사|예매|환불|치료|제사|집들이|분리수거|[가-힣][는은]\ 날|세미나|리허설|전화|청소|정산|송금|입금|(?<=[가-힣])기(?:로\ ?함)?\s*(?:$|[.,!])|해야|할\ 것""", re.VERBOSE | re.IGNORECASE)
+    | 수업|강습|강의|교육|발표|마감|반납|갱신|교체|방문|면회|점심|저녁|식사|회식|킥오프|워크숍|대회|행사|예매|환불|치료|제사|집들이|분리수거|[가-힣][는은]\ 날|세미나|배포|리허설|전화|청소|정산|송금|입금|(?<=[가-힣])기(?:로\ ?함)?\s*(?:$|[.,!])|해야|할\ 것""", re.VERBOSE | re.IGNORECASE)
 # An appointment that is told, shown or asked about. Booked is as good as noted.
 TOLD = re.compile(r"\b(?:he|she|they|it(?!['’]s)|you|there|results?|which|what|who|where|how|any|can|shows?|lists?|dreamt|saw|went|held|hold|(?!(?:book|reserv|schedul|fix|need|sign)\w*\b)\w{3,}ed)\b|^\W*(?:is|are|do|does|did)\b"
                   rf"|(?<!예약)(?<!등록)(?<!신청)(?<!예매)(?<!잡)[{_PAST}]|아직|결과|파업|[가-힣]나(?:요)?\s*$", re.IGNORECASE)
