@@ -1,4 +1,5 @@
 import json
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -6,6 +7,17 @@ import brain
 import feedback
 import store
 from test_brain import RepositoryTest
+
+
+def waits_for_the_lock(case, path, change):
+    """change must not read or write while another program holds the lock of path."""
+    other = threading.Thread(target=change)
+    with store.locked(path):
+        other.start()
+        other.join(0.3)
+        case.assertTrue(other.is_alive(), "it did not wait for the lock")
+    other.join(30)
+    case.assertFalse(other.is_alive())
 
 
 class FeedbackTest(RepositoryTest):
@@ -34,6 +46,11 @@ class FeedbackTest(RepositoryTest):
         self.assertFalse(feedback.path().exists())
         with self.assertRaises(ValueError):
             feedback.vote("0" * 32, "useful", query)
+
+    def test_a_vote_waits_for_another_writer(self):
+        key = brain.remember("a note")["id"]
+        waits_for_the_lock(self, feedback.path(), lambda: feedback.vote(key, "useful", "note"))
+        self.assertEqual(len(feedback.votes()), 1)
 
     def test_a_damaged_file_is_reported_and_kept(self):
         key = brain.remember("a note")["id"]

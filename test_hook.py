@@ -16,6 +16,7 @@ from unittest.mock import patch
 import brain
 import hook
 import store
+from test_feedback import waits_for_the_lock
 from test_brain import RepositoryTest
 
 REAL_API = store.api
@@ -162,6 +163,12 @@ class HookTest(RepositoryTest):
         if client == "cursor":
             return data["additional_context"]
         return (data if client == "copilot" else data["hookSpecificOutput"])["additionalContext"]
+
+
+class SettingsLockTest(HookTest):
+    def test_a_change_of_the_settings_waits_for_another_writer(self):
+        waits_for_the_lock(self, hook.home() / "hooks.json", lambda: hook.configure(review=True))
+        self.assertTrue(hook.raw_settings()["review"])
 
 
 class RecallTest(HookTest):

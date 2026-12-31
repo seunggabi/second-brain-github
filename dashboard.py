@@ -1,7 +1,7 @@
 import html
-import contextlib
 import http.client
 import json
+import logging
 import os
 import re
 import secrets
@@ -13,6 +13,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 from typing import get_args
 
@@ -38,6 +39,7 @@ import store
 import tasks
 import trash
 import weekly
+import preferences
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -55,6 +57,16 @@ VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["pr
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
 
 
+def whats_new():
+    """Return the first line under the heading of this version in CHANGELOG.md, or "" when there is none."""
+    try:
+        section = PAGE.with_name("CHANGELOG.md").read_text("utf-8").split(f"\n## [{VERSION}]", 1)[1].split("\n## ", 1)[0]
+    except (OSError, ValueError, IndexError):
+        return ""
+    return next((line.strip().lstrip("- ").replace("**", "") for line in section.splitlines()[1:]
+                 if line.strip() and not line.startswith("#")), "")
+
+
 def in_korean(page):
     """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
     try:
@@ -63,8 +75,9 @@ def in_korean(page):
         # Longest first, so that a sentence wins over a word at its start.
         listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
         return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
-    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
         # Without its words the page still has to open, or nobody could change the language back.
+        logging.getLogger(__name__).warning("korean.json cannot be used, so the page is in English: %s", type(error).__name__)
         return page
 
 
@@ -72,7 +85,7 @@ async def index(request):
     page = PAGE.read_text("utf-8")
     if request.cookies.get("brain_lang") == "ko":
         page = in_korean(page)
-    page = page.replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
+    page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
@@ -148,7 +161,7 @@ def review(snapshot, on, project):
              and not brain.digests.text_withheld(snapshot, r)]
     rows = overview.in_view(snapshot, rows, project)
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
-    return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
+    return [dict(brain.view(tasks.current(r)), reasons=stale.get(r["id"], [])) for r in rows]
 
 
 def narrow(snapshot, notes, query):
@@ -209,7 +222,7 @@ def searched(rows, query, project, mode, **more):
 
 def load(data):
     """Return everything the page shows from one read of the repository."""
-    snapshot, on = store.load(), brain.today()
+    snapshot, on, kept = store.load(), brain.today(), trash.days()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
     # A page that was opened before an update sends no kind.
@@ -223,18 +236,24 @@ def load(data):
     rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
     deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
+    current = [r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)]
+    # A day that starts after midnight still shows the events of the date before.
+    before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
+    earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
+               if brain.is_event(e) and e["due"] == before]
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
-        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), **(quoted(r, query) if i < QUOTED else {})) for i, r in enumerate(rows)],
-        tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query) if i < QUOTED else {})) for i, r in enumerate(rows)],
+        tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
-        agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
-        trash_days=trash.days())
+        agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), days_left=trash.days_left(r, kept))
+               for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
+        trash_days=kept)
 
 
 EVIDENCE = 10
@@ -315,7 +334,7 @@ def detail(key):
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
     links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
-    out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
+    out = dict(note=dict(brain.view(tasks.current(row)), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
         out["created_by"] = by
@@ -467,11 +486,7 @@ def configure(data):
     except RuntimeError:
         raise ValueError("Enter a project name, or the full path of a folder that starts with / or ~.") from None
     if data.get("exclude"):
-        for item in hook.waiting():
-            if item["excluded"]:
-                # One that is being saved right now was approved before.
-                with contextlib.suppress(ValueError):
-                    hook.settle(item["key"])
+        hook.discard_excluded()
     return captures()
 
 
@@ -490,6 +505,7 @@ def edit(data):
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
+        fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
             raise ValueError("This memory already exists.")
@@ -615,6 +631,8 @@ ACTIONS = dict(
     forget=lambda d: brain.forget(d["id"]),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
+    settings=lambda d: preferences.listed(),
+    set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True, d["seen"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),

@@ -10,6 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
 - The dashboard speaks Korean when you choose it in **Settings**. English stays the default.
 - **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
 - **Settings** in the dashboard says how to connect a client, check an installation and update it. It can tell you about newer versions, which is off until you turn it on.
@@ -17,7 +18,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Today** in the dashboard lists what others owe you and what you owe, with the name and the due date.
 - A note can link to a person or a project: `link` has the types `about_person` and `part_of_project`, and the dashboard finds or makes the note that stands for them.
 - `recall`, `list_recent`, `brief` and the other tools that read one project say when the project does not exist, and name the known ones.
-- `update` with `valid_until` set to `none` removes the end date of a note.
+- `update` with `valid_from` or `valid_until` set to `none` removes that date from a note.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions, only events or only other notes.
 - A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
 - Words such as "yesterday", "last week" or "지난주" in a question limit `recall` to notes of these days. The answer names the days, and says when nothing was found in them and it searched without them.
@@ -106,6 +107,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
+- Korean words that the search model splits into syllables, such as 백업, count in search by meaning. Before, they were left out. This repairs a fault and is no clear gain: of 40 Korean questions in other words kept for the final score, 14 were found before and 16 after. Stored vectors are computed again once, at the first search after the update.
 - While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.

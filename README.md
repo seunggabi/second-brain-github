@@ -196,20 +196,19 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 | --- | --- | --- | --- | --- |
 | LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.907 | here |
 | LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.859 | - |
-| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.500 | upstream |
+| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.667 | here |
 | Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | upstream |
-| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
-| Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
+| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 1.000 | here |
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
-| Search among 1,000 notes, p95 | not measured | - | 5.0 ms (worst of 5 runs 5.4 ms) | - |
-| Search among 10,000 notes, p95 | not measured | - | 39.0 ms (worst of 5 runs 47.0 ms) | - |
+| Search among 1,000 notes, p95 | not measured | - | 5.7 ms (worst of 5 runs 9.1 ms) | - |
+| Search among 10,000 notes, p95 | not measured | - | 40.6 ms (worst of 5 runs 48.5 ms) | - |
 | Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
 | Accounts | Cloudflare | - | GitHub | same |
 | Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
 
 <!-- /benchmark -->
 
-Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. The probe questions in other words were in view when Korean words got their weight, so those rows do not prove a better search: of 40 new Korean questions, 14 were found before and 16 after. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
 
 ## Development
 

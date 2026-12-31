@@ -15,6 +15,7 @@ import unicodedata
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -625,6 +626,17 @@ class LifecycleTest(RepositoryTest):
         # With an end date before it, the new start would be refused.
         row = brain.update(key, valid_from="2021", valid_until="none")
         self.assertEqual((row["valid_from"], "valid_until" in row), ("2021-01-01", False))
+        # There is nothing left to remove, so no version is made.
+        self.assertEqual(brain.update(key, valid_until="none")["revision"], row["revision"])
+
+    def test_update_removes_the_start_date(self):
+        key = brain.remember("lives in Boston", valid_from="2018", valid_until="2020-06")["id"]
+        row = brain.update(key, valid_from="None")
+        self.assertEqual((row.get("valid_from"), row["valid_until"], row["revision"]), (None, "2020-06-01", 2))
+        self.assertEqual(brain.undo(key)["valid_from"], "2018-01-01")
+        row = brain.update(key, valid_from="none", valid_until="none")
+        self.assertEqual(("valid_from" in row, "valid_until" in row), (False, False))
+        self.assertEqual(brain.update(key, valid_from="none")["revision"], row["revision"])
 
     def test_a_date_range_limits_recall_and_lists(self):
         made = {}
@@ -1935,6 +1947,13 @@ class RankingTest(unittest.TestCase):
             with self.subTest(query):
                 hits = brain.rank(rows, query, "", "semantic")
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
+
+    def test_a_korean_word_unknown_to_the_model_still_counts(self):
+        # The model splits 백업 into single syllables and knows 사진 as a word.
+        tokenizer = SimpleNamespace(encode=lambda word, **_: SimpleNamespace(tokens=list(word) if word == "백업" else [word]))
+        self.assertEqual(brain.prepare("사진을 백업", tokenizer), "사진 백업 사진")
+        self.assertEqual(brain.prepare("백업", tokenizer), "백업")
+        self.assertEqual(brain.prepare("사진을 photos", tokenizer), "사진 photos")
 
 
 

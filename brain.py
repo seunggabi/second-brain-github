@@ -425,7 +425,7 @@ def listed(snapshot, project, tag, in_trash, after="", before="", kind=None):
     rows = [r for r in snapshot.entries.values() if bool(r.get("deleted_at")) == in_trash
             and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
     project = named_project(snapshot, project)
-    return [shown(snapshot, r) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
+    return [shown(snapshot, tasks.current(r)) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
             and of_kind(r, kind)]
 
 
@@ -788,7 +788,7 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
     # An empty list would read as "no such memory", although meaning was never compared.
     if not found and rows and used != mode:
         raise ValueError(NOTHING_FOUND + (model_help() or MODEL_WAIT))
-    return [view(r) for r in found[:limit]]
+    return [view(tasks.current(r)) for r in found[:limit]]
 
 
 @server.tool()
@@ -865,9 +865,10 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
     def change(snapshot):
         before = pick(snapshot, id)
         tags = replacing(before["tags"], holding(volatility)) if volatility else before["tags"]
-        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}",
-                           tags=dated(before, tags, when_kind) if due else tags,
-                           **(dict(due=due) if due else {}), **(dict(valid_until=until) if until else {}))
+        tags = dated(before, tags, when_kind) if due else tags
+        when_on = tasks.unmoved(before, due, dict(tags=tags))
+        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}", tags=tags,
+                           **(dict(due=when_on) if due else {}), **(dict(valid_until=until) if until else {}))
         refuse_duplicate(snapshot, {}, before, row)
         if until:
             check_period(row)
@@ -881,18 +882,20 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
            volatility: HOLDS | None = None, when_kind: WHEN_KINDS | None = None, reason: str = "") -> dict:
     """Change the given fields of a memory. Pass expected_revision to reject a stale edit.
 
-    valid_until: none removes the end date. when_kind: the kind of the date in when, as in remember. Left out, an event
+    valid_from and valid_until: none removes the date. when_kind: the kind of the date in when, as in remember. Left out, an event
     stays one. volatility: how long it holds, as in remember.
     """
     # An empty text means that the argument was left out, so it cannot also mean to remove the date.
     endless = valid_until.strip().lower() == "none"
+    startless = valid_from.strip().lower() == "none"
     due, until = dates_of(when, when_kind, "" if endless else valid_until)
     if until and endless:
         raise ValueError("Pass valid_until, or when with when_kind valid_until, not both.")
     fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=due,
                   tags=None if tags is None else clean_tags(tags),
-                  valid_from=day(valid_from, "valid_from"), valid_until=until)
-    fields = {k: v for k, v in fields.items() if v is not None or k == "valid_until" and endless}
+                  valid_from=None if startless else day(valid_from, "valid_from"), valid_until=until)
+    cleared = [k for k, gone in (("valid_from", startless), ("valid_until", endless)) if gone]
+    fields = {k: v for k, v in fields.items() if v is not None or k in cleared}
     if not fields and not volatility:
         raise ValueError("Nothing to change.")
     seen = [expected_revision] if expected_revision else []
@@ -909,6 +912,11 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
         if due:
             given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind))
+            given["due"] = tasks.unmoved(row, due, given)
+        # Nothing is left to change after a shown date comes back or a missing end date is removed.
+        empty = any(not row.get(k) for k in cleared) or due and given["due"] != due
+        if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
+            return shown(snapshot, row), {}
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
@@ -1034,7 +1042,7 @@ def evidence(row, query, by_id=False):
 def in_period(row, period):
     """Tell whether a note was made, last changed or due on these days. Any of them can be what the question means."""
     # A repeating event also happens on its next date, which is not stored.
-    days = digests.local_day(row["created_at"]), digests.changed_on(row), row.get("due") or "", tasks.upcoming(row, today()).get("due") or ""
+    days = digests.local_day(row["created_at"]), digests.changed_on(row), row.get("due") or "", tasks.current(row).get("due") or ""
     return any(period["after"] <= d < period["before"] for d in days)
 
 
@@ -1104,7 +1112,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    results = [dict(view(r), **evidence(r, asked.get(r["id"], query), by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
+    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
@@ -1112,7 +1120,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
                 if n["id"] in allowed and in_project(allowed[n["id"]], project)]
         edge = sorted((k for k in dict.fromkeys(edge) if k not in seen), key=lambda k: allowed[k]["status"] == "draft")
         seen.update(edge)
-        results += [dict(view(allowed[k]), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
+        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
                          reason="linked to a result") for k in edge]
     for row in results:
         if row["status"] == "draft":
@@ -1170,7 +1178,7 @@ def get(id: str, revision: int = 0) -> dict:
             if item["before"]["revision"] == revision:
                 return dict(shown(snapshot, row, item["before"], asked=True), id=id)
         raise ValueError("That revision is not available.")
-    return shown(snapshot, row, asked=True)
+    return shown(snapshot, tasks.current(row), asked=True)
 
 
 @server.tool()
@@ -1410,7 +1418,7 @@ def made(row, target, type):
 
     The link itself holds no date: older versions refuse to import one with more fields.
     """
-    # shortcut: the history keeps 50 changes, so a link older than those has no date. Store it in the link once all versions in use accept that.
+    # shortcut: the history keeps 10 to 50 changes, so a link older than those has no date. Store it in the link once all versions in use accept that.
     return next((h for h in reversed(row["history"]) if not any(
         (e["target"], e["type"]) == (target, type) for e in h["before"]["links"])), None)
 
@@ -1466,7 +1474,7 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to", reason: str
     """Connect two memories, read as source TYPE target. supersedes also deprecates the target.
 
     The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
-    its last 50 changes no longer show the earlier status. Use set_status then. depends_on: the source task waits
+    the versions that it keeps no longer show the earlier status. Use set_status then. depends_on: the source task waits
     for the target task. about_person: the target is a memory about that person. part_of_project: the target is the
     memory that describes the project, whose ID list_projects returns.
     """

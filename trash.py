@@ -3,6 +3,7 @@
 Only the user can do this, on the page or on the command line. An AI client has forget, which undo takes back.
 """
 import json
+import math
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -28,6 +29,22 @@ def since(row):
     # An undo can put a note back into the trash with the time of its first delete, and only the last change tells that.
     times = [datetime.fromisoformat(row[k]) for k in ("deleted_at", "updated_at") if row.get(k)]
     return max(times) if all(t.tzinfo for t in times) else None
+
+
+def deleted_by(row):
+    """Name who moved a note to the trash, or "" when its history does not say."""
+    # An undo can put it back there, so this is the last change that did, not the first delete.
+    found = next((h for h in reversed(row["history"]) if not h["before"].get("deleted_at")), None)
+    return store.signer(found) if found else ""
+
+
+def days_left(row, chosen):
+    """Return the days until the retention period deletes a note in the trash, 0 if it is due, or None without one."""
+    try:
+        at = since(row) if chosen else None
+        return max(0, math.ceil((at + timedelta(days=chosen) - datetime.now(timezone.utc)) / timedelta(days=1))) if at else None
+    except (ValueError, OverflowError, TypeError):
+        return None
 
 
 def expired(row, before):

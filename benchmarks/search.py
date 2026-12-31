@@ -191,6 +191,24 @@ def quality(mode):
         print(f"answers lost from the top {TOP}: {', '.join(lost) or 'none'}")
 
 
+def other_words():
+    """Score other_words.txt by half, and other_words_2.txt as final only. A setting may be chosen on the tune half only."""
+    def read(name):
+        notes, asked = Path(__file__).with_name(name).read_text("utf-8").split("[notes]\n")[1].split("[questions]\n")
+        return ([dict(rows()[0], id=k, text=t) for k, t in (line.split("|") for line in notes.splitlines() if line)],
+                [line.split("|") for line in asked.splitlines() if line])
+
+    (first, asked), (more, later) = read("other_words.txt"), read("other_words_2.txt")
+    seen, found = {}, {}
+    for notes, kind, query, answer in [(first, *q) for q in asked] + [(first + more, *q) for q in later]:
+        seen[kind] = seen.get(kind, 0) + 1
+        half = "held 2" if notes is not first else "tune" if seen[kind] % 2 else "held"
+        ranked = brain.search(notes, query, "", "hybrid", drop_weak=True)[0]
+        found.setdefault((kind[:2], half), []).append(answer in [r["id"] for r in ranked[:TOP]])
+    for (language, half), hits in sorted(found.items()):
+        print(f"other words {language} {half}  recall@{TOP}={sum(hits) / len(hits):.3f}  ({sum(hits)} of {len(hits)})")
+
+
 def speed(count=5000):
     random.seed(count)
     words = sorted({w for r in rows() for w in r["text"].split()})
@@ -229,3 +247,4 @@ if __name__ == "__main__":
     else:
         for mode in ("keyword", "semantic", "hybrid", "recall"):
             quality(mode)
+        other_words()

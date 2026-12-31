@@ -60,12 +60,12 @@ Routes without an MCP tool:
 
 | Route | Result |
 | --- | --- |
-| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, also in the trash, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, also in the trash, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. `/trash` also has `delete_after_days`: after how many days a note there is deleted for good, or `null` for never. |
 | `GET /stats` | Counts of notes by day and source, projects, open tasks, links and the most linked notes, as in the Overview of the dashboard. Optional: `project`, `period` (`days`, `weeks` or `months`). Notes that are held or belong to excluded projects are left out. |
 | `GET /graph` | The linked notes in groups that hang together, their links and the notes without a link, as on the map of the dashboard: up to 1,000 linked notes and 100 others. `linked` and `alone_total` are the full numbers. Optional: `project`. The same notes are left out as in `/stats`. The answer has another shape than upstream's. |
 | `GET /stats/recalled` | The notes that `recall` returned most often on this computer. Optional: `limit` (1 to 100, default 10), `project`. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
-| `GET /config` | Repository, search model state and limits. Read only. |
+| `GET /config` | Repository, search model state, limits and the settings with their ranges, without the lists that name projects or accounts. Read only: change them or set them back in the dashboard or with `cli.py settings`. There is no `PATCH` here, because every program that calls this server counts as an AI client, and an AI client must not change what is kept or hidden. |
 | `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
 
 ### Ask again for a capsule
