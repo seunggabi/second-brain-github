@@ -320,9 +320,12 @@ class RetryTest(ProposalTest):
         keys = self.notes("one", "two")
         call = dict(project="a", text="The summary", sources=[dict(id=k, revision=1) for k in keys],
                     start=str(date.today() - timedelta(days=7)), end=str(date.today() + timedelta(days=1)))
-        self.assertFalse(self.ai("save_digest", **call)["proposal"]["already_open"])
-        self.assertTrue(self.ai("save_digest", **call)["proposal"]["already_open"])
-        self.assertEqual(len(self.github.pulls), 1)
+        first, second = self.ai("save_digest", **call), self.ai("save_digest", **call)
+        self.assertEqual((first["proposal"]["already_open"], second["proposal"]["already_open"]), (False, True))
+        # The second try made up another ID, which no note will ever have.
+        self.assertNotIn("id", second)
+        self.assertNotIn("group", [self.tag(keys), self.tag(keys)][1])
+        self.assertEqual(len(self.github.pulls), 2)
 
     def test_a_closed_proposal_can_be_asked_for_again(self):
         keys = self.notes("one", "two")
@@ -350,6 +353,7 @@ class ConflictTest(ProposalTest):
         self.assertIn("one, edited by me", self.github.pulls[1]["body"])
         self.assertIn("takes the place of #1", self.github.pulls[1]["body"])
         self.assertNotIn("Overlap", self.github.pulls[1]["body"])
+        self.assertNotIn("No reason was given", self.github.pulls[1]["body"])
         proposals.merge(2)
         self.assertEqual([(self.row(k)["text"], self.row(k)["tags"]) for k in keys],
                          [("one, edited by me", ["new"]), ("two", ["new"])])

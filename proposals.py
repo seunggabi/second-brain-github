@@ -201,9 +201,9 @@ def described(snapshot, changed, who, reason, overlaps, replaces):
     parts = [f"{who} This changes {len(changed)} note{'s' * (len(changed) != 1)}.",
              "**Merge** this pull request to apply the change, or **close** it to discard it. Until you merge it, no "
              "search, digest or prompt uses it.",
-             *(["Reason given:", block(reason)] if reason else ["No reason was given."])]
+             *(["Reason given:", block(reason)] if reason else [] if replaces else ["No reason was given."])]
     if replaces:
-        parts.append(f"This takes the place of #{replaces}, because notes changed after it.")
+        parts.append(f"This takes the place of #{replaces}, because notes changed after it. That one names the client and its reason.")
     parts += [f"**Overlap:** #{number} changes {count} of the same notes. After you merge one of the two, GitHub can report "
               "a conflict in the other. Then make that one again." for number, count in overlaps.items()]
     size = sum(map(len, parts))
@@ -341,6 +341,9 @@ def mutate(change, message, reason=""):
         made = dict(applied=False, proposal=propose(snapshot, changed, message, reason))
     if isinstance(result, tuple):
         return dict(result[0], **made), *result[1:]
+    if made["proposal"]["already_open"]:
+        # These belong to this try. The notes on the branch have those of the first one.
+        result = {k: v for k, v in result.items() if k not in ("id", "group")}
     return {**result, **({"created": False} if "created" in result else {}), **made}
 
 
