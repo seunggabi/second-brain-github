@@ -481,6 +481,31 @@ class LifecycleTest(RepositoryTest):
         self.assertNotIn("deleted_at", brain.undo(key))
         self.assertEqual(brain.get(key)["text"], "v1")
 
+    def test_a_backdated_correction_answers_for_each_day(self):
+        old = brain.remember("The office is in Busan", project="p", valid_from="2020")["id"]
+        new = brain.remember("The office is in Seoul", project="p")["id"]
+
+        def found(on=""):
+            return {r["id"]: r["reason"] for r in brain.recall("office", as_of=on)["results"]}
+        brain.link(new, old, "supersedes")
+        # Without an end nobody knows when it stopped being right.
+        self.assertEqual(set(found("2023-05-01")), {new})
+        # The move was in June 2023, and it is only written down now.
+        brain.update(old, valid_until="2023-06")
+        brain.update(new, valid_from="2023-06")
+        self.assertEqual(set(found("2019-12-31")), set())
+        self.assertEqual(set(found("2020-01-01")), {old})
+        self.assertIn("replaced later", found("2023-05-31")[old])
+        self.assertEqual((set(found("2023-06-01")), set(found())), ({new}, {new}))
+        # Going back to the earlier state of both keeps the answers in step.
+        brain.undo(new)
+        brain.undo(old)
+        self.assertEqual(set(found("2023-05-01")), {new})
+        # The user retired this one, and nothing replaced it.
+        gone = brain.remember("The office has a garden", project="p", valid_until="2024")["id"]
+        brain.set_status(gone, "deprecated")
+        self.assertNotIn(gone, found("2023-05-01"))
+
     def test_validity(self):
         brain.remember("lived in Boston", valid_from="2018", valid_until="2020-06")
         find = lambda on: len(brain.recall("boston", as_of=on)["results"])

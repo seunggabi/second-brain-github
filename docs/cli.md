@@ -121,6 +121,19 @@ Without `--apply` each command only shows what it would change.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
 
+## Correct the past
+
+`valid_from` is the first day a note was right, and `valid_until` the first day it no longer was. Both are separate from the status. To write down later that something changed in June 2023:
+
+```sh
+.venv/bin/python cli.py update SOURCE_ID --valid_from 2023-06
+.venv/bin/python cli.py update TARGET_ID --valid_until 2023-06
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type supersedes
+.venv/bin/python cli.py recall "holiday" --as_of 2023-05-01
+```
+
+The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
+
 ## Review held notes
 
 ```sh

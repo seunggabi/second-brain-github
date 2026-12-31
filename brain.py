@@ -146,8 +146,12 @@ def refuse_duplicate(snapshot, changed, before, after):
 
 
 def is_current(row, on):
-    return (row["status"] != "deprecated" and (row.get("valid_from") or "") <= on
-            and on < (row.get("valid_until") or "9999"))
+    return row["status"] != "deprecated" and holds(row, on)
+
+
+def holds(row, on):
+    """Tell whether a day is in the validity period. valid_from is the first day in it, valid_until the first one after."""
+    return (row.get("valid_from") or "") <= on < (row.get("valid_until") or "9999")
 
 
 # Projects keep what they need in tags, so every version can read, write and export them.
@@ -710,7 +714,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     Each result has a snippet and the reason it was found. Weak matches are left out, so fewer than topK results,
     or none, can come back. An unreviewed draft is named as such in its reason.
 
-    as_of: answer for a past date. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
+    as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
     are searched only by name.
     """
     if not query.strip():
@@ -720,7 +724,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     on = day(as_of, "as_of") or today()
     snapshot = store.load()
     project = named_project(snapshot, project)
-    rows = [r for r in live(snapshot) if is_current(r, on) and (not tag or tag in r["tags"])]
+    # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
+    replaced = {k for r in live(snapshot) for k in supersedes(r)} if as_of else set()
+    rows = [r for r in live(snapshot) if (not tag or tag in r["tags"]) and (is_current(r, on) or (
+        r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on)))]
     if not project:
         rows = unarchived(snapshot, rows)
     # Ranking keeps this order between equal matches, so a reviewed note comes before a draft.
@@ -739,6 +746,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     for row in results:
         if row["status"] == "draft":
             row["reason"] += ", unreviewed draft"
+        if row["status"] == "deprecated":
+            row["reason"] += ", replaced later"
     found = dict(mode=used, semantic_model=model_state(), results=results)
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
