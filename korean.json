@@ -978,7 +978,30 @@
   "'It does not fit, so clients do not get it. Shorten it.'": "'너무 길어서 클라이언트에 전달되지 않습니다. 줄이세요.'",
   "'More than one note has this slot, so clients get none of them. Remove the tag from the others.'": "'이 자리에 기억이 여러 개라서 하나도 전달되지 않습니다. 나머지에서 태그를 빼세요.'",
   "'Empty.'": "'비어 있습니다.'",
-  "'Not used'": "'쓰이지 않음'"
+  "'Not used'": "'쓰이지 않음'",
+  "'Delete the project and move its notes to'": "'프로젝트를 삭제하고 기억을 옮길 곳'",
+  "'Preview the delete'": "'삭제 미리 보기'",
+  "'Delete the project'": "'프로젝트 삭제'",
+  "`The description goes to the trash: ${shorten(about.description, 200)}`": "`설명은 휴지통으로 갑니다: ${shorten(about.description, 200)}`",
+  "`These other names no longer lead to it: ${about.aliases.join(', ')}`": "`다음 다른 이름은 더 이상 이 프로젝트를 가리키지 않습니다: ${about.aliases.join(', ')}`",
+  "`Both have a summary note for: ${r.same_slots.join(', ')}. AI clients get neither until you remove the tag from one.`": "`두 프로젝트에 같은 자리의 요약 기억이 있습니다: ${r.same_slots.join(', ')}. 한쪽에서 태그를 뺄 때까지 AI 클라이언트에 둘 다 전달되지 않습니다.`",
+  "`These programs read ${r.target} and get the notes too: ${r.readers.join(', ')}`": "`다음 프로그램이 ${r.target} 을(를) 읽으므로 이 기억도 받습니다: ${r.readers.join(', ')}`",
+  "'The session hooks go on leaving out a project with this name.'": "'세션 훅은 이 이름의 프로젝트를 계속 제외합니다.'",
+  "`These settings of this computer name the project and stay as they are: ${still.join(', ')}`": "`이 컴퓨터의 다음 설정이 이 프로젝트를 가리키며 그대로 둡니다: ${still.join(', ')}`",
+  "'Nothing was changed, because the project has other notes now. Read the new preview.'": "'프로젝트의 기억이 그사이 달라져서 아무것도 바꾸지 않았습니다. 새 미리 보기를 확인하세요.'",
+  "`The project is only partly moved. ${worded(made.stopped)} Delete it again to go on.`": "`프로젝트를 일부만 옮겼습니다. ${worded(made.stopped)} 다시 삭제하면 이어서 진행합니다.`",
+  "`Deleted the project ${name}. Its notes are in ${target}.`": "`${name} 프로젝트를 삭제했습니다. 기억은 ${target} 에 있습니다.`",
+  "'A session in a folder with this name, or a program that saves to it, makes the project again.'": "'이 이름의 폴더에서 세션을 열거나 프로그램이 이 프로젝트에 저장하면 프로젝트가 다시 생깁니다.'",
+  "`The project is only partly back. ${worded(stopped)} Undo goes on with it.`": "`프로젝트를 일부만 되돌렸습니다. ${worded(stopped)} 실행 취소를 누르면 이어서 진행합니다.`",
+  "`The project ${name} is back with ${notes(count)}.`": "`${name} 프로젝트를 되돌렸습니다. ${notes(count)}가 돌아왔습니다.`",
+  "` ${notes(kept)} stayed, because they moved again or are gone.`": "` ${notes(kept)}는 다시 옮겨졌거나 없어져서 그대로 두었습니다.`",
+  "`Moves ${notes(r.count)} to ${r.target}. Whoever reads ${r.target} finds them there.`": "`${notes(r.count)}를 ${r.target} (으)로 옮깁니다. ${r.target} 을(를) 읽는 쪽에서 이 기억도 보게 됩니다.`",
+  "`Notes in the trash that move too, and stay in the trash: ${r.in_trash}.`": "`휴지통에 있는 기억도 옮기고, 휴지통에 그대로 둡니다: ${r.in_trash}개.`",
+  "`Held for review, and still held afterwards: ${r.held}.`": "`검토를 위해 보류 중이며 계속 보류되는 기억: ${r.held}개.`",
+  "`Standing instructions that then apply to ${r.target}: ${r.standing}.`": "`이제 ${r.target} 에 적용되는 상시 지시: ${r.standing}개.`",
+  "`Notes of other projects that were in ${name} too, and stay in their own: ${r.added}.`": "`${name} 에도 들어 있던 다른 프로젝트의 기억이며, 원래 프로젝트에 그대로 있습니다: ${r.added}개.`",
+  "`Notes that begin like one that ${r.target} has, all kept: ${r.same_titles}.`": "`${r.target} 에 있는 기억과 첫 줄이 같으며, 모두 그대로 두는 기억: ${r.same_titles}개.`",
+  "`${r.damaged} damaged files do not move.`": "`손상된 파일 ${r.damaged}개는 옮기지 않습니다.`"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1197,6 +1220,11 @@
   "Only pages with an http or https address can be saved.": "http 또는 https 주소의 페이지만 저장할 수 있습니다.",
   "This is over 100 KB, the limit of one note. Select a shorter part of the page.": "기억 하나의 한도인 100 KB 를 넘습니다. 페이지에서 더 짧은 부분을 선택하세요.",
   "This address can be read in two ways, or holds a name or password, so nothing was taken.": "주소가 두 가지로 읽히거나 이름이나 비밀번호가 들어 있어서 아무것도 받지 않았습니다.",
-  "The page named an address of another site, so nothing was taken.": "페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다."
+  "The page named an address of another site, so nothing was taken.": "페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다.",
+  "The session hooks leave out notes of {} on this computer, and they would no longer do so. Choose a project that they leave out too, or change what they leave out first.": "이 컴퓨터의 세션 훅이 제외하는 {1} 프로젝트의 기억이 더 이상 제외되지 않게 됩니다. 훅이 제외하는 다른 프로젝트를 고르거나, 먼저 제외 설정을 바꿔 주세요.",
+  "{} is archived and {} is not, so AI clients would find these notes without naming the project. Choose an archived project, or take this one out of the archive first.": "{1} 프로젝트는 사용 종료되었지만 {2} 프로젝트는 아니어서, AI 클라이언트가 프로젝트를 지정하지 않아도 이 기억을 찾게 됩니다. 사용 종료된 프로젝트를 고르거나, 먼저 사용 종료를 해제해 주세요.",
+  "{} has standing instructions in use, which could then come up in other projects. Choose another project than default, or stop them first.": "{1} 프로젝트에 사용 중인 상시 지시가 있어서, 옮기면 다른 프로젝트에도 나올 수 있습니다. default 가 아닌 프로젝트를 고르거나, 먼저 상시 지시를 멈춰 주세요.",
+  "{} was archived, and its description did not come back from the trash, so its notes stay where they are.": "{1} 프로젝트는 사용 종료된 상태였는데 설명이 휴지통에서 돌아오지 않아서, 기억을 지금 위치에 그대로 두었습니다.",
+  "Choose another project for the notes.": "기억을 옮길 다른 프로젝트를 고르세요."
  }
 }

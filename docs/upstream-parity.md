@@ -358,7 +358,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `notifications.js` | missing | - |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. No delete of the project itself |
+| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. **Preview the delete** removes the project and moves its notes to another one, with one undo |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
 | `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |

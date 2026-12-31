@@ -119,6 +119,12 @@ Without `--apply` each command only shows what it would change.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
 - The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
 - **Settings** also shows the summary of a project: its capsule notes and its newest digest. **List the first lines as a digest** saves the first lines of your own notes of the last 30 days as a proposal. It is a list and no written summary, and it stays out of recall until you confirm it. **Move all notes to the trash** asks first, says how many, and has an Undo. After a reload, **Restore N moved together** in the trash does the same. The note with the description stays, and so do standing instructions, because no undo switches one on again, and notes of other projects that were added to this one.
+- **Preview the delete**, also under **Settings**, removes a project and keeps its notes.
+  - They move to the project you pick, or to `default`. Notes in the trash and notes held for review move too, and stay there or held.
+  - The description goes to the trash, and the aliases go with it. Settings that name the project are listed and stay as they are.
+  - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`.
+  - **Undo** takes everything back, also standing instructions and digests. It lasts until you close or reload the page. If a delete stops on the way, delete the project again to go on.
+  - Only `hooks.json` of this computer is checked. Change it on your other computers first.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
