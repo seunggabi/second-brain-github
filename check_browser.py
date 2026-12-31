@@ -1747,7 +1747,49 @@ def tag_names(page):
     expect(plan).to_contain_text("has a special meaning")
 
 
-CHECKS = dict(tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def formatted(page):
+    lines = ["# Plan <img src=x onerror='window.hacked = 1'>", "", "Some **bold**, *soft* and `a <b> c` text, 5 * 3 * 2 = 30.", "",
+             "- one", "  1. inner", "  2. second", "- two", "", "| Name | 수 |", "|---|:-:|", "| `x` | **2** |", "",
+             "````md", "```js", "alert(1)", "```", "````", "", "> quoted [site](https://example.org/a)", "",
+             "[bad](javascript:window.hacked=1) [data](data:text/html,x) [mail](mailto:a@example.org)",
+             "![photo](https://example.org/p.png) <script>window.hacked = 1</script>", "[odd](JaVaScRiPt:x) [tab](java\tscript:x)", "\\*plain\\*  "]
+    text = "\r\n".join(lines).strip()
+    note = brain.remember(text, "home")["id"]
+    page.reload()
+    open_note(page, "Plan")
+    raw = page.locator("#sheet p.text").inner_text()
+    page.get_by_role("button", name="Show formatted").click()
+    shown = page.locator("#sheet .md")
+    expect(shown.locator("h3")).to_have_text("Plan <img src=x onerror='window.hacked = 1'>")
+    expect(shown.locator("strong").first).to_have_text("bold")
+    expect(shown.locator("em")).to_have_text(["soft"])
+    expect(shown.locator("code").first).to_have_text("a <b> c")
+    expect(shown.locator("> ul > li")).to_have_count(2)
+    expect(shown.locator("ul ol > li")).to_have_text(["inner", "second"])
+    expect(shown.locator("th")).to_have_text(["Name", "수"])
+    expect(shown.locator("td")).to_have_text(["x", "2"])
+    assert shown.locator("pre").inner_text() == "```js\nalert(1)\n```"
+    links = shown.locator("a").evaluate_all("all => all.map(a => a.getAttribute('href'))")
+    assert links == ["https://example.org/a", "mailto:a@example.org", "https://example.org/p.png"], links
+    expect(shown).to_contain_text("[bad](javascript:window.hacked=1)")
+    expect(shown).to_contain_text("Image, not loaded: photo")
+    expect(shown).to_contain_text("*plain*")
+    assert shown.locator("img,script,iframe,style").count() == 0
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_text("Preview", exact=True).click()
+    expect(shown.locator("th")).to_have_count(2)
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("nothing to change")
+    assert store.load().entries[note]["text"] == text
+    # Hostile text must not hold up the page.
+    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
+        assert page.evaluate("t => (formatted(t), true)", bad)
+    page.get_by_role("button", name="Show as written").click()
+    assert page.locator("#sheet p.text").inner_text() == raw
+    assert page.evaluate("window.hacked") is None
+
+
+CHECKS = dict(formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
@@ -1795,7 +1837,7 @@ def main():
                     expect(page.locator("#status")).to_have_text("42 memories")
                     CHECKS[name](page, args.shots) if name == "layout" else CHECKS[name](page)
                     if args.shots:
-                        page.screenshot(path=str(args.shots / f"after-{name}.png"))
+                        context.pages[-1].screenshot(path=str(args.shots / f"after-{name}.png"))
                     assert not problems, problems
                     print("ok  ", name, flush=True)
                 except AssertionError as error:

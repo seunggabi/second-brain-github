@@ -150,6 +150,18 @@ dialog[open]{animation:enter .22s ease-out}
 #sheet>*+*{margin-top:18px}
 #sheet .top{justify-content:space-between}
 .text{font-size:19px;white-space:pre-wrap}
+.md{white-space:normal;font-size:17px}
+.md>*+*,.md li>*+*,.md blockquote>*+*{margin-top:10px}
+.md p{white-space:pre-line}
+.md .plain{white-space:pre-wrap}
+.md ul{list-style:disc}.md ol{list-style:decimal}
+.md ul,.md ol{padding-left:24px}
+.md li+li{border:0;margin-top:4px;padding:0}
+.md pre{white-space:pre-wrap;margin-bottom:0;background:var(--tint);color:var(--tint-ink);padding:10px 14px;border-radius:8px;font:14px/1.5 ui-monospace,monospace}
+.md blockquote{margin:10px 0 0;border-left:3px solid var(--line);padding-left:14px}
+.md table{border-collapse:collapse;display:block;overflow:auto}
+.md th,.md td{border:1px solid var(--line);padding:4px 10px;text-align:left}
+.md a{color:var(--green)}
 #sheet section,#sheet>details{border-top:1px solid var(--line);padding-top:16px}
 #sheet section>*+*,#sheet form>*+*{margin-top:12px}
 .old{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:14px;margin:6px 0;max-height:260px;overflow:auto}
@@ -351,6 +363,85 @@ function labels(note, project = true) {
     (note.tags || []).map(t => el('span', {className:'tag'}, '#' + t)),
     note.similarity != null && el('span', {}, 'similarity ' + note.similarity.toFixed(2)))
 }
+
+// ---- Markdown ----
+
+// Longer notes stay as written, because reading their marks would hold up the page.
+const MARKDOWN_LIMIT = 100000
+const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?([^\s<>()]{1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<?(https?:\/\/[^\s<>()\]]{1,2000})>?/g
+
+/* Text with marks as nodes. It makes elements itself and never reads HTML, so tags in a note stay text. */
+function inline(text, depth = 0) {
+  if (depth > 5) return [text]
+  const out = []
+  let at = 0
+  for (const m of text.matchAll(INLINE)) {
+    const [all, escaped, , code, image, label, target, mark, inner, bare] = m
+    out.push(text.slice(at, m.index))
+    at = m.index + all.length
+    const link = (to, words) => el('a', {href:to, target:'_blank', rel:'noopener noreferrer'}, words)
+    if (escaped) out.push(escaped)
+    else if (code) out.push(el('code', {}, code))
+    else if (mark) out.push(el({'**':'strong', '~~':'s', '*':'em'}[mark], {}, inline(inner, depth + 1)))
+    else if (bare) out.push(link(bare, bare))
+    // Only links that open a page or a mail. A picture is named and not loaded, because loading it tells its server.
+    else if (!/^(https?:\/\/|mailto:)/i.test(target)) out.push(all)
+    else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1)))
+  }
+  out.push(text.slice(at))
+  return out.filter(Boolean)
+}
+
+const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+const ITEM = /^( *)([-*+]|\d{1,9}[.)]) +(?=\S)/, FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const isTable = (line, next) => line.includes('|') && next?.includes('-') && cells(next).every(c => /^:?-+:?$/.test(c)) && cells(next).length === cells(line).length
+
+function markdown(lines, depth = 0) {
+  const out = []
+  if (depth > 8) return [el('p', {}, lines.join('\n'))]
+  const starts = i => FENCE.test(lines[i]) || ITEM.test(lines[i]) || /^ {0,3}(#{1,6} |>)/.test(lines[i]) || isTable(lines[i], lines[i + 1])
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i], fence = FENCE.exec(line), heading = /^ {0,3}(#{1,6}) +(.*)$/.exec(line), first = ITEM.exec(line)
+    if (!line.trim()) i++
+    else if (fence && !(fence[1][0] === '`' && fence[2].includes('`'))) {
+      const from = ++i
+      // Only a line of the same mark that is at least as long closes it, so a shorter fence inside is text.
+      const closes = l => { const end = FENCE.exec(l); return end && end[1][0] === fence[1][0] && end[1].length >= fence[1].length && !end[2].trim() }
+      while (i < lines.length && !closes(lines[i])) i++
+      out.push(el('pre', {tabIndex:0}, lines.slice(from, i++).join('\n')))
+    } else if (heading) { out.push(el('h' + Math.min(6, heading[1].length + 2), {}, inline(heading[2]))); i++ }
+    else if (/^ {0,3}([-*_])( *\1){2,} *$/.test(line)) { out.push(el('hr')); i++ }
+    else if (/^ {0,3}>/.test(line)) {
+      const from = i
+      while (i < lines.length && /^ {0,3}>/.test(lines[i])) i++
+      out.push(el('blockquote', {}, markdown(lines.slice(from, i).map(l => l.replace(/^ {0,3}> ?/, '')), depth + 1)))
+    } else if (first) {
+      const numbered = /\d/.test(first[2]), items = []
+      for (let next = first; next && next[1].length === first[1].length && /\d/.test(next[2]) === numbered; next = ITEM.exec(lines[i] ?? '')) {
+        const own = [lines[i].slice(next[0].length)], inside = next[1].length + 1
+        const deep = l => l.search(/\S/) >= inside
+        for (i++; i < lines.length && (deep(lines[i]) || !lines[i].trim() && deep(lines[i + 1] ?? '')); i++) own.push(lines[i].slice(Math.min(next[0].length, Math.max(0, lines[i].search(/\S/)))))
+        items.push(el('li', {}, markdown(own, depth + 1)))
+      }
+      const list = el(numbered ? 'ol' : 'ul', {}, items)
+      if (numbered) list.start = parseInt(first[2])
+      out.push(list)
+    } else if (isTable(line, lines[i + 1])) {
+      const width = cells(line).length, row = (l, tag) => el('tr', {}, Array.from({length:width}, (_, n) => el(tag, {}, inline(cells(l)[n] || ''))))
+      const table = el('table', {}, row(line, 'th'))
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) table.append(row(lines[i], 'td'))
+      out.push(table)
+    } else {
+      const from = i++
+      while (i < lines.length && lines[i].trim() && !starts(i)) i++
+      out.push(el('p', {}, inline(lines.slice(from, i).map(l => l.trim()).join('\n'))))
+    }
+  }
+  return out
+}
+const formatted = text => el('div', {className:'text md'}, text.length > MARKDOWN_LIMIT
+  ? [el('p', {className:'hint'}, 'This note is too long to format, so it is shown as written.'), el('p', {className:'plain'}, text)]
+  : markdown(text.replace(/\t/g, '    ').split(/\r\n?|\n/)))
 
 // ---- talking to the dashboard server ----
 
@@ -1255,11 +1346,21 @@ function sheet() {
   const facts = [`Saved ${show(note.created_at)}`, note.updated_at && `changed ${show(note.updated_at)}`,
     note.source && `source: ${note.source}`, note.valid_from && `true from ${show(note.valid_from)}`,
     note.valid_until && `true until ${show(note.valid_until)}`].filter(Boolean).join(' · ')
+  const written = () => kept('markdown') ? formatted(note.text) : el('p', {className:'text'}, note.text)
+  const other = () => kept('markdown') ? 'Show as written' : 'Show formatted'
+  let body = written()
+  const switcher = button(other(), () => {
+    keepIn('markdown', !kept('markdown'))
+    const next = written()
+    body.replaceWith(next)
+    body = next
+    switcher.textContent = other()
+  })
   $('sheet').replaceChildren(
     el('div', {className:'row top'}, el('h2', {id:'detail-title', tabIndex:-1}, 'Memory'), button('Close', close)),
-    el('p', {className:'text'}, note.text), labels(note), el('small', {}, facts),
+    body, labels(note), el('small', {}, facts),
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
-      history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
+      switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
     ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
     ...[open.decision && outcomeForm(note, open.decision), addition(note), v2 && connections(note, links),
@@ -1276,6 +1377,9 @@ function editor() {
   const status = el('select', {}, options(STATUSES, note.status))
   const task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
   const latest = el('div')
+  const draw = () => { if (look.open) look.lastElementChild.replaceWith(formatted(text.value)) }
+  const look = el('details', {ontoggle:draw}, el('summary', {}, 'Preview'), el('div'))
+  text.oninput = draw
   let expected = {revision:note.revision, text:note.text, project:note.project}, base = note
   const values = n => [[text, n.text], [project, n.project], [tags, (n.tags || []).join(', ')], [due, n.due || ''],
     [status, n.status], [task, n.task || '']]
@@ -1333,7 +1437,7 @@ function editor() {
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Fields you did not change now show it. Save again to keep your changes, or cancel.'),
         oldText(now.text, 'Version saved now'), labels(now))
     } catch (error) { form.querySelector('.error').textContent = NOTHING.saved + sentence(error) }
-  }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text),
+  }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text), look,
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
         el('label', {}, 'Status', status), el('label', {}, 'Task', task)]),

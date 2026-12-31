@@ -106,6 +106,8 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
 | `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |
 
+In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
+
 More ways to use your notes:
 
 - **[Command line](docs/cli.md).** Run every tool from a shell, and export or import your notes. `cli.py rollback FILE` previews moving the notes an import added to the trash. Add `--apply` to do it.
