@@ -565,7 +565,7 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, and shows how far it is. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.

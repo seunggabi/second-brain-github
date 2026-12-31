@@ -589,6 +589,8 @@ function reasons({words, meaning, letters, weak}) {
 // ---- talking to the dashboard server ----
 
 const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}))
+// The server keeps no copy of a backup, so each step of an import sends the file.
+const importing = (file, fields) => send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
 async function send(address, body) {
   let response, result
   try {
@@ -630,9 +632,10 @@ const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.st
   : lost(error) ? 'It may have been saved. ' : NOTHING[what]) + sentence(error) + (error.hint || '')
 
 /* Writes run one after another, because each one is a commit on the same branch. */
-function write(action, fields) {
+const write = (action, fields) => queued(() => request(action, fields))
+function queued(job) {
   waiting++
-  const run = writes.then(() => request(action, fields)).finally(() => waiting--)
+  const run = writes.then(job).finally(() => waiting--)
   writes = run.catch(() => {})
   return run
 }
@@ -2072,7 +2075,7 @@ function backup() {
     // What this run has saved so far, also when it was cut off and continued. The server knows which notes.
     let wrote = 0
     try {
-      const {run} = await send('/upload', chosen), plan = await request('import', {run})
+      const plan = await importing(chosen), run = plan.run
       if (!here()) return
       const fresh = plan.counts.new + plan.counts.conflicting
       const apply = button(`Import ${notes(fresh)}`, async () => {
@@ -2087,7 +2090,7 @@ function backup() {
           count.textContent = `${written} of ${notes(total)}`
         }, () => {}), 1000)
         try {
-          const made = await write('import', {run, apply:true}), before = wrote
+          const made = await queued(() => importing(chosen, {run, apply:1})), before = wrote
           wrote = made.added
           const back = wrote > 0 && button(`Undo this import (${notes(wrote)})`, takeBack)
           say(made.stopped ? 'The import stopped.' : `${notes(wrote)} imported.`)

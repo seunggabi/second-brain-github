@@ -5,6 +5,7 @@ import sys
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -54,10 +55,18 @@ class ActionTest(RepositoryTest):
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
-    def upload(self, text):
-        response = self.client.post("/upload", content=text.encode(), headers={"Content-Type": "application/json"})
-        self.assertEqual(response.status_code, 200, response.text)
-        return response.json()["run"]
+    def load_file(self, text, expect=200, **fields):
+        """Send a backup as the page does. No copy of it may be on the disk while it is read or afterwards."""
+        left, load = [], store.load
+
+        def watched(*args):
+            left.extend(os.listdir(folder))
+            return load(*args)
+        with TemporaryDirectory() as folder, patch("tempfile.tempdir", folder), patch.object(store, "load", watched):
+            response = self.client.post("/import", params=fields, content=text.encode(), headers={"Content-Type": "application/json"})
+            self.assertEqual((left, os.listdir(folder)), ([], []))
+        self.assertEqual(response.status_code, expect, response.text)
+        return response.json()
 
     def call(self, action, expect=200, **data):
         response = self.client.post("/api", json=dict(action=action, **data))
@@ -382,30 +391,30 @@ class ActionTest(RepositoryTest):
         self.call("forget", id=gone)
         made = self.call("export")
         self.assertEqual((made["count"], made["refused"]), (2, []))
-        self.assertEqual(self.call("import", run=self.upload(made["text"]))["counts"]["identical"], 2)
+        self.assertEqual(self.load_file(made["text"])["counts"]["identical"], 2)
         type(self).setUp(self)
-        run = self.upload(made["text"])
-        plan = self.call("import", run=run)
+        plan = self.load_file(made["text"])
+        run = plan["run"]
         self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, 0, 0))
-        self.assertEqual(self.call("import", run=run, apply=True)["added"], 2)
+        self.assertEqual(self.load_file(made["text"], run=run, apply=1)["added"], 2)
         self.assertEqual(set(store.load().entries), {kept, gone})
         self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
         self.save("mine")
         self.assertEqual(self.call("take_back_import", run=run), dict(removed=1, kept=0))
         self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
-        self.assertIn("not valid JSON", self.call("import", 400, run=self.upload("{"))["error"])
-        self.assertIn("Choose it again", self.call("import", 400, run="gone")["error"])
+        self.assertIn("not valid JSON", self.load_file("{", 400)["error"])
+        self.assertIn("Choose the file again", self.load_file(made["text"], 400, run="gone")["error"])
 
     def test_undo_of_an_import_leaves_an_earlier_import_of_the_file(self):
         for n in range(7):
             self.save(f"note {n}")
         text = self.call("export")["text"]
         type(self).setUp(self)
-        one, two = self.upload(text), self.upload(text)
-        self.assertEqual(self.call("import", run=one, apply=True)["added"], 7)
+        one, two = self.load_file(text)["run"], self.load_file(text)["run"]
+        self.assertEqual(self.load_file(text, run=one, apply=1)["added"], 7)
         first = sorted(store.load().entries)
         self.call("forget", id=first[0])
-        self.assertEqual(self.call("import", run=two, apply=True)["added"], 1)
+        self.assertEqual(self.load_file(text, run=two, apply=1)["added"], 1)
         self.assertEqual(self.call("take_back_import", run=two), dict(removed=1, kept=0))
         self.assertEqual({r["id"] for r in self.load()["rows"]}, set(first[1:]))
         # A note that changed since the import stays.
@@ -419,7 +428,7 @@ class ActionTest(RepositoryTest):
         self.github.commits += 1
         text = self.call("export")["text"]
         type(self).setUp(self)
-        run = self.upload(text)
+        run = self.load_file(text)["run"]
         mine, real, calls = self.save("mine"), store.commit, []
 
         def commit(*args):
@@ -428,7 +437,7 @@ class ActionTest(RepositoryTest):
                 raise RuntimeError("GitHub request failed.")
             return real(*args)
         with patch.object(store, "commit", commit):
-            found = self.call("import", run=run, apply=True)
+            found = self.load_file(text, run=run, apply=1)
         self.assertIn("stopped after 200 notes", found["stopped"])
         self.assertEqual(found["added"], 200)
         seen, mutate = [], store.mutate
@@ -437,18 +446,18 @@ class ActionTest(RepositoryTest):
             seen.append(self.call("import_progress", run=run))
             return mutate(*args)
         with patch.object(store, "mutate", watched):
-            self.assertEqual(self.call("import", run=run, apply=True)["added"], 450)
+            self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 450)
         self.assertEqual(seen[:2], [dict(written=0, total=0), dict(written=200, total=250)])
         self.assertEqual(self.call("take_back_import", run=run), dict(removed=450, kept=0))
         self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
 
-    def test_a_backup_larger_than_a_request_is_kept_as_it_came(self):
-        text = "x" * (dashboard.BODY_LIMIT + 1)
-        self.assertEqual(dashboard.RUNS[self.upload(text)]["path"].stat().st_size, len(text))
-        before = len(dashboard.RUNS)
+    def test_a_backup_larger_than_a_request_is_read(self):
+        self.save("one")
+        text = self.call("export")["text"] + " " * dashboard.BODY_LIMIT
+        self.assertEqual(self.load_file(text)["counts"]["identical"], 1)
+        self.load_file(text, 409, repo="other/notes")
         for headers in ({"X-Brain-Token": "wrong"}, {"Origin": "http://example.com"}):
-            self.assertIn(self.client.post("/upload", content=b"x", headers={"Content-Type": "application/json", **headers}).status_code, (401, 403))
-        self.assertEqual(len(dashboard.RUNS), before)
+            self.assertIn(self.client.post("/import", content=text.encode(), headers={"Content-Type": "application/json", **headers}).status_code, (401, 403))
 
     def test_a_project_can_start_without_notes(self):
         self.save("fence", "b")

@@ -390,42 +390,30 @@ def export(data):
         return dict(name=f"second-brain-{brain.today()}.json", text=path.read_text("utf-8"), count=made["count"], refused=made["refused"])
 
 
-# Backup files hold private notes. This folder is only for this user, and it goes when the dashboard stops.
-UPLOADS = tempfile.TemporaryDirectory(prefix="second-brain-")
+# What each import wrote, for its progress and its undo. The file itself is not kept.
 RUNS = {}
-
-
-async def upload(request):
-    """Keep a backup file of any size for import_file. The answer names the run."""
-    if refused := stranger(request):
-        return refused
-    key = secrets.token_hex(16)
-    path = Path(UPLOADS.name, key)
-    with path.open("wb") as file:
-        async for chunk in request.stream():
-            file.write(chunk)
-    RUNS[key] = dict(path=path, wrote=set(), written=0, total=0)
-    return JSONResponse(dict(run=key))
+IMPORT_SHOWN = 20
 
 
 def run_of(data):
     if data["run"] not in RUNS:
-        raise ValueError("This file is no longer here. Choose it again.")
+        raise ValueError("This import is no longer known here. Choose the file again.")
     return RUNS[data["run"]]
 
 
-IMPORT_SHOWN = 20
-
-
 def import_file(data):
-    """Compare an uploaded backup with the library, or import it with apply. Both are cli.py import.
+    """Compare a backup with the library, or import it with apply. Both are cli.py import.
 
-    added: how many notes this run wrote, for take_back_import. A run that stopped halfway goes on with the same run.
+    run: names this import. The page sends the file again with it to import what it saw, or to go on after a stop.
+    added: how many notes this run wrote, for take_back_import.
     """
-    run = run_of(data)
-    before = len(run["wrote"])
+    key = data.get("run") or secrets.token_hex(16)
+    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0)
+    before, apply = len(run["wrote"]), "apply" in data
     try:
-        found = portability.import_notes(run["path"], data.get("apply") is True, wrote=run["wrote"],
+        if apply:
+            run["receipts"] |= portability.receipts_of(data["file"])
+        found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
                                          progress=lambda written, total: run.update(written=written, total=total))
     except RuntimeError as error:
         if len(run["wrote"]) == before:
@@ -433,9 +421,10 @@ def import_file(data):
         return dict(stopped=str(error), added=len(run["wrote"]))
     finally:
         run.update(written=0, total=0)
+    RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
-                added=len(run["wrote"]))
+                added=len(run["wrote"]), run=key)
 
 
 def import_progress(data):
@@ -445,7 +434,7 @@ def import_progress(data):
 
 def take_back_import(data):
     run = run_of(data)
-    found = finished(lambda: portability.rollback_import(run["path"], True, run["wrote"]))
+    found = finished(lambda: portability.rollback_import(run["receipts"], True, run["wrote"]))
     run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
@@ -496,7 +485,6 @@ ACTIONS = dict(
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
-    **{"import": import_file},
 )
 
 
@@ -533,17 +521,18 @@ async def api(request):
     if refused := stranger(request):
         return refused
     try:
-        body = bytearray()
+        body, backup = bytearray(), request.url.path == "/import"
         async for chunk in request.stream():
             body += chunk
-            if len(body) > BODY_LIMIT:
+            if not backup and len(body) > BODY_LIMIT:
                 return JSONResponse(dict(error="This is too large to send (over 2 MB). Shorten the text.",
                                          kind="too_large"), 413)
-        data = json.loads(body)
+        # A backup of any size stays in memory for this request only, so that no copy of the notes is left on the disk.
+        data = dict(request.query_params, file=bytes(body)) if backup else json.loads(body)
         # A tab that still shows one repository must not write into the one a restarted server uses.
         if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
             return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
-        return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
+        return JSONResponse(await run_in_threadpool(import_file if backup else ACTIONS[data["action"]], data))
     except Exception as error:
         if type(error) is ValueError and str(error) == "Memory not found.":
             try:
@@ -570,7 +559,7 @@ def failure(error):
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"]), Route("/upload", upload, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
 
 
 async def protect(request, call_next):
