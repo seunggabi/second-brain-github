@@ -866,7 +866,8 @@ class RankingTest(unittest.TestCase):
                     if found:
                         self.assertEqual(first, text)
                     else:
-                        self.assertEqual(first, "zzz")
+                        # These two share enough letters to count, although their meaning is not close.
+                        self.assertEqual(first, text if query in ("우산을 빌린", "전기요금") else "zzz")
                         self.assertFalse(brain.evidence(rows[1], query)["reason"].startswith("words"))
         rows = [dict(text="x", project="a", tags=["전기", "요금"])]
         self.assertEqual(brain.rank(rows, "전기요금", "", "keyword"), [])
@@ -909,8 +910,11 @@ class RankingTest(unittest.TestCase):
         self.assertEqual(self.hybrid("성산일출", texts, [0.5, 0.45, 0.3])[0], "일출을 보는 성산")
 
     def test_hybrid_puts_weak_matches_last(self):
-        self.assertEqual(self.hybrid("skiing pass", ["beta", "a pass", "alpha"], [0.1, 0.0, 0.21]),
-                         ["alpha", "a pass", "beta"])
+        # "a pass" holds too little of the query to count, so it goes last, behind the closer meaning.
+        self.assertEqual(self.hybrid("ski resort pass", ["a pass", "beta", "alpha"], [0.0, 0.19, 0.21]),
+                         ["alpha", "beta", "a pass"])
+        # Shared letters alone are enough from the limit on.
+        self.assertEqual(self.hybrid("skiing pass", ["beta", "skiing trip"], [0.19, 0.0]), ["skiing trip", "beta"])
         self.assertEqual(self.hybrid("ski resort", ["gamma"], [0.19]), ["gamma"])
 
     def test_hybrid_reads_quoted_words_as_a_phrase(self):

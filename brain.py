@@ -352,9 +352,7 @@ def fuse(exact, similarity, letters, drop_weak):
     exact = np.asarray(exact)
     fused = reciprocal(similarity) + np.where(letters >= MIN_SHARED, reciprocal(letters), 0)
     weak = (exact == 0) & (similarity < MIN_SIMILARITY) & (letters < MIN_SHARED)
-    # Shared letters alone never put a note ahead of one whose meaning is close enough.
-    unproven = (exact == 0) & (similarity < MIN_SIMILARITY)
-    order = np.lexsort((-fused, unproven, -exact, weak))
+    order = np.lexsort((-fused, -exact, weak))
     return order[~weak[order]] if drop_weak else order
 
 
