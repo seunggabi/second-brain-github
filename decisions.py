@@ -430,10 +430,10 @@ def fitting(rows, project, query, embed=None, most=1):
 
 def general(snapshot, rows, query, embed=None):
     """Return up to GENERAL_MOST instructions of the project default for a recall that names another project."""
-    rows = brain.unarchived(snapshot, [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]])
+    rows = [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]]
     try:
         # Unreadable settings do not say what to leave out, so nothing comes then.
-        if not rows or brain.organize.excluded([EVERYWHERE]):
+        if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or brain.organize.excluded([EVERYWHERE]):
             return []
     except ValueError:
         return []

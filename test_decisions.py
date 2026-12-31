@@ -200,7 +200,10 @@ class DecisionTest(RepositoryTest):
         with patch.object(hook, "project_exclusion", side_effect=RuntimeError):
             self.assertEqual(general(), [])
         self.assertEqual(general(), [second])
-        brain.organize.set_project("default", archived=True)
+        # One that is shown in a project in use too stays out as well.
+        store.mutate(lambda s: (None, {second: store.revise(s.entries[second], "update", tags=[*s.entries[second]["tags"], "in-project:b"])}))
+        self.assertEqual(general(), [second])
+        brain.organize.set_project("default", "Notes for all", archived=True, apply=True)
         self.assertEqual(general(), [])
 
     def test_general_instructions_by_meaning(self):
