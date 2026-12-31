@@ -1,4 +1,9 @@
+import hashlib
+import signal
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import brain
@@ -37,6 +42,28 @@ class CompareTest(test_models.ModelTest):
         self.assertIs(brain.embedding_model(), active)
         brain.remember("car engine oil")
         self.assertEqual(len(brain.search_memories("car", mode="hybrid")), 2)
+
+    def test_an_interrupted_comparison_changes_nothing(self):
+        def state():
+            return {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.folder.rglob("*") if p.is_file()}
+        code = """
+import sys, time, cli, compare
+def slow(model):
+    print("comparing", flush=True)
+    while True:
+        time.sleep(0.05)
+compare.evaluate = slow
+sys.exit(cli.main(["compare_models", sys.argv[1], sys.argv[1]]))
+"""
+        before = state()
+        process = subprocess.Popen([sys.executable, "-c", code, str(self.model)], cwd=Path(__file__).parent,
+                                   stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.kill)
+        self.assertEqual(process.stdout.readline(), "comparing\n")
+        process.send_signal(signal.SIGINT)
+        self.assertEqual(process.wait(), 130)
+        self.assertEqual(state(), before)
 
 
 if __name__ == "__main__":

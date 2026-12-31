@@ -38,7 +38,7 @@ def adapter(folder):
         folder = brain.cached_model()
         if not folder:
             raise ValueError("The active search model is not on this computer yet.")
-        name, license = brain.MODEL, "MIT"
+        name, license = brain.MODEL, "MIT (recorded by this program, not read from the model files)"
     else:
         name, license = Path(folder).name, stated_license(folder)
     if not all((Path(folder) / file).is_file() for file in brain.MODEL_FILES):
