@@ -16,7 +16,7 @@ KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
-              "Keep memory", "Resolve decision", "Change standing instruction",
+              "Keep memory", "Resolve decision", "Review decision", "Change standing instruction",
               "Import memories", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
