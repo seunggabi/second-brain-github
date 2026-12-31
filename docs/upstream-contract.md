@@ -41,7 +41,7 @@ Value types and defaults are compared. Limits such as lengths and ranges are not
 
 ## Transports
 
-test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token) and REST. It compares the whole result of each call, and the whole tool list of stdio and `/mcp`. Only IDs, times, dates, `request_id` and the state of the search model download are normalised. A tool without a route is called through `/mcp` in the REST run and is not compared there.
+test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token) and REST. It compares the whole result of each call, and the whole tool list of stdio and `/mcp`. Only IDs, times, dates, `request_id` and the state of the search model download are normalised. A tool without a route is called through `/mcp` in the REST run and is not compared there. Every registered tool is called, and the test fails when a new one is not.
 
 | | stdio | `/mcp` | REST | Reason |
 |---|---|---|---|---|
