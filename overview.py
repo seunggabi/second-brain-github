@@ -159,12 +159,13 @@ def undo_changes(items, apply=False):
                 # Checked one by one, so that one note that cannot go back does not stop the others.
                 store.prepared(now, new, **brain.UNDO)
             except ValueError as error:
-                kept.append(dict(id=key, title=organize.title(before), why=str(error)))
+                kept.append(dict(id=key, title=brain.digests.HELD_TEXT if brain.digests.is_held(before) else organize.title(before), why=str(error),
+                                 **store.mark(before)))
                 continue
             changed.update(new)
             now = replace(now, entries={**now.entries, **new})
             notes.append(dict(id=key, title=organize.title(new[key]), project=new[key]["project"],
-                              result="trash" if new[key].get("deleted_at") else "restored" if before.get("deleted_at") else "earlier"))
+                              result="trash" if new[key].get("deleted_at") else "restored" if before.get("deleted_at") else "earlier", **store.mark(new[key])))
             back.append(dict(id=key, to=before["revision"]))
         if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
             raise ValueError("These are too many notes for one commit. Undo them one at a time.")
@@ -221,7 +222,7 @@ def statistics(snapshot, project="", period="days"):
     return dict(total=len(notes), before=before, sources=SOURCES, bins=[dict(start=s, counts=c) for s, c in zip(starts, counts)],
                 projects=len({p for r in notes.values() for p in brain.projects_of(r)}), open_tasks=sum(bool(r.get("task")) and r["task"] != "done" for r in notes.values()),
                 links=dict(Counter(kind for _, _, kind in links).most_common()), unlinked=len(notes) - len(ends),
-                most_linked=[dict(id=k, text=notes[k]["text"][:300], project=notes[k]["project"], links=n)
+                most_linked=[dict(id=k, project=notes[k]["project"], links=n, **brain.glimpse(notes[k]))
                              for k, n in sorted(ends.items(), key=lambda pair: (-pair[1], pair[0]))[:TOP]])
 
 
@@ -258,7 +259,7 @@ def library_map(snapshot, project=""):
             room -= len(shown[-1])
     kept = {k for group in shown for k in group}
     alone = [r for k, r in notes.items() if k not in beside]
-    about = lambda row: dict(id=row["id"], text=row["text"][:300], project=row["project"])
+    about = lambda row: dict(id=row["id"], project=row["project"], **brain.glimpse(row))
     return dict(groups=[[dict(about(notes[k]), links=len(beside[k])) for k in group] for group in shown],
                 links=[dict(source=s, target=t, type=kind) for s, t, kind in links if s in kept and t in kept],
                 linked=len(beside), alone=[about(r) for r in alone[:ALONE]], alone_total=len(alone))

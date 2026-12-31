@@ -101,7 +101,7 @@ def receipt(key):
     except ValueError:  # Settings of the hooks that cannot be read do not say what to leave out.
         near = []
     if near:
-        out["similar"] = dict(id=near[0]["id"], text=near[0]["text"][:300])
+        out["similar"] = dict(id=near[0]["id"], **brain.glimpse(near[0]))
     return out
 
 
@@ -154,7 +154,7 @@ def rename_tag(data):
 def waits(snapshot, row):
     """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
     found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
-    return [dict(id=r["id"], text=r["text"][:300], open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
+    return [dict(id=r["id"], **brain.glimpse(r), open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
 
 
 def load(data):
@@ -186,7 +186,7 @@ def load(data):
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
 def facts(snapshot, version):
@@ -196,7 +196,10 @@ def facts(snapshot, version):
         rule = found["repeat"]
         found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
     if version["links"]:
-        texts = {n["target"]: snapshot.entries.get(n["target"], {}).get("text", "a missing note")[:60] for n in version["links"]}
+        def said(row):
+            start = brain.glimpse(row, 60) if row else dict(text="a missing note")
+            return start["text"] + (" (written by someone else)" if "from_others" in start else "")
+        texts = {n["target"]: said(snapshot.entries.get(n["target"])) for n in version["links"]}
         found["links"] = [f"{n['type']}: {texts[n['target']]}" for n in version["links"]]
     return found
 
@@ -206,13 +209,13 @@ def detail(key):
     row = brain.pick(snapshot, key)
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                  trashed=bool(h["before"].get("deleted_at")), facts=facts(snapshot, h["before"]),
-                 saved=h["before"].get("updated_at") or h["before"]["created_at"]) for h in reversed(row["history"])]
+                 saved=h["before"].get("updated_at") or h["before"]["created_at"], **store.mark(row)) for h in reversed(row["history"])]
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
+    links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     out["dates"] = named_dates(snapshot, row)
@@ -258,7 +261,7 @@ def graph(data):
     for pair in near:
         for end in ("source", "target"):
             steps.setdefault(pair[end]["id"], 1)
-    return dict(notes=[dict(id=k, text=rows[k]["text"][:300], project=rows[k]["project"], step=step) for k, step in steps.items()],
+    return dict(notes=[dict(id=k, project=rows[k]["project"], step=step, **brain.glimpse(rows[k])) for k, step in steps.items()],
                 links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
                 suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
 

@@ -305,6 +305,11 @@ def view(row):
     return out
 
 
+def glimpse(row, limit=300):
+    """Return the start of a note for a list or a link. Unlike live(), a link can lead to a note that waits for review."""
+    return dict(text=digests.HELD_TEXT if digests.is_held(row) else row["text"][:limit], **store.mark(row))
+
+
 def hidden_mark(snapshot, row):
     reason = digests.hidden_reason(snapshot, row)
     return dict(hidden_from_recall=reason) if reason else {}
@@ -1265,8 +1270,7 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
     """List the memories linked to a memory, optionally by one type of link."""
     snapshot = store.load()
     pick(snapshot, id)
-    return [dict(n, text=snapshot.entries[n["id"]]["text"][:300], status=snapshot.entries[n["id"]]["status"],
-                 **store.mark(snapshot.entries[n["id"]])) for n in neighbors(snapshot, id)
+    return [dict(n, status=snapshot.entries[n["id"]]["status"], **glimpse(snapshot.entries[n["id"]])) for n in neighbors(snapshot, id)
             if type in (None, n["type"]) and not digests.hidden_reason(snapshot, snapshot.entries[n["id"]])]
 
 

@@ -248,7 +248,7 @@ def bulk(plan, apply, message):
             notes.append(dict(id=key, title=title(before), project=before["project"],
                               **(dict(new_project=row["project"]) if row["project"] != before["project"] else {}),
                               added=[t for t in row["tags"] if t not in before["tags"]],
-                              removed=[t for t in before["tags"] if t not in row["tags"]]))
+                              removed=[t for t in before["tags"] if t not in row["tags"]], **store.mark(before)))
         shown = dict(report, applied=False, count=len(changed), notes=notes[:SHOWN], omitted=max(0, len(notes) - SHOWN))
         after = replace(snapshot, entries={**snapshot.entries, **changed})
         shown["digests_hidden"] = sum(r["id"] in visible and bool(digests.hidden_reason(after, after.entries[r["id"]]))

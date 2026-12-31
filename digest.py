@@ -66,6 +66,9 @@ def is_held(row):
 HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
 
 
+HELD_TEXT = "[Held for review]"
+
+
 def held_result(reason):
     return dict(held=reason, next=HELD_HINT) if reason else {}
 
@@ -435,7 +438,9 @@ def cited(snapshot, row):
     changes, out = {c["id"]: c["change"] for c in source_changes(snapshot, row)}, []
     for key in drawn_from(row):
         source, item = snapshot.entries.get(key), dict(id=key, change=changes.get(key))
-        if item["change"] not in ("trashed", "missing"):
+        if item["change"] not in ("trashed", "missing") and is_held(source):
+            item.update(text=HELD_TEXT, revision=source["revision"], exact=False)
+        elif item["change"] not in ("trashed", "missing"):
             versions = [source, *(h["before"] for h in reversed(source["history"]))]
             found = next((v for v in versions if fingerprint(v) in known), None)
             import store
