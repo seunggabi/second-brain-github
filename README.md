@@ -194,7 +194,7 @@ uv run playwright install chromium
 uv run python check_browser.py
 ```
 
-Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).
+Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE). [The same calls on both](docs/upstream-behaviour.md) lists what behaves the same, what differs and what was not checked.
 
 ## Star History
 

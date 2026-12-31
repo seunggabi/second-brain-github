@@ -11,7 +11,7 @@ Checked against the code of `main` at c84608e on 2026-12-31. The plan below desc
 - **missing**: no code for it.
 - **replaced**: upstream needs this part for its platform, and it works another way here.
 
-MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Behavior was not compared side by side.
+MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
