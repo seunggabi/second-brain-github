@@ -157,7 +157,7 @@ def hidden_mark(snapshot, row):
 
 
 def shown(snapshot, row, version=None):
-    """View a note, or an earlier version of it, for an AI client. Every tool that returns a picked note uses this."""
+    """View a note, or an earlier version of it, for an AI client. Use this for notes that do not come from live()."""
     out = dict(view(version or row), **hidden_mark(snapshot, row))
     if digests.text_withheld(snapshot, row):
         out["text"] = digests.WITHHELD
