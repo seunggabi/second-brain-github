@@ -51,11 +51,18 @@ def holds_private(text):
 
 
 def without_private(text):
-    """Return a query with its ?, or a part of a path, without private fields, also those of an address inside it."""
+    """Return a query with its ?, or a part of a path, without private fields, also those of an address inside it.
+
+    Only an & ends a private value, because it can hold a ; itself. One that is encoded more often than the field belongs to the value.
+    """
     first, *rest = MARK.split(text)
-    out, begins = [first], ""
+    out, begins, private = [first], "", 0
     for mark, field in zip(rest[::2], rest[1::2]):
+        if private and (unquote(mark.replace("25", "")) != "&" or len(mark) > private):
+            continue
+        private = 0
         if holds_private(mark + field) or "=" in field and is_private(field.partition("=")[0]):
+            private = len(mark)
             # The next field of the same address takes the ? of the first one.
             begins = begins or (mark if unquote(mark.replace("25", "")) == "?" else "")
         else:
@@ -97,9 +104,15 @@ def parsed(page, origin=None):
     if origin is not None and origin != f"{address.scheme}://{where}":
         raise ValueError("The page named an address of another site, so nothing was taken.")
     # Private fields and the part after #, which can hold an access token, are left out.
-    query = without_private("?" + address.query)[1:] if address.query else ""
+    # The whole name of a field first: a sign that is encoded in it does not end it.
+    query = "&".join(f for f in address.query.split("&") if not is_private(f.partition("=")[0]))
+    query = without_private("?" + query)[1:] if query else ""
     path = "/".join(map(without_private, address.path.split("/")))
-    return " ".join(title.split()), urlunsplit((address.scheme, where, path, query, "")), host, text.strip()
+    url = urlunsplit((address.scheme, where, path, query, ""))
+    if holds_private(url):
+        # The last look, at what is saved. Whatever the steps above missed goes with the whole query.
+        url = urlunsplit((address.scheme, where, path, "", ""))
+    return " ".join(title.split()), url, host, text.strip()
 
 
 def save_page(page, project="default", apply=False, origin=None):
