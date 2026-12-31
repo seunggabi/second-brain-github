@@ -270,9 +270,14 @@ class EveryToolTest(ProposalTest):
 
     def test_only_store_commits(self):
         """Tools reach GitHub through store.mutate alone, where the decision is."""
+        # These commands of the user write issues, the list of jobs and the workflow file. Notes go through store.mutate there too.
+        own = {"phone.py": {"graphql"}, "jobs.py": {"graphql", "COMMIT"}, "actions.py": {"graphql", "COMMIT", "commit"}}
         for path in Path(__file__).parent.glob("*.py"):
             if not path.name.startswith(("test_", "check_")) and path.name not in ("store.py", "proposals.py"):
-                self.assertNotRegex(path.read_text("utf-8"), r"store\.(commit|in_batches|COMMIT|graphql)\b", path.name)
+                source = path.read_text("utf-8")
+                self.assertLessEqual(set(re.findall(r"store\.(commit|in_batches|COMMIT|graphql)\b", source)), own.get(path.name, set()), path.name)
+                if path.name in own:
+                    self.assertNotRegex(source, r"entry_path|PREFIX", path.name)
 
 
 class RefusalTest(ProposalTest):

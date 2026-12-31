@@ -261,6 +261,12 @@ class ActionsTest(RepositoryTest):
                 vars(self.github).update(visibility="PRIVATE", has_issues=True)
                 self.assertEqual(len(store.load().entries), notes, "the local copy still has every note")
 
+    def test_off_in_an_empty_repository(self):
+        for answer in (None, dict(defaultBranchRef=None)):
+            with patch.object(store, "graphql", return_value=dict(repository=answer)):
+                code, out = self.call(actions.main, ["off"])
+            self.assertEqual((code, "nothing to turn off" in out), (1, True), out)
+
     def test_a_damaged_count_in_the_list_stops_nothing(self):
         self.on()
         good = json.loads(self.github.text)
@@ -374,6 +380,8 @@ class ActionsTest(RepositoryTest):
         self.on()
         brain.remember("pay", when=brain.today())
         self.github.visibility = "PUBLIC"
+        with self.assertRaisesRegex(ValueError, "Only private"):
+            jobs.shared()
         self.assertEqual((self.cloud()[0], self.github.issues), (1, []))
         # Between the first check and the issue.
         self.github.visibility = "PRIVATE"
@@ -454,6 +462,10 @@ class ActionsTest(RepositoryTest):
         self.assertIn("1 project has enough changes", self.github.issues[0]["title"])
         self.assertIn("This week", self.github.issues[0]["body"])
         self.assertNotIn("garden", json.dumps(self.github.issues) + self.github.text)
+        # A run that was cut off after the issue and before the list.
+        with patch.object(jobs, "RUNNER", "actions"), patch.object(reminders, "review", return_value=(0, due, "Weekly review")):
+            actions.weekly_review()
+        self.assertEqual(len(self.github.issues), 1)
         self.at += timedelta(days=7)
         self.cloud()
         self.assertEqual(self.github.issues[0]["state"], "CLOSED")

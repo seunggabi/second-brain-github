@@ -251,7 +251,9 @@ def turn_off():
     # Not store.load(), which refuses a repository that became public. store.commit() would then save an empty local copy.
     repo = store.repository()
     owner, name = repo.split("/")
-    found = store.graphql(store.STATE, owner=owner, name=name)["repository"]["defaultBranchRef"]
+    found = (store.graphql(store.STATE, owner=owner, name=name)["repository"] or {}).get("defaultBranchRef")
+    if not found:
+        raise ValueError(f"{repo} is empty or cannot be read, so there is nothing to turn off.")
     head = found["target"]["oid"]
     if PATH in store.tree_files(store.Snapshot(repo, found["name"], head, 2, {}, {})):
         store.profiles.announce()
