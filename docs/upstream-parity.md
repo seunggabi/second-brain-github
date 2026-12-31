@@ -17,7 +17,7 @@ MCP tools were compared by argument names and some routes by their request field
 | --- | --: | --: | --: | --: | --: |
 | Plan items | 3 | 25 | 2 | 0 | 30 |
 | MCP tools | 4 | 15 | 2 | 0 | 21 |
-| src/routes/admin.ts | 1 | 11 | 21 | 0 | 33 |
+| src/routes/admin.ts | 2 | 11 | 20 | 0 | 33 |
 | src/routes/brief.ts | 0 | 1 | 1 | 0 | 2 |
 | src/routes/capture.ts | 0 | 4 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 1 | 1 | 0 | 2 |
@@ -37,7 +37,7 @@ MCP tools were compared by argument names and some routes by their request field
 | integrations | 4 | 3 | 3 | 0 | 10 |
 | src | 1 | 22 | 8 | 3 | 34 |
 | installer/src | 0 | 0 | 15 | 0 | 15 |
-| **All** | 19 | 132 | 86 | 4 | 241 |
+| **All** | 20 | 132 | 85 | 4 | 241 |
 
 ### Plan items
 
@@ -139,24 +139,24 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `list_teams` | missing | - |
 | `list_projects` | partial | `brain.list_projects`. No workspace, team, archive |
 | `brief` | partial | `brain.brief`. No workspace, team |
-| `resolve` | partial | `brain.resolve`. Decisions, stale notes and standing instructions have their own tools. No insights, owed items |
+| `resolve` | partial | `brain.resolve`. Decisions, stale notes and standing instructions have their own tools. No insights |
 | `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. Always needs a project. No workspace, team |
 | `history` | implemented | `brain.history` |
-| `remember` | partial | `brain.remember`. No volatility, date kind, owed items, workspace, team |
-| `append` | partial | `brain.append`. No volatility, date |
-| `update` | partial | `brain.update`. No volatility |
+| `remember` | partial | `brain.remember`. No date kind, workspace, team. Volatility is only given, never classified |
+| `append` | partial | `brain.append`. No date kind |
+| `update` | partial | `brain.update`. Volatility is only given, never classified |
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
 | `get_prompt_capsule` | partial | `brain.get_prompt_capsule`. No workspace, team |
-| `recall` | partial | `brain.recall`. No date range, kind, explanation, workspace, team |
-| `list_recent` | partial | `brain.list_recent`. No date range, actor, workspace, team |
+| `recall` | partial | `brain.recall`. No kind, explanation, workspace, team |
+| `list_recent` | partial | `brain.list_recent`. No actor, workspace, team |
 | `explore_memory` | implemented | `explorer.register`. Panel features were not compared |
 | `get` | partial | `brain.get`. The argument is `revision`, not `version` |
 | `forget` | implemented | `brain.forget` |
 | `undo` | partial | `brain.undo`. No groups, `to_revision` instead of `to_version` |
 | `link` | partial | `brain.link`. No person or project links |
 | `unlink` | partial | `brain.unlink`. No person or project links |
-| `connections` | partial | `brain.connections`. No type filter |
+| `connections` | partial | `brain.connections`. No links to persons or projects |
 
 ### src/routes/admin.ts
 
@@ -181,7 +181,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/stats/activity` | partial | New notes by day, week or month in the dashboard. No REST route |
 | `/stats/graph` | partial | Links by type and most linked notes in the dashboard. No REST route |
 | `/stats/night` | missing | - |
-| `/stats/recalled` | missing | - |
+| `/stats/recalled` | implemented | `GET /stats/recalled` |
 | `/team/activity` | missing | - |
 | `/team/me` | missing | - |
 | `/team/me/default-share` | missing | - |
@@ -350,7 +350,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `integrations.js` | missing | - |
 | `kanban.js` | partial | Task board with filters and new tasks. No agent log exclusion |
 | `ledger.js` | missing | - |
-| `loops.js` | partial | Open tasks. No owed items |
+| `loops.js` | partial | Open tasks. Owed items only in `brief` |
 | `memory-crud.js` | partial | Add, edit, append, delete. No review queue |
 | `nav.js` | partial | Project and tag filters. No tag management |
 | `notifications.js` | missing | - |

@@ -190,7 +190,7 @@ class RestTest(ServerTest):
         self.post("/undo", id=key)
         self.assertEqual(self.get("/trash")["entries"], [])
         self.assertEqual(self.get("/projects"), [dict(project="a", memories=1), dict(project="b", memories=1)])
-        self.assertEqual(set(self.get("/brief")), {"overdue", "upcoming", "open_tasks"})
+        self.assertEqual(set(self.get("/brief")), {"overdue", "upcoming", "open_tasks", "owed_to_you", "you_owe", "waiting", "changed_by_ai"})
         self.assertEqual(self.get("/recall", query="new", topK="1")["results"][0]["id"], key)
         self.assertFalse(self.get("/prompt-capsules/core")["complete"])
         self.get("/prompt-capsules/project", 400)
@@ -241,6 +241,18 @@ class RestTest(ServerTest):
             self.get("/list", 400, cursor=bad)
         for bad in ("0", "101", "-1", "x", "\u00b2", "9" * 5000):
             self.get("/list", 400, limit=bad)
+
+    def test_a_date_range_and_a_link_type_reach_the_routes(self):
+        first, second = (self.post("/capture", content=t)["id"] for t in ("plan a", "plan b"))
+        self.post("/link", source_id=first, target_id=second)
+        for path, read in (("/list", lambda r: r["entries"]), ("/recall", lambda r: r["results"])):
+            for given, count in ((dict(after="2020"), 2), (dict(before="2020-01"), 0), (dict(before="1577836800000"), 0),
+                                 (dict(after="1577836800000"), 2)):
+                query = dict(given, query="plan") if path == "/recall" else given
+                self.assertEqual(len(read(self.get(path, **query))), count, (path, given))
+            self.get(path, 400, **(dict(query="plan") if path == "/recall" else {}), after="soon")
+        self.assertEqual([len(self.get("/connections", id=first, type=t)) for t in ("relates_to", "follows")], [1, 0])
+        self.get("/connections", 400, id=first, type="other")
 
     def test_idempotent_changes(self):
         key = self.post("/capture", content="a")["id"]

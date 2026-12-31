@@ -1,6 +1,6 @@
 """Search quality and speed on a fixed synthetic set.
 
-usage: python benchmarks/search.py [CHECKOUT] [--speed]
+usage: python benchmarks/search.py [CHECKOUT] [--speed | --triggers]
 CHECKOUT is the directory whose search is measured, so that two versions run the same queries. The search model
 must already be cached; nothing is downloaded and no note is read or written.
 """
@@ -221,11 +221,54 @@ def speed(count=5000):
     print(f"hybrid   peak allocation per search: {peak / 1e6:.1f} MB")
 
 
+# trigger of a standing instruction|requests that it is meant for|requests that it is not meant for
+TRIGGERS = """
+deploy|ship it to production;roll out the new version tonight;can you push this release live|rename this variable;what is the weather in Oslo;write a poem about rain
+commit message|describe my staged changes for git;how should I word this git commit|send a message to my landlord;buy milk on the way home
+code review|look over this pull request;please check my patch for bugs|review the restaurant we visited;translate this recipe
+database migration|add a column to the users table;alter the orders schema|book a flight to Osaka;fix the button color
+write tests|cover this function with unit tests;this module has no test coverage|test the soup before dinner;summarize the meeting
+travel plans|find a hotel for my trip to Lisbon;what should I pack for the holiday|sort this list in Python;close the ticket
+meeting notes|summarize what we discussed in the call;write the minutes of the team sync|install the printer driver;water the plants
+email to customers|draft a reply to this client;write a newsletter for our users|delete the old branch;find a dentist
+password|I cannot log in to my account;rotate the credentials of the server|paint the fence;convert miles to kilometers
+cooking|give me a recipe for lentil soup;what can I bake with three eggs|refactor the parser;when is the tax deadline
+배포|운영 서버에 새 버전 올려줘;오늘 밤 릴리즈 진행하자|변수 이름 바꿔줘;고양이 사료 추천해줘
+커밋 메시지|스테이징한 변경 내용을 깃에 남길 문구 써줘;이 변경을 한 줄로 요약해서 커밋해줘|집주인에게 문자 보내줘;저녁 메뉴 골라줘
+회의록|방금 통화한 내용 정리해줘;팀 미팅에서 결정한 것 요약해줘|프린터 설치 방법 알려줘;화분에 물 주는 주기
+여행|리스본 숙소 찾아줘;휴가 때 뭘 챙겨야 할까|리스트를 정렬하는 코드;세금 신고 기한 알려줘
+테스트 작성|이 함수의 단위 테스트를 만들어줘;검증 코드가 하나도 없네|국물 간을 봐줘;항공권 예약해줘
+요리|계란 세 개로 만들 수 있는 음식;된장국 레시피 알려줘|파서를 리팩토링해줘;비밀번호를 바꿔줘
+"""
+
+
+def triggers():
+    """Show for each threshold how many requests a trigger phrase finds by meaning alone, and how many wrongly."""
+    pairs = []
+    for i, line in enumerate(TRIGGERS.strip().splitlines()):
+        phrase, *asked = line.split("|")
+        half = "held" if i % 2 else "tune"
+        pairs += [(half, phrase, q, meant) for meant, group in zip((True, False), asked) for q in group.split(";")]
+    # Every trigger is also compared with the requests meant for the others, which is what a real list would see.
+    meant = {(p, q) for _, p, q, m in pairs if m}
+    pairs += [(half, p, q, False) for half, p in {(h, p) for h, p, _, _ in pairs} for q in {q for _, q in meant}
+              if (p, q) not in meant]
+    first, second = brain.embed([p[1] for p in pairs]), brain.embed([p[2] for p in pairs])
+    scored = [(half, m, float(a @ b)) for (half, _, _, m), a, b in zip(pairs, first, second)]
+    for half in ("tune", "held"):
+        good, bad = ([s for h, m, s in scored if h == half and m == wanted] for wanted in (True, False))
+        for limit in (0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6):
+            print(f"{half} threshold {limit:.2f}  found {sum(s >= limit for s in good)}/{len(good)}  "
+                  f"wrong {sum(s >= limit for s in bad)}/{len(bad)}")
+
+
 if __name__ == "__main__":
     assert brain.cached_model(), "The search model is not cached."
     brain.model_state = lambda: "ready"
     if "--speed" in sys.argv:
         speed()
+    elif "--triggers" in sys.argv:
+        triggers()
     else:
         for mode in ("keyword", "semantic", "hybrid", "recall"):
             quality(mode)

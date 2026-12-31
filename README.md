@@ -107,7 +107,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |
-| `brief`, `resolve`, `move_task` | Follow due dates and tasks. |
+| `brief`, `resolve`, `move_task` | Follow due dates, tasks and [who owes what](docs/cli.md#who-owes-what-to-whom). `brief` also counts what waits for your decision. |
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
 | `record_decision`, `resolve_decision`, `list_decisions`, `calibration` | Record [decisions](docs/decisions.md) and compare your confidence with the outcome. |
 | `add_standing_instruction`, `standing_instructions`, `set_standing_instruction` | Keep [standing instructions](docs/decisions.md#standing-instructions) for a project. |

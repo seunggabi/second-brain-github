@@ -19,10 +19,13 @@ SUGGEST_NOTES = 500
 SIMILAR = 0.6
 MARK_CHARS = 4
 MARK = re.compile(r"digest(-tag)?:(\d{4}-\d\d-\d\d)/(\d{4}-\d\d-\d\d):([a-z]*)")
-TEMPORARY = re.compile(r"\b(?:today|tomorrow|this (?:week|month|quarter)|next (?:week|month)|currently|for now|temporar\w+)\b"
-                       r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시", re.IGNORECASE)
+# The first letters come first, because trying every word at each letter made reading many notes twice as slow.
+TEMPORARY = re.compile(r"(?=[tncf오내이다현당임])(?:\b(?:today|tomorrow|this (?:week|month|quarter)|next (?:week|month)|currently|for now|temporar\w+)\b"
+                       r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시)", re.IGNORECASE)
 WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Restore the source or write a new digest.]"
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
+# How long a fact holds, as the user said. A tag, so every version keeps it. None: age alone never makes it stale.
+VOLATILITY, VOLATILE_DAYS = "volatility:", dict(durable=None, state=180, volatile=30)
 
 
 # ---- writes that wait for the user ----
@@ -419,21 +422,30 @@ def earlier_notes(snapshot, row):
 
 # ---- stale notes ----
 
+def volatility(row):
+    return next((t[len(VOLATILITY):] for t in row["tags"] if t.startswith(VOLATILITY) and t[len(VOLATILITY):] in VOLATILE_DAYS), None)
+
+
 def stale_reasons(snapshot, row, on):
     age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row))).days
+    given = volatility(row)
+    # What the user said about this note comes before a guess from its words or a general limit.
+    limit = VOLATILE_DAYS[given] if given else None
     checks = dict(
         expired=(row.get("valid_until") or "9999") <= on,
         sources_changed=is_digest(row) and bool(source_changes(snapshot, row)),
         unsupported_evidence=is_digest(row) and bool(unsupported(row)),
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
-        temporary_wording=age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
-        unchanged_for_a_year=age >= STALE_DAYS["unchanged"])
+        temporary_wording=not given and age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
+        unchanged_for_a_year=not given and age >= STALE_DAYS["unchanged"],
+        may_have_changed=limit is not None and age >= limit)
     return [name for name, found in checks.items() if found]
 
 
-def stale(snapshot, project, on):
-    """List notes that may be out of date with the reasons, the longest untouched first."""
-    rows = [r for r in kept(snapshot) if r["status"] != "deprecated"
+def stale(snapshot, project, on, among=None):
+    """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes."""
+    chosen = kept(snapshot) if among is None else [r for r in among if not r.get("deleted_at") and not is_held(r)]
+    rows = [r for r in chosen if r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
     return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on))]

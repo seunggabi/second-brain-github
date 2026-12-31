@@ -59,7 +59,8 @@ Routes without an MCP tool:
 
 | Route | Result |
 | --- | --- |
-| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, also in the trash, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /stats/recalled` | The notes that `recall` returned most often on this computer. Optional: `limit` (1 to 100, default 10), `project`. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
 | `GET /config` | Repository, search model state and limits. Read only. |
 | `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
@@ -99,5 +100,5 @@ Every response has an `X-Request-ID` header. REST errors look like `{"error": ".
 | `PATCH /config`, `DELETE /config/*` | Settings come from environment variables |
 | `/export`, `/import` | Use `cli.py`, which writes private files |
 | `/` | The dashboard is a separate program |
-| `/count`, `/tags`, `/stats*`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
+| `/count`, `/tags`, the other `/stats*`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
 | `/decisions*`, `/standing*`, `/digest`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [digests and stale notes](digests.md). |

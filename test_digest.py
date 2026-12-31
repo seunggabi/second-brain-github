@@ -411,7 +411,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
+            activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
             suggest_merges=[["a"]], review_held=[[]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
@@ -461,6 +461,14 @@ class StaleTest(DigestCase):
             "idea": ["unconfirmed_draft"]})
         self.assertEqual(brain.review_stale("a", 2)["omitted"], 3)
         self.assertEqual(set(self.reasons("b")), {"elsewhere"})
+
+    def test_the_given_volatility_sets_when_a_note_is_stale(self):
+        for text, given, days in (("birthday", "durable", 2000), ("currently lives here", "durable", 40),
+                                  ("phone plan", "state", 179), ("old plan", "state", 180),
+                                  ("fresh price", "volatile", 29), ("price", "volatile", 30), ("odd", "other", 400)):
+            self.edit(self.save(text, days=days), tags=["volatility:" + given])
+        self.assertEqual(self.reasons(), {"old plan": ["may_have_changed"], "price": ["may_have_changed"],
+                                          "odd": ["unchanged_for_a_year"]})
 
     def test_keep_update_and_retire(self):
         past = (date.today() - timedelta(days=1)).isoformat()

@@ -20,6 +20,14 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Change projects** in the dashboard describes, archives, renames and merges projects after a preview.
 - The dashboard has a **Refresh** button, reads your notes again when you come back to it, and shows three short hints until you close them.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
+- `get_prompt_capsule` says why a slot is empty: `duplicate_slots`, `too_long` and `invalid_entries` name the slots and the note IDs.
+- `brief` also says what waits for a decision: old notes, drafts, unconfirmed digests and held notes, and how many notes AI tools changed this week.
+- `recall`, `list_recent` and `GET /list` take a date range with `after` and `before`, and `connections` can show one type of link.
+- `cli.py recalled` and `GET /stats/recalled` list the notes that `recall` returned most often. The counts hold only note IDs, stay on this computer and stop with `--off`.
+- Standing instructions also match a request that means nearly the same as a trigger, after those whose words match.
+- `remember`, `append` and `update` take `volatility`: `durable`, `state` or `volatile`. It decides when `review_stale` asks about a note again.
+- `remember` takes `owed_by` and `owed_to`. `brief` lists what others owe you and what you owe, and `resolve` with `received` settles the first kind.
+- `append` can set the due date with `when`.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.

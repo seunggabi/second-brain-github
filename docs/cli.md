@@ -243,6 +243,20 @@ The first task waits for the second one. A link that would make a task wait for 
 - A repeating task holds others up only while its current date is due.
 - Older versions show these links, but refuse the note when they import an export file.
 
+## Who owes what to whom
+
+```sh
+.venv/bin/python cli.py remember "Send the signed contract" --owed_by Robin --when 2026-06-15
+.venv/bin/python cli.py remember "Pay the invoice" --owed_to Sam
+.venv/bin/python cli.py brief
+.venv/bin/python cli.py resolve OWED_ID received
+```
+
+- Both make a task. `brief` lists them again under `owed_to_you` and `you_owe`, with the name.
+- `received` finishes something that a person owed you. Use `done` for what you owed.
+- To correct the name, save the same text again with the right one.
+- The name is stored in your repository as the tag `owed-by:NAME` or `owed-to:NAME`. It is not in the activity log, in `list_tags` or added to reminders. An AI client cannot set these tags through `tags`.
+
 ## Markdown vault
 
 ```sh
@@ -360,6 +374,16 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
 **Overview** in the dashboard uses this log to show what AI tools changed, and takes a group back in one commit. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+
+## Most recalled notes
+
+```sh
+.venv/bin/python cli.py recalled
+.venv/bin/python cli.py recalled --off
+.venv/bin/python cli.py recalled --on
+```
+
+Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. `--off` stops counting and deletes the counts.
 
 ## Privacy scan
 

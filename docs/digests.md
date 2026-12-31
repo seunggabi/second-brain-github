@@ -14,7 +14,7 @@ These MCP tools prepare material and record decisions. The server has no model p
 
 1. `digest` returns the notes last changed in the period, newest first. The end day is not included. The default is the last 7 days.
 2. The client summarizes them and calls `save_digest` with the `id` and `revision` of each note it used.
-3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections`, `brief` and link suggestions leave it out. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
+3. The digest is saved as a proposal. `recall`, `search_memories`, `list_recent`, `connections` and link suggestions leave it out, and `brief` only counts it. Only `digest`, `get` and the dashboard library show it. Saving a note with the same text makes a separate note.
 4. When the user approves, `set_status` with `active` confirms it. `forget` rejects it. To retire the previous version, link the new one to it with `supersedes`.
 
 A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project. Digests and drafts are never sources, so confirm a draft with `set_status` to include it.
@@ -53,6 +53,9 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
+| `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
+
+Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state` and is never guessed.
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 
