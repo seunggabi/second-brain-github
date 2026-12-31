@@ -23,7 +23,7 @@ A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `o
 
 A confirmed digest with a changed source is listed under **Needs a look** in the dashboard. **Keep** says that it still holds.
 
-A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted. A merge, a rename or a delete of a project never makes an outdated digest current, also when its source comes into the same project.
+A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted. A merge, a rename or a delete of a project never makes an outdated digest current, also when its source comes into the same project. So a digest can stay outdated after a rename that you take back, although its text is still right. `undo` with the ID of the digest makes it current again.
 
 | Source | Text of the digest | To use it again |
 | --- | --- | --- |
