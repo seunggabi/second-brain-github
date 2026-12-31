@@ -1192,6 +1192,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
+    if used == "hybrid" and not results and any(in_project(r, project) for r in rows) and (
+            higher := [f"search_least_{k} is {v}, above its default of {NEEDED[k]}" for k, v in needed().items() if v > NEEDED[k]]):
+        found["settings_help"] = f"Nothing was close enough. {' and '.join(higher)}, which may be the reason. Only the user can change it, in the dashboard or with cli.py settings."
     count_recalls(snapshot, results)
     return found
 

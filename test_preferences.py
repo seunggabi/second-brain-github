@@ -246,6 +246,26 @@ class SearchTest(HistoryCase):
         preferences.change("search_least_meaning", reset=True)
         self.assertEqual(brain.least_needed(), (0.2, 0.3, 0.6))
 
+    def test_recall_names_a_higher_setting_when_it_finds_nothing(self):
+        def recalled(similarity=0.1):
+            import numpy as np
+
+            with patch.object(brain, "model_state", lambda: "ready"), patch.object(brain, "embedding_model", lambda: None), \
+                    patch.object(brain, "embed", lambda texts: np.ones((len(texts), 1))), \
+                    patch.object(brain.memo, "embed", lambda model, query, texts, embed: (np.array([1.0]), np.array([[similarity]] * len(texts)))):
+                return brain.recall("flowers")
+        preferences.change("search_least_meaning", 40)
+        # Without notes no setting is the reason.
+        self.assertNotIn("settings_help", recalled())
+        brain.save_memory("a garden")
+        self.assertIn("search_least_meaning is 40, above its default of 20,", recalled()["settings_help"])
+        self.assertNotIn("letters", recalled()["settings_help"])
+        self.assertNotIn("settings_help", recalled(0.5))
+        preferences.change("search_least_meaning", 10)
+        self.assertNotIn("settings_help", recalled(0.05))
+        preferences.change("search_least_meaning", reset=True)
+        self.assertEqual(set(recalled()), {"mode", "semantic_model", "results"})
+
     def test_a_damaged_file_means_the_defaults(self):
         for text in ("{", "[]", "null", '{"meaning": "40"}', '{"meaning": true}', '{"meaning": 0, "letters": 101}'):
             with self.subTest(text):
