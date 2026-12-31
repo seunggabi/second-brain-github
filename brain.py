@@ -863,9 +863,9 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
     def change(snapshot):
         before = pick(snapshot, id)
         tags = replacing(before["tags"], holding(volatility)) if volatility else before["tags"]
-        when_on = tasks.unmoved(before, due)
-        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}",
-                           tags=dated(before, tags, when_kind) if due else tags,
+        tags = dated(before, tags, when_kind) if due else tags
+        when_on = tasks.unmoved(before, due, dict(tags=tags))
+        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}", tags=tags,
                            **(dict(due=when_on) if due else {}), **(dict(valid_until=until) if until else {}))
         refuse_duplicate(snapshot, {}, before, row)
         if until:
@@ -907,7 +907,8 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
         if due:
-            given = dict(given, due=tasks.unmoved(row, due), tags=dated(row, given.get("tags", row["tags"]), when_kind))
+            given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind))
+            given["due"] = tasks.unmoved(row, due, given)
         # Nothing is left to change after a shown date comes back or a missing end date is removed.
         empty = endless and not row.get("valid_until") or due and given["due"] != due
         if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
