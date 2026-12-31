@@ -947,10 +947,14 @@
   "'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'": "'저장했습니다. AI 에게 하는 지시처럼 읽혀서 대시보드에서 검토를 기다립니다.'",
   "'Saved. You can close this page.'": "'저장했습니다. 이 페이지를 닫아도 됩니다.'",
   "'This note was already saved.'": "'이미 저장한 기억입니다.'",
-  "'Open the dashboard with the link that it printed, in another tab. This page then goes on.'": "'대시보드가 출력한 링크를 다른 탭에서 여세요. 그러면 이 페이지가 이어서 진행합니다.'",
   "'This is not a copied page. Select text on a page, click the bookmark and try again.'": "'복사한 페이지가 아닙니다. 페이지에서 글을 선택하고 북마크를 누른 뒤 다시 시도하세요.'",
   "'This is too large. Select a shorter part of the page.'": "'너무 큽니다. 페이지에서 더 짧은 부분을 선택하세요.'",
-  "'The page named an address of another site, so nothing was taken.'": "'페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다.'"
+  "'The page named an address of another site, so nothing was taken.'": "'페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다.'",
+  "'No open dashboard was found in this browser. Your text is kept here. Open the dashboard with the link that it printed, in another tab, and this page goes on.'": "'이 브라우저에 열린 대시보드가 없습니다. 글은 여기에 그대로 있습니다. 대시보드가 출력한 링크를 다른 탭에서 열면 이 페이지가 이어서 진행합니다.'",
+  "'Looking for the open dashboard.'": "'열린 대시보드를 찾고 있습니다.'",
+  "'Only pages with an http or https address can be saved.'": "'http 또는 https 주소의 페이지만 저장할 수 있습니다.'",
+  "data-sent=\"Sent by\"": "data-sent=\"보낸 사이트:\"",
+  "data-pasted=\"You pasted this. It names the site\"": "data-pasted=\"직접 붙여 넣은 글입니다. 글에 적힌 사이트:\""
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1162,6 +1166,8 @@
   "This is not a copied page. Select text on a page, click the bookmark and try again.": "복사한 페이지가 아닙니다. 페이지에서 글을 선택하고 북마크를 누른 뒤 다시 시도하세요.",
   "This is too large. Select a shorter part of the page.": "너무 큽니다. 페이지에서 더 짧은 부분을 선택하세요.",
   "Only pages with an http or https address can be saved.": "http 또는 https 주소의 페이지만 저장할 수 있습니다.",
-  "This is over 100 KB, the limit of one note. Select a shorter part of the page.": "기억 하나의 한도인 100 KB 를 넘습니다. 페이지에서 더 짧은 부분을 선택하세요."
+  "This is over 100 KB, the limit of one note. Select a shorter part of the page.": "기억 하나의 한도인 100 KB 를 넘습니다. 페이지에서 더 짧은 부분을 선택하세요.",
+  "This address can be read in two ways, or holds a name or password, so nothing was taken.": "주소가 두 가지로 읽히거나 이름이나 비밀번호가 들어 있어서 아무것도 받지 않았습니다.",
+  "The page named an address of another site, so nothing was taken.": "페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다."
  }
 }

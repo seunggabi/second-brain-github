@@ -22,6 +22,7 @@ input{display:block;width:100%}
 <h1>Save from a page</h1>
 <p id="status" role="status">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.</p>
 <div id="found" hidden>
+<p id="from" data-sent="Sent by" data-pasted="You pasted this. It names the site"></p>
 <pre id="text" tabindex="0" aria-label="What will be saved"></pre>
 <p>Others wrote this text. Automatic recall will leave the note out, and search will mark it.</p>
 <label>Project <input id="project" value="default" autocomplete="off"></label>
@@ -36,13 +37,13 @@ const say = text => { $('status').textContent = SAID[text] ?? text }
 try { document.documentElement.dataset.theme = localStorage.theme || '' } catch {}
 
 const LIMIT = 1_000_000, tried = new Set()
-let page = null, token = '', shown = false, busy = false, saved = false, armed = 0
+let page = null, origin = '', heard = false, asked = 0, token = '', shown = false, busy = false, saved = false, armed = 0
 
 async function clip(apply) {
   let response, result
   try {
     response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
-      body:JSON.stringify({action:'clip', page, project:$('project').value, apply})})
+      body:JSON.stringify({action:'clip', page, origin, project:$('project').value, apply})})
     result = await response.json()
   } catch {
     throw {error:'The dashboard is not running. Start it, then try again.'}
@@ -57,16 +58,17 @@ async function clip(apply) {
   throw result
 }
 
-/* A page could open or move this window right below a double click, so a click counts only a second after the text or the window appears. */
+/* A page could open or move this window right below a double click, so a click counts only when the window had the focus for a second. */
 const place = () => [screenX, screenY, innerWidth, innerHeight].join()
 let stood = place()
 function arm() {
   clearTimeout(armed)
   stood = place()
   $('save').disabled = true
-  if (shown && !busy && !saved) armed = setTimeout(() => { $('save').disabled = false }, 1000)
+  if (shown && !busy && !saved && document.hasFocus()) armed = setTimeout(() => { $('save').disabled = false }, 1000)
 }
 addEventListener('focus', arm)
+addEventListener('blur', arm)
 setInterval(() => { if (stood !== place()) arm() }, 100)
 
 async function preview() {
@@ -87,7 +89,7 @@ async function preview() {
 
 $('save').onclick = async () => {
   if (busy || saved) return
-  if (stood !== place()) return arm()
+  if (stood !== place() || !document.hasFocus()) return arm()
   busy = true
   arm()
   try {
@@ -104,33 +106,42 @@ $('save').onclick = async () => {
 }
 
 // A dashboard that is open in another tab gives its link. Only pages of this address can hear or answer.
-const OPEN = 'Open the dashboard with the link that it printed, in another tab. This page then goes on.'
+const OPEN = 'No open dashboard was found in this browser. Your text is kept here. Open the dashboard with the link that it printed, in another tab, and this page goes on.'
 const link = new BroadcastChannel('second-brain')
 link.onmessage = ({data}) => {
   if (!page || token || typeof data?.token !== 'string' || tried.has(data.token)) return
   token = data.token
-  if (!shown) preview()
+  preview()
 }
 function ask() {
-  if (page && !token) link.postMessage('link?')
+  if (!page || token) return
+  link.postMessage('link?')
+  if (++asked === 3) say(OPEN)
 }
 setInterval(ask, 1000)
 
-/* Take the first page that arrives and no other, so that what is saved is what was shown. */
-function take(given, origin) {
+/* Take one page and no other, so that what is saved is what was shown. sender: the origin that the browser names for a message. */
+function take(given, sender) {
   if (page) return
   const {title, url, text} = given ?? {}
   if (![title, url, text].every(v => typeof v === 'string')) return say('This is not a copied page. Select text on a page, click the bookmark and try again.')
   if (title.length + url.length + text.length > LIMIT) return say('This is too large. Select a shorter part of the page.')
-  let from = ''
-  try { from = new URL(url).origin } catch {}
-  if (origin !== undefined && from !== origin) return say('The page named an address of another site, so nothing was taken.')
-  page = JSON.stringify({title, url, text})
-  say(OPEN)
+  let address
+  try { address = new URL(url) } catch { return say('This is not a copied page. Select text on a page, click the bookmark and try again.') }
+  if (!['http:', 'https:'].includes(address.protocol)) return say('Only pages with an http or https address can be saved.')
+  if (sender !== undefined && address.origin !== sender) return say('The page named an address of another site, so nothing was taken.')
+  origin = address.origin
+  // Only the address as the browser reads it goes on, so that the server cannot find another site in it.
+  page = JSON.stringify({title, url:address.href, text})
+  $('from').textContent = (sender === undefined ? $('from').dataset.pasted : $('from').dataset.sent) + ' ' + origin
+  say('Looking for the open dashboard.')
   ask()
 }
 addEventListener('message', event => {
-  if (opener && event.source === opener) take(event.data, event.origin)
+  if (heard || !opener || event.source !== opener) return
+  // The first message counts, also a wrong one.
+  heard = true
+  take(event.data, event.origin)
 })
 addEventListener('paste', event => {
   if (event.target === $('project')) return

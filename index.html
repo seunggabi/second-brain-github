@@ -3641,9 +3641,9 @@ addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
   if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
-// The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer.
+// The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')
-clips.onmessage = ({data}) => { if (data === 'link?' && token) clips.postMessage({token}) }
+clips.onmessage = ({data}) => { if (data === 'link?' && token && loaded) clips.postMessage({token}) }
 drafts()
 route()
 load()

@@ -654,13 +654,17 @@ javascript:(()=>{const a='http://127.0.0.1:8765',d={title:document.title,url:loc
 
 Keep the [dashboard](../README.md) open in a tab of the same browser. Select text on a page and click the bookmark. A small page shows what would be saved. Choose the project and click **Save this note**. If you set `BRAIN_PORT`, change 8765 in the bookmark.
 
-- **Nothing is saved without your click.** The button works one second after the text appears or the window opens, moves or comes to the front, so that a page cannot put it under a double click.
-- **The bookmark holds no token.** The small page asks an open dashboard tab, which only pages of the dashboard's own address can do. It takes one text, only from the page that opened it, and only with an address of that same site.
+- **Nothing is saved without your click.** The button works only after the window had the focus for one second. It waits again when the text appears or the window moves, so that a page cannot put it under a double click.
+- **The bookmark holds no token.** The small page asks an open dashboard tab, which only pages of the dashboard's own address can do. A tab answers only when it is asked and shows your notes. The small page keeps the token in memory only. Without an open dashboard it says so and keeps your text until you open one.
+- **Any web page can open the small page and send its own text.** It takes one message, only from the page that opened it, and only with an address of that same site. It shows the site that the browser names as the sender.
 - The text goes from page to page inside the browser. It is not part of an address, because an address stays in the browser history and may be synced to other devices.
 - Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window.
 - Some pages do not allow bookmarks that run code. Nothing happens there.
 - The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
-- Text that looks like a secret is replaced with `[redacted]`. A name, a password, fields with names such as `token`, `code` or `signature`, and the part after `#` are cut from the address. The rest stays, also a secret inside the path, so check the address in the preview.
+- Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address. The rest stays, also a secret inside the path or in another field. The preview shows the address that is saved.
+  - These fields are cut: `access_token`, `api_key`, `apikey`, `auth`, `auth_token`, `authorization`, `client_secret`, `code`, `id_token`, `jsessionid`, `jwt`, `key`, `otp`, `passwd`, `password`, `phpsessid`, `pwd`, `refresh_token`, `secret`, `session`, `session_id`, `sessionid`, `sid`, `sig`, `signature`, `ticket`, `token`, `x-amz-credential`, `x-amz-security-token`, `x-amz-signature`, `x-goog-credential`, `x-goog-signature`
+  - Upper and lower case, and `-` and `_`, are the same in these names. Only the name counts, so a shop that uses `?code=KR` for a country loses that part, and the saved address may open another page.
+- An address with a name or password, a backslash, a blank or a control character is refused, because two programs can read it as two different sites.
 - A repository in the original format cannot keep the mark, so saving needs `migrate` first.
 
 Without the dashboard, this bookmark copies the same text for the command line:

@@ -601,12 +601,15 @@ def prompts(client, payload):
     return session_files(client, payload)[1].with_suffix(".prompts")
 
 
-def prompt(client, payload, folders):
-    """Keep what capture would save of one message until the session of Devin ends. The message itself is never written."""
+def drop_old_prompts():
     for old in (home() / "hooks").glob("*.prompts"):
         with contextlib.suppress(FileNotFoundError):
             if time.time() - old.stat().st_mtime > PROMPT_DAYS * 86400:
                 old.unlink()
+
+
+def prompt(client, payload, folders):
+    """Keep what capture would save of one message until the session of Devin ends. The message itself is never written."""
     file, claim = prompts(client, payload), session_files(client, payload)[2]
     project, message = common_project(folders), payload.get("prompt")
     if blocked(client, payload).exists() or claim.exists() and claim.read_text("utf-8") or not isinstance(message, str):
@@ -756,6 +759,10 @@ def save(client, job):
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
+        # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
+        if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] == job["project"]
+                                        and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
+            return None, {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
@@ -867,6 +874,9 @@ def run(client, event, stream):
             return None
         if client in RECALL_ONLY and event != "start" or client != "devin" and event in ("prompt", "compact", "again"):
             return None
+        # Any client does this, because Devin may never run again.
+        if event in ("start", "prompt"):
+            drop_old_prompts()
         # Devin also runs the hooks of Claude Code. Its documented payload, unlike Claude Code's, names no transcript.
         if client == "claude" and "DEVIN_PROJECT_DIR" in os.environ and "transcript_path" not in payload:
             return None

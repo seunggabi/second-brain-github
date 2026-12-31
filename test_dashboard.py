@@ -851,20 +851,24 @@ class ActionTest(RepositoryTest):
         self.assertNotIn(dashboard.TOKEN, self.client.get("/").text)
 
     def test_the_page_of_the_bookmark_saves_only_for_this_address_with_a_token(self):
-        page = json.dumps(dict(title="Fence", url="https://user:pw@example.org/a?p=1&access_token=x#part", text="Two coats"))
-        body = dict(action="clip", page=page, project="home", apply=True)
+        page = json.dumps(dict(title="Fence", url="https://example.org/a?p=1&access_token=x#part", text="Two coats"))
+        body = dict(action="clip", page=page, origin="https://example.org", project="home", apply=True)
         shown = self.client.get("/clip")
         self.assertNotIn(dashboard.TOKEN, shown.text)
         self.assertNotIn("__NONCE__", shown.text)
         self.assertIn("frame-ancestors 'none'", shown.headers["content-security-policy"])
+        self.assertEqual(shown.headers["x-frame-options"], "DENY")
         self.assertEqual(self.client.get("/clip", headers={"host": "example.org"}).status_code, 403)
         for headers, status in ((dict(origin="https://example.org"), 403), (dict(origin="null"), 403), ({"x-brain-token": "old"}, 401)):
             self.assertEqual(self.client.post("/api", json=body, headers=headers).status_code, status)
-        preview = self.call("clip", page=page, project="home")
+        for origin in ("https://bank.example", "http://example.org", "null", "", None):
+            refused = dict(body, origin=origin)
+            self.assertEqual(self.client.post("/api", json=refused).status_code, 400)
+        preview = self.call("clip", page=page, origin="https://example.org", project="home")
         self.assertEqual((preview["saved"], preview["text"], self.github.commits),
                          (False, "Web page: Fence\n\nTwo coats\n\nSource: https://example.org/a?p=1", 0))
-        self.assertTrue(self.call("clip", page=page, project="home", apply=True)["saved"])
-        self.assertFalse(self.call("clip", page=page, project="home", apply=True)["saved"])
+        self.assertTrue(self.call("clip", page=page, origin="https://example.org", project="home", apply=True)["saved"])
+        self.assertFalse(self.call("clip", page=page, origin="https://example.org", project="home", apply=True)["saved"])
         [row] = store.load().entries.values()
         self.assertTrue(store.from_others(row))
         self.assertEqual((row["text"], row["project"]), (preview["text"], "home"))

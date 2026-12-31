@@ -1128,7 +1128,12 @@ test("recall and capture of Devin and OpenCode turn on and off alone and leave o
   const before = snapshot(box.home);
   setup();
   assert.deepEqual(snapshot(box.home), before);
+  const left = box.file(".second-brain-github", "hooks", "a.prompts"), other = box.file(".second-brain-github", "hooks", "a.review");
+  fs.mkdirSync(path.dirname(left), { recursive: true });
+  for (const file of [left, other]) fs.writeFileSync(file, "{}");
+  assert.match(box.ok(["uninstall", "--dry-run"]), /last messages of open Devin sessions/);
   setup("--no-capture");
+  assert(!fs.existsSync(left) && fs.existsSync(other));
   assert.deepEqual(state(), [recall.join(", "), '["start"]']);
   setup("--capture-in", "devin,opencode", "--no-recall");
   assert.deepEqual(state(), [capture.join(", "), '["end"]']);

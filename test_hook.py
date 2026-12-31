@@ -1152,6 +1152,9 @@ class CaptureWithoutTranscriptTest(HookTest):
         long = "The long plan " + "x" * 600 + " the tail"
         for text in ("First of four messages", ONE, f"my key is {KEY}", long, TWO):
             self.assertEqual(self.devin("prompt", prompt=text), "")
+        [file] = (self.home / ".second-brain-github" / "hooks").glob("*.prompts")
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        self.assertLess(file.stat().st_size, 4000)
         [kept] = self.kept()
         for left in ("First of four", KEY, "the tail"):
             self.assertNotIn(left, kept)
@@ -1202,6 +1205,10 @@ class CaptureWithoutTranscriptTest(HookTest):
             self.call("devin", "prompt", dict(session_id="new", prompt=TWO))
         [kept] = self.kept()
         self.assertIn(TWO, str(json.loads(kept)))
+        [file] = (self.home / ".second-brain-github" / "hooks").glob("*.prompts")
+        os.utime(file, (0, 0))
+        self.call("claude", "start", self.payload("claude", source="resume"))
+        self.assertEqual(self.kept(), [])
         file = self.home / ".second-brain-github" / "sources.json"
         file.write_text('{"allow": ["opencode:acme"]}')
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)):
@@ -1228,8 +1235,17 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.assertIn(f"- {ONE}\n- {TWO}", row["text"])
         for left in ("Other folder", KEY, "added"):
             self.assertNotIn(left, row["text"])
+        self.finish("opencode", messages=self.rows(ONE, TWO))
         self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
         self.assertEqual(len(self.saved()), 1)
+        # Another computer knows no claim, and a fork is another session with the same messages.
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.saved"):
+            file.unlink()
+        self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
+        self.finish("opencode", session_id="fork", messages=self.rows(ONE, TWO))
+        self.assertEqual(len(self.saved()), 1)
+        self.finish("opencode", session_id="new", messages=self.rows(TWO, ONE))
+        self.assertEqual(len(self.saved()), 2)
 
     def test_opencode_saves_nothing_from_an_excluded_folder_or_a_wrong_shape(self):
         self.config(json.dumps(dict(exclude=["secret-work"])))

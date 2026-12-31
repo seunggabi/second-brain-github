@@ -3012,7 +3012,7 @@ def clip(page):
     code = next(line for line in Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8").splitlines() if line.startswith("javascript:"))[11:]
     code = code.replace("http://127.0.0.1:8765", here)
     article = "<title>How to paint</title><p>Use &lt;img src=x onerror=alert(1)&gt; two coats.</p>"
-    context.route("https://*.example.org/**", lambda route: route.fulfill(
+    context.route(re.compile(r"^https?://\w+\.example\.org/"), lambda route: route.fulfill(
         content_type="text/html", body=article, headers={"Cross-Origin-Opener-Policy": "same-origin"} if "//cut." in route.request.url else {}))
     other = context.new_page()
 
@@ -3029,6 +3029,13 @@ def clip(page):
     expect(small.locator("#text")).to_have_text(
         "Web page: How to paint\n\nUse <img src=x onerror=alert(1)> two coats.\n\nSource: https://www.example.org/fence?p=1", use_inner_text=True)
     assert not small.locator("img, a").count()
+    expect(small.locator("#from")).to_have_text("Sent by https://www.example.org")
+    assert small.evaluate("[JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + location.href].every(t => !t.includes(token)) && token.length > 20")
+    # A window behind another one never gets a working button.
+    small.evaluate("document.hasFocus = () => false; dispatchEvent(new Event('blur'))")
+    small.wait_for_timeout(1300)
+    expect(small.locator("#save")).to_be_disabled()
+    small.evaluate("delete document.hasFocus")
     small.evaluate("dispatchEvent(new Event('focus'))")
     expect(small.locator("#save")).to_be_disabled()
     expect(small.locator("#save")).to_be_enabled()
@@ -3058,6 +3065,40 @@ def clip(page):
     expect(small.locator("#status")).to_have_text("The page named an address of another site, so nothing was taken.")
     expect(small.locator("#found")).to_be_hidden()
     small.close()
+    # A browser reads the first one as a page of its sender, and urlsplit in Python as one of the bank.
+    hostile = {"'https://www.example.org\\\\@bank.example/a'": "Sent by https://www.example.org", "'https://bank.example@www.example.org/'": None}
+    for address, sender in hostile.items():
+        small = opened(said("{title:'T', url:%s, text:'x'}" % address))
+        if sender:
+            expect(small.locator("#text")).to_contain_text("Source: https://www.example.org/@bank.example/a")
+            expect(small.locator("#from")).to_have_text(sender)
+        else:
+            expect(small.locator("#status")).to_contain_text("can be read in two ways, or holds a name")
+            expect(small.locator("#found")).to_be_hidden()
+        small.close()
+    small = opened(said("{title:'T', url:location.href, text:'x'.repeat(1_000_001)}"))
+    expect(small.locator("#status")).to_contain_text("This is too large.")
+    small.close()
+    # The first message counts, also a wrong one, and a page that did not open the window is not heard.
+    small = opened(said("n < 3 ? {title:'T'} : {title:'T', url:location.href, text:'late'}"))
+    expect(small.locator("#status")).to_contain_text("This is not a copied page.")
+    small.wait_for_timeout(600)
+    expect(small.locator("#found")).to_be_hidden()
+    small.close()
+    small = opened(f"open('{here}/clip')")
+    small.evaluate("postMessage({title:'T', url:location.href, text:'x'}, '*')")
+    small.wait_for_timeout(300)
+    expect(small.locator("#status")).to_contain_text("Waiting for the page.")
+    small.close()
+    # No page can frame it.
+    logged = []
+    other.on("console", lambda message: logged.append(message.text))
+    # Without https, or WebKit refuses the frame for another reason.
+    other.goto("http://www.example.org/")
+    other.evaluate(f"document.body.append(Object.assign(document.createElement('iframe'), {{src:'{here}/clip'}}))")
+    other.wait_for_timeout(500)
+    # WebKit names the reason and never answers a question about such a frame. Chromium shows its error page there.
+    assert other.frames[1].url.startswith("chrome-error:") or any("frame-ancestors" in text or "X-Frame-Options" in text for text in logged), logged
     small = opened(said("{title:'T', url:location.href, text:{}}"))
     expect(small.locator("#status")).to_contain_text("This is not a copied page.")
     small.close()
@@ -3081,9 +3122,13 @@ def clip(page):
     small.close()
     # Without an open dashboard the page waits for one.
     link = f"{here}/#token={page.evaluate('token')}"
+    # The dashboard says nothing about its token until it is asked.
+    page.evaluate("() => { window.heard = []; new BroadcastChannel('second-brain').onmessage = e => { heard.push(e.data) } }")
+    page.wait_for_timeout(1200)
+    assert page.evaluate("heard.length") == 0
     page.goto("about:blank")
     small = opened(code)
-    expect(small.locator("#status")).to_contain_text("Open the dashboard with the link that it printed")
+    expect(small.locator("#status")).to_contain_text("No open dashboard was found in this browser. Your text is kept here.")
     expect(small.locator("#found")).to_be_hidden()
     page.goto(link)
     expect(small.locator("#text")).to_contain_text("two coats")
