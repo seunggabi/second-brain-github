@@ -264,7 +264,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
-    Without copy_conflicts, an ID that exists is left alone, even if another computer added it during this import.
+    Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
+    it during this import.
     """
     notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
@@ -280,6 +281,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
+        # Read again on every retry. Earlier versions count, so an edited note does not come back.
+        texts = set() if copy_conflicts else {
+            (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}
         for key, note in notes.items():
             if key in written:
                 continue
@@ -294,6 +298,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
             elif row and not copy_conflicts:
                 targets[key] = key
                 found["identical" if row["text"] == note["text"] else "conflicting"].append(item)
+            elif (note["project"], note["text"]) in texts:
+                targets[key] = None
+                found["identical"].append(item)
             elif key in refusals:
                 targets[key] = None
                 found["refused"].append(dict(id=key, reason=refusals[key]))
@@ -320,12 +327,13 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     if not apply:
         found = plan(store.load())[0]
     else:
-        found, batch = None, True
+        found, batch, added = None, True, []
         try:
             while batch:
                 latest, batch = store.mutate(write, "Import memories")
                 found = found or latest
                 written.update(batch)
+                added += [item for item in latest["new"] if item["id"] in batch]
                 if progress and batch:
                     progress(len(written), len(found["new"]) + len(found["conflicting"]))
         except (RuntimeError, ValueError) as error:
@@ -333,6 +341,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                 raise
             raise RuntimeError(f"{error} The import stopped after {len(written)} notes. "
                                "Run the same import again to finish it, or roll it back.") from error
+    if apply and not copy_conflicts:
+        # Another computer can write between commits. The last plan lists every note that was not written here.
+        found = dict(latest, new=added, removed_links=found["removed_links"])
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
     return dict(found, summary=summary, imported=len(written),
                 status="done" if apply else "preview, nothing was written. Pass --apply to import")
