@@ -13,7 +13,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from pathlib import Path
 from typing import get_args
 
@@ -143,16 +143,23 @@ def due_text(data, row=None):
     return f"{data['due']}T{clock} {place}"
 
 
+def written(data):
+    """Return when a draft that this browser kept was written, or "" for one of today. A time that cannot be true counts as today."""
+    at = brain.read_time(data.get("written"))
+    return at.astimezone(timezone.utc).isoformat() if at and brain.digests.FIRST_DAY <= at.date().isoformat() < brain.today() else ""
+
+
 def save(data):
     """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember.
 
-    task: a state of the board, or true for the first one.
+    task: a state of the board, or true for the first one. written: for a kept draft, see written.
     """
+    since = written(data)
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
     due = due_text(data) or None
-    sure = dates.certain(text, brain.today()) if not due and task != "done" and dates.sets_due() else None
-    return brain._save(text, project, sure=sure, tags=brain.clean_tags(data["tags"]), due=due, task=task)
+    sure = dates.certain(text, brain.today(), weekly.local_day(since)) if not due and task != "done" and dates.sets_due() else None
+    return brain._save(text, project, sure=sure, written=since, tags=brain.clean_tags(data["tags"]), due=due, task=task)
 
 
 def named_dates(snapshot, row):
@@ -654,7 +661,7 @@ ACTIONS = dict(
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
     edit=edit,
-    append=lambda d: brain.append(d["id"], d["text"]),
+    append=lambda d: brain.appended(d["id"], d["text"], on=weekly.local_day(written(d))),
     landed=landed,
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),

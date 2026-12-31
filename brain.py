@@ -910,6 +910,11 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
     shows it in due_time. To remove only the time, add none, as in "2026-06-15 none". when_kind: as in remember. Left out,
     an event stays one. volatility: also set how long it holds, as in remember.
     """
+    return appended(id, addition, when, volatility, when_kind, reason)
+
+
+def appended(id, addition, when="", volatility=None, when_kind=None, reason="", on=""):
+    """on: the day that the update was written, if not today."""
     if not addition.strip():
         raise ValueError("Enter the text to add.")
     due, until = dates_of(when, when_kind)
@@ -921,7 +926,7 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
         found = tasks.due_of(when, before) if due else {}
         if due:
             found["due"] = tasks.unmoved(before, found["due"], dict(tags=tags))
-        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}", tags=tags,
+        row = store.revise(before, "append", text=f"{before['text']}\n\n[{on or today()}] {addition.strip()}", tags=tags,
                            **found, **(dict(valid_until=until) if until else {}))
         refuse_duplicate(snapshot, {}, before, row)
         if until:

@@ -899,6 +899,8 @@ function offerDrafts() {
 const keptQueue = () => profile() ? keptList(kept('queue:' + profile()), d => isText(d.id) && isText(d.text) && isText(d.project)
   && Array.isArray(d.tags) && d.tags.every(isText) && isText(d.due) && (d.due_time == null || isText(d.due_time)) && (d.target == null || isText(d.target)) && Number.isFinite(d.at)) || [] : []
 const setQueue = list => list.length ? keepIn('queue:' + profile(), list) : (unkeep('queue:' + profile()), true)
+// "Tomorrow" in a draft counts from the day on which it was written. A number that is no time is left to the server.
+const writtenAt = draft => { try { return new Date(draft.at).toISOString() } catch { return '' } }
 // Another tab may have changed the list, so each change starts from what is stored now.
 const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
 
@@ -927,8 +929,8 @@ function refused(draft, action, message) {
     onsubmit:async event => {
       event.preventDefault()
       let result
-      if (!await submit(form, async () => { result = await write(action, action === 'append' ? {id:draft.target, text:text.value}
-        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task}) })) return
+      if (!await submit(form, async () => { result = await write(action, action === 'append' ? {id:draft.target, text:text.value, written:writtenAt(draft)}
+        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task, written:writtenAt(draft)}) })) return
       form.remove()
       heading().focus()
       said(result, 'Saved.')
@@ -977,8 +979,8 @@ function queue() {
           // An earlier try whose answer was lost.
           if (now.tried && before > now.tried) return drop(draft.id, 'It was already added by the earlier try.')
           requeue(draft.id, {tried:now.tried || before})
-          await write('append', {id:draft.target, text:now.text})
-        } else made = await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task})
+          await write('append', {id:draft.target, text:now.text, written:writtenAt(now)})
+        } else made = await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task, written:writtenAt(now)})
         drop(draft.id, added ? 'Added.' : 'Saved.')
         if (made?.date_set) said(made, 'Saved.')
         load()

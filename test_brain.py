@@ -591,6 +591,38 @@ class OfferedDatesTest(RepositoryTest):
         self.assertTrue(dashboard.receipt(found["id"])["dates"])
 
 
+    def test_a_kept_draft_counts_from_the_day_it_was_written(self):
+        import dashboard
+        from datetime import datetime
+
+        typed = lambda text, written: dashboard.save(dict(text=text, project="a", tags=[], due="", task=False, written=written))["id"]
+        at = lambda day: datetime.fromisoformat(f"{day}T12:00").astimezone().isoformat()
+        offered = lambda key: [d["days"] for d in dashboard.detail(key)["dates"]]
+        for on in (False, True):
+            brain.dates.set_due(on)
+            # Written on 1 January and sent on the 4th: that tomorrow has passed.
+            with self.subTest(on=on), patch.object(brain, "today", lambda: "2027-01-04"):
+                passed, later = typed(f"dentist tomorrow {on}", at("2027-01-01")), typed(f"dentist in 10 days {on}", at("2027-01-01"))
+                self.assertEqual((brain.get(passed).get("due"), offered(passed)), (None, []))
+                self.assertEqual((brain.get(later).get("due"), offered(later)), ("2027-01-11", []) if on else (None, [["2027-01-11"]]))
+                # The note is new in every list of changes.
+                self.assertTrue(brain.digests.recent(brain.get(passed)["updated_at"]))
+        # What cannot be true counts as today.
+        with patch.object(brain, "today", lambda: "2027-01-04"):
+            for i, written in enumerate((at("2027-01-05"), at("2027-01-04"), at("2999-01-01"), "soon", "", "0001-01-01T00:00:00+00:00", "1960-01-01T00:00:00Z", 5, None, ["x"])):
+                with self.subTest(written):
+                    key = typed(f"dentist tomorrow {'again ' * i}", written)
+                    self.assertEqual(brain.get(key)["due"], "2027-01-05")
+                    self.assertNotEqual(store.load().entries[key]["created_at"], written)
+            # An update that was kept has its own day too.
+            api = dashboard.ACTIONS["append"]
+            api(dict(id=passed, text="call them tomorrow", written=at("2027-01-01")))
+            self.assertIn("\n\n[2027-01-01] call them tomorrow", brain.get(passed)["text"])
+            self.assertEqual(offered(passed), [])
+            api(dict(id=passed, text="ask again tomorrow"))
+            self.assertEqual(offered(passed), [["2027-01-05"]])
+
+
 class MigrationTest(RepositoryTest):
     def test_round_trip(self):
         rows = self.legacy("하나", "two")
