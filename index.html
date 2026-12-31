@@ -1675,6 +1675,7 @@ async function deleteProject(name, target, box) {
   const blocking = r.blocking && el('ul', {aria:{label:'Notes that stop the delete'}})
   if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))), 10)
   box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'),
+    el('p', {className:'hint'}, 'Undo works only until you reload this page, also for a delete that stopped halfway: after that, move the notes back and take the description out of the trash.'),
     r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply, blocking].filter(Boolean))
 }
 async function undelete(name, all) {

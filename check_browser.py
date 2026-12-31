@@ -3696,6 +3696,7 @@ def delete_project(page):
     expect(box).to_contain_text("Notes that link to the description: 1.")
     expect(box).to_contain_text("are not saved yet and name the project: 1.")
     expect(box).to_contain_text("or with one of its other names, makes a new project")
+    expect(box).to_contain_text("Undo works only until you reload this page")
     assert state() == before
     fits(page)
     # Another place needs another preview.

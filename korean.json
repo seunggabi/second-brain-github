@@ -1005,7 +1005,8 @@
   "`Notes that link to the description: ${r.linked}. The links stay, but lead nowhere until the description is back.`": "`설명에 연결된 기억: ${r.linked}개. 연결은 남지만 설명이 돌아올 때까지 열리지 않습니다.`",
   "`Texts in this browser that are not saved yet and name the project: ${unsent}. Saving one makes a new project.`": "`이 브라우저에 있는, 아직 저장하지 않았고 이 프로젝트를 적어 둔 글: ${unsent}개. 저장하면 새 프로젝트가 생깁니다.`",
   "` Also moved, because they were saved meanwhile: ${made.late}.`": "` 그사이 저장되어 함께 옮긴 기억: ${made.late}개.`",
-  "'Notes that stop the delete'": "'삭제를 막는 기억'"
+  "'Notes that stop the delete'": "'삭제를 막는 기억'",
+  "'Undo works only until you reload this page, also for a delete that stopped halfway: after that, move the notes back and take the description out of the trash.'": "'되돌리기는 이 페이지를 새로고침하기 전까지만 됩니다. 중간에 멈춘 삭제도 같습니다. 그 뒤에는 기억을 직접 다시 옮기고 설명을 휴지통에서 꺼내야 합니다.'"
  },
  "server": {
   "memory ID": "기억의 ID",
