@@ -567,6 +567,19 @@ class ConflictTest(ProposalTest):
         self.assertEqual((after["project"], after["updated_at"], store.in_force(after)), ("b", before["updated_at"], True))
         self.assertIn("extra", after["tags"])
 
+    def test_a_move_to_default_made_again_does_not_confirm_an_instruction(self):
+        import decisions
+        for change in (False, True):
+            with self.subTest(change=change):
+                key = decisions.add_standing_instruction(f"Check the backup {change}", f"a{change}", ["deploy"])["id"]
+                number = len(self.github.pulls) + 1
+                self.ai("move_project", source=f"a{change}", target="default", apply=True)
+                if change:
+                    brain.update(key, tags=[*self.row(key)["tags"], "extra"])
+                    proposals.again(number)
+                proposals.merge(number + change)
+                self.assertEqual((self.row(key)["project"], store.in_force(self.row(key))), ("default", False))
+
     def test_real_git_reports_a_conflict_for_two_changes_of_one_note(self):
         """The fake says that two changes of one file conflict. This shows it for the files that notes are."""
         key = self.notes("one", "two")

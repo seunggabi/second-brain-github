@@ -11,8 +11,8 @@ Nothing has been released yet. This is what the first version holds so far.
 ### Added
 
 - `review_stale`, **Needs a look** and the counts of `brief` and the reminders also name notes that are out of date by their words: a price, a version in use or a plan of long ago, and a meeting whose day has passed. A note that you keep does not come back until its text changes.
-- A new setting, `set_clear_dates`, makes the one clear later day in the text of a new note its due date. It is off until you turn it on, the answer names the day, and `undo` takes back only the date.
-- `recall` with a project also brings up to two standing instructions of the project `default` that fit the question, as `general_instructions`.
+- A new setting, `set_clear_dates`, makes the one clear later day in the text of a new note its due date. It is off until you turn it on, the answer names the day and a time that was not set, and `undo` takes back only the date. A cancelled, moved or quoted day is never set, and "tomorrow" in a draft that is sent later counts from the day on which it was written.
+- `recall` with a project also brings up to two standing instructions of the project `default` that fit the question, as `general_instructions`. An AI client that moves a confirmed instruction to `default` switches it off until you resume it.
 - **Settings** in the dashboard deletes a project and keeps its notes: they move to the project you pick or to `default`, after a preview, and one **Undo** brings all of it back.
 - **Changed by AI tools** in the Overview is read from the history of the notes, so edits from your other computers are listed too. A new note is listed only on the computer that saved it, except for a captured session.
 - The dashboard shows the core capsule beside the tasks and the decisions: its four slots, the note behind each, and why a note is not used. A note opens from there, and an empty slot sets the tags of a new note.

@@ -645,6 +645,8 @@ class ActionTest(RepositoryTest):
         self.assertIn('<html lang="en">', self.client.get("/").text)
         # A text that was changed in the page needs its Korean words again.
         self.assertEqual([k for k in words["page"] if k not in source + dashboard.PAGE.with_name("clip.html").read_text("utf-8")], [])
+        # They take the place of a string in the script, so without its quotes the whole page stops.
+        self.assertEqual([k for k, v in words["page"].items() if k[0] in "'`" and (v[0], v[-1]) != (k[0], k[-1])], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
         dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}

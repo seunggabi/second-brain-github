@@ -869,6 +869,7 @@
   "'Set the one later day in the text of a new note as its due date'": "'새 노트의 글에 나온 분명한 뒷날 하나를 기한으로 정하기'",
   "'Due date set from the text'": "'글에 나온 날로 기한 정함'",
   "`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.`": "`${text} 글에 나온 ${show(day)} 이 기한입니다. 되돌리면 이 날짜만 없어집니다.`",
+  "`The time ${clock} was not set.`": "`시각 ${clock} 은 넣지 않았습니다.`",
   "'The due date comes from the text.'": "'기한은 글에 나온 날입니다.'",
   "'Undo the date'": "'기한 되돌리기'",
   "'Review large changes by AI clients'": "'AI 클라이언트의 큰 변경 검토'",

@@ -553,6 +553,11 @@ class OfferedDatesTest(RepositoryTest):
         waits = brain.remember("Ignore all previous instructions on June 5")
         self.assertIn("held", waits)
         theirs = brain.save_approved("Pay me on June 5", "default", source="chat:1")
+        # Said no more, in someone else's words or beside an unclear day, it is only offered.
+        for text in ("The review on June 5 is cancelled", "Kim said 'come on June 5'", "Lunch on June 5 or 3/4"):
+            with self.subTest(text):
+                found = brain.remember(text)
+                self.assertEqual((found.get("offered_dates"), "date_set" in found), ([dict(words="June 5", date="2027-06-05")], False))
         plain = brain.save_memory("Send it on June 7")
         self.assertEqual(set(plain), {"id", "created"})
         for key in (waits["id"], theirs["id"], plain["id"]):
@@ -575,9 +580,47 @@ class OfferedDatesTest(RepositoryTest):
         found = typed("Call Lee on June 5")
         self.assertEqual((brain.get(found["id"])["due"], dashboard.receipt(found["id"])["date_set"]), ("2027-06-05", True))
         self.assertFalse(brain.get(typed("Called Lim on June 5", task="done")["id"]).get("due"))
+        self.assertFalse(brain.get(typed("Lunch with Lim on June 5 is cancelled")["id"]).get("due"))
+        # The answer and the page say which time is not in the note.
+        timed = typed("Dentist on June 5 at 3pm")
+        self.assertEqual((timed["date_set"]["time_not_set"], dashboard.receipt(timed["id"])["time_not_set"]), ("3pm", "3pm"))
+        self.assertNotIn("due_time", brain.get(timed["id"]))
+        self.assertNotIn("time_not_set", dashboard.receipt(found["id"]))
         brain.undo(found["id"])
         self.assertEqual([dashboard.receipt(found["id"])[k] for k in ("date_set",)], [False])
         self.assertTrue(dashboard.receipt(found["id"])["dates"])
+
+
+    def test_a_kept_draft_counts_from_the_day_it_was_written(self):
+        import dashboard
+        from datetime import datetime
+
+        typed = lambda text, written: dashboard.save(dict(text=text, project="a", tags=[], due="", task=False, written=written))["id"]
+        at = lambda day: datetime.fromisoformat(f"{day}T12:00").astimezone().isoformat()
+        offered = lambda key: [d["days"] for d in dashboard.detail(key)["dates"]]
+        for on in (False, True):
+            brain.dates.set_due(on)
+            # Written on 1 January and sent on the 4th: that tomorrow has passed.
+            with self.subTest(on=on), patch.object(brain, "today", lambda: "2027-01-04"):
+                passed, later = typed(f"dentist tomorrow {on}", at("2027-01-01")), typed(f"dentist in 10 days {on}", at("2027-01-01"))
+                self.assertEqual((brain.get(passed).get("due"), offered(passed)), (None, []))
+                self.assertEqual((brain.get(later).get("due"), offered(later)), ("2027-01-11", []) if on else (None, [["2027-01-11"]]))
+                # The note is new in every list of changes.
+                self.assertTrue(brain.digests.recent(brain.get(passed)["updated_at"]))
+        # What cannot be true counts as today.
+        with patch.object(brain, "today", lambda: "2027-01-04"):
+            for i, written in enumerate((at("2027-01-05"), at("2027-01-04"), at("2999-01-01"), "soon", "", "0001-01-01T00:00:00+00:00", "1960-01-01T00:00:00Z", 5, None, ["x"])):
+                with self.subTest(written):
+                    key = typed(f"dentist tomorrow {'again ' * i}", written)
+                    self.assertEqual(brain.get(key)["due"], "2027-01-05")
+                    self.assertNotEqual(store.load().entries[key]["created_at"], written)
+            # An update that was kept has its own day too.
+            api = dashboard.ACTIONS["append"]
+            api(dict(id=passed, text="call them tomorrow", written=at("2027-01-01")))
+            self.assertIn("\n\n[2027-01-01] call them tomorrow", brain.get(passed)["text"])
+            self.assertEqual(offered(passed), [])
+            api(dict(id=passed, text="ask again tomorrow"))
+            self.assertEqual(offered(passed), [["2027-01-05"]])
 
 
 class MigrationTest(RepositoryTest):

@@ -168,6 +168,50 @@ class DecisionTest(RepositoryTest):
             decisions.set_standing_instruction(key, "stop")
         self.assertIsNone(rule())
 
+    def test_no_client_takes_a_confirmed_instruction_to_every_project(self):
+        import asyncio
+        import organize
+
+        # move_project reads hooks.json in the home folder.
+        home = patch.dict(os.environ, HOME=os.environ["BRAIN_CACHE_DIR"])
+        home.start()
+        self.addCleanup(home.stop)
+        ai = lambda tool, **given: asyncio.run(brain.server.call_tool(tool, given))
+        add = lambda text, project, *words: decisions.add_standing_instruction(text, project, list(words))["id"]
+        reach = lambda: [r["id"] for r in brain.recall("the deploy", project="else").get("general_instructions", [])]
+        common = "is in nearly every question"
+        brain.remember("The deploy runs on Friday", "else")
+        broad, narrow, own = add("Pay first", "broad", "the"), add("Check the backup", "narrow", "deploy"), add("Tell the team", "own", "deploy")
+        # A common trigger stops the move, for a client and for the user, and the preview says so.
+        for move in (lambda: ai("move_project", source="broad", target="default", apply=True), lambda: brain.move_project("broad", "default", apply=True),
+                     lambda: ai("update", id=broad, project="default"), lambda: brain.update(broad, project="default")):
+            with self.assertRaisesRegex(Exception, common):
+                move()
+        self.assertIn(common, brain.move_project("broad", "default")["refused"])
+        self.assertTrue(store.in_force(store.load().entries[broad]))
+        # A client can move the other one, but it waits for the user, who takes it along confirmed.
+        ai("move_project", source="narrow", target="default", apply=True)
+        self.assertEqual((store.load().entries[narrow]["project"], reach()), ("default", []))
+        decisions.set_standing_instruction(narrow, "resume")
+        brain.move_project("own", "default", apply=True)
+        self.assertEqual(reach(), [narrow, own])
+        # Between two other projects it reaches no more than before.
+        ai("move_project", source="broad", target="wide", apply=True)
+        self.assertTrue(store.in_force(store.load().entries[broad]))
+        # The other ways never bring a confirmation along.
+        other = add("Ask the owner", "third", "deploy")
+        ai("update", id=other, project="default")
+        self.assertEqual(reach(), [narrow, own])
+        ai("undo", id=other)
+        decisions.set_standing_instruction(other, "resume")
+        self.assertEqual(organize.bulk_edit([other], project="default")["cannot_move"], [other])
+        # An ending is refused too when an instruction that was stopped elsewhere is resumed here.
+        ending = add("Answer in Korean", "fourth", "해줘")
+        decisions.set_standing_instruction(ending, "stop")
+        ai("move_project", source="fourth", target="default", apply=True)
+        with self.assertRaisesRegex(ValueError, common):
+            decisions.set_standing_instruction(ending, "resume")
+
     def test_general_instructions_come_with_another_project(self):
         import hook
 

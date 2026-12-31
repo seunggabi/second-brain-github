@@ -774,7 +774,8 @@ async function submit(form, job) {
 function said(result, text, back) {
   const day = result?.date_set?.date
   if (!day) return say(text, back)
-  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.`, () => undo({id:result.id, revision:2}))
+  const clock = result.date_set.time_not_set
+  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}))
 }
 
 function say(text, undo) {
@@ -900,6 +901,8 @@ function offerDrafts() {
 const keptQueue = () => profile() ? keptList(kept('queue:' + profile()), d => isText(d.id) && isText(d.text) && isText(d.project)
   && Array.isArray(d.tags) && d.tags.every(isText) && isText(d.due) && (d.due_time == null || isText(d.due_time)) && (d.target == null || isText(d.target)) && Number.isFinite(d.at)) || [] : []
 const setQueue = list => list.length ? keepIn('queue:' + profile(), list) : (unkeep('queue:' + profile()), true)
+// "Tomorrow" in a draft counts from the day on which it was written. A number that is no time is left to the server.
+const writtenAt = draft => { try { return new Date(draft.at).toISOString() } catch { return '' } }
 // Another tab may have changed the list, so each change starts from what is stored now.
 const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
 
@@ -928,8 +931,8 @@ function refused(draft, action, message) {
     onsubmit:async event => {
       event.preventDefault()
       let result
-      if (!await submit(form, async () => { result = await write(action, action === 'append' ? {id:draft.target, text:text.value}
-        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task}) })) return
+      if (!await submit(form, async () => { result = await write(action, action === 'append' ? {id:draft.target, text:text.value, written:writtenAt(draft)}
+        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task, written:writtenAt(draft)}) })) return
       form.remove()
       heading().focus()
       said(result, 'Saved.')
@@ -978,8 +981,8 @@ function queue() {
           // An earlier try whose answer was lost.
           if (now.tried && before > now.tried) return drop(draft.id, 'It was already added by the earlier try.')
           requeue(draft.id, {tried:now.tried || before})
-          await write('append', {id:draft.target, text:now.text})
-        } else made = await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task})
+          await write('append', {id:draft.target, text:now.text, written:writtenAt(now)})
+        } else made = await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task, written:writtenAt(now)})
         drop(draft.id, added ? 'Added.' : 'Saved.')
         if (made?.date_set) said(made, 'Saved.')
         load()
@@ -3075,13 +3078,13 @@ async function receipt() {
   if (!found) return forgetReceipt()
   const key = JSON.stringify(found)
   if (!box.hidden && box.key === key) return
-  const {note, dates, similar, date_set} = found, inside = box.contains(document.activeElement)
+  const {note, dates, similar, date_set, time_not_set:clock} = found, inside = box.contains(document.activeElement)
   box.key = key
   box.hidden = false
   box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
       [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
-      date_set && el('p', {}, 'The due date comes from the text.'),
+      date_set && el('p', {}, 'The due date comes from the text.', clock ? ' ' + `The time ${clock} was not set.` : ''),
       similar && el('p', {}, 'You have a similar note:')),
     date_set && button('Undo the date', event => undo(note, event.target)), similar && item(similar), dates.length > 0 && proposedDates(note, dates),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => view(note.id, event.target)}, 'Open it'), button('Close', () => { forgetReceipt(); $('text').focus() }))].filter(Boolean))

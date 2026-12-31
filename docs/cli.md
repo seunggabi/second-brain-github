@@ -85,6 +85,7 @@ The first command only reports the number of notes, whether the new name is alre
 
 - Notes in the trash move too. IDs, times, links, status and history stay.
 - Standing instructions, project capsules and digests follow the new name.
+- Instructions of `default` reach every project. When an AI client moves a project there, its standing instructions wait until you resume them. When you move it, they stay on. A trigger that is too common for `default` stops the move for both.
 - Up to 500 notes are written in one commit. Larger projects, and notes of more than about 950 KB together, need more commits. If one fails, run the command again to finish.
 
 Check these yourself:
@@ -268,7 +269,7 @@ The first command shows every setting of this computer with its range and defaul
 - `search_least_meaning` (10 to 60, default 20) is how close in meaning a note without the words of the query must be, in percent. A long note needs 10 more. `search_least_letters` (20 to 100, default 34) is the part of the letters that it must share instead, which also finds other spellings. `recall` leaves out notes below both, and the other searches list them last. Higher numbers give fewer results. If `recall` then finds nothing, `settings_help` names the higher setting. A change counts from the next search and needs no `--apply`. The defaults are [measured](search.md).
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
-- `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, by the same rule as `offered_dates`. `remember` then answers with `date_set`, and the dashboard says so below the saved note. `undo` takes back only the date. A note with a date of its own, with two such days, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
+- `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if nothing in the text speaks against it. No day is set when the text says that something was cancelled, moved or postponed, when its line says "not", when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
 
 ## Empty the trash

@@ -474,7 +474,8 @@ def replay(before, proposed, now):
     if last["action"] == "move":
         # As in brain.moved: a move is no edit, and an instruction that was approved stays approved.
         row = {k: v for k, v in dict(row, updated_at=now.get("updated_at")).items() if v is not None}
-        if "approved" in now and now["approved"] == store.approval(now):
+        # As in store.keep_reach: only an AI client makes a proposal, so this one waits for the user.
+        if "approved" in now and now["approved"] == store.approval(now) and "approved" in proposed:
             row["approved"] = store.approval(row)
     return row, None
 
