@@ -41,13 +41,19 @@ def origin(change):
     return dict(proposed="automatic" if change["action"] == AUTOMATIC else "accepted", **(dict(confidence=int(said[1]), by=said[2]) if said else {}))
 
 
-def may_link(snapshot, pair, lowest):
-    """Tell whether the program may link this pair by itself."""
+def free(snapshot):
+    """Return the IDs of the notes that the program may link by itself. Slow in a large library, so not once per pair."""
+    return {r["id"] for r in brain.unarchived(snapshot, organize.permitted(snapshot).values()) if not store.from_others(r)}
+
+
+def may_link(snapshot, pair, lowest, allowed, refused):
+    """Tell whether the program may link this pair by itself. allowed: from free. refused: from dismissed."""
+    import weekly
+
     ids = [pair[side]["id"] for side in ("source", "target")]
     # A link that was there and was taken away stays away.
     before = any(e["target"] == other for key, other in (ids, ids[::-1]) for h in snapshot.entries[key]["history"] for e in h["before"]["links"])
-    rows = brain.unarchived(snapshot, [r for k, r in organize.permitted(snapshot).items() if k in ids])
-    return pair["by"] == "meaning" and pair["confidence"] >= lowest and not before and len(rows) == 2 and not any(map(store.from_others, rows))
+    return pair["by"] == "meaning" and pair["confidence"] >= lowest and not before and allowed.issuperset(ids) and weekly.key(*ids) not in refused
 
 
 def accept(pairs, apply=False, lowest=None):
@@ -69,15 +75,20 @@ def accept(pairs, apply=False, lowest=None):
         projects = {snapshot.entries[source]["project"] for source, _ in pairs if source in snapshot.entries}
         only = {frozenset(pair) for pair in pairs}
         now = {frozenset((p["source"]["id"], p["target"]["id"])): p for name in projects for p in found(snapshot, name, only=only)}
+        allowed, given = (free(snapshot), dismissed()) if lowest is not None else (set(), set())
         for source, target in pairs:
             # Taken out, so that the same pair the other way round is not linked twice.
             pair = now.pop(frozenset((source, target)), None)
-            if not pair or lowest is not None and not may_link(snapshot, pair, lowest):
+            if not pair or lowest is not None and not may_link(snapshot, pair, lowest, allowed, given):
                 refused.append(dict(source=source, target=target, why=GONE))
                 continue
             row = changed.get(source, snapshot.entries[source])
+            changed_at = row.get("updated_at")
             row = store.revise(row, action, links=[*row["links"], dict(target=target, type="relates_to")])
             row["updated_at"] = row["history"][-1]["at"] = stamp
+            if lowest is not None:
+                # Nobody looked at the note, so it stays as old as it was for review_stale. brain.link makes it new, and so does accepting.
+                row = {k: v for k, v in dict(row, updated_at=changed_at).items() if v is not None}
             row["history"][-1]["reason"] = f"Confidence {pair['confidence']}% by {pair['by']}"
             changed[source] = row
             about = lambda key: dict(id=key, title=organize.title(snapshot.entries[key]), **store.mark(snapshot.entries[key]))
@@ -93,17 +104,43 @@ def path():
     return hook.home() / "links.json"
 
 
-def lowest():
-    """Return the confidence from which the program links by itself, or 0. A file that cannot be used links nothing."""
+def settings():
+    """Return the settings of this file. One that cannot be used links nothing."""
     try:
-        value = json.loads(path().read_text("utf-8"))["automatic"]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return 0
-    return value if type(value) is int and LOWEST <= value <= 100 else 0
+        found = json.loads(path().read_text("utf-8"))
+        value, keys = found["automatic"], found.get("dismissed", [])
+        if type(value) is int and (value == 0 or LOWEST <= value <= 100) and isinstance(keys, list) and all(isinstance(k, str) for k in keys):
+            return dict(automatic=value, dismissed=keys)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    return dict(automatic=0, dismissed=[])
+
+
+def change_settings(change):
+    with store.locked(path()):
+        hook.replace(path(), json.dumps(change(settings())) + "\n")
+
+
+def lowest():
+    """Return the confidence from which the program links by itself, or 0."""
+    return settings()["automatic"]
 
 
 def set_lowest(value):
-    hook.replace(path(), json.dumps(dict(automatic=value)) + "\n")
+    change_settings(lambda now: dict(now, automatic=value))
+
+
+def dismissed():
+    """Return the pairs that the user dismissed, as weekly.key names them."""
+    return set(settings()["dismissed"])
+
+
+def dismiss(keys, back=False):
+    """Remember that the user does not want these pairs, or forget it again with back."""
+    if not isinstance(keys, list) or not all(isinstance(k, str) and re.fullmatch("[0-9a-f]{24}", k) for k in keys):
+        raise ValueError("Unknown choice.")
+    change_settings(lambda now: dict(now, dismissed=sorted(set(now["dismissed"]) - set(keys) if back else {*now["dismissed"], *keys})))
+    return dict(dismissed=len(dismissed()))
 
 
 def automatic():
@@ -114,7 +151,8 @@ def automatic():
     if snapshot.format == 1:
         return None
     projects = {r["project"] for r in brain.unarchived(snapshot, organize.permitted(snapshot).values())}
-    pairs = [p for name in sorted(projects) for p in found(snapshot, name, 10 * MOST) if may_link(snapshot, p, chosen)]
+    allowed, refused = free(snapshot), dismissed()
+    pairs = [p for name in sorted(projects) for p in found(snapshot, name, 10 * MOST) if may_link(snapshot, p, chosen, allowed, refused)]
     pairs = sorted(pairs, key=lambda p: -p["confidence"])[:MOST]
     return accept([(p["source"]["id"], p["target"]["id"]) for p in pairs], True, chosen) if pairs else None
 

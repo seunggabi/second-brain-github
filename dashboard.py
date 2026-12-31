@@ -688,6 +688,7 @@ ACTIONS = dict(
     write_digest=lambda d: whole_projects.write_digest(d["project"]),
     restore_project=lambda d: whole_projects.restore(d["items"]),
     empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
+    dismiss_links=lambda d: proposed_links.dismiss(d["keys"], d.get("back") is True),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )

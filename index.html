@@ -1604,13 +1604,14 @@ async function projectSummary(name, box) {
   let found
   try { found = await request('project_summary', {project:name}) } catch (error) { return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
   const {summary, digest} = found, others = n => n.from_others && el('small', {}, 'Written by someone else')
-  const digests = button('Write a digest from the notes', async event => {
+  const digests = button('List the first lines as a digest', async event => {
     event.target.disabled = true
     try {
       const made = await write('write_digest', {project:name})
       say('Digest saved as a proposal. Read it, then confirm or reject it here.', () => write('forget', {id:made.id}).then(load))
       await load()
-      projectSummary(name, box)
+      await projectSummary(name, box)
+      ;(box.querySelector('#project-digest') || box.querySelector('h3')).focus()
     } catch (error) { event.target.disabled = false; say(named(failed('saved', error))) }
   })
   const decided = (how, fields, message) => async event => {
@@ -1619,30 +1620,37 @@ async function projectSummary(name, box) {
       const saved = await write(how, {id:digest.id, ...fields})
       say(message, () => undo(saved))
       await load()
-      projectSummary(name, box)
+      await projectSummary(name, box)
+      box.querySelector('h3').focus()
     } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
   }
   const empty = button('Move all notes to the trash', async event => {
     event.target.disabled = true
     try {
-      const plan = await request('empty_project', {project:name})
-      if (!plan.count) return say('This project has no notes to move.')
-      if (!confirm(`Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
+      let plan = await request('empty_project', {project:name}), done, again = ''
+      const agreed = () => confirm(again + `Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
         + (plan.standing ? ` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.` : '')
-        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))) return
-      say('Saving…')
-      const done = await write('empty_project', {project:name, seen:plan.count, apply:true})
+        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))
+      do {
+        if (done) { plan = done; again = 'Nothing was moved, because the project has other notes now. ' }
+        if (!plan.count) return say('This project has no notes to move.')
+        if (!agreed()) return say('')
+        say('Saving…')
+        done = await write('empty_project', {project:name, seen:plan.seen, apply:true})
+      } while (!done.undo)
       await load()
       projectSummary(name, box)
-      say(`${notes(done.count)} moved to the trash.` + (done.count < plan.count ? ` ${plan.count - done.count} stayed. ${worded(done.stopped || 'They changed in the meantime.')}` : ''), async () => {
+      say(`${notes(done.count)} moved to the trash.` + (done.count + (done.unconfirmed || 0) < plan.count ? ` ${plan.count - done.count - (done.unconfirmed || 0)} stayed.${done.stopped ? '' : ' They changed in the meantime.'}` : '')
+        + (done.unconfirmed ? ` ${done.unconfirmed} more may have been moved. Undo covers them too.` : '') + (done.stopped ? ' ' + worded(done.stopped) : ''), async () => {
         await revert(done.undo, null, 'restore_project')
         projectSummary(name, box)
       })
     } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
   })
-  box.replaceChildren(...[el('h3', {}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && oldText(digest.text, 'Digest'),
+  box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
+    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), digest && !digest.confirmed && el('div', {className:'row'}, button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
     el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
 $('new-project').onsubmit = async event => {
@@ -1723,6 +1731,8 @@ function needs() {
 }
 
 const DISMISSED = 'dismissed:'
+// Kept outside the review, which is drawn anew by a refresh.
+const chosenPairs = new Set()
 const dismissed = () => { const all = kept(DISMISSED + profile()); return Array.isArray(all) ? all.filter(isText) : [] }
 
 /* What changed in the last 7 days, and proposals. Read when it is opened, and after each change while it is open. */
@@ -1739,11 +1749,16 @@ async function week() {
   }
   if (box.mine !== mine) return
   const gone = dismissed(), open = list => list.filter(p => !gone.includes(p.key))
-  const dismiss = p => profile() && button('Dismiss', () => {
+  // The server keeps the refusal of a pair too, because it can link pairs by itself.
+  const refuse = async (p, back) => {
+    try { if (p.target) await write('dismiss_links', {keys:[p.key], back}); return true } catch (error) { say(failed('changed', error)) }
+  }
+  const dismiss = p => profile() && button('Dismiss', async () => {
+    if (!await refuse(p, false)) return
     if (!keepIn(DISMISSED + profile(), [...dismissed(), p.key].slice(-500))) return say('Not saved. This browser does not let the page store anything more.')
     out.querySelector('h3').focus()
     week()
-    say('Dismissed in this browser.', () => { keepIn(DISMISSED + profile(), dismissed().filter(k => k !== p.key)); say('It is back.'); week() })
+    say(p.target ? 'Dismissed.' : 'Dismissed in this browser.', async () => { if (!await refuse(p, true)) return; keepIn(DISMISSED + profile(), dismissed().filter(k => k !== p.key)); say('It is back.'); week() })
   })
   const save = (action, fields, message, back) => async event => {
     event.target.disabled = true
@@ -1766,12 +1781,11 @@ async function week() {
     grow(rows, list, render, 10)
     return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
   }
-  const chosen = new Map()
   // The server looks again whether each pair is still proposed, and stores its confidence with the link.
   const accept = pairs => save('accept_links', {pairs:pairs.map(p => ({source:p.source.id, target:p.target.id}))},
     done => (done.linked.length === 1 ? 'Linked.' : `${done.linked.length} pairs linked.`) + (done.refused.length ? ` ${done.refused.length} not linked, because they are not proposed any more.` : ''),
     async done => { for (const p of done.linked) await write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}) })
-  const patterns = open(found.patterns), links = open(found.links), total = found.days.reduce((n, d) => n + d.count, 0)
+  const patterns = open(found.patterns), links = open(found.links), picked = () => links.filter(p => chosenPairs.has(p.key)), title = n => `“${shorten(n.text.split('\n')[0], 60)}”`, total = found.days.reduce((n, d) => n + d.count, 0)
   const redrawn = document.activeElement.closest('#week'), others = n => n.from_others ? ' · Written by someone else' : ''
   out.replaceChildren(
     el('h3', {tabIndex:-1}, `Changes (${total})`),
@@ -1801,8 +1815,8 @@ async function week() {
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
       el('small', {}, [p.project, `Confidence ${p.confidence}% ${BY[p.by]}`, p.shared_words.length && `both have the words ${p.shared_words.join(', ')}`].filter(Boolean).join(' · ')),
       el('div', {className:'row'}, button('Link them', accept([p])), dismiss(p),
-        links.length > 1 && el('label', {}, el('input', {type:'checkbox', onchange:event => event.target.checked ? chosen.set(p.key, p) : chosen.delete(p.key)}), ' Choose')))),
-    ...links.length > 1 ? [button('Link the chosen pairs', event => chosen.size ? accept([...chosen.values()])(event) : say('Choose at least one pair.'))] : [],
+        links.length > 1 && el('label', {}, el('input', {type:'checkbox', checked:chosenPairs.has(p.key), aria:{label:`Choose ${title(p.source)} and ${title(p.target)}`}, onchange:event => event.target.checked ? chosenPairs.add(p.key) : chosenPairs.delete(p.key)}), ' Choose')))),
+    ...links.length > 1 ? [button('Link the chosen pairs', event => picked().length ? accept(picked())(event) : say('Choose at least one pair.'))] : [],
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
       found.night !== undefined && el('li', {}, night(found.night)),
       el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
@@ -2213,6 +2227,8 @@ async function preferred(given) {
       event.target.disabled = true
       told.textContent = ''
       try {
+        // Pairs that were dismissed before the server kept them.
+        if (name === 'auto_link_confidence') await write('dismiss_links', {keys:dismissed()})
         let done = await write('set_setting', {name, seen:value, ...fields})
         if (!done.applied) {
           const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
@@ -2287,12 +2303,13 @@ async function revert(items, pressed, action = 'undo_changes') {
   try {
     const made = await write(action, {items, apply:true})
     const [first] = made.kept
-    say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
+    if (made.left) say((made.count ? `${notes(made.count)} changed back. ` : '') + `${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`, () => revert(made.left, null, action))
+    else say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
       made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
     if (pressed) pressed.disabled = false
-    say(failed('changed', error))
+    say(failed('changed', error), action === 'restore_project' && (() => revert(items, null, action)))
   }
   await load()
   overview()
@@ -2745,12 +2762,17 @@ function reviewForm(note, decision) {
 
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
+  const together = {}
+  for (const n of data.trash) (together[n.deleted_at] ??= []).push(n)
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
       note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),
       note.days_left != null && el('p', {}, note.days_left ? `${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left` : 'Deleted for good at the next start')),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
+      // A project that was emptied comes back at once, also after the message with Undo is gone.
+      together[note.deleted_at]?.[0] === note && together[note.deleted_at].length > 1 && button(`Restore ${together[note.deleted_at].length} moved together`,
+        event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.revision - 1})), event.target, 'restore_project')),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
         empty('purge', {id:note.id, revision:note.revision}, () => 'Deleted for good. Git history still has its text.', event.target), 'danger'))), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),

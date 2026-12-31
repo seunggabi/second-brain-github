@@ -907,7 +907,6 @@
   "'Linked by the program without asking'": "'프로그램이 묻지 않고 연결함'",
   "'Proposed by the program, accepted by you'": "'프로그램이 제안하고 직접 받아들임'",
   "` · Confidence ${l.confidence}% ${BY[l.by]}`": "` · 확신도 ${l.confidence}% ${BY[l.by]}`",
-  "'Write a digest from the notes'": "'기억으로 요약 만들기'",
   "'Digest saved as a proposal. Read it, then confirm or reject it here.'": "'요약을 제안으로 저장했습니다. 읽어 보고 여기서 확인하거나 거절해 주세요.'",
   "'Move all notes to the trash'": "'모든 기억을 휴지통으로 옮기기'",
   "'This project has no notes to move.'": "'옮길 기억이 없는 프로젝트입니다.'",
@@ -916,7 +915,6 @@
   "` They are deleted for good after ${data.trash_days} days there.`": "` 휴지통에서 ${data.trash_days}일이 지나면 완전히 삭제됩니다.`",
   "' They stay there until you delete them for good.'": "' 직접 완전히 삭제할 때까지 휴지통에 남습니다.'",
   "`${notes(done.count)} moved to the trash.`": "`기억 ${done.count}개를 휴지통으로 옮겼습니다.`",
-  "` ${plan.count - done.count} stayed. ${worded(done.stopped || 'They changed in the meantime.')}`": "` ${plan.count - done.count}개는 남았습니다. ${worded(done.stopped || '그사이에 바뀌었습니다.')}`",
   "'Summary'": "'요약'",
   "'Summary of the project'": "'프로젝트 요약'",
   "'Digest'": "'요약본'",
@@ -925,7 +923,17 @@
   "'No summary note yet. It is a note with the status Confirmed and these tags: '": "'아직 요약 기억이 없습니다. 상태가 확인됨이고 다음 태그가 있는 기억입니다: '",
   "`${worded(c.name)}: ${notes(c.memories)}, the newest from ${show(c.last)}`": "`${worded(c.name)}: 기억 ${c.memories}개, 최근 ${show(c.last)}`",
   "'No notes came from another source yet.'": "'다른 출처에서 온 기억이 아직 없습니다.'",
-  "` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.`": "` 상시 지시 ${plan.standing}개는 되돌려도 다시 켤 수 없어 그대로 둡니다.`"
+  "` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.`": "` 상시 지시 ${plan.standing}개는 되돌려도 다시 켤 수 없어 그대로 둡니다.`",
+  "'List the first lines as a digest'": "'첫 줄 목록 만들기'",
+  "'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'": "'여기서 만드는 요약은 최근 기억의 첫 줄을 모은 목록일 뿐, 글로 쓴 요약이 아닙니다. 글로 쓴 요약은 AI 클라이언트에 부탁할 수 있습니다.'",
+  "'Nothing was moved, because the project has other notes now. '": "'그사이 프로젝트의 기억이 달라져 아무것도 옮기지 않았습니다. '",
+  "` ${plan.count - done.count - (done.unconfirmed || 0)} stayed.${done.stopped ? '' : ' They changed in the meantime.'}`": "` ${plan.count - done.count - (done.unconfirmed || 0)}개는 남았습니다.${done.stopped ? '' : ' 그사이에 바뀌었습니다.'}`",
+  "` ${done.unconfirmed} more may have been moved. Undo covers them too.`": "` ${done.unconfirmed}개는 옮겨졌는지 알 수 없습니다. 되돌리기는 이 기억도 함께 되돌립니다.`",
+  "`${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`": "`기억 ${made.left.length}개는 돌아왔는지 확인되지 않았습니다. ${worded(made.stopped)} 되돌리기를 누르면 이어서 되돌립니다.`",
+  "`${notes(made.count)} changed back. `": "`기억 ${made.count}개를 되돌렸습니다. `",
+  "`Restore ${together[note.deleted_at].length} moved together`": "`함께 옮긴 ${together[note.deleted_at].length}개 복원`",
+  "`Choose ${title(p.source)} and ${title(p.target)}`": "`${title(p.source)}, ${title(p.target)} 선택`",
+  "'Dismissed.'": "'제안을 닫았습니다.'"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1125,13 +1133,14 @@
   "Choose 1 to {} pairs.": "1쌍에서 {1}쌍까지 골라 주세요.",
   "{} to 100, and 0 links nothing without you": "{1}에서 100까지(0 은 묻지 않고 연결하지 않음)의",
   "This project has no notes of your own from the last {} days.": "최근 {1}일 동안 직접 쓴 기억이 이 프로젝트에 없습니다.",
-  "The number of notes changed since you were asked. Nothing was moved.": "물어본 뒤에 기억 수가 바뀌었습니다. 옮긴 것은 없습니다.",
   "Chat archive": "대화 기록 파일",
   "GitHub threads": "GitHub 스레드",
   "Obsidian": "Obsidian",
   "Notion": "Notion",
   "Saved web pages": "저장한 웹 페이지",
   "Calendar file": "캘린더 파일",
-  "Mail file": "메일 파일"
+  "Mail file": "메일 파일",
+  "{} is no longer a project of its own. The name now stands for {}. Nothing was changed.": "{1} 은(는) 이제 따로 있는 프로젝트가 아닙니다. 지금 이 이름은 {2} 을(를) 가리킵니다. 바뀐 것은 없습니다.",
+  "There is no project {} any more. Nothing was changed.": "{1} 프로젝트가 이제 없습니다. 바뀐 것은 없습니다."
  }
 }

@@ -113,6 +113,56 @@ class LinksTest(RepositoryTest):
         self.assertEqual((links.automatic(), self.github.commits), (None, commits))
         self.assertEqual(len(links.accept([(roof, tiles)], True)["linked"]), 1)
 
+    def test_a_link_without_the_user_leaves_a_stale_note_stale(self):
+        self.with_model()
+        roof, tiles, gutter = self.save("the roof"), self.save("new tiles"), self.save("the gutter")
+        old = "2020-01-01T00:00:00+00:00"
+        for key in (roof, tiles, gutter):
+            row = json.loads(self.github.files[store.entry_path(key)])
+            self.github.files[store.entry_path(key)] = store.dump({**row, "created_at": old, **({"updated_at": old} if key == tiles else {})})
+        self.github.commits += 1
+        stale = lambda: {i["id"] for i in brain.review_stale("a")["items"]}
+        self.assertEqual(stale(), {roof, tiles, gutter})
+        links.set_lowest(80)
+        self.assertEqual(len(links.automatic()["linked"]), 3)
+        self.assertEqual(stale(), {roof, tiles, gutter})
+
+    def test_accepting_a_proposal_makes_the_note_new_as_a_link_by_hand_does(self):
+        self.with_model()
+        keys = [self.save(t) for t in ("the roof", "new tiles", "the gutter")]
+        for key in keys:
+            row = json.loads(self.github.files[store.entry_path(key)])
+            self.github.files[store.entry_path(key)] = store.dump({**row, "created_at": "2020-01-01T00:00:00+00:00"})
+        self.github.commits += 1
+        brain.link(keys[0], keys[1])
+        links.accept([(keys[2], keys[0])], True)
+        self.assertEqual({i["id"] for i in brain.review_stale("a")["items"]}, {keys[1]})
+
+    def test_a_dismissed_pair_is_not_linked_without_the_user(self):
+        self.with_model()
+        roof, tiles = self.save("the roof"), self.save("new tiles")
+        [pair] = weekly.week(store.load(), "a")["links"]
+        dashboard.ACTIONS["dismiss_links"](dict(keys=[pair["key"]]))
+        # Neither setting takes the other away.
+        links.set_lowest(80)
+        self.assertEqual((links.automatic(), links.lowest(), links.dismissed()), (None, 80, {pair["key"]}))
+        # One that is dismissed while the program works counts too.
+        self.assertEqual(links.accept([(roof, tiles)], True, 80)["linked"], [])
+        dashboard.ACTIONS["dismiss_links"](dict(keys=[pair["key"]], back=True))
+        self.assertEqual(len(links.automatic()["linked"]), 1)
+        for wrong in ("x", ["x"], [1], None):
+            with self.assertRaises(ValueError):
+                links.dismiss(wrong)
+
+    def test_what_may_be_linked_is_worked_out_once_for_all_pairs(self):
+        self.with_model()
+        for i in range(12):
+            self.save(f"roof {i}")
+        links.set_lowest(80)
+        with patch.object(organize, "permitted", wraps=organize.permitted) as permitted:
+            self.assertEqual(len(links.automatic()["linked"]), links.MOST)
+        self.assertLessEqual(permitted.call_count, 4)
+
     def test_shared_words_alone_never_link_by_themselves(self):
         self.save("red roof slate"), self.save("red roof slate now")
         links.set_lowest(60)
