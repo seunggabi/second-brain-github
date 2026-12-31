@@ -171,7 +171,7 @@ def undo_group(group, apply=False, reason=""):
         found = [(snapshot.entries[k], *state(snapshot.entries[k], own)) for k, own in shown.items()]
     for note, to, why in found:
         own = [h for h in note["history"] if h["before"]["revision"] >= (to or 0)]
-        if not why and store.WRITER.get() == store.CLIENT and any(h.get("by") in ("dashboard", "cli", "phone") for h in own):
+        if not why and store.only_for_user(own):
             why = NOT_AI
         about = dict(id=note["id"], title=organize.title(note), **store.mark(note), **(
             dict(by=by) if own and (by := store.signer(own[-1])) else {}))

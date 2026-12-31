@@ -74,6 +74,15 @@ class UndoGroupTest(test_history.HistoryCase):
         self.assertEqual((done["count"], done["applied"], len(done["kept"])), (0, False, 2))
         self.assertTrue(all("mine" in self.row(k)["text"] for k in keys))
 
+    def test_undo_bulk_leaves_what_the_user_did_to_the_user(self):
+        keys = self.notes("one", "two", tags=["old"])
+        group = self.by("dashboard", organize.bulk_edit, keys, add_tags=["mine"], apply=True)["group"]
+        self.assertEqual(sorted(self.ai("undo_bulk", group=group)["kept"]), sorted(keys))
+        self.ai("undo_bulk", group=group, apply=True)
+        self.assertEqual(self.tags(*keys), [["old", "mine"]] * 2)
+        organize.undo_bulk(group, apply=True)
+        self.assertEqual(self.tags(*keys), [["old"]] * 2)
+
     def test_what_the_user_deleted_stays_deleted(self):
         keys = self.notes("one", "two", "three")
         group = self.bulk(keys)

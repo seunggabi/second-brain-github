@@ -713,6 +713,16 @@ class CaptureTest(HookTest):
             self.assertEqual(len(self.finish("claude", session_id="folder", **{**fields, "cwd": cwd})), 1, cwd)
         self.assertEqual(len(self.finish("claude", session_id="control2", **fields)), 2)
 
+    def test_a_session_whose_key_looks_like_a_card_number_is_saved_once(self):
+        fields = dict(session_id="630447388456160", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        key = hook.session_files("claude", fields)[0]
+        self.assertTrue(hook.guard.find(f"claude-session:{key}"), "choose another session")
+        self.assertEqual(len(self.finish("claude", **fields)), 1, self.log())
+        # A worker that did not learn of the save runs again.
+        (self.home / ".second-brain-github" / "hooks" / f"{key}.saved").unlink()
+        self.assertEqual(len(self.finish("claude", **fields)), 1)
+        self.assertEqual(self.log(), "")
+
     def test_excluded_shared_repository(self):
         """Worktrees of a bare repository and of one with a separate Git folder."""
         bare, separate = self.home / "stores" / "secret.git", self.home / "separate" / "hidden.git"

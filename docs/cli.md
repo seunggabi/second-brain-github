@@ -304,6 +304,7 @@ The task needs a due date, which is the first occurrence. `done` and `skip` move
 - A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
 - The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
 - `edit` changes one occurrence. The dates after it stay as they were.
+- An event that has passed is shown by `brief` on its next date. The stored date changes only with `finish_occurrence`, which takes either of the two.
 - `repeat.done` keeps every completed date, also after the task stops. Missed dates are not in it.
 - `resolve done` and `move_task done` refuse a repeating task, so one occurrence is not taken for the whole task.
 - Older versions show such a task and keep its rule, but can mark it as done as a whole. They refuse it when they import an export file.

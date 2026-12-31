@@ -170,8 +170,17 @@ def dates_of(when, kind, valid_until=""):
 
 def dated(row, tags, kind):
     """Return the tags for a new due date of a note. Without a kind, an event that moves stays an event."""
+    if kind == "event" and "decision" in tags:
+        raise ValueError("The date of a decision is the day to review it, so it cannot be an event. Leave out when_kind.")
     event = kind == "event" or not kind and row.get("due") and digests.EVENT in row["tags"]
-    return clean_tags([*(t for t in tags if t != digests.EVENT), *[digests.EVENT] * bool(event)])
+    if not event:
+        return [t for t in tags if t != digests.EVENT]
+    if digests.EVENT in tags:
+        return tags
+    # The tags that the note has already stay as they are, also when another program wrote them.
+    if len(tags) >= 64:
+        raise ValueError("Use at most 64 tags. An event needs one of them.")
+    return [*tags, digests.EVENT]
 
 
 def is_event(row):
@@ -344,21 +353,27 @@ def named_project(snapshot, name):
     return found[0] if found else name
 
 
-def known_project(snapshot, name, shown=None, also=()):
+def known_project(snapshot, name, also=()):
     """Like named_project, but refuse a project that does not exist. For tools that only read.
 
-    shown: the notes whose projects are named, by default live ones. also: notes in the trash or held for review that the
-    tool lists or counts. For every other tool, a project with only those does not exist.
+    also: notes in the trash or held for review that the tool lists or counts. For every other tool, a project with only
+    those does not exist.
     """
     project = named_project(snapshot, name)
     if not project:
         return project
     if any(in_project(r, project) for r in [*stored(snapshot), *also]):
         return project
-    names = sorted({p for r in (live(snapshot) if shown is None else shown) for p in projects_of(r)})
+    said = f"There is no project {project[:200]!r}."
+    if not stored(snapshot):
+        raise ValueError(f"{said} No project exists yet. Saving a note creates its project.")
+    try:
+        names = sorted({p for r in organize.permitted(snapshot).values() for p in projects_of(r)})
+    except ValueError:
+        # Without the settings of the hooks, nobody knows which projects must not be named.
+        names = []
     more = f" and {len(names) - 30} more, see list_projects" if len(names) > 30 else ""
-    raise ValueError(f"There is no project {project[:200]!r}. "
-                     + (f"Known projects: {', '.join(map(repr, names[:30]))}{more}." if names else "No project exists yet."))
+    raise ValueError(said + (f" Known projects: {', '.join(map(repr, names[:30]))}{more}." if names else ""))
 
 
 def unarchived(snapshot, rows):
@@ -406,7 +421,7 @@ def listed(snapshot, project, tag, in_trash, after="", before="", kind=None):
     created = created_within(after, before)
     rows = [r for r in snapshot.entries.values() if bool(r.get("deleted_at")) == in_trash
             and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
-    project = known_project(snapshot, project, also=rows)
+    project = named_project(snapshot, project)
     return [shown(snapshot, r) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)
             and of_kind(r, kind)]
 
@@ -1114,7 +1129,9 @@ def list_recent(n: int = 10, project: str = "", tag: str = "", in_trash: bool = 
     """
     if not 1 <= n <= 100:
         raise ValueError("n must be between 1 and 100.")
-    return listed(store.load(), project, tag, in_trash, after, before, kind)[:n]
+    snapshot = store.load()
+    project = known_project(snapshot, project, also=[r for r in snapshot.entries.values() if in_trash and r.get("deleted_at")])
+    return listed(snapshot, project, tag, in_trash, after, before, kind)[:n]
 
 
 @server.tool()
@@ -1448,7 +1465,7 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
 
 def agenda(rows, on):
     soon = (date.fromisoformat(on) + timedelta(days=7)).isoformat()
-    waiting = [r for r in rows if r.get("task") != "done" and (r.get("snoozed_until") or "") <= on]
+    waiting = [tasks.upcoming(r, on) for r in rows if r.get("task") != "done" and (r.get("snoozed_until") or "") <= on]
     due = sorted((r for r in waiting if r.get("due")), key=lambda r: r["due"])
     # What is left to do for an event that has passed is an open task, but it is not late.
     passed = {r["id"] for r in due if r["due"] < on and is_event(r)}
