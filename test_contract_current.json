@@ -152,6 +152,10 @@
      "default": "",
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "remove_projects": {
      "anyOf": [
       {
@@ -509,6 +513,10 @@
  "link": {
   "input": {
    "properties": {
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "source_id": {
      "type": "string"
     },
@@ -685,6 +693,10 @@
     "apply": {
      "default": false,
      "type": "boolean"
+    },
+    "reason": {
+     "default": "",
+     "type": "string"
     },
     "source": {
      "type": "string"
@@ -903,6 +915,10 @@
      "default": "",
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "source": {
      "type": "string"
     },
@@ -1032,6 +1048,10 @@
      "type": "string"
     },
     "project": {
+     "type": "string"
+    },
+    "reason": {
+     "default": "",
      "type": "string"
     },
     "sources": {

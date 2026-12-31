@@ -3086,7 +3086,40 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def proposed_changes(page):
+    """The switch keeps large changes by AI clients on GitHub, and the page names them and makes one with a conflict again."""
+    import digest
+    import organize
+    import proposals
+    expect(page.locator("#proposals section")).to_have_count(0)
+    page.get_by_text("Large changes by AI clients", exact=True).click()
+    page.get_by_label("Review bulk edits, merges").check()
+    expect(page.locator("#toast")).to_contain_text("wait for you as pull requests now")
+    keys = [r["id"] for r in brain.live(store.load()) if not brain.digests.is_digest(r)][:2]
+    token = digest.BY_CLIENT.set(True)
+    try:
+        made = organize.bulk_edit(keys, ["<b>proposed</b>"], apply=True)
+    finally:
+        digest.BY_CLIENT.reset(token)
+    assert made["applied"] is False
+    page.reload()
+    box = page.locator("#proposals section")
+    expect(box.get_by_role("heading")).to_have_text("Waiting for your review (1)")
+    expect(box.get_by_role("link")).to_have_attribute("href", "https://github.com/example/notes/pull/1")
+    expect(box.get_by_role("button")).to_have_count(0)
+    brain.update(keys[0], content="Edited after the proposal")
+    page.reload()
+    expect(box).to_contain_text("GitHub cannot merge it")
+    box.get_by_role("button", name="Make it again").click()
+    expect(box.get_by_role("link")).to_have_attribute("href", "https://github.com/example/notes/pull/2")
+    expect(box.get_by_role("button")).to_have_count(0)
+    proposals.merge(2)
+    page.reload()
+    expect(page.locator("#proposals summary")).to_be_visible()
+    expect(box).to_have_count(0)
+
+
+CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

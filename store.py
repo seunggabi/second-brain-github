@@ -546,11 +546,14 @@ def prepared(snapshot, changed):
     return serialize(snapshot, changed)
 
 
-def mutate(change, message="Update memories"):
+def mutate(change, message="Update memories", reason=""):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
 
-    A third value, {path: text}, is written in the same commit.
+    A third value, {path: text}, is written in the same commit. A large change by an AI client becomes a pull request
+    instead when the user wants to review those, with the reason that the client gave.
     """
+    import proposals
+
     with activity.recorded(activity_path(), message) as entry:
         for attempt in range(RETRIES):
             snapshot = load()
@@ -558,9 +561,12 @@ def mutate(change, message="Update memories"):
             if not changed:
                 return result
             entry["ids"] = list(changed)
-            files = prepared(snapshot, changed)
+            files = {**prepared(snapshot, changed), **(extra[0] if extra else {})}
+            # Here, because a retry can change more notes than the first try, and no tool can leave this out.
+            if proposals.wanted(changed, message):
+                return proposals.instead(snapshot, changed, files, result, message, reason)
             try:
-                commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
+                commit(snapshot, files, message)
                 entry["wrote"] = True
                 memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
                 return result

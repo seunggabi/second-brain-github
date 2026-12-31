@@ -10,6 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 - Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
 - `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
+- `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
 - `cli.py github_capture` stops with `changed here` when the copied part of a note was edited or its end cannot be found, so your own text is never replaced.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.

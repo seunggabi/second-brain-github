@@ -160,6 +160,45 @@ The queue shows what stopped each note: the line, its field, such as a tag or th
 
 Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 
+## Review large changes as pull requests
+
+```sh
+.venv/bin/python cli.py proposals on
+.venv/bin/python cli.py proposals
+.venv/bin/python cli.py proposals off
+```
+
+This is off until you turn it on, here or in the dashboard under **Large changes by AI clients**. Each profile has its own switch, and AI clients have no tool for it.
+
+While it is on, a large change by an AI client is not saved. It becomes one pull request in your private data repository, and the client gets its link to show you:
+
+- every change of more than one note at once, such as a bulk edit, a renamed tag, or an `undo` that also changes a linked note
+- a merge of two notes, which is a `supersedes` link. The older note stays in use until you merge the pull request
+- project moves and digests, whatever their size
+
+Saves and edits of one note stay immediate, and so does everything that you do in the dashboard or on the command line. Many single deletes in a row are not collected into a proposal. `undo` brings each note back.
+
+The pull request names the client, the reason it gave and the number of notes, and shows each note before and after. Long texts are cut, and up to 50 notes are shown. The client chooses its own name, so the name is no proof. Text by other people is marked. A change with a likely secret is refused before anything is sent.
+
+**Merge** the pull request on GitHub to apply the change, or **close** it to discard it. Until you merge it, no search, digest, prompt, hook or local copy holds it. On the command line:
+
+| Command | What it does |
+| --- | --- |
+| `proposals merge 12` | Applies proposal 12 |
+| `proposals close 12` | Discards it and deletes its branch |
+| `proposals pick 12 --ids ID` | Shows chosen notes of it. With `--apply` it saves them, and the pull request stays open for the rest |
+| `proposals again 12` | Makes a new proposal from the notes as they are now, and closes proposal 12 |
+
+- If you edit a note after the proposal, GitHub reports a conflict and your edit stays. The list and the dashboard say so and offer `again`. It puts the proposed change on your newer version. A note whose same field changed, or that is in the trash, is left out and listed under `left_out`.
+- A proposal that changes notes of another open one names it. After you merge one of the two, the other can have a conflict.
+- `proposals merge` stops when somebody added commits to the branch of a proposal. Look at those on GitHub.
+- GitHub compares files only. If a note with the same text was saved after the proposal, a merge can leave two equal notes. `suggest_merges` finds them.
+- Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.
+- The text of notes that are held, in the trash or in a project that `hooks.json` excludes is not shown in the pull request. Such notes can be in a project move.
+- Up to 500 notes, or about 950 KB, fit in one proposal. The original format cannot be reviewed like this, so convert it first.
+- GitHub needs write access. A fine-grained token needs **Contents** and **Pull requests** set to *Read and write*.
+- A closed pull request and its commits can stay visible in your private repository on GitHub.
+
 ## Change several notes
 
 ```sh
