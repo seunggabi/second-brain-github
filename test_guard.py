@@ -6,7 +6,20 @@ import guard
 
 A, H, D = "a1B2" * 16, "0a1b" * 16, "a1" * 24
 CARD, RRN = "4111 1111 1111 1111", "900101-1234567"
+C = CARD.replace(" ", "")
 PGP = "-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQOYBFake+Line/One\nSecondfakeline==\n-----END PGP PRIVATE KEY BLOCK-----"
+
+# Random IDs of notes, commits, checksums and a UUID, whose digits pass for a card or a resident number.
+IDS = [
+    "c3034515972939b0db43738610d5fe14",
+    "f5866403982355990f7265191ed14e6a",
+    "598a0001232894264ec94d1c0e287a3c",
+    "ad423356-1970-487b-9890-d7346d0144ef",
+    "78aa4cf6-4572-4702-8857-3920347ea6dd",
+    "a9b1ebeac013aa4273628944281d36ff57c2ba31",
+    "4afde9c8a6475a2a3019301350689c4034be06f5",
+    "4ce27a6d61fcf6c6664195260983533c376d4c1c1e65a7287c2a201b30bd007b",
+]
 
 # (text, the part that must not survive redaction)
 SECRETS = [
@@ -24,6 +37,11 @@ SECRETS = [
     ("sk-" + "a1" * 6 + "\n" + "b2" * 8, "b2b2b2"), ("ghp_" + A[:10] + "\n" + A[10:36], A[10:36]),
     ("dop_v1_" + H[:30] + "\n" + H[30:], H[30:]), ("AKIA" + "ABCD1234\nEFGH5678", "EFGH5678"),
     ("eyJ" + A[:12] + "." + A[:12] + "\n" + A[:8] + "." + A[:12], A[:8]),
+    # A number that only looks like a part of an ID: glued to text, another length, no letter, or beside an ID
+    ("a" * 15 + C, C), ("a" * 17 + C, C), ("a" * 23 + C, C), ("g" + "a" * 15 + C, C), ("a" * 16 + C + "z", C), ("카드" + "a" * 16 + C, C),
+    ("x_" + "a" * 16 + C, C), (C[:8] + "-" + "-".join([C[8:12]] * 3) + "-" + "0" * 12, C[:8]),
+    (IDS[0] + " " + CARD, CARD), (CARD + " " + IDS[0], CARD), (IDS[0] + "-" + C, C), (IDS[0] + "\n" + RRN, RRN), (IDS[3] + " " + C, C),
+    ("a" * 28 + "4111 1111 1111 1111", "1111 1111 1111"), ("a" * 16 + "\u200b" + C, C),
     # Keys and headers
     (PGP, "Secondfakeline"), (PGP, "lQOYBFake"),
     ("-----BEGIN RSA PRIVATE KEY-----\nMIIfake\n-----END RSA PRIVATE KEY-----", "MIIfake"),
@@ -136,7 +154,8 @@ HARMLESS = [
     "id 550e8400-e29b-41d4-a716-446655440000", "order 1234567890123", "timestamp 1798638075000",
     "epoch ms 1801011234567", "barcode 8801234567893", "call 010-1234-5678 or 02-123-4567",
     "2026-12-30 14 05 17 2026-12-31", "period 260101-261231", "range 100000 - 200000", "pi 3.14159265358979",
-    "commit " + "0123456789abcdef" * 2 + "01234567", "src/components/settings/AccountPanel2/IndexFile.tsx",
+    "commit " + "0123456789abcdef" * 2 + "01234567", *IDS, *(f"[2026-06-17] Correction “a” (source {i}): b" for i in IDS),
+    " ".join(IDS), IDS[3].upper(), "src/components/settings/AccountPanel2/IndexFile.tsx",
     # Prose
     "How to reset a password", "Password: required for login", "The token budget is 2000 per call",
     "Secret: the cafe behind the station", "Run sk-learn\nthen read the 2 examples",
@@ -165,7 +184,7 @@ HARMLESS = [
 HOSTILE = ["curl " * 20_000, "curl -u " * 12_000, "mysql " * 16_000, "mysql -p" * 12_000, "sk-a\n" * 20_000,
            "eyJ" + "a\n1" * 30_000, "eyJaaaaaaaa." * 8_000, "a_pass=" * 14_000, "900101 " * 14_000,
            "주민번호 " * 20_000, "4111 " * 20_000, "4111.1111\n" * 10_000, "[[" + "Ab" * 50_000, "==" * 50_000,
-           "password= <" * 9_000, "token={{" * 12_000, "a.b." * 25_000, "비밀번호는 " * 15_000]
+           "password= <" * 9_000, "token={{" * 12_000, "a.b." * 25_000, "비밀번호는 " * 15_000, " ".join(IDS) * 300, "1-" * 50_000, "a1" * 50_000]
 
 
 class GuardTableTest(unittest.TestCase):
