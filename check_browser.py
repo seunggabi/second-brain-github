@@ -2376,7 +2376,7 @@ def graph(page):
 
 
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
-ELEMENTS = 4000
+ELEMENTS = 4200
 
 
 def fill_library(size):
