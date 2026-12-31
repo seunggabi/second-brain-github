@@ -1004,7 +1004,6 @@ class LifecycleTest(RepositoryTest):
             at = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
             store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": at, **fields}}))
             [row] = [r for r in brain.recall(text)["results"] if r["id"] == key]
-            self.assertNotIn("likely_to_change", str(brain.review_stale(limit=50)))
             return row.get("may_be_outdated")
         likely = ["likely_to_change"]
         for text, days, expected in (

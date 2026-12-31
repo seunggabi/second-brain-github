@@ -1825,6 +1825,8 @@ def save_digest(project: str, text: str, start: str, end: str,
 def review_stale(project: str = "", limit: int = 20) -> dict:
     """List memories that may be out of date, with the reasons. Let the user decide on each one.
 
+    likely_to_change is a guess from the words, such as a price or a meeting whose day has passed.
+
     Still true: keep. Changed: update. No longer true: set_status with deprecated.
     """
     if not 1 <= limit <= 50:
