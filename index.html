@@ -111,6 +111,8 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #searches details[open]{flex-basis:100%}
 #searches form,#searches li{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:4px 0;border:0}
 #searches input{flex:1 1 180px;width:auto}
+#bulk>*+*{margin-top:12px}
+#bulk .old{max-height:320px}
 #status{display:block;padding:18px 0 12px}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
 .note .item{font-size:18px;width:100%}
@@ -230,6 +232,7 @@ h1{margin-top:32px}
 <ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
+<div id="bulk"></div>
 <small id="status" role="status">Loading your notes from GitHub…</small>
 <div id="list"></div>
 </section>
@@ -266,7 +269,7 @@ const STATUSES = {active:'Active', canonical:'Confirmed', draft:'Draft', depreca
 const OUTCOMES = {right:'Right', wrong:'Wrong', mixed:'Mixed', unknown:'Unknown'}
 const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','Cause of'], decided:['Decided','Decided by'],
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of']}
-const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored',
+const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
@@ -699,6 +702,22 @@ function render(query, mode, message) {
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
 
+  listNotes(message)
+  offerDrafts()
+  chips()
+  bulk()
+  searches()
+  templates()
+  searchState(query, mode)
+  home()
+  needs()
+  board()
+  decided()
+  bin()
+}
+
+function listNotes(message = '') {
+  const query = $('query').value.trim(), mode = $('mode').value
   const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('sort').value])
   // A refresh after a change must not fold up what the reader already opened.
   const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown) : 30
@@ -707,7 +726,15 @@ function render(query, mode, message) {
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
   $('status').textContent = [message, filtered ? `${data.rows.length} of ${count}` : count].filter(Boolean).join(' ')
   grow($('list'), ordered(data.rows), note => el('article', {className:'note', data:{row:note.id}},
-    el('time', {dateTime:note.created_at}, show(note.created_at)), el('div', {}, item(note), labels(note), upkeep(note, 'list'))), 30, first)
+    el('div', {}, el('time', {dateTime:note.created_at}, show(note.created_at)),
+      // A digest that nobody confirmed cannot be changed this way.
+      chosen && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:chosen.has(note.id), disabled:!!note.hidden_from_recall,
+        data:{pick:'', press:'pick'}, aria:{label:'Select: ' + shorten(note.text, 60)}, onchange:event => {
+          event.target.checked ? chosen.add(note.id) : chosen.delete(note.id)
+          $('bulk').plan.replaceChildren()
+          bulk()
+        }}), 'Select')),
+    el('div', {}, item(note), labels(note), upkeep(note, 'list'))), 30, first)
   const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
     .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
   if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
@@ -717,17 +744,97 @@ function render(query, mode, message) {
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
     : el('div', {className:'empty'}, el('h2', {}, 'Your library is empty'),
         el('p', {}, 'Write something in the box above and press Save memory. Notes your AI clients save appear here too.')))
+}
 
-  offerDrafts()
-  chips()
-  searches()
-  templates()
-  searchState(query, mode)
-  home()
-  needs()
-  board()
-  decided()
-  bin()
+// The notes that are selected for one change. Null while nothing is being selected.
+let chosen = null
+
+/* What a change to many notes would do, or did. Used for selected notes and for tags. */
+const groupList = report => el('ul', {className:'old', tabIndex:0, aria:{label:'Notes that change'}},
+  report.notes.map(n => el('li', {}, n.title + ' ', el('small', {}, [n.new_project ? `${n.project} → ${n.new_project}` : n.project,
+    ...n.added.map(t => '+#' + t), ...n.removed.map(t => '−#' + t)].join(' · ')))),
+  report.omitted > 0 && el('li', {}, `And ${report.omitted} more.`))
+
+/* A refused change names notes by ID. */
+const named = text => text.replace(/\b[0-9a-f]{32}\b/g, id => { const n = data.rows.find(r => r.id === id); return n ? `"${shorten(n.text, 40)}"` : id })
+const notes = n => n === 1 ? '1 memory' : n + ' memories'
+
+/* Show the plan of a change, and write it only after a click. */
+function planned(box, action, fields, report, done) {
+  const refused = report.refused && named([report.refused, ...(report.conflicts || []).map(c => c.id)].join(' '))
+  const apply = button(`Apply to ${notes(report.count)}`, async () => {
+    apply.disabled = true
+    say('Saving…')
+    try {
+      const made = await write(action, {...fields, apply:true})
+      done()
+      say(`Changed ${notes(made.count)}.`, made.group && (() => takeBack(made.group)))
+    } catch (error) {
+      apply.disabled = false
+      say(named(failed('changed', error)))
+    }
+    load()
+    refocus()
+  }, 'primary')
+  box.replaceChildren(...[el('p', {}, report.count ? `${notes(report.count)} would change.` : 'Nothing would change.'),
+    report.count > 0 && groupList(report), refused && el('p', {className:'error', role:'alert'}, refused),
+    report.count > 0 && !refused && apply].filter(Boolean))
+}
+
+async function takeBack(group) {
+  say('Undoing…')
+  try {
+    const made = await write('undo_bulk', {group})
+    say(`${notes(made.count)} changed back.` + (made.kept.length ? ` ${notes(made.kept.length)} changed again since then and stayed.` : ''))
+  } catch (error) { say(failed('changed', error), error.kind !== 'invalid' && (() => takeBack(group))) }
+  load()
+  refocus()
+}
+
+/* Notes that a search no longer shows are no longer selected, so nothing out of sight changes. */
+function bulk() {
+  const box = $('bulk')
+  box.hidden = !upgraded() || !data.total
+  if (!chosen) {
+    if (box.dataset.on === 'no') return
+    box.dataset.on = 'no'
+    return box.replaceChildren(button('Select notes', () => {
+      chosen = new Set()
+      listNotes()
+      bulk()
+      box.querySelector('button').focus()
+    }))
+  }
+  const before = chosen.size
+  for (const id of chosen) if (!data.rows.some(n => n.id === id)) chosen.delete(id)
+  if (box.dataset.on !== 'yes') {
+    box.dataset.on = 'yes'
+    const plan = el('div', {role:'status'}), field = (label, more = {}) => el('label', {}, label, el('input', more))
+    const add = field('Add tags, separated by commas'), remove = field('Remove tags'), project = field('Move to project')
+    project.lastChild.setAttribute('list', 'projects')
+    const tick = on => { for (const c of $('list').querySelectorAll('[data-pick]')) if (!c.disabled && c.checked !== on) c.click() }
+    box.replaceChildren(el('div', {className:'row'}, el('strong', {data:{count:''}}), button('Select all shown', () => tick(true)),
+      button('Clear selection', () => tick(false)), button('Stop selecting', () => {
+        chosen = null
+        listNotes()
+        bulk()
+        box.querySelector('button').focus()
+      })), el('form', {oninput:() => plan.replaceChildren(), onsubmit:async event => {
+        event.preventDefault()
+        const [a, r, p] = [add, remove, project].map(f => f.lastChild.value)
+        const fields = {ids:[...chosen], add:split(a), remove:split(r), project:p.trim()}, asked = JSON.stringify(fields)
+        const now = () => chosen && JSON.stringify({...fields, ids:[...chosen]}) === asked && [add, remove, project].map(f => f.lastChild.value).join() === [a, r, p].join()
+        plan.replaceChildren(el('p', {}, 'Checking…'))
+        try {
+          const report = await request('bulk', fields)
+          // The plan must be for what is selected and typed now.
+          if (now()) planned(plan, 'bulk', fields, report, () => { chosen = null; listNotes(); bulk() })
+        } catch (error) { if (now()) plan.replaceChildren(el('p', {className:'error', role:'alert'}, named(sentence(error)))) }
+      }}, el('div', {className:'fields'}, add, remove, project), el('button', {}, 'Preview changes')), plan)
+    box.plan = plan
+  }
+  if (before !== chosen.size) box.plan.replaceChildren()
+  box.querySelector('[data-count]').textContent = `${chosen.size} selected`
 }
 
 /* The parts of a search with filters. Each can be changed or removed, and the server reads the joined query again. */

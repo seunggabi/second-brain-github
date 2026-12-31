@@ -1664,7 +1664,59 @@ def filter_chips(page):
     expect(chips).to_have_count(0)
 
 
-CHECKS = dict(filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def many_notes(page):
+    page.select_option("#in-project", "home")
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    page.get_by_role("button", name="Select notes").click()
+    bar, plan = page.locator("#bulk"), page.locator("#bulk [role=status]")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan).to_contain_text("Select at least one memory")
+    page.get_by_label("Select: Renew the library card").check()
+    page.get_by_label("Select: A car with four").check()
+    expect(bar).to_contain_text("2 selected")
+    # Notes out of sight are never changed.
+    page.select_option("#in-tag", "garage")
+    expect(bar).to_contain_text("1 selected")
+    page.select_option("#in-tag", "")
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    expect(page.get_by_label("Select: A car with four")).to_be_checked()
+    page.get_by_label("Select: Renew the library card").check()
+    bar.get_by_label("Add tags").fill("errand, #garage")
+    bar.get_by_label("Move to project").fill("chores")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan).to_contain_text("2 memories would change.")
+    expect(plan.locator("li")).to_have_text(["A car with four wheels needs new tires before winter. home → chores · +#errand",
+                                             "Renew the library card home → chores · +#errand · +#garage"])
+    before = {k: (r["project"], r["tags"], r["revision"]) for k, r in store.load().entries.items()}
+    # A plan for another selection is not kept.
+    page.get_by_label("Select: Pick a paint").check()
+    expect(plan).to_be_empty()
+    page.get_by_label("Select: Pick a paint").uncheck()
+    commits = world.github.commits
+    bar.get_by_role("button", name="Preview changes").click()
+    plan.get_by_role("button", name="Apply to 2 memories").click()
+    expect(page.locator("#toast")).to_contain_text("Changed 2 memories.")
+    assert world.github.commits == commits + 1
+    changed = [k for k, r in store.load().entries.items() if r["project"] == "chores"]
+    assert len(changed) == 2 and all(r["revision"] == before[k][2] for k, r in store.load().entries.items() if k not in changed)
+    brain.append(changed[0], "Changed since.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back. 1 memory changed again since then and stayed.")
+    now = store.load().entries
+    assert (now[changed[1]]["project"], now[changed[1]]["tags"]) == before[changed[1]][:2]
+    assert now[changed[0]]["project"] == "chores"
+    # A refused note is named by its text.
+    brain.remember("Pick a paint color for the hallway", "travel")
+    page.select_option("#in-project", "")
+    page.get_by_role("button", name="Select notes").click()
+    page.locator("#list article").filter(has_text="travel").get_by_label("Select: Pick a paint").check()
+    bar.get_by_label("Move to project").fill("home")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan.locator(".error")).to_contain_text('has the same text')
+    expect(plan.get_by_role("button")).to_have_count(0)
+
+
+CHECKS = dict(many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
@@ -1692,7 +1744,9 @@ def main():
         import dashboard
         server = uvicorn.Server(uvicorn.Config(dashboard.app, log_level="error"))
         threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True).start()
-        with patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
+        import hook
+        # The projects that hooks leave out must not come from the home of this computer.
+        with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             for name in args.checks or CHECKS:
                 world.reset()

@@ -4,6 +4,7 @@ import subprocess
 import sys
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -45,6 +46,9 @@ class DashboardTest(unittest.TestCase):
 class ActionTest(RepositoryTest):
     def setUp(self):
         super().setUp()
+        hooks = patch("hook.home", lambda: Path(os.environ["BRAIN_CACHE_DIR"]))
+        hooks.start()
+        self.addCleanup(hooks.stop)
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
@@ -91,6 +95,17 @@ class ActionTest(RepositoryTest):
         self.assertIn("deleted_at", trashed["facts"])
         self.assertNotIn("links", first["facts"])
         self.assertEqual((first["saved"], linked["saved"]), (found["note"]["created_at"], first["at"]))
+
+    def test_many_notes_change_and_return_together(self):
+        a, b, c = (self.save(text, "x") for text in "abc")
+        fields = dict(ids=[a, b], add=["t"], remove=[], project="y")
+        self.assertEqual(self.call("bulk", **fields)["applied"], False)
+        self.assertEqual(self.load()["projects"], ["x"])
+        group = self.call("bulk", **fields, apply=True)["group"]
+        self.assertEqual([r["project"] for r in self.load()["rows"]].count("y"), 2)
+        self.assertEqual(self.call("undo_bulk", group=group)["count"], 2)
+        self.assertEqual((self.load()["projects"], self.load()["tags"]), (["x"], []))
+        self.call("bulk", 400, **dict(fields, ids=[]))
 
     def test_filters_in_the_query(self):
         self.save("red car", project="집", tags=["Ops"])

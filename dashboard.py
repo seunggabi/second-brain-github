@@ -180,6 +180,8 @@ ACTIONS = dict(
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
+    bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
+    undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
 
