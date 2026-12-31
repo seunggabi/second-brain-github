@@ -12,12 +12,23 @@ import store
 
 INPUT_LIMIT = 1_000_000
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
-# Fields of an address that often sign the reader in. Their values have no form that guard.py could know. docs/cli.md lists them.
-PRIVATE = frozenset("""access_token api_key apikey auth auth_token authorization client_secret code id_token jsessionid jwt key otp passwd password
-    phpsessid pwd refresh_token secret session session_id sessionid sid sig signature ticket token x_amz_credential x_amz_security_token
-    x_amz_signature x_goog_credential x_goog_signature""".split())
+# Fields of an address that often sign the reader in. Their values have no form that guard.py could know. docs/cli.md lists these words.
+# Whole names, because as a part of a longer name these mostly mean something else.
+NAMES = frozenset("code key otp sid sig ticket".split())
+PARTS = frozenset("auth authorization credential jwt oauth passwd password pwd secret session signature token".split())
+ENDINGS = tuple("accesskey apikey authkey loginkey password privatekey secret secretkey sessid sessionid token".split())
+BEFORE_KEY = frozenset("access api auth login private secret".split())
 UNCLEAR = "This address can be read in two ways, or holds a name or password, so nothing was taken."
 HELP = "This is not a copied page. Select text on a page, click the bookmark and try again."
+
+
+def is_private(name):
+    """Tell whether the name of a query field says that its value signs somebody in."""
+    name = unquote(name)
+    # accessToken has two parts, and so has token2.
+    parts = [p.lower() for p in re.split(r"[\W\d_]+|(?<=[a-z])(?=[A-Z])", name) if p]
+    return (name.lower() in NAMES or any(p.removesuffix("s") in PARTS or p.endswith(ENDINGS) for p in parts)
+            or any(key == "key" and before in BEFORE_KEY for before, key in zip(parts, parts[1:])))
 
 
 def parsed(page, origin=None):
@@ -51,7 +62,7 @@ def parsed(page, origin=None):
     if origin is not None and origin != f"{address.scheme}://{where}":
         raise ValueError("The page named an address of another site, so nothing was taken.")
     # Private fields and the part after #, which can hold an access token, are left out.
-    query = "&".join(f for f in address.query.split("&") if unquote(f.split("=")[0]).lower().replace("-", "_") not in PRIVATE)
+    query = "&".join(f for f in address.query.split("&") if not is_private(f.split("=")[0]))
     return " ".join(title.split()), urlunsplit((address.scheme, where, address.path, query, "")), host, text.strip()
 
 

@@ -662,8 +662,12 @@ Keep the [dashboard](../README.md) open in a tab of the same browser. Select tex
 - Some pages do not allow bookmarks that run code. Nothing happens there.
 - The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
 - Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address. The rest stays, also a secret inside the path or in another field. The preview shows the address that is saved.
-  - These fields are cut: `access_token`, `api_key`, `apikey`, `auth`, `auth_token`, `authorization`, `client_secret`, `code`, `id_token`, `jsessionid`, `jwt`, `key`, `otp`, `passwd`, `password`, `phpsessid`, `pwd`, `refresh_token`, `secret`, `session`, `session_id`, `sessionid`, `sid`, `sig`, `signature`, `ticket`, `token`, `x-amz-credential`, `x-amz-security-token`, `x-amz-signature`, `x-goog-credential`, `x-goog-signature`
-  - Upper and lower case, and `-` and `_`, are the same in these names. Only the name counts, so a shop that uses `?code=KR` for a country loses that part, and the saved address may open another page.
+  - Cut when it is the whole name: `code`, `key`, `otp`, `sid`, `sig`, `ticket`
+  - Cut when it is a part of the name, also with an `s`: `auth`, `authorization`, `credential`, `jwt`, `oauth`, `passwd`, `password`, `pwd`, `secret`, `session`, `signature`, `token`
+  - Cut when a part ends with it: `accesskey`, `apikey`, `authkey`, `loginkey`, `password`, `privatekey`, `secret`, `secretkey`, `sessid`, `sessionid`, `token`
+  - Cut when the part `key` comes right after it: `access`, `api`, `auth`, `login`, `private`, `secret`
+  - A name is split into parts at every sign and digit and where a capital follows a small letter, so `reset_password_token`, `x-api-key` and `accessToken` are cut, and `sort_key`, `author` and `tokenizer` stay. Capitals make no other difference.
+  - Only the name counts. A shop that uses `?code=KR` for a country and a page with `?session_date=` lose that field, and the saved address may open another page.
 - An address with a name or password, a backslash, a blank or a control character is refused, because two programs can read it as two different sites.
 - A repository in the original format cannot keep the mark, so saving needs `migrate` first.
 

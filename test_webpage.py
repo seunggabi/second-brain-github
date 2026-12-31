@@ -41,7 +41,23 @@ class PageTest(RepositoryTest):
 
     def test_private_fields_of_the_address_are_left_out(self):
         guide = Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8")
-        self.assertEqual({w.replace("-", "_") for w in re.findall(r"`([\w-]+)`", re.search(r"(?m)^  - These fields are cut: (.*)$", guide)[1])}, webpage.PRIVATE)
+        for start, words in (("it is the whole name", webpage.NAMES), ("it is a part of the name, also with an `s`", webpage.PARTS),
+                             ("a part ends with it", webpage.ENDINGS), ("the part `key` comes right after it", webpage.BEFORE_KEY)):
+            [listed] = re.findall(rf"(?m)^  - Cut when {re.escape(start)}: (.*)$", guide)
+            self.assertEqual(sorted(re.findall(r"`(\w+)`", listed)), sorted(words))
+        address = lambda name: webpage.save_page(page(url=f"https://example.org/a?{name}=v1"))["text"].rpartition("/")[2]
+        for name in """oauth_token private_token reset_password_token confirmation_token invite_token magic_token x-api-key accessToken authkey login_key
+                access_token api_key apikey auth auth_token authorization client_secret code id_token jsessionid jwt key otp passwd password phpsessid pwd
+                refresh_token secret session session_id sessionid sid sig signature ticket token x-amz-credential x-amz-security-token x-amz-signature
+                x-goog-credential x-goog-signature user[token] user.token token2 tokens accesstoken APIKey access_key session_date""".split():
+            encoded = "".join(f"%{ord(c):02x}" for c in name)
+            for written in (name, name.upper(), encoded, encoded.upper()):
+                with self.subTest(written):
+                    self.assertEqual(address(written), "a")
+        for name in "author authors monkey country keyword sort_key sortKey page tokenizer state promo_code design keys access".split():
+            for written in (name, name.upper()):
+                with self.subTest(written):
+                    self.assertEqual(address(written), f"a?{written}=v1")
         for query, left in (("p=1&access_token=a1&q=b%20c", "?p=1&q=b%20c"), ("X-Amz-Signature=ab&X-Amz-Credential=c", ""), ("code=4f&author=Kim", "?author=Kim"),
                             ("%74oken=x&PHPSESSID=1&page=2", "?page=2"), ("API-key=1", ""), ("monkey=1&author=Kim&country=KR", "?monkey=1&author=Kim&country=KR")):
             with self.subTest(query):
