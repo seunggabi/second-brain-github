@@ -50,14 +50,14 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Session hooks | implemented | `hook.py`. With `review` on, a draft waits for your decision before it is saved |
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |
-| Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache. Missing: SQLite, full-text index, offline changes, diff for stale edits |
+| Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache that is checked on each read and goes on after an interruption. SQLite with a full-text index is not planned: it would not shorten the slow parts. Missing: offline changes, diff for stale edits |
 | Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. Missing: estimate, replay of later changes before a rollback |
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
 | Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. The dashboard names the kind of program for changes from this computer. Missing: who made a change in `history`, and why |
 | Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools. Missing: a retention period, permanent delete, a group in the `undo` tool |
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
-| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Missing: chunks, stored index, filter by kind |
+| Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Long notes are compared in parts, with stored vectors. Missing: filter by kind |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
@@ -425,9 +425,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `staleness` | partial | `digest.stale` with the volatility that you set. Volatility is not guessed, and recall does not warn |
 | `standing` | partial | `decisions.judge` matches words, not meaning. `recall` does not bring one up |
 | `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
-| `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. No chunks |
+| `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes |
 | `ui` | implemented | `explorer.html` |
-| `vectorize` | partial | `memo.embed`, in memory only |
+| `vectorize` | partial | `memo.embed`, in memory and in a private local file |
 | `when` | partial | `dates.proposed` offers dates in a saved or open note, `brain.day` reads explicit ones. No kind of date, nothing set by itself |
 
 ### installer/src

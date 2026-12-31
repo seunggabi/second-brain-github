@@ -93,6 +93,12 @@ class MemoTest(RepositoryTest):
         self.assertLessEqual(len(found[0]["part"]), 1000)
         self.assertNotIn("part", found[1])
         self.assertNotIn("part", brain.view(found[0]))
+        # The closest of many parts is close to anything by chance.
+        for close, weak in ((0.31, False), (0.29, True)):
+            self.model = StubModel()
+            self.model.encode = lambda texts: np.array([[1, 0]] + [[close, (1 - close ** 2) ** 0.5]] * (len(texts) - 1), np.float32)
+            found = brain.rank(rows, "zebra", "", "hybrid", explain=True)
+            self.assertEqual({r["text"]: r["why"]["weak"] for r in found}, {"short": False, text: weak})
 
     def test_parts_are_the_whole_note(self):
         for text in ("short", "x" * 1000, "x" * 5001, "word " * 900, "가나다 라마바\n" * 700, "a" + " " * 9000 + "b"):

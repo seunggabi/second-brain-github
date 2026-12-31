@@ -11,6 +11,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue. It also saves the notes that you sent from a phone.
 - A change can carry an operation ID: `Idempotency-Key` over HTTP, also after a restart, or `second-brain-github/operation-id` in the `_meta` of an MCP call. A repeated request does not write twice.
 - Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
+- Search by meaning reads long notes in parts, so the end of a long note is found too.
+- The vectors for search by meaning are kept in a private file next to the local copy, so a new process does not compute them again. `cli.py disk --clear --apply` and `uninstall` remove it.
+- An interrupted read of your notes goes on where it stopped, and changed text in the local copy is fetched again. Without an answer from GitHub, the error says when your notes were last read.
 - `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
 - `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
 - `cli.py phone_form` adds an issue form to your private data repository, and `cli.py phone_import` turns the issues you write with it on a phone into notes and closes them. `--on` does this whenever the dashboard or an AI client starts.
