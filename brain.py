@@ -1132,6 +1132,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
     plan or a version. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
+    general_instructions: with another project, up to two of the project "default" that fit in the same way.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -1189,7 +1190,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
     if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
-        found["standing_instruction"] = rule
+        found["standing_instruction"] = rule[0]
+    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, embed if used == "hybrid" else None)):
+        found["general_instructions"] = general
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
     if used == "hybrid" and not results and any(in_project(r, project) for r in rows) and (
