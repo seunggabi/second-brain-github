@@ -5,7 +5,6 @@ import re
 import sys
 import threading
 import time
-import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -21,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import memo
 import store
-from search_text import exact_match, phrase_match, prepare, quoted, shared, snippet
+from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 
@@ -292,10 +291,6 @@ def download_model():
     _download["thread"].start()
 
 
-def fold(text):
-    return unicodedata.normalize("NFKC", text).casefold()
-
-
 def embed(texts):
     import numpy as np
 
@@ -304,19 +299,32 @@ def embed(texts):
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
 
 
-def rank(records, query, project, mode, drop_weak=False):
+def named(rows, query):
+    """Return the position of the one note whose ID is the query or begins with it, else None.
+
+    Pass only notes that the caller may see: a count of others would reveal that they exist.
+    """
+    start = query.strip().lower()
+    if not re.fullmatch("[0-9a-f]{8,32}", start):
+        return None
+    found = [i for i, r in enumerate(rows) if r["id"].startswith(start)]
+    return found[0] if len(found) == 1 else None
+
+
+def rank(records, query, project, mode, drop_weak=False, phrases=False):
     rows = [r for r in records if in_project(r, project)]
     if not query.split() or not rows:
         return rows
 
-    score = (phrase_match if mode == "hybrid" else exact_match)(fold(query))
+    score = (phrase_match if phrases or mode == "hybrid" else exact_match)(fold(query))
+    chosen = named(rows, query)
 
     def fields(row):
         return [fold(t) for t in [row["text"], *row.get("tags", [])]]
 
     if mode == "keyword":
         # Sorting is stable, so notes stay newest first among those that match the same way.
-        found = [(score(fields(r)), r) for r in rows]
+        found = [(3 if i == chosen else score(fields(r)), r) for i, r in enumerate(rows)]
         return [r for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
@@ -337,6 +345,8 @@ def rank(records, query, project, mode, drop_weak=False):
 
         letters = shared(quoted(fold(query))[1], read())
         order = fuse(exact, similarity, letters, drop_weak)
+    if chosen is not None:
+        order = [chosen, *(i for i in order if i != chosen)]
     return [dict(rows[i], similarity=float(similarity[i])) for i in order]
 
 
@@ -365,7 +375,7 @@ def search(records, query, project, mode, drop_weak=False):
             pass  # model_state now says failed, and the fallback below applies.
     if query.strip() and mode != "keyword" and model_state() != "ready":
         download_model()
-        return rank(records, query, project, "keyword"), "keyword"
+        return rank(records, query, project, "keyword", phrases=mode == "hybrid"), "keyword"
     return rank(records, query, project, mode, drop_weak), mode
 
 
@@ -564,17 +574,27 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
 
 # ---- reading ----
 
-def evidence(row, query):
-    fields = [fold(t) for t in [row["text"], *row.get("tags", [])]]
-    exact = phrase_match(fold(query))(fields)
-    if exact:
+def evidence(row, query, by_id=False):
+    """Say why recall found a note, and quote the line that shows it."""
+    query, text = fold(query), fold(row["text"])
+    score, fields = phrase_match(query), [text, *map(fold, row.get("tags", []))]
+    exact, words, tags_only = score(fields), quoted(query)[1], False
+    if by_id:
+        reason = "memory ID"
+    elif exact:
         reason = "words as typed" if exact == 2 else "words without particles or spacing"
+        if not exact_match(words)(fields):
+            reason = "quoted words"
+        if not score([text]):
+            tags_only = not any(exact_match(word)([text]) for word in words.split())
+            reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
     elif row.get("similarity", 0) >= MIN_SIMILARITY:
         reason = "similar meaning"
     else:
-        reason = "shares part of the words"
-    return dict(snippet=snippet(fold(query), row["text"]), reason=reason)
+        tags_only = not any(gram in text for gram in compared(query))
+        reason = "shares part of the words" + (", only in the tags" if tags_only else "")
+    return dict(snippet="" if tags_only else snippet(query, row["text"]), reason=reason)
 
 
 @server.tool()
@@ -595,7 +615,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     snapshot = store.load()
     rows = [r for r in live(snapshot) if is_current(r, on) and (not tag or tag in r["tags"])]
     ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
-    results = [dict(view(r), **evidence(r, query)) for r in ranked[:topK]]
+    by_id = named([r for r in rows if in_project(r, project)], query) is not None
+    results = [dict(view(r), **evidence(r, query, by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     for _ in range(hops):
         edge = [n["id"] for key in edge for n in neighbors(snapshot, key)

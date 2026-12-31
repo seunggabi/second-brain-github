@@ -116,6 +116,53 @@ class DashboardDecisionTest(RepositoryTest):
         self.assertEqual(self.resolve(note, 409)["kind"], "conflict")
         self.assertEqual(self.github.commits, commits)
 
+    def test_the_reply_says_whether_this_save_wrote(self):
+        note = decisions.record_decision("p", 50, "2030", "a")
+        self.assertNotIn("changed", decisions.resolve_decision(note["id"], "right"))
+        # Another person already saved this outcome, so there is nothing of this page to undo.
+        self.assertIs(self.resolve(note, notes="")["changed"], False)
+        fresh = self.call("detail", id=note["id"])["note"]
+        self.assertIs(self.resolve(fresh, outcome="wrong")["changed"], True)
+
+    def test_a_save_beaten_by_the_same_one_did_not_write(self):
+        note, commit = decisions.record_decision("p", 50, "2030", "a"), store.commit
+
+        def beaten(*args):
+            with patch.object(store, "commit", commit):
+                decisions.resolve_decision(note["id"], "right")
+            return commit(*args)
+        with patch.object(store, "commit", beaten), patch("time.sleep"):
+            self.assertIs(self.resolve(note, notes="")["changed"], False)
+
+    def test_a_retry_after_midnight_stores_once(self):
+        note = decisions.record_decision("p", 50, "2030", "a")
+        first = self.resolve(note)
+        brain.append(note["id"], "from another device")
+        with patch.object(brain, "today", return_value="2999-01-01"):
+            again = self.resolve(note)
+            self.assertEqual((again["revision"], again["text"].count("held")), (first["revision"] + 1, 1))
+            # A page that shows the first note adds the second one on purpose.
+            fresh = self.call("detail", id=note["id"])["note"]
+            self.assertEqual(self.resolve(fresh)["text"].count("held"), 2)
+            # A page that was redrawn since the lost answer names the text that it first saved on.
+            fresh = self.call("detail", id=note["id"])["note"]
+            retry = self.call("resolve", id=note["id"], outcome="right", notes="held", since=note["text"],
+                              expected={k: fresh[k] for k in ("revision", "text", "project")})
+            self.assertEqual(retry["revision"], fresh["revision"])
+
+    def test_history_names_the_outcome_before_and_after(self):
+        note = decisions.record_decision("p", 50, "2030", "a")
+        self.resolve(note, outcome="wrong")
+        brain.append(note["id"], "more")
+        self.resolve(self.call("detail", id=note["id"])["note"])
+        brain.undo(note["id"])
+        history = self.call("detail", id=note["id"])["history"]
+        self.assertEqual([h.get("outcome") for h in history],
+                         [["right", "wrong"], ["wrong", "right"], None, [None, "wrong"]])
+        plain = brain.save_memory("plain", "a")["id"]
+        brain.append(plain, "more")
+        self.assertNotIn("outcome", self.call("detail", id=plain)["history"][0])
+
     def test_the_same_outcome_still_closes_a_reopened_decision(self):
         key = decisions.record_decision("p", 50, "2020", "a")["id"]
         decisions.resolve_decision(key, "right", "held")

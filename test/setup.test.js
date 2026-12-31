@@ -276,6 +276,27 @@ test("a linked settings file stays a link", (t) => {
   assert(json(box.file("dotfile.json")).mcpServers["second-brain"]);
 });
 
+test("a link to a missing file is left as it is", (t) => {
+  const box = sandbox(t, { clients: ["codex", "cursor"], hook: true });
+  const link = box.file(".cursor", "mcp.json"), hooks = box.file(".codex", "hooks.json"), target = box.file("gone.json");
+  const refused = (args, file) => {
+    const result = box.run(args);
+    assert.equal(result.code, 1, result.text);
+    assert(result.text.includes(`${file} is a link to a file that does not exist`), result.text);
+    assert.equal(fs.readlinkSync(file), target);
+    assert(!fs.existsSync(target));
+  };
+  fs.symlinkSync(target, link);
+  refused(["--yes"], link);
+  fs.rmSync(link);
+  fs.symlinkSync(target, hooks);
+  refused(["--yes", "--recall"], hooks);
+  assert(fs.existsSync(box.file(".cursor", "hooks.json")), "the other client still gets its hooks");
+  box.ok(["--yes"]);
+  box.ok(["uninstall", "--yes"]);
+  assert.equal(fs.readlinkSync(hooks), target, "no change is needed there, so nothing stops");
+});
+
 test("hooks: opt in, run, keep others, turn off and uninstall", (t) => {
   const box = sandbox(t, { hook: true });
   const other = { hooks: [{ type: "command", command: "echo mine" }] };
