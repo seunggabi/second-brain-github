@@ -616,8 +616,8 @@ def _save(text, project, screen="", **fields):
                 # Saving the same text again must not turn the words of someone else into the user's own.
                 added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
                          and not (k == "source" and store.from_others(row))
-                         # Only a finished task opens again. One in work keeps its state.
-                         and not (k == "task" and row.get("task") not in (None, "done"))}
+                         # Without a chosen state, only a finished task opens again. One in work keeps its state.
+                         and not (k == "task" and v == "todo" and row.get("task") not in (None, "done"))}
                 if "valid_from" in added or "valid_until" in added:
                     check_period({**row, **added})
                 tags = [t for t in fields.get("tags", []) if t not in row["tags"]]

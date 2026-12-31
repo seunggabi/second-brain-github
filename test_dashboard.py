@@ -100,6 +100,12 @@ class ActionTest(RepositoryTest):
         self.legacy("on 2099-01-01")
         self.assertEqual(self.call("receipt", id=f"{0:032x}")["dates"], [])
 
+    def test_a_chosen_column_moves_a_task_that_is_already_saved(self):
+        key = self.save("fix the gate", task="todo")
+        for chosen in ("in_progress", "blocked", "done"):
+            self.assertEqual(self.save("fix the gate", task=chosen), key)
+            self.assertEqual(self.call("detail", id=key)["note"]["task"], chosen)
+
     def test_a_task_starts_in_the_chosen_state(self):
         states = [self.call("detail", id=self.save(text, task=task))["note"].get("task")
                   for text, task in (("a", True), ("b", False), ("c", "in_review"))]
