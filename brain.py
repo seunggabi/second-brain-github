@@ -1378,8 +1378,8 @@ def lost_exclusion(source, target):
             return dict(exclusion_limit=f"The new name cannot be an entry in {file}, so only the known folder of the target "
                                         "is left out. Other folders with that project name are not covered.")
     except PermissionError:
-        return dict(exclusion=f"A folder that {file} on this computer leaves out cannot be listed, so it is unknown whether the source "
-                              "project is inside. Allow this program to read that folder. Or name the folder of the source project under "
+        return dict(exclusion=f"A folder in {file} on this computer cannot be read, or not in time, so it is unknown whether it holds "
+                              "the source project. Allow this program to read that folder. Or name the folder of the source project under "
                               '"projects" in the file, or add the new name to "exclude" first.')
     except (RuntimeError, OSError, ValueError):
         return dict(exclusion=f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it "

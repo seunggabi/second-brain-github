@@ -81,12 +81,18 @@ class PageTest(RepositoryTest):
 
     def test_private_fields_in_the_path_or_in_an_address_inside_are_left_out(self):
         for given, left in (("a;jsessionid=A1/b?x=1", "a/b?x=1"), ("a;v=2;JSESSIONID=1;w=3?p=1", "a;v=2;w=3?p=1"), ("a?a=1;token=5;b=2&c=3", "a?a=1;b=2&c=3"),
-                            ("r?url=https%3A%2F%2Fx.example%2F%3Ftoken%3Dabc&p=1", "r?p=1"), ("r?u=https%253A%252F%252Fx.example%253Fkey%253D1", "r"),
-                            ("r?next=/b%23access_token%3Dabc", "r"), ("r/https%3A%2F%2Fx.example%2Fp%3Ftoken%3Dabc%26a%3D1/z", "r/https%3A%2F%2Fx.example%2Fp/z"),
+                            ("r?url=https%3A%2F%2Fx.example%2F%3Ftoken%3Dabc&p=1", "r?url=https%3A%2F%2Fx.example%2F&p=1"),
+                            ("r?u=https%253A%252F%252Fx.example%253Fkey%253D1", "r?u=https%253A%252F%252Fx.example"),
+                            ("r?u=https%3A%2F%2Fx.example%2F%3Ftoken%3Dabc%26a%3D1", "r?u=https%3A%2F%2Fx.example%2F%3Fa%3D1"),
+                            ("callback&access_token=abc", "callback"), ("callback&access_token=abc&p=1/z", "callback&p=1/z"), ("a?https%3A%2F%2Fx.example%2Fcb%3Fcode%3Dabc", "a?https%3A%2F%2Fx.example%2Fcb"),
+                            # An encoded percent sign hides the mark from the first look.
+                            ("a?u=x%25%33%66token%3Dabc", "a"), ("x%25%33%66token%3Dabc", ""),
+                            ("r?next=/b%23access_token%3Dabc", "r?next=/b"), ("r/https%3A%2F%2Fx.example%2Fp%3Ftoken%3Dabc%26a%3D1/z", "r/https%3A%2F%2Fx.example%2Fp%3Fa%3D1/z"),
                             ("r?u=%" + "25" * 100_000 + "41", "r"),
                             # Ordinary addresses stay as they are.
                             *((same, same) for same in ("a;v=2", "a;", ";a", "a?q=a;b", "a?&&x=1&", "a?x", "a?a=b=c", "a?q=what%3Fx", "a?q=C%23&p=1",
-                                                        "r?next=%2Fhome%3Fpage%3D2", "w/https://x.example/a?p=2", "a?q=100%25"))):
+                                                        "r?next=%2Fhome%3Fpage%3D2", "w/https://x.example/a?p=2", "a?q=100%25",
+                                                        "R&D/page?q=a%26b", "wiki/Token=economy", "a;v=1/b?p=1", "a?next=%2Fdocs%3Fpage%3D2"))):
             with self.subTest(given[:60]):
                 self.assertEqual(webpage.parsed(page(url=f"https://example.org/{given}"))[1], f"https://example.org/{left}")
 

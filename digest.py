@@ -99,6 +99,15 @@ def waits(text, row=None):
     return bool(row and is_held(row) or not stored and passages(dict(text=text)))
 
 
+def hold_back(report):
+    """Return a report of an import with every text in it withheld that reads like orders, also the names of keys."""
+    if isinstance(report, dict):
+        return {hold_back(k): hold_back(v) for k, v in report.items()}
+    if isinstance(report, (list, tuple)):
+        return [hold_back(v) for v in report]
+    return NOT_SHOWN if isinstance(report, str) and waits(report) else report
+
+
 HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
 
 

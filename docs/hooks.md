@@ -80,7 +80,11 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 - **An earlier name still counts.** If a project that was set up with `set_project` was renamed, also on another computer, an exclusion of its old name or of an alias leaves out the project under its new name too. To use it again, remove that entry.
-- **Recall looks for excluded projects below an excluded folder**: every folder directly inside, and repositories further down, in up to 2,000 folders. A new repository deep inside is seen up to 30 seconds late. A note that is also in such a project stays out.
+- **An excluded folder covers every session in it.** A note can also belong to a project that has no session here. To leave such notes out, recall looks for the projects in the excluded folder:
+  - It knows every folder directly inside, and Git repositories further down. **Exclude a project without Git further down by its name.**
+  - It looks through 2,000 folders and 12 levels. Hidden folders, `node_modules` and what is inside a repository are not searched. If there is more, `hooks.log` and **Settings** in the dashboard say so. Exclude the projects further down by their names.
+  - A folder that cannot be read, or not in time, counts as left out or stops the recall. It never counts as allowed.
+  - A new repository deep inside is seen up to 30 seconds late. A new entry in the list counts at once.
 
 The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
 

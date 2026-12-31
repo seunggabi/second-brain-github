@@ -1,5 +1,6 @@
 {
  "page": {
+  "A folder covers every session in it. For notes that belong to several projects, the hooks know the folders directly inside it and the Git repositories further down. Leave out any other project in it by its name too.": "폴더를 제외하면 그 안의 모든 세션이 제외됩니다. 여러 프로젝트에 속한 메모는 그 바로 아래 폴더와 더 아래의 Git 저장소까지만 훅이 알아봅니다. 그 밖의 프로젝트는 이름으로도 제외해 주세요.",
   "'To do'": "'할 일'",
   "'In progress'": "'진행 중'",
   "'In review'": "'검토 중'",
@@ -1047,6 +1048,8 @@
   "This export has an unknown version. Upgrade second-brain-github.": "알 수 없는 버전의 백업입니다. second-brain-github 를 업데이트해 주세요.",
   "This file is not a second-brain-github export.": "second-brain-github 백업 파일이 아닙니다.",
   "This file is not valid JSON.": "올바른 JSON 파일이 아닙니다.",
+  "An excluded folder cannot be listed, or not in time. Until it can be, recall may stay empty. Exclude the projects in it by their names, or let this program read it.": "제외한 폴더 하나를 읽을 수 없거나 제시간에 다 읽지 못합니다. 그동안 자동 recall 이 비어 있을 수 있습니다. 그 안의 프로젝트를 이름으로 제외하거나, 이 프로그램이 그 폴더를 읽게 허용해 주세요.",
+  "The excluded folders hold more than {} folders or go down more than {} levels. Recall in other projects does not know the projects further down, so exclude those by their names too.": "제외한 폴더 안에 폴더가 {1}개보다 많거나 {2}단계보다 깊습니다. 다른 프로젝트의 recall 은 그보다 아래의 프로젝트를 모르니, 그 프로젝트는 이름으로도 제외해 주세요.",
   "This folder does not exist, so it would exclude nothing.": "없는 폴더라 제외할 것이 없습니다.",
   "This import is no longer known here. Choose the file again.": "이 가져오기의 기록이 이제 없습니다. 파일을 다시 골라 주세요.",
   "This memory already exists.": "이미 있는 기억입니다.",
@@ -1098,8 +1101,8 @@
   "{} on this computer cannot be read, is not valid or names a damaged folder, so it is unknown whether the hooks leave this project out. Fix the file first.": "이 컴퓨터의 {1} 을(를) 읽을 수 없거나 내용이 잘못되어, 훅이 이 프로젝트를 제외하는지 알 수 없습니다. 먼저 파일을 고쳐 주세요.",
   "{} on this computer leaves out whole folders. The source project was not found in them, but hidden folders, links, folders further down that are no repository, repositories inside a repository and more than {} folders were not searched. If it is in one of those, exclude the new name first.": "이 컴퓨터의 {1} 은(는) 폴더를 통째로 제외합니다. 그 안에서 원래 프로젝트를 찾지 못했지만, 숨긴 폴더, 링크, 더 아래에 있는 저장소가 아닌 폴더, 저장소 안의 저장소, 그리고 폴더 {2}개를 넘는 부분은 찾지 않았습니다. 원래 프로젝트가 그런 곳에 있으면 먼저 새 이름을 제외해 주세요.",
   "Your rules in sources.json leave out this program or project. Change them first, or discard the capture.": "sources.json 의 규칙이 이 프로그램이나 프로젝트를 제외합니다. 먼저 규칙을 바꾸거나 이 기록을 버려 주세요.",
-  "A folder that ~/.second-brain-github/hooks.json leaves out cannot be listed, so it is unknown which projects to leave out. Allow this program to read that folder first.": "~/.second-brain-github/hooks.json 이 제외하는 폴더 하나를 읽을 수 없어, 어떤 프로젝트를 제외해야 하는지 알 수 없습니다. 먼저 이 프로그램이 그 폴더를 읽게 허용해 주세요.",
-  "A folder that {} on this computer leaves out cannot be listed, so it is unknown whether the source project is inside. Allow this program to read that folder. Or name the folder of the source project under \"projects\" in the file, or add the new name to \"exclude\" first.": "이 컴퓨터의 {1} 이(가) 제외하는 폴더 하나를 읽을 수 없어, 원래 프로젝트가 그 안에 있는지 알 수 없습니다. 이 프로그램이 그 폴더를 읽게 허용해 주세요. 또는 그 파일의 \"projects\" 에 원래 프로젝트의 폴더를 적거나, 먼저 \"exclude\" 에 새 이름을 추가해 주세요.",
+  "A folder in ~/.second-brain-github/hooks.json cannot be read, or not in time, so it is unknown which projects to leave out. Allow this program to read that folder first.": "~/.second-brain-github/hooks.json 에 있는 폴더 하나를 읽을 수 없거나 제시간에 읽지 못해, 어떤 프로젝트를 제외해야 하는지 알 수 없습니다. 먼저 이 프로그램이 그 폴더를 읽게 허용해 주세요.",
+  "A folder in {} on this computer cannot be read, or not in time, so it is unknown whether it holds the source project. Allow this program to read that folder. Or name the folder of the source project under \"projects\" in the file, or add the new name to \"exclude\" first.": "이 컴퓨터의 {1} 에 있는 폴더 하나를 읽을 수 없거나 제시간에 읽지 못해, 원래 프로젝트가 그 안에 있는지 알 수 없습니다. 이 프로그램이 그 폴더를 읽게 허용해 주세요. 또는 그 파일의 \"projects\" 에 원래 프로젝트의 폴더를 적거나, 먼저 \"exclude\" 에 새 이름을 추가해 주세요.",
   "{} Nothing was moved.": "{1*} 옮긴 것은 없습니다.",
   "{} The move stopped after {} notes. Run it again to finish.": "{1*} 기억 {2}개를 옮긴 뒤 멈췄습니다. 다시 실행하면 이어서 끝냅니다.",
   "The original format has no revisions. {}": "기존 형식에는 버전이 없습니다. {1*}",

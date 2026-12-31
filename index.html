@@ -1025,7 +1025,7 @@ async function captured(given) {
   if (!given && box.key === key) return
   box.key = key
   if (given) preferred()
-  const {waiting, exclude, review, problem} = found
+  const {waiting, exclude, review, problem, limit} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
     const form = event.target.closest('li,form'), told = form?.querySelector('.error')
@@ -1066,6 +1066,8 @@ async function captured(given) {
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
+      exclude.length > 0 && el('p', {}, 'A folder covers every session in it. For notes that belong to several projects, the hooks know the folders directly inside it and the Git repositories further down. Leave out any other project in it by its name too.'),
+      limit && el('p', {}, limit),
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
         el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out'))))
   if (inside && !given) (inside.querySelector('input,textarea,button') || heading()).focus()
@@ -1586,7 +1588,7 @@ async function projectPlan(box, action, fields, now, told, done) {
     say('Saving…')
     try { done(await write(action, {...fields, apply:true})) } catch (error) {
       apply.disabled = false
-      say(sentence(error))
+      say((lost(error) ? 'It may have been saved. ' : '') + sentence(error))
     }
     await load()
     refocus()
@@ -2567,7 +2569,7 @@ function backup() {
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
           ;(made.stopped ? apply : back || file).focus()
         } catch (error) {
-          say(sentence(error))
+          say((lost(error) ? 'It may have been saved. ' : '') + sentence(error))
           // The same name can only be chosen again after this.
           if (error.kind === 'file') file.value = ''
         }

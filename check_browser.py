@@ -2755,6 +2755,11 @@ def captured_sessions(page):
         page.get_by_label("Project name, or full path").fill("secret-client")
         page.get_by_role("button", name="Leave out").click()
         expect(box).to_contain_text("secret-client")
+        expect(box).to_contain_text("Leave out any other project in it by its name too.")
+        expect(box).not_to_contain_text("The excluded folders hold more than")
+        with patch.object(hook, "search_limit", lambda: "The excluded folders hold more than 2,000 folders"):
+            page.evaluate("captured()")
+            expect(box).to_contain_text("The excluded folders hold more than 2,000 folders")
         page.once("dialog", lambda d: d.accept())
         box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
         expect(box).not_to_contain_text("secret-client")
@@ -3383,7 +3388,8 @@ def korean(page):
             left[name] = rest
         fits(page)
     page.reload()
-    expect(page.locator("#status")).to_contain_text("기억")
+    # The words shown while the page loads hold "기억" too, and before the end of that nobody can open a section.
+    expect(page.locator("#status")).to_have_text(re.compile(r"\d"))
     page.set_viewport_size(dict(width=320, height=900))
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
@@ -4377,6 +4383,13 @@ def hanging_import(page):
     expect(page.locator("#text")).to_have_value("")
     assert note_with("Saved behind the import")
     page.click("nav a[href='#settings']")
+    # The server can still finish it, so nothing here says that it was not saved.
+    box.get_by_role("button", name="Import 43 memories").click()
+    page.wait_for_timeout(200)
+    page.clock.fast_forward(31_000)
+    page.wait_for_timeout(200)
+    page.clock.fast_forward(121_000)
+    expect(page.locator("#toast")).to_contain_text("It may have been saved. The dashboard does not answer.")
     expect(box.get_by_role("button", name="Import 43 memories")).to_be_enabled()
 
 

@@ -196,7 +196,7 @@ def excluded(names, snapshot=None):
     try:
         return hook.hidden_projects(snapshot, names) if snapshot else {name for name in names if True in hook.project_exclusion(name)}
     except PermissionError:
-        raise ValueError("A folder that ~/.second-brain-github/hooks.json leaves out cannot be listed, so it is unknown which projects "
+        raise ValueError("A folder in ~/.second-brain-github/hooks.json cannot be read, or not in time, so it is unknown which projects "
                          "to leave out. Allow this program to read that folder first.") from None
     except (RuntimeError, OSError, ValueError):
         raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "

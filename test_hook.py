@@ -251,6 +251,79 @@ class RecallTest(HookTest):
         brain.remember("Open plan", "acme", tags=["in-project:default"])
         self.assertIn("Open plan", self.context())
 
+    def seen(self, name):
+        """Return whether the hooks, a move and the lists of the page treat a project as allowed."""
+        hook.searched.cache_clear()
+        try:
+            listed = any(name in brain.projects_of(r) for r in organize.permitted(store.load()).values())
+        except ValueError:
+            listed = False
+        return [f"plan of {name}" in self.context(), "exclusion" not in brain.lost_exclusion(name, "new"), listed]
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_what_cannot_be_read_is_never_allowed(self):
+        for name in ("client", "other", "target"):
+            brain.remember(f"plan of {name}", "acme", tags=[f"in-project:{name}"])
+        work, closed = self.home / "private", self.home / "closed"
+        for folder in (work / "x", work / "team" / "client", closed / "x", closed / "target", self.home / "plain"):
+            folder.mkdir(parents=True)
+        (work / "client").symlink_to(closed / "target")
+        linked = self.home / "linked"
+        linked.mkdir()
+        (linked / "client").symlink_to(closed / "target")
+        at = str
+        cases = dict(
+            excluded_with_another_name=(work / "x", dict(exclude=[at(work / "x")], projects={at(work / "x"): "client"}), "client"),
+            only_named=(work / "x", dict(exclude=[at(self.home / "plain")], projects={at(work / "x"): "client"}), "client"),
+            parent=(closed, dict(exclude=[at(self.home / "plain")], projects={at(closed / "x"): "client"}), "client"),
+            link=(closed, dict(exclude=[at(linked)]), "client"),
+            target_of_a_link=(closed, dict(exclude=[at(linked)]), "target"),
+            further_down=(work / "team" / "client", dict(exclude=[at(work)]), "client"))
+        for case, (locked, config, name) in cases.items():
+            with self.subTest(case):
+                self.config(json.dumps(config))
+                locked.chmod(0)
+                try:
+                    self.assertEqual(self.seen(name), [False] * 3)
+                    if case == "excluded_with_another_name":
+                        # Anything can be in an excluded folder that cannot be listed.
+                        self.assertRaises(PermissionError, hook.project_exclusion, "other")
+                    else:
+                        self.assertEqual((self.seen("other")[1], hook.project_exclusion("other")), (True, set()))
+                finally:
+                    locked.chmod(0o700)
+
+    def test_a_search_that_is_cut_off_says_so_and_one_out_of_time_allows_nothing(self):
+        for name in ("client", "other"):
+            brain.remember(f"plan of {name}", "acme", tags=[f"in-project:{name}"])
+        work = self.home / "private"
+        for number in range(30):
+            (work / f"g{number}" / "deep").mkdir(parents=True)
+        self.repository("private/z/client")
+        self.config(json.dumps(dict(exclude=["~/private"])))
+        self.assertEqual((self.seen("client"), self.seen("other"), hook.search_limit(), self.log()), ([False] * 3, [True] * 3, "", ""))
+        with patch.object(hook, "SEARCH_SECONDS", -1):
+            self.assertEqual(self.seen("client"), [False] * 3)
+            self.assertIn("not in time", hook.search_limit())
+        hook.searched.cache_clear()
+        for limit, value in (("SEARCHED", 5), ("SEARCH_DEPTH", 0)):
+            with self.subTest(limit), patch.object(hook, limit, value), patch.object(hook, "SEARCHED_FOR_A_MOVE", 5), \
+                    patch.object(hook.project_exclusion, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)), \
+                    patch.object(hook.below, "__defaults__", (5 if limit == "SEARCHED" else 2_000,)):
+                hook.searched.cache_clear()
+                self.assertIn("exclude those by their names", hook.search_limit())
+                self.assertIn("exclude the new name first", brain.lost_exclusion("client", "new")["exclusion_limit"])
+                self.context()
+                self.assertIn("exclude those by their names", self.log())
+        # A new entry counts at once, although the last look is kept for a while.
+        hook.searched.cache_clear()
+        self.assertEqual(hook.project_exclusion("late"), set())
+        self.repository("other-place/a/late")
+        hook.configure(exclude="~/other-place")
+        self.assertEqual(hook.project_exclusion("late"), {True})
+        hook.configure(exclude="other")
+        self.assertEqual(hook.project_exclusion("other"), {True})
+
     def test_an_exclusion_of_the_earlier_name_still_holds_after_a_rename(self):
         brain.remember("A note", "client")
         organize.set_project("client", "About it", apply=True)

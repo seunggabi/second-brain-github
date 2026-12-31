@@ -1753,8 +1753,8 @@ class ProjectTest(RepositoryTest):
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o700)
         self.hooks(exclude=[str(locked)])
-        self.assertIn("cannot be listed", self.both_ways("mine", "new")[0]["exclusion"])
-        self.assertIn("cannot be listed", self.both_ways("mine", "new", True)[1])
+        self.assertIn("cannot be read, or not in time", self.both_ways("mine", "new")[0]["exclusion"])
+        self.assertIn("cannot be read, or not in time", self.both_ways("mine", "new", True)[1])
         self.hooks(exclude=[str(locked)], projects={str(mine): "mine"})
         self.assertEqual(brain.move_project("mine", "new", apply=True)["notes"], 1)
 

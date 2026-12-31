@@ -507,7 +507,7 @@ def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
     try:
         settings = hook.raw_settings()
-        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="")
+        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit())
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 

@@ -10,7 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
-- An exclusion in `hooks.json` now reaches further: to repositories at any depth below an excluded folder, to a project that was renamed on another computer, and, when it is added to the common file later, to profiles that have their own copy. A project move is refused when an excluded folder cannot be listed and the place of the project is not known.
+- An exclusion in `hooks.json` now reaches further: to Git repositories further down in an excluded folder, to a project that was renamed on another computer, and from the common file to profiles that have their own list. A place that cannot be read counts as left out or unknown, never as allowed.
 - Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
 - `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
 - `migrate` shows before it starts about how many commits, requests and minutes it takes. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
