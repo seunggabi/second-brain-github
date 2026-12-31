@@ -19,6 +19,7 @@ from pathlib import Path
 import brain
 import digest
 import guard
+import maintenance
 import store
 import weekly
 
@@ -135,7 +136,7 @@ def remind_weekly():
     return count + due
 
 
-def schedule(show_text=False, weekly=False):
+def schedule(show_text=False, weekly=False, maintain=False):
     """Return instructions for running this every hour. Nothing is installed."""
     repo = store.repository()
     env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
@@ -146,7 +147,7 @@ def schedule(show_text=False, weekly=False):
             env[name] = os.path.abspath(env[name])
     env = dict(BRAIN_REPO=repo, **env)
     python, script = sys.executable, str(Path(__file__).resolve())
-    flags = ["--show-text"] * show_text + ["--weekly"] * weekly
+    flags = ["--show-text"] * show_text + ["--weekly"] * weekly + ["--maintain"] * maintain
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
@@ -195,11 +196,16 @@ def main(argv=None):
                         help="include the first line of up to 3 notes, which can appear on a locked screen")
     parser.add_argument("--weekly", action="store_true",
                         help="also notify once a week when notes wait for your review")
+    parser.add_argument("--maintain", action="store_true",
+                        help="also count once a day what waits for you. No note is changed")
     args = parser.parse_args(argv)
     try:
         if args.command:
-            print(schedule(args.show_text, args.weekly))
+            print(schedule(args.show_text, args.weekly, args.maintain))
         else:
+            # First, so that a notification that cannot be shown does not stop it.
+            if args.maintain:
+                maintenance.daily()
             remind(args.show_text)
             if args.weekly:
                 remind_weekly()

@@ -1,6 +1,6 @@
 """The week in review for the dashboard: what changed, and proposals that only the user can turn into notes.
 
-Everything is worked out from one snapshot when the page asks. Nothing here is stored until the user says yes.
+Everything is worked out from one snapshot when the page asks. No note changes until the user says yes.
 """
 import hashlib
 import re
@@ -12,6 +12,7 @@ import brain
 import dates
 import digest
 import hook
+import maintenance
 import organize
 import store
 
@@ -146,7 +147,7 @@ def week(snapshot, project):
                 patterns=[p for name in names for p in patterns(snapshot, name, on)],
                 links=sorted(links, key=lambda p: -p["score"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
-                model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))
+                night=maintenance.summary(), model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))
 
 
 def keep_pattern(project, start, end, sources):

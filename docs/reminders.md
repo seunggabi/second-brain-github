@@ -20,6 +20,8 @@ This prints the launchd, cron or Task Scheduler setup for your system. It instal
 
 Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects have enough changes for a new digest. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
 
+Add `--maintain` to also run the [daily check](#daily-check). The flags can be combined, for example `reminders.py setup --weekly --maintain`.
+
 A scheduler does not see the variables of your terminal, such as `GH_TOKEN`. Sign in with `gh auth login` so that scheduled runs can read your notes. If `gh` has several accounts, set `BRAIN_GH_USER` to the one that reads your notes before you run `setup`. If a scheduled run shows nothing, run `reminders.py` by hand to see the error.
 
 On Windows, `setup` refuses paths and values that contain `&`, `|`, `<`, `>`, `^`, `%` or a quote.
@@ -31,6 +33,19 @@ A computer that is asleep or switched off shows nothing. The next run announces 
 | macOS | `osascript`, included. Allow notifications for Script Editor if none appear. |
 | Linux | `notify-send`, usually from the `libnotify` package, and a running desktop session. |
 | Windows | Windows PowerShell, included. |
+
+## Daily check
+
+```sh
+.venv/bin/python maintenance.py
+```
+
+This counts what waits for you: links, patterns and summaries to confirm, notes that may be out of date, notes that name a day, and projects that need a digest. It also says how many of them are new today. **This week** in the dashboard uses the last run.
+
+- It changes no note and confirms nothing. Proposals stay out of search and recall until you say yes.
+- It keeps one small file beside the local copy of your notes, with codes, days and counts. The file holds no text and no names.
+- Running it again on the same day changes nothing unless your notes changed. On the first run nothing counts as new.
+- With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it. It shows no notification.
 
 ## Dates in the text of a note
 

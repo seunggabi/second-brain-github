@@ -39,6 +39,7 @@
     "hook.py",
     "http_api.py",
     "limits.py",
+    "maintenance.py",
     "memo.py",
     "obsidian.py",
     "organize.py",

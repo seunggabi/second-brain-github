@@ -1,6 +1,6 @@
 # Digests, stale notes and link suggestions
 
-These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule. [Reminders](reminders.md#run-it-every-hour) can tell you once a week that notes wait for a review.
+These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here writes a note on a schedule. You can schedule a [daily check](reminders.md#daily-check) that counts proposals, and a [weekly notification](reminders.md#run-it-every-hour) that notes wait for a review.
 
 | Tool | Result |
 | --- | --- |
@@ -71,6 +71,6 @@ Open **This week** below the task lists. It follows the project filter.
 - **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
 - **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. Notes by other people are left out. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
 - **Links to consider**: the pairs of `suggest_links`, compared by words.
-- **Maintenance**: the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
+- **Maintenance**: the last [daily check](reminders.md#daily-check), the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
 
 Dismissed proposals are remembered in the browser by a code, without their text. A pattern comes back when its notes are others.
