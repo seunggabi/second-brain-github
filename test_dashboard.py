@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -367,6 +368,29 @@ class ActionTest(RepositoryTest):
         with patch.object(dashboard.urllib.request, "urlopen") as sent:
             self.load()
         sent.assert_not_called()
+
+    def test_the_page_speaks_korean_only_when_asked(self):
+        source, words = dashboard.PAGE.read_text("utf-8"), json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))
+        english = self.client.get("/", headers={"Accept-Language": "ko"}).text
+        self.assertIn(">Save memory<", english)
+        self.assertNotIn("기억 저장", english)
+        self.client.cookies.set("brain_lang", "ko")
+        korean = self.client.get("/").text
+        for shown in ('<html lang="ko">', ">기억 저장<", '"memory ID": "기억의 ID"', dashboard.VERSION):
+            self.assertIn(shown, korean)
+        for left in ("__NONCE__", "__VERSION__", "__MIGRATE__", ">Save memory<"):
+            self.assertNotIn(left, korean)
+        self.client.cookies.set("brain_lang", "../ko")
+        self.assertIn('<html lang="en">', self.client.get("/").text)
+        # A text that was changed in the page needs its Korean words again.
+        self.assertEqual([k for k in words["page"] if k not in source], [])
+        python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
+        python = re.sub(r'"\n\s*"', "", python)
+        dated = {"valid from", "valid until", "snoozed until", "deleted at"}
+        self.assertEqual([k for k in words["server"] if k not in dated and k not in python], [])
+        # The page tells some errors apart by their first words, which stay English.
+        first = re.compile(r"startsWith\(([^)]*)\)")
+        self.assertEqual(first.findall(dashboard.in_korean(source)), first.findall(source))
 
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]

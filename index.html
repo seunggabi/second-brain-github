@@ -32,6 +32,8 @@ small,time,.meta,summary,.hint{font:13px/1.6 ui-monospace,monospace;color:var(--
 code{font:.92em ui-monospace,monospace;background:var(--tint);color:var(--tint-ink);padding:2px 6px;border-radius:4px}
 
 input,textarea,select,button,summary,nav a{min-height:44px;font:inherit;color:inherit;border-radius:8px}
+button{min-width:44px}
+:lang(ko){word-break:keep-all}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
 textarea{resize:vertical;display:block}
 ::placeholder{color:var(--muted);opacity:1}
@@ -388,7 +390,8 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <section id="settings" class="report" hidden>
 <h1 tabindex="-1">Settings</h1>
 <section aria-labelledby="page-title"><h2 id="page-title">This page</h2>
-<div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+<div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option></select></label></div>
 <div id="draft-setting"></div>
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
@@ -520,7 +523,7 @@ function labels(note, project = true, on = data.today) {
     repeating(note) && el('span', {className:'state'}, REPEATS[note.repeat.every]),
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
-    note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
+    note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall.split(', ').map(worded).join(', ')),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     owed(note) && el('span', {className:'state'}, owed(note)),
     (note.tags || []).map(t => t.startsWith('volatility:') && Object.hasOwn(LASTS, t.slice(11)) ? el('span', {className:'state'}, LASTS[t.slice(11)])
@@ -1263,7 +1266,7 @@ function listNotes(message = '') {
   const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
     .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
   if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
-    el('p', {}, data.query_error)))
+    el('p', {}, worded(data.query_error))))
   else if (!data.rows.length) $('list').append(filtered && data.total
     ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, ...gone, 'Try fewer words, or look in every project.'),
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
@@ -1281,7 +1284,7 @@ const groupList = report => el('ul', {className:'old', tabIndex:0, aria:{label:'
   report.omitted > 0 && el('li', {}, `And ${report.omitted} more.`))
 
 /* A refused change names notes by ID. */
-const named = text => text.replace(/\b[0-9a-f]{32}\b/g, id => { const n = data.rows.find(r => r.id === id); return n ? `"${shorten(n.text, 40)}"` : id })
+const named = text => worded(text).replace(/\b[0-9a-f]{32}\b/g, id => { const n = data.rows.find(r => r.id === id); return n ? `"${shorten(n.text, 40)}"` : id })
 const notes = n => n === 1 ? '1 memory' : n + ' memories'
 
 /* Show the plan of a change, and write it only after a click. */
@@ -1563,7 +1566,7 @@ function heldNotes() {
     load()
   }
   grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
-    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || note.origin} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
+    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${worded(note.source || note.origin)} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
@@ -1977,7 +1980,7 @@ async function evidence() {
   box.replaceChildren(...[words, count > 0 && el('ul', {}, found.evidence.map(n => el('li', {},
     el('button', {type:'button', className:'link', data:{id:n.id}, aria:{label:`Open ${n.id}: ${shorten(n.title, 60)}`}, onclick:event => view(n.id, event.currentTarget)}, n.id),
     el('p', {}, n.snippet || n.title),
-    el('small', {}, [show(n.created_at), worded(n.reason), n.status === 'draft' && 'draft that nobody checked', n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))))),
+    el('small', {}, [show(n.created_at), n.reason.split(', ').map(worded).join(', '), n.status === 'draft' && 'draft that nobody checked', n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))))),
     found.more > 0 && el('p', {className:'hint'}, `${found.more} more match less well. Ask more precisely to see them.`)].filter(Boolean))
   if (inside) (box.querySelector(`[data-id="${inside}"]`) || heading()).focus()
 }
@@ -2111,7 +2114,7 @@ function aiChanges({groups, more}) {
       n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
     // The button of a longer list needs something to focus.
     return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
-      el('summary', {data:{press:'group' + group.start}}, `${group.tool}: ${notes(count)}, ${minute(group.end)}`), rows,
+      el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}: ${notes(count)}, ${minute(group.end)}`), rows,
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
       group.not_shown > 0 && el('p', {className:'hint'}, `${notes(group.not_shown)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
       open.length > 1 && preview, plan)
@@ -2314,6 +2317,7 @@ let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
 function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
+  sources = sources.map(worded)
   const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
   const day = b => period === 'months' ? new Date(b.start + 'T00:00').toLocaleDateString('en-US', {year:'numeric', month:'short'}) : (period === 'weeks' ? 'Week of ' : '') + show(b.start)
@@ -2379,7 +2383,7 @@ function decided() {
     el('div', {}, item(note), labels(note),
       waits(note) && el('small', {className:days(note) >= 7 ? 'error' : ''}, days(note) ? `Review is ${days(note)} ${days(note) === 1 ? 'day' : 'days'} late. ` : 'Review is due today. '),
       el('small', {},
-      [confidence(note) + (note.source ? ` (${note.source})` : ''), note.outcome && `Outcome: ${OUTCOMES[note.outcome]}`]
+      [confidence(note) + (note.source ? ` (${worded(note.source)})` : ''), note.outcome && `Outcome: ${OUTCOMES[note.outcome]}`]
         .filter(Boolean).join(' · '))))
   grow(list, rows, row, 30)
   grow(queue, late, row, 30)
@@ -2413,7 +2417,7 @@ $('instructions').querySelector('form').onsubmit = async event => {
 function calibration() {
   const {left_out, ...sources} = data.calibration
   const line = b => el('li', {}, b.count ? `${b.confidence}%: ${b.count} ${b.count === 1 ? 'decision' : 'decisions'}. `
-    + Object.keys(OUTCOMES).map(k => `${b[k]} ${k}`).join(', ') + '. '
+    + Object.entries(OUTCOMES).map(([k, name]) => `${b[k]} ${name.toLowerCase()}`).join(', ') + '. '
     + (b.accuracy == null ? 'No accuracy.' : `Accuracy ${Math.round(b.accuracy * 100)}%.`) : `${b.confidence}%: no decisions.`)
   return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'),
     el('p', {className:'hint'}, 'Accuracy counts a mixed result as half right. Unknown results are counted but not scored.'),
@@ -2609,7 +2613,7 @@ function oldText(text, label) {
 function sheet() {
   const {note, history, links} = open, v2 = upgraded()
   const facts = [`Saved ${show(note.created_at)}`, note.updated_at && `changed ${show(note.updated_at)}`,
-    note.source && `source: ${note.source}`, note.valid_from && `true from ${show(note.valid_from)}`,
+    note.source && `source: ${worded(note.source)}`, note.valid_from && `true from ${show(note.valid_from)}`,
     note.valid_until && `true until ${show(note.valid_until)}`].filter(Boolean).join(' · ')
   const written = () => kept('markdown') ? formatted(note.text) : el('p', {className:'text'}, note.text)
   const other = () => kept('markdown') ? 'Show as written' : 'Show formatted'
@@ -3147,7 +3151,7 @@ function compare(a, b) {
     const pair = list => list.length ? [el('p', {}, list.join('\n')), el('p', {}, list.join('\n'))] : []
     return hidden < 2 ? pair(left) : [...pair(left.slice(0, head)), el('small', {}, `${hidden} equal lines`), ...pair(left.slice(left.length - tail))]
   })
-  return [el('ul', {}, changed.map(k => el('li', {}, `${k.replaceAll('_', ' ')}: `, el('del', {}, told(a.facts[k])), ' → ', el('ins', {}, told(b.facts[k]))))),
+  return [el('ul', {}, changed.map(k => el('li', {}, `${worded(k.replaceAll('_', ' '))}: `, el('del', {}, told(a.facts[k])), ' → ', el('ins', {}, told(b.facts[k]))))),
     a.text === b.text ? el('p', {}, 'The text is the same.') : el('div', {className:'compare'}, cells)]
 }
 
@@ -3298,6 +3302,12 @@ addEventListener('keydown', event => {
   if (event.key === 'Escape' && !composing(event) && !$('detail').open && $('toast').firstElementChild.textContent) dismiss()
 })
 $('detail').oncancel = event => { event.preventDefault(); close(event) }
+// The server puts the words of the chosen language into the page. A cookie reaches it, and holds for each port of the dashboard.
+$('language').value = document.documentElement.lang
+$('language').onchange = event => {
+  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Strict`
+  location.reload()
+}
 $('theme').value = document.documentElement.dataset.theme || 'system'
 $('theme').onchange = () => {
   document.documentElement.dataset.theme = $('theme').value

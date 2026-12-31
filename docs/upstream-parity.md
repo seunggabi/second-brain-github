@@ -66,7 +66,7 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. Missing: match by meaning, and `recall` does not bring one up |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
-| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, one view for the settings. Missing: written answers, localization |
+| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, one view for the settings. Missing: written answers |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
@@ -333,7 +333,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `activity.js` | missing | - |
 | `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client, no release of a held note there, and only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
-| `app.js` | partial | Views and start. No localization |
+| `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
 | `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics and the most recalled notes. No panels for the capsule, top tags or connected sources |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
@@ -347,7 +347,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 150 notes, and `graph` one note. No zoom |
 | `history-view.js` | partial | Earlier versions with a comparison, the kind of change, and the kind of program for changes from this computer. No name of the AI client |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | missing | - |
+| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean. Server messages with a value in them stay English |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
@@ -436,7 +436,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | --- | --- | --- |
 | `connection-role.ts` | missing | - |
 | `details.ts` | missing | - |
-| `i18n` | missing | - |
+| `i18n` | partial | As `i18n.js` |
 | `icons.ts` | missing | - |
 | `main.ts` | missing | - |
 | `ridge-logic.ts` | missing | - |

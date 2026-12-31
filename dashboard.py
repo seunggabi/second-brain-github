@@ -50,8 +50,20 @@ VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["pr
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
 
 
+def in_korean(page):
+    """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
+    words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
+    # Longest first, so that a sentence wins over a word at its start.
+    listed = re.compile("|".join(map(re.escape, sorted(words["page"], key=len, reverse=True))))
+    page = listed.sub(lambda found: words["page"][found[0]], page)
+    return page.replace("const SAID = {}", "const SAID = " + json.dumps(words["server"], ensure_ascii=False))
+
+
 async def index(request):
-    page = PAGE.read_text("utf-8").replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
+    page = PAGE.read_text("utf-8")
+    if request.cookies.get("brain_lang") == "ko":
+        page = in_korean(page)
+    page = page.replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
