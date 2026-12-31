@@ -376,7 +376,8 @@ class HostileTest(MailCase):
                      "010-1234-5678 / 참여코드 998877", "Your verification code: 998877", "998877 is your one-time code", "인증번호는 [998877] 입니다",
                      "Enter this security code:\n\n998-877", "998877\n\nis your login code", "Your code is AB-998877",
                      "Sign in: https://example.com/login/998877", "https://example.com/reset\n998877", "Look at https://example.com/a?key=998877",
-                     "https://example.com/d/aaaabbbbccccdddd998877", "john%998877@example.com"):
+                     "https://example.com/d/aaaabbbbccccdddd998877", "john%998877@example.com",
+                     "전화는02-1234-9988로", "번호+8210 1234 9988로", "인증번호는 998877입니다", "OTP는 998877입니다", "보안코드998877을 입력", "메일a998877@example.com으로"):
             with self.subTest(text):
                 shown, kinds = mail.mask(f"Before\n{text}\nAfter the end")
                 self.assertNotRegex(shown.replace("-", "").replace(" ", ""), "998|877")

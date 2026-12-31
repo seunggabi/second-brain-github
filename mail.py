@@ -46,17 +46,18 @@ HEAD = re.compile(r"^(?P<at>\d{4}-\d\d-\d\d \d\d:\d\d UTC|No date) .* \[(?P<key>
 LIKE_HEAD = re.compile(r"^(?=[^\S\n]*(?:\d{4}-\d\d-\d\d[^\S\n]+\d\d:\d\d[^\S\n]+UTC|No[^\S\n]+date)\b.*\[)", re.MULTILINE | re.IGNORECASE)
 # privacy.py looks for fewer forms, because there a wrong find is noise. Here it only hides something. A code to dial after a
 # number goes with it. Every repetition has a limit, so that made-up text cannot make a search slow.
+# Korean puts a word right before or after a number, so only letters of ASCII count as a part of it.
 MAIL_ADDRESS = re.compile(r"(?<![^\s<>()\[\],;:\"@])[^\s<>()\[\],;:\"@]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
-PHONE = re.compile(r"(?<![\w.-])(?:\+\d{1,3}[ .-]?)?(?:\(?\d{2,4}\)[ .-]?|\d{2,4}[ .-])\d{3,4}[ .-]\d{4}(?![\w-])"
-                   r"|(?<![\w.])(?:\+|\b00)\d(?:[ ().-]{0,2}\d){7,14}")
+PHONE = re.compile(r"(?<![A-Za-z0-9_.-])(?:\+\d{1,3}[ .-]?)?(?:\(?\d{2,4}\)[ .-]?|\d{2,4}[ .-])\d{3,4}[ .-]\d{4}(?![A-Za-z0-9_-])"
+                   r"|(?<![A-Za-z0-9_.])(?:\+|00)\d(?:[ ().-]{0,2}\d){7,14}")
 DIALED = re.compile(r"\[phone number\](?:[ ,;:/(]{0,3}(?:(?:ext(?:ension)?|x|pin|code|passcode|access code|id|내선|비밀번호|참여 ?코드|코드|회의 ?ID)[ .:#]{0,3})?"
                     r"\+?\d[\d -]{0,14}\d[#*)]{0,2}){1,4}", re.IGNORECASE)
 MASKS = (("email address", MAIL_ADDRESS), ("phone number", PHONE), *privacy.EXTRA.items())
 # A code or a link that lets somebody in is useful to nobody later.
-CODE_WORDS = re.compile(r"\b(?:(?:verification|security|sign[ -]?in|log[ -]?in|access|confirmation|authentication|one[ -]time|2fa|recovery|reset|backup)[ -]"
-                        r"(?:pass)?(?:code|password|pin)s?|passcode|otp|one[ -]time (?:code|password|pin)|your code|code is|pin code)\b"
+CODE_WORDS = re.compile(r"(?<![A-Za-z0-9_])(?:(?:verification|security|sign[ -]?in|log[ -]?in|access|confirmation|authentication|one[ -]time|2fa|recovery|reset|backup)[ -]"
+                        r"(?:pass)?(?:code|password|pin)s?|passcode|otp|one[ -]time (?:code|password|pin)|your code|code is|pin code)(?![A-Za-z0-9_])"
                         r"|(?:인증|보안|확인|로그인|일회용|접속|복구) ?(?:번호|코드|비밀번호|암호)", re.IGNORECASE)
-CODE = re.compile(r"(?<!\w)(?:(?=[A-Za-z]{0,12}\d)[A-Za-z0-9]{4,12}|\d{2,4}[ -]\d{2,4}|(?:\d[ -]){3,11}\d|[A-Z0-9]{2,5}-[A-Z0-9]{2,5})(?!\w)")
+CODE = re.compile(r"(?<![A-Za-z0-9_])(?:(?=[A-Za-z]{0,12}\d)[A-Za-z0-9]{4,12}|\d{2,4}[ -]\d{2,4}|(?:\d[ -]){3,11}\d|[A-Z0-9]{2,5}-[A-Z0-9]{2,5})(?![A-Za-z0-9_])")
 ONLY_CODE = re.compile(r"\W{0,4}(?=[A-Za-z -]{0,12}\d)[A-Za-z0-9](?:[ -]?[A-Za-z0-9]){3,15}\W{0,4}")
 WEB = re.compile(r"(?:https?://|www\.)[^\s<>\"]+", re.IGNORECASE)
 ENTRY = re.compile(r"reset|passw|passcode|verif|confirm|activat|log-?in|sign-?in|sign-?up|magic|token|auth(?!or)|invit|unlock|recover|otp|sso|session", re.IGNORECASE)
