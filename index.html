@@ -43,6 +43,7 @@ button:disabled{opacity:.6;cursor:wait}
 select,summary{cursor:pointer}
 /* Safari ignores the height of a select with its own look. */
 select{appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 18px center,right 13px center;background-size:5px 5px;background-repeat:no-repeat}
+@media(forced-colors:active){select{appearance:auto}}
 summary{display:flex;align-items:center;width:fit-content;padding:0 4px}
 summary::before{content:"+";width:18px;font-size:17px;color:var(--green)}
 [open]>summary::before{content:"\2212"}
@@ -477,7 +478,11 @@ function el(tag, props = {}, ...children) {
 /* Safari refuses to send a form after a script empties a date in it, until the type is set again. */
 function put(field, value) {
   field.value = value
-  if (field.type === 'date') { field.type = 'text'; field.type = 'date' }
+  if (value || field.type !== 'date') return
+  const focused = field === document.activeElement
+  field.type = 'text'
+  field.type = 'date'
+  if (focused) field.focus()
 }
 const button = (text, onclick, className = '') => el('button', {type:'button', className, onclick}, text)
 const options = (items, value) => Object.entries(items).map(([k, v]) => new Option(v, k, false, k === value))
@@ -733,8 +738,11 @@ function dismiss() {
 
 /* True when the message hides part of the focused control. */
 function covered() {
-  if (!$('toast').firstElementChild.textContent || $('toast').contains(document.activeElement)) return false
-  const a = document.activeElement.getBoundingClientRect(), b = $('toast').getBoundingClientRect()
+  const focused = document.activeElement
+  if (!$('toast').firstElementChild.textContent || $('toast').contains(focused)) return false
+  // Nothing has the focus. Safari takes it from a button that is clicked or disabled.
+  if (focused === document.body || focused === $('detail')) return false
+  const a = focused.getBoundingClientRect(), b = $('toast').getBoundingClientRect()
   return a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right
 }
 
@@ -767,6 +775,9 @@ function refocus() {
 }
 
 const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetParent)
+
+/* Call after something was added to the page, which can push the focused control below the message. */
+const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
 
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
@@ -1202,6 +1213,7 @@ async function load(message = '') {
       $('problem').replaceChildren()
       render(query, mode, message)
     })
+    uncover()
     return true
   } catch (error) {
     if (mine !== turn) return
@@ -2631,7 +2643,7 @@ const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : 
 // The fields are emptied, so that no redraw brings back text that the reader gave up.
 function discard() {
   if (!confirm('Discard what you typed?')) return false
-  $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => f.value = f.defaultValue)
+  $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => put(f, f.defaultValue))
   $('sheet').querySelectorAll('.error').forEach(n => n.textContent = '')
   dropDraft()
   snoozing.delete('sheet' + open?.note.id)
@@ -2717,6 +2729,7 @@ async function receipt() {
     similar && item(similar), dates.length > 0 && proposedDates(note, dates),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => view(note.id, event.target)}, 'Open it'), button('Close', () => { forgetReceipt(); $('text').focus() }))].filter(Boolean))
   if (inside) box.querySelector('button').focus()
+  uncover()
 }
 function forgetReceipt() {
   const inside = $('receipt').contains(document.activeElement)

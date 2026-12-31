@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -167,6 +168,10 @@ def library(page):
     expect(page.locator("#detail")).to_be_hidden()
 
 
+# On a Mac, Safari goes to buttons with Option and Tab, unless the user asks for Tab alone.
+TAB = "Alt+Tab" if sys.platform == "darwin" and "webkit" in sys.argv else "Tab"
+
+
 def no_date(page, field):
     """Empty a date with the keyboard, as a person does. In WebKit a date that a script empties blocks its form."""
     field.click(position=dict(x=16, y=22))
@@ -202,6 +207,19 @@ def edit(page):
     page.once("dialog", lambda d: d.dismiss())
     page.keyboard.press("Escape")
     expect(page.get_by_label("Add an update")).to_have_value("half typed")
+
+
+    page.fill(UPDATE, "")
+    # A date that was given up does not keep the form from being sent.
+    page.keyboard.press("Escape")
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_label("Due date").last.fill(date.today().isoformat())
+    page.once("dialog", lambda d: d.accept())
+    assert page.evaluate("discard()")
+    page.locator("#sheet textarea").first.fill("Morning walks in the rain")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks in the rain")
 
 
 def conflict(page):
@@ -352,7 +370,7 @@ def board(page):
         names = choices.all_inner_texts()
         target = page.locator(f"[data-state={state}] h2").evaluate("n => n.firstChild.data")
         for _ in range(names.index(target) + 1):
-            page.keyboard.press("Tab")
+            page.keyboard.press(TAB)
         page.keyboard.press("Enter")
         expect(page.locator("#toast")).to_contain_text(f"Moved to {target}")
         expect(column(state)).to_contain_text("회의록")
@@ -569,7 +587,9 @@ def focus(page):
     world.offline = True
     page.locator("#filters button").click()
     again = page.locator("#problem button")
-    again.click()
+    # With the keyboard, because Safari does not focus a button on click.
+    again.focus()
+    page.keyboard.press("Enter")
     expect(page.locator("#status")).to_have_text("Not updated.")
     expect(again).to_be_focused()
     opener.click()
@@ -577,9 +597,19 @@ def focus(page):
     expect(page.locator("#detail-title")).to_contain_text("could not be opened")
     page.keyboard.press("Escape")
     world.offline = False
-    again.click()
+    again.focus()
+    page.keyboard.press("Enter")
     expect(page.locator("#problem")).to_be_empty()
     expect(page.locator("#library h1")).to_be_focused()
+
+
+def becomes(page, test):
+    """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
+    for _ in range(30):
+        if page.evaluate(test):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}")
 
 
 def small_screen(page):
@@ -590,8 +620,9 @@ def small_screen(page):
     heights = toast.locator("button").evaluate_all("all => all.map(n => n.getBoundingClientRect().height)")
     assert max(heights) < 60, heights
     for _ in range(12):
-        page.keyboard.press("Tab")
-        assert not page.evaluate("covered()"), page.evaluate("document.activeElement.outerHTML.slice(0, 100)")
+        page.keyboard.press(TAB)
+        # WebKit scrolls to the focus a moment later.
+        becomes(page, "!covered()")
     page.keyboard.press("Escape")
     expect(toast.locator("button")).to_have_count(0)
     open_note(page, "A small screen note")
@@ -606,9 +637,10 @@ def small_screen(page):
     page.get_by_role("button", name="Add update").click()
     expect(toast).to_contain_text("Added.")
     # Escape first removes a message that hides the focused control, then closes the note.
-    page.evaluate("""() => { const n = document.querySelector('#sheet textarea'); n.focus()
-      document.querySelector('#detail').scrollTop += n.getBoundingClientRect().bottom - innerHeight + 4 }""")
-    assert page.evaluate("covered()")
+    page.locator("#sheet textarea").focus()
+    page.wait_for_timeout(300)
+    page.evaluate("document.querySelector('#detail').scrollTop += document.activeElement.getBoundingClientRect().bottom - innerHeight + 4")
+    becomes(page, "covered()")
     page.keyboard.press("Escape")
     expect(toast.locator("button")).to_have_count(0)
     expect(page.locator("#detail")).to_be_visible()
@@ -660,7 +692,7 @@ def tab_to(page, target):
     for _ in range(200):
         if target.evaluate("n => n === document.activeElement"):
             return
-        page.keyboard.press("Tab")
+        page.keyboard.press(TAB)
     raise AssertionError(f"Tab does not reach {target}")
 
 
@@ -826,9 +858,9 @@ def late(page):
     answered(page)
     world.delay = 0
     page.keyboard.press("Escape")
-    # A trash answer does not close the note opened since.
+    # A trash answer does not close the note opened since. Opening a note clears the message, so the answer has to come later.
     open_note(page, "Morning walks")
-    world.delay = 0.3
+    world.delay = 1.5
     page.get_by_role("button", name="Move to trash").click()
     page.keyboard.press("Escape")
     article(page, "Renew the library card").locator(".item").click()
@@ -1292,7 +1324,7 @@ def upkeep(page):
     page.locator("#home summary[aria-label^='Snooze: 회의록']").focus()
     page.keyboard.press("Enter")
     fits(page)
-    page.keyboard.press("Tab")
+    page.keyboard.press(TAB)
     page.keyboard.press("Enter")
     count(undated, 1)
     expect(toast).to_contain_text("Snoozed until")
@@ -3748,9 +3780,8 @@ CHECKS = dict(trash_for_good=trash_for_good, korean=korean, evidence=evidence, n
               first_use=first_use, theme=theme, layout=layout)
 
 
-# Safari does not go to buttons with Tab unless the user asks for it, and only Chromium has a CDP session.
-# kept_for_later and small_screen: a toast takes the first Escape, or lies over the search field at 320 by 256.
-CHROMIUM_ONLY = {"keyboard", "upkeep", "large_library", "kept_for_later", "small_screen"}
+# Only Chromium has a CDP session.
+CHROMIUM_ONLY = {"large_library"}
 
 
 def main():
