@@ -37,21 +37,22 @@ def vote(id, verdict, query):
     if not query.strip():
         raise ValueError("Enter the query that showed the result.")
     brain.pick(store.load(), id)
-    data = read() or dict(salt=secrets.token_hex(16), votes=[])
-    query = fingerprint(data["salt"], query)
-    data["votes"] = [v for v in data["votes"] if (v["query"], v["id"]) != (query, id)]
-    data["votes"].append(dict(at=store.now(), query=query, id=id, vote=verdict))
-    path().parent.mkdir(parents=True, exist_ok=True)
-    with open(os.open(path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-        os.chmod(path(), 0o600)
-        file.write(json.dumps(data))
+    with store.locked(path()):
+        data = read() or dict(salt=secrets.token_hex(16), votes=[])
+        query = fingerprint(data["salt"], query)
+        data["votes"] = [v for v in data["votes"] if (v["query"], v["id"]) != (query, id)]
+        data["votes"].append(dict(at=store.now(), query=query, id=id, vote=verdict))
+        with open(os.open(path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            os.chmod(path(), 0o600)
+            file.write(json.dumps(data))
     return data["votes"][-1]
 
 
 def votes(reset=False):
     """List the votes without the salt, so that the output can be shared."""
     if reset:
-        path().unlink(missing_ok=True)
+        with store.locked(path()):
+            path().unlink(missing_ok=True)
     return (read() or dict(votes=[]))["votes"]
 
 

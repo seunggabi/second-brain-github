@@ -35,11 +35,14 @@ def write(data):
 def record(client, tool, result):
     """Note that a client read the note of an open walkthrough. Never fails the read."""
     try:
-        data = state() if tool in READS else None
-        if data and data["id"] in str(result):
-            name = re.sub(r"[^\w .()/-]", "", str(client))[:64] or "unnamed"
-            data["reads"] = [*data["reads"], dict(reported_by_the_client=name, at=store.now())][-KEEP:]
-            write(data)
+        if tool not in READS or not path().exists():
+            return
+        with store.locked(path()):
+            data = state()
+            if data and data["id"] in str(result):
+                name = re.sub(r"[^\w .()/-]", "", str(client))[:64] or "unnamed"
+                data["reads"] = [*data["reads"], dict(reported_by_the_client=name, at=store.now())][-KEEP:]
+                write(data)
     except (OSError, ValueError):
         pass
 
@@ -50,8 +53,9 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
     import brain
 
     if finish or skip:
-        was_open = bool(state())
-        path().unlink(missing_ok=True)
+        with store.locked(path()):
+            was_open = bool(state())
+            path().unlink(missing_ok=True)
         return dict(step="finished" if finish else "skipped", record_removed=was_open)
     data = state()
     if not data:
