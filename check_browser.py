@@ -2662,7 +2662,7 @@ def main():
     failed = []
     with tempfile.TemporaryDirectory() as cache, \
             patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_GH_USER="example", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
-            patch.object(store, "api", world.api), patch.object(brain.digests, "BURST_NOTES", 100_000), patch.object(brain, "model_state", lambda: world.model), \
+            patch.object(store, "api", world.api), patch.object(brain, "model_state", lambda: world.model), \
             patch.object(brain, "download_model", world.download), \
             patch.object(brain, "embedding_model", StubModel):
         import dashboard
