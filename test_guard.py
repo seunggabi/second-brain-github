@@ -215,6 +215,14 @@ class GuardTableTest(unittest.TestCase):
                 self.assertNotIn(payload, guard.redact(text))
                 self.assertEqual(guard.find(guard.redact(text)), [])
 
+    def test_a_korean_word_right_before_or_after_hides_no_secret(self):
+        for text, payload in SECRETS:
+            for joined in ("토큰은" + text, text + "입니다"):
+                with self.subTest(joined[:40]):
+                    self.assertTrue(guard.find(joined))
+                    self.assertNotIn(payload, guard.redact(joined))
+        self.assertEqual(guard.find("sk-텔레콤-요금제-변경-안내-문서-정리-합니다"), [])
+
     def test_harmless(self):
         for text in HARMLESS:
             with self.subTest(text):

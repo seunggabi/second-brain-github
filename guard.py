@@ -49,7 +49,8 @@ PATTERNS = {
     # Numbers issued since October 2020 have no checksum, so a label is the only sign when there is no separator.
     "labelled resident number": rf"(?:주민(?:등록)?\s?번호|외국인\s?등록\s?번호|(?i:\brrn\b))[^\d\n]{{0,10}}{_BIRTH}[1-8]\d{{6}}(?!\d)",
 }
-COMPILED = {name: re.compile(p, re.DOTALL if name == "private key" else 0) for name, p in PATTERNS.items()}
+# ASCII, because Korean puts a particle right after a word, and as a letter it would hide where a token ends.
+COMPILED = {name: re.compile(p, re.ASCII | (re.DOTALL if name == "private key" else 0)) for name, p in PATTERNS.items()}
 # Kinds whose value may be a reference to a secret instead of the secret.
 WITH_VALUE = {"URL password", "secret assignment", "password", "Korean password", "short password assignment",
               "curl password", "database command password"}
