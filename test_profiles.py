@@ -96,6 +96,43 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(json.loads(done.stdout), {"exclude": ["both", "mine"], "review": True}, done.stderr)
         self.assertEqual(json.loads(shared.read_text()), {"exclude": ["both"], "review": True})
 
+    def test_later_shared_exclusions_reach_a_profile(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared = self.base / "hooks.json"
+        shared.write_text('{"exclude": ["both"]}')
+
+        def run(change="None"):
+            done = self.run_python("-c", f"import json, hook; {change}; print(json.dumps([hook.raw_settings(), sorted(hook.settings()[0])]))", BRAIN_PROFILE="work")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return json.loads(done.stdout)
+        run("hook.configure(review=True)")
+        shared.write_text('{"exclude": ["both", "later"]}')
+        self.assertEqual(run(), [dict(exclude=["both", "later"], review=True), ["both", "later"]])
+        # What the user takes out here stays out, also when the shared list grows again.
+        self.assertEqual(run("hook.configure(include='later')")[1], ["both"])
+        shared.write_text('{"exclude": ["both", "later", "last"]}')
+        self.assertEqual(run("hook.configure(exclude='mine')")[1], ["both", "last", "mine"])
+        for broken in ("{", '{"exclude": "last"}'):
+            shared.write_text(broken)
+            done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+            self.assertIn("nothing was recalled or saved", done.stderr)
+        # A list that was written by hand, or by an earlier version, counts together with the shared one.
+        shared.write_text('{"exclude": ["both"]}')
+        (self.base / "profiles/work/hooks.shared.json").unlink()
+        (self.base / "profiles/work/hooks.json").write_text('{"exclude": ["mine"]}')
+        self.assertEqual(run()[1], ["both", "mine"])
+        self.assertEqual(run("hook.configure(include='both')")[1], ["mine"])
+        self.assertEqual(run()[1], ["mine"])
+        # A damaged list of the profile allows nothing, also when the shared one is fine.
+        (self.base / "profiles/work/hooks.json").write_text("{")
+        done = self.run_python("-c", """import json, brain, dashboard, hook, organize
+found = [brain.lost_exclusion("a", "b")["exclusion"], dashboard.captures()["problem"]]
+for ask in (hook.settings, lambda: organize.excluded({"a"})):
+    try: ask()
+    except (RuntimeError, ValueError) as error: found.append(str(error))
+print(json.dumps(found))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertEqual([("cannot be read" in t or "not valid" in t) for t in json.loads(done.stdout)], [True] * 4, done.stderr)
+
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
             self.assertEqual(self.cli("profile_add", name, repo, account)[0], 0)
@@ -103,7 +140,7 @@ class ProfileTest(unittest.TestCase):
         self.base.joinpath("hooks.json").write_text('{"exclude": ["both"]}')
         self.base.joinpath("profiles/work/hooks.json").write_text('{"exclude": ["mine"]}')
         cache = self.home / ".cache/second-brain-github/profiles"
-        work = [None, "corp/notes", str(cache / "work/corp__notes.json"), str(self.base / "profiles/work"), "['mine']"]
+        work = [None, "corp/notes", str(cache / "work/corp__notes.json"), str(self.base / "profiles/work"), "['both', 'mine']"]
         self.assertEqual(self.show(BRAIN_PROFILE="work"), work)
         # A program that the first one starts inherits its settings and must end up in the same place.
         self.assertEqual(self.show(BRAIN_PROFILE="work", BRAIN_REPO="corp/notes", BRAIN_GH_USER="worker",

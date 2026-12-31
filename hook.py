@@ -16,6 +16,8 @@ if __name__ == "__main__":
                            and os.path.realpath(p).startswith(tuple(installed)))]
 
 import contextlib
+import errno
+import functools
 import hashlib
 import json
 import re
@@ -209,15 +211,47 @@ def settings_file():
     return file if present(file) else profiles.base() / "hooks.json"
 
 
+def shared_exclusions():
+    """Return the exclusions of the base profile for a profile with settings of its own, else None."""
+    file = profiles.base() / "hooks.json"
+    if home() == profiles.base() or not present(file):
+        return None if home() == profiles.base() else []
+    parsed(content(file))
+    return json.loads(file.read_text("utf-8")).get("exclude", [])
+
+
+def copied_file():
+    """Name the file with the shared exclusions that this profile had taken over, or taken out, at its last change."""
+    return home() / "hooks.shared.json"
+
+
+def added_since():
+    """Return the shared exclusions that this profile neither took over nor took out at its last change."""
+    if not present(home() / "hooks.json"):
+        return []
+    try:
+        copied = json.loads(copied_file().read_text("utf-8"))
+        copied = copied if isinstance(copied, list) else []
+    except (OSError, ValueError):
+        # Written by hand or by an earlier version, which left no such file. Then all of them count.
+        copied = []
+    return [e for e in shared_exclusions() or () if e not in copied]
+
+
+def content(file):
+    try:
+        return file.read_text("utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
 def all_settings():
     """Return settings and the excluded folders as they are spelled on disk."""
     file = settings_file()
     if not present(file):
         return set(), [], {}, [], []
-    try:
-        return parsed(file.read_text("utf-8"))
-    except (OSError, UnicodeError):
-        return parsed("")
+    found = parsed(content(file))
+    return parsed(json.dumps(raw_settings())) if added_since() else found
 
 
 def parsed(text):
@@ -245,10 +279,15 @@ def parsed(text):
 
 
 def raw_settings():
-    """Return the content of a valid hooks.json."""
-    all_settings()
+    """Return the content of a valid hooks.json, in a profile with what the shared one leaves out since."""
     file = settings_file()
-    return json.loads(file.read_text("utf-8")) if present(file) else {}
+    if not present(file):
+        return {}
+    parsed(content(file))
+    data = json.loads(file.read_text("utf-8"))
+    if later := [e for e in added_since() if e not in data.get("exclude", [])]:
+        data["exclude"] = [*data.get("exclude", []), *later]
+    return data
 
 
 def configure(exclude=None, include=None, review=None, include_others=None, excluded=None):
@@ -268,6 +307,8 @@ def discard_excluded():
 
 
 def write_settings(exclude, include, review, others, excluded):
+    # Read first, so that an entry that is added in between counts as a later one.
+    shared = shared_exclusions()
     data = raw_settings()
     if exclude is not None and exclude not in data.get("exclude", []):
         data["exclude"] = [*data.get("exclude", []), exclude]
@@ -285,6 +326,9 @@ def write_settings(exclude, include, review, others, excluded):
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
     replace(home() / "hooks.json", text)
+    if shared is not None:
+        # Last, because a run that stops before it leaves out more and not less.
+        replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 
 
 def replace(file, text):
@@ -343,18 +387,161 @@ def name_excluded(name):
     return bool(settings()[0] & {wanted, wanted.removesuffix(".git")})
 
 
-def project_exclusion(name):
-    """Return whether hooks.json leaves out each place that it links to a project name: {True}, {False}, both or none."""
+# How many folders a look into the excluded ones lists, nearest first. Every recall does this, a move only once.
+SEARCHED, SEARCHED_FOR_A_MOVE = 2_000, 20_000
+# How far down it goes, and how many seconds each 2,000 folders may take. The event start has 5 in all.
+SEARCH_DEPTH, SEARCH_SECONDS = 12, 2
+
+
+def comparable(name):
+    # A bare repository has the ending in the name of its folder.
+    return folded(name).removesuffix(".git")
+
+
+def looks_like_repository(path):
+    """Tell whether a folder has .git. Where nobody can tell, it counts as one, so that its name is known."""
+    try:
+        return present(os.path.join(path, ".git"))
+    except OSError:
+        return True
+
+
+@functools.lru_cache(maxsize=2)
+def searched(folders, most, state):
+    """Return ({name: folders}, unknown, cut) for all that is below these folders.
+
+    Links, hidden folders and what is inside a repository are not followed. Below the first level only repositories count:
+    a folder such as docs or default says nothing about the project of that name. unknown: one of these
+    folders itself cannot be read, or not in time. cut: there is more than was searched, such as a closed folder further
+    down. That one counts by its name, because stopping for each would stop the recall of all projects.
+    state: a new value asks for a new look.
+    """
+    found, waiting, unknown, cut, end = {}, [(folder, 0) for folder in folders], False, False, time.monotonic() + SEARCH_SECONDS * max(1, most // SEARCHED)
+    add = lambda path, name=None: found.setdefault(comparable(name or os.path.basename(path)), []).append(Path(path))
+    for number, (place, depth) in enumerate(waiting):
+        late = time.monotonic() > end
+        # The nearest come first, so with depth all that is directly inside has been read.
+        if number == most or late and depth:
+            cut = True
+            break
+        if late:
+            unknown = True
+            break
+        try:
+            with os.scandir(place) as entries:
+                inside = sorted(entries, key=lambda e: e.name)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            add(place)
+            unknown, cut = unknown or not depth, True
+            continue
+        # One that can only be listed says nothing about what is in its folders.
+        unknown = unknown or not depth and not os.access(place, os.X_OK)
+        deeper = not looks_like_repository(place)
+        for entry in inside:
+            try:
+                if not entry.is_dir():
+                    continue
+            except OSError as error:
+                if error.errno == errno.ELOOP:
+                    continue
+                # A link to a place that cannot be read, or a folder that can only be listed. It counts under both names.
+                cut = cut or not entry.is_symlink()
+                add(entry.path)
+                add(entry.path, os.path.basename(os.path.realpath(entry.path)))
+                continue
+            repository = entry.name.endswith(".git") or looks_like_repository(entry.path)
+            closed = not os.access(entry.path, os.R_OK | os.X_OK)
+            if repository or closed or not depth:
+                add(entry.path)
+            if entry.is_symlink() or entry.name.startswith(".") or entry.name == "node_modules":
+                continue
+            cut = cut or deeper and closed
+            if deeper and not repository:
+                if depth < SEARCH_DEPTH:
+                    waiting.append((entry.path, depth + 1))
+                else:
+                    cut = True
+    return found, unknown, cut
+
+
+def below(folders, most=SEARCHED):
+    def changed(folder):
+        try:
+            return os.stat(folder).st_mtime_ns
+        except OSError:
+            return 0
+    # shortcut: a new folder deep inside is seen up to 30 seconds late. Look each time if that matters. A new entry counts at once.
+    return searched(tuple(folders), most, (*map(changed, folders), int(time.monotonic() // 30)))
+
+
+def search_limit():
+    """Say when the excluded folders hold more than recall looks through, or return an empty text."""
+    unknown, cut = below(all_settings()[4])[1:]
+    if unknown:
+        return ("An excluded folder cannot be read, or not in time. Until it can be, recall may stay empty. "
+                "Let this program read it, or list the names of the projects in it instead of the folder.")
+    return (f"The excluded folders hold more than {SEARCHED:,} folders, go down more than {SEARCH_DEPTH} levels, take too long to read or hold a folder that cannot be read. Recall in other projects "
+            "does not know the projects further down, so exclude those by their names too.") if cut else ""
+
+
+def project_exclusion(name, most=SEARCHED):
+    """Return whether hooks.json leaves out each place that it links to a project name: {True}, {False}, both or none.
+
+    PermissionError: nobody can tell, because a place that may hold this project cannot be read, listed or searched in time.
+    """
     _, _, projects, _, folders = all_settings()
-    wanted = folded(name)
+    wanted = comparable(name)
     if name_excluded(name):
         return {True}
-    # An excluded folder is often the parent of the projects. Deeper ones would need a search of the whole disk.
-    inside = [child for folder in folders if folder.is_dir() for child in folder.iterdir()
-              if folded(child.name) == wanted and child.is_dir()]
-    found = [describe(folder)[:2] for folder in (*folders, *projects, *inside)]
+    # An excluded folder is often a parent of the projects.
+    inside, unknown, _ = below(folders, most)
+    found, unread = [], False
+    for folder in (*folders, *projects, *inside.get(wanted, [])):
+        try:
+            root, project = locate(folder)
+            # As in describe, which reads the settings each time.
+            found.append((root, projects.get(project_key(root)) or project))
+        except OSError:
+            # Its own name, the one that hooks.json gives it and, for a link, those of its target are all that is known.
+            real = Path(os.path.realpath(folder))
+            if wanted in {comparable(n) for p in (folder, real) for n in (p.name, projects.get(project_key(p)) or p.name)}:
+                if any(same_case(p).is_relative_to(same_case(f)) for p in (folder, real) for f in folders):
+                    return {True}
+                unread = True
+            # It can also be a worktree of a repository with any other name.
+            unknown = True
     # An excluded folder inside a repository does not leave out the project itself.
-    return {excluded(root) for root, project in found if folded(project) == wanted}
+    result = {excluded(root) for root, project in found if comparable(project) == wanted}
+    # Another folder with this name says nothing about the one that nobody can see. Only for a move, which the user asks for,
+    # is it enough that the user named the folder of the project.
+    named = most > SEARCHED and False in result and wanted in map(comparable, projects.values())
+    if True not in result and (unread or unknown and not named):
+        raise PermissionError("A folder in hooks.json cannot be read or searched in time.")
+    return result
+
+
+def left_out(name, about):
+    """Tell whether hooks.json leaves out a project, also by a name that it had before or an alias. about: see brain.about_projects."""
+    return any(True in project_exclusion(n) for n in (name, *about.get(name, {}).get("aliases", ())))
+
+
+def hidden_projects(snapshot, names):
+    import brain
+
+    about = brain.about_projects(snapshot)
+    return {name for name in names if left_out(name, about)}
+
+
+def renamed_here(snapshot, project):
+    """Tell whether the project of an allowed folder is excluded by an earlier name, because another computer renamed it.
+
+    Only names count: a folder elsewhere that has such a name can be another project.
+    """
+    import brain
+
+    return any(map(name_excluded, brain.about_projects(snapshot).get(project, {}).get("aliases", ())))
 
 
 def common_project(folders):
@@ -424,13 +611,16 @@ def start(client, payload, folders):
     import brain
 
     project, on = project_for(folders[0]), brain.today()
-    rows = [r for r in brain.live(store.load()) if brain.in_project(r, project) and brain.is_current(r, on)]
+    snapshot = store.load()
+    rows = [r for r in brain.live(snapshot) if brain.in_project(r, project) and brain.is_current(r, on)]
     # Nobody asked for this text now, so what others wrote stays out unless the user chose otherwise.
     if not include_others():
         rows = [r for r in rows if not store.from_others(r)]
     # A note that is also in a project that is left out must not come along.
-    others = {name: True in project_exclusion(name) for name in {p for r in rows for p in brain.projects_of(r)} - {project}}
-    rows = [r for r in rows if not any(others.get(p) for p in brain.projects_of(r))]
+    if renamed_here(snapshot, project):
+        return None
+    hidden = hidden_projects(snapshot, {p for r in rows for p in brain.projects_of(r)} - {project})
+    rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {brain.tasks.said(r)}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"{'event' if brain.is_event(r) else 'due'} {brain.tasks.said(r)}", r, 300) for r in plan["upcoming"][:10]]
@@ -601,11 +791,13 @@ def prompts(client, payload):
     return session_files(client, payload)[1].with_suffix(".prompts")
 
 
-def drop_old_prompts():
-    for old in (home() / "hooks").glob("*.prompts"):
-        with contextlib.suppress(FileNotFoundError):
-            if time.time() - old.stat().st_mtime > PROMPT_DAYS * 86400:
-                old.unlink()
+def drop_old_files():
+    # A .blocked file stays for good: a conversation can go on at any time, and nothing else says where its text came from.
+    for kind in ("prompts", "compacted"):
+        for old in (home() / "hooks").glob(f"*.{kind}"):
+            with contextlib.suppress(FileNotFoundError):
+                if time.time() - old.stat().st_mtime > PROMPT_DAYS * 86400:
+                    old.unlink()
 
 
 def prompt(client, payload, folders):
@@ -763,6 +955,8 @@ def save(client, job):
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] == job["project"]
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
+        if renamed_here(snapshot, job["project"]):
+            return None, {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
@@ -773,7 +967,7 @@ def save(client, job):
 
     try:
         guard.check(job["text"], job["project"])
-        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture",))
+        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
         claim.write_text("saved", "utf-8")
         for kept in (".path", ".prompts"):
             claim.with_suffix(kept).unlink(missing_ok=True)
@@ -810,8 +1004,11 @@ def settle(key, text=None):
     claim = home() / "hooks" / f"{key}.saved"
     review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
     if text is not None:
-        if item["excluded"]:
+        # save() leaves these out without a word, and the text would be gone.
+        if item["excluded"] or renamed_here(store.load(), item["project"]):
             raise ValueError("This project is excluded, so the capture can only be discarded.")
+        if not sources.allowed(item["client"], item["project"], sources.rules()):
+            raise ValueError("Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
     try:
@@ -876,7 +1073,7 @@ def run(client, event, stream):
             return None
         # Any client does this, because Devin may never run again.
         if event in ("start", "prompt"):
-            drop_old_prompts()
+            drop_old_files()
         # Devin also runs the hooks of Claude Code. Its documented payload, unlike Claude Code's, names no transcript.
         if client == "claude" and "DEVIN_PROJECT_DIR" in os.environ and "transcript_path" not in payload:
             return None
@@ -899,6 +1096,8 @@ def run(client, event, stream):
         if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
+        if event == "start" and (limit := search_limit()):
+            write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end
         return dict(start=start, again=again, compact=compact, prompt=prompt, end=ends)[event](client, payload, folders)

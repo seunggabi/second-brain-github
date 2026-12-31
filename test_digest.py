@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -475,6 +475,110 @@ class StaleTest(DigestCase):
             self.edit(self.save(text, days=days), tags=["volatility:" + given])
         self.assertEqual(self.reasons(), {"old plan": ["may_have_changed"], "price": ["may_have_changed"],
                                           "odd": ["unchanged_for_a_year"]})
+
+    CLEAR = ("The price of the oak door is $90", "The lift pass costs 45 euros", "한라봉 가격은 3만원", "환율은 1,350원", "The current version is 3.2",
+             "We use version 3 of the parser", "지금 버전은 3.12", "파서는 3 버전을 쓰고 있다", "My phone plan has 20 GB", "통신 요금제는 20기가",
+             "She works at Acme", "I live in Busan", "민지는 부산에 살고 있다")
+    ORDINARY = (
+        "Lunch with Kim cost $40", "I paid $90 for the door", "The price was $90 in May", "Never pay more than $40, the price is $30 at most", "Buy it when the price is $40",
+        "Prices are shown as $1,234.50 in the format of the shop", "The maximum price is $500", "Set the test price is $1", "Our budget for the trip is $900",
+        "점심값 3만원 냈다", "가격은 5만원 이하로", "가격이 5만원이면 산다", "목표 가격은 3만원", "문 가격은 3만원이었다", "예산은 30만원",
+        "Since version 3 the flag is the default", "The bug is fixed in version 5.2", "The plugin requires version 3 or later", "버전 3부터 기본값이다", "3 버전에서 해결했다",
+        "This works for PDF files", "The trick works at night", "The config lives in Git", "The worker is subscribed to the topic", "Insurance plan covers glass",
+        "Kim prefers morning meetings", "Meeting rooms need a badge", "회의는 30분 안에 끝낸다", "회의실은 3층", "약속은 지킨다", "We decided to use Postgres in the meeting",
+        "My favourite price range is $20 to $30", "A wrong deploy costs $1,000 per minute", "A typo here costs $200 to reprint", "We use v2.1 tags for releases",
+        "가격이 100원 단위라서 반올림한다", "값이 0원인 행은 무시한다", "기본값은 100원이다", "요금제는 무제한이 편하다", "학교에 다니고 있을 적 이야기",
+        "Robin's birthday is 3 May", "민지 생일은 5월 3일", "Use tabs, not spaces", "커피는 설탕 없이", "The door code is behind the clock")
+
+    def test_words_that_say_something_of_now_come_to_the_list(self):
+        for text in self.CLEAR:
+            self.save(text, days=181)
+        self.save("The night ferry costs $40", days=29)
+        self.save("We use version 4 of the parser", days=179)
+        for text in self.ORDINARY:
+            self.save(text, days=300)
+        # What the user said, an end date and other kinds of notes are judged in their own way.
+        self.edit(self.save("The lifetime ticket costs $900", days=300), tags=["volatility:durable"])
+        self.edit(self.save("The day ticket costs $9", days=300), valid_until="2999-01-01")
+        self.save("Look up what the ladder costs $40", days=300, task=True)
+        before = dict(store.load().entries)
+        self.assertEqual(self.reasons(), {t: ["likely_to_change"] for t in self.CLEAR})
+        self.assertEqual(store.load().entries, before)
+
+    def test_a_meeting_is_over_after_its_day(self):
+        day = lambda ago: (date.today() - timedelta(days=ago)).isoformat()
+        past = (f"Meeting with Kim on {day(20)} at 3pm", f"치과 약속은 {day(20)}", f"회의: {day(20)} 오후 3시, 2층", f"The deadline for the form is {day(20)}", f"{day(20)} 오후 3시 민지 면담")
+        other = (f"Meeting with Kim on {day(-5)}", f"In the meeting on {day(20)} we agreed on red", f"Meeting notes of {day(20)}", f"{day(20)} 회의에서 빨강으로 정했다",
+                 f"Meeting with Kim on {day(20)} or {day(15)}", f"Meeting with Kim on {day(60)}", f"The roof was new on {day(20)}", f"The meeting point is the gate on {day(20)}", f"회의 자료는 {day(20)} 폴더에 있다", "Meeting every Monday", "The meeting is soon")
+        for text in (*past, *other):
+            self.save(text, days=50)
+        # Somebody looked at this one after the day.
+        self.edit(self.save(f"Meeting with Lee on {day(45)}", days=80), updated_at=(datetime.now(timezone.utc) - timedelta(days=35)).isoformat())
+        self.edit(self.save(f"Meeting with Lim on {day(20)}", days=50), due=day(20), tags=["when:event"])
+        self.assertEqual(self.reasons(), {t: ["likely_to_change"] for t in past})
+
+    def test_a_broken_date_does_not_stop_the_list(self):
+        import dashboard
+        import weekly
+
+        good, old = self.save("The lift pass costs $45", days=60), "2026-01-05T12:00:00+00:00"
+        far = "9999-12-31T23:59:59+00:00"
+        broken = [("Meeting with Kim on 2026-06-05", dict(created_at=made, updated_at=old)) for made in ("garbage", "", far, "9999-06-01T00:00:00+00:00", "0001-01-01T00:00:00+00:00")]
+        broken += [("Meeting with Kim tomorrow", dict(created_at="0001-01-01T00:00:00+00:00")), ("Call Lee tomorrow", dict(created_at="garbage", updated_at=old))]
+        broken += [("Meeting with Kim on 2026-06-05", dict(created_at=old, updated_at=changed)) for changed in ("garbage", "", far, "0001-01-01T00:00:00+00:00", "9999-06-01T00:00:00+00:00")]
+        with patch.object(brain, "today", lambda: "2027-01-01"):
+            self.edit(good, created_at=old)
+            for i, (text, fields) in enumerate(broken):
+                key = self.save(f"{text}\nNumber {i}")
+                self.edit(key, **fields)
+                with self.subTest(fields=fields):
+                    page = dashboard.load(dict(query="", project="", tag="", mode="keyword"))
+                    for rows in (brain.review_stale("a")["items"], page["review"]):
+                        found = {r["id"]: r["reasons"] for r in rows}
+                        self.assertEqual(found.pop(good), ["likely_to_change"])
+                        # An empty updated_at is that of a note nobody changed, so its readable first day counts.
+                        self.assertEqual("likely_to_change" in found.get(key, []), fields.get("updated_at") == "")
+                    brain.recall("Kim", project="a")
+                    dashboard.receipt(key)
+                    weekly.week(store.load(), "a")
+                brain.forget(key)
+            # The day of the text counts from the readable day of the note. The other reasons need no such day.
+            self.edit(self.save("Lease\nMeeting with Kim on 2026-06-05"), created_at="garbage", updated_at="2025-06-05T12:00:00+00:00", valid_until="2026-01-01")
+            self.assertIn(["expired", "unchanged_for_a_year"], [i["reasons"] for i in brain.review_stale("a")["items"]])
+            # Without a created_at, or with one that is no text, the file is no note at all.
+            for made in (None, 5):
+                self.edit(self.save(f"Meeting with Kim on 2026-06-05, {made}"), created_at=made)
+            path = store.entry_path(self.save("Meeting with Kim on 2026-06-05, without a day"))
+            row = json.loads(self.github.files[path])
+            del row["created_at"]
+            self.github.files[path] = store.dump(row)
+            self.github.commits += 1
+            self.assertEqual(len(brain.review_stale("a")["items"]), 2)
+
+    def test_recall_marks_whatever_the_list_names(self):
+        day = lambda ago: (date.today() - timedelta(days=ago)).isoformat()
+        keys = [self.save(text, days=181) for text in (*self.CLEAR, f"Meeting with Kim on {day(20)}", f"{day(20)} 오후 3시 민지 면담")]
+        listed = {i["id"]: i["reasons"] for i in brain.review_stale("a", 50)["items"]}
+        self.assertEqual(set(listed), set(keys))
+        for key in keys:
+            [found] = [r for r in brain.recall(key, project="a")["results"] if r["id"] == key]
+            self.assertEqual(found["may_be_outdated"], listed[key])
+
+    def test_a_kept_guess_does_not_come_back(self):
+        key = self.save("The lift pass costs $45", days=60)
+        age = lambda days: self.edit(key, updated_at=(datetime.now(timezone.utc) - timedelta(days=days)).isoformat())
+        self.assertEqual(len(self.reasons()), 1)
+        brain.keep(key, brain.review_stale("a")["items"][0]["revision"])
+        self.assertEqual(self.reasons(), {})
+        age(200)
+        self.assertEqual(self.reasons(), {})
+        # A year is long enough to ask again, as for every note.
+        age(400)
+        self.assertEqual(self.reasons(), {"The lift pass costs $45": ["unchanged_for_a_year"]})
+        age(200)
+        brain.update(key, content="The lift pass costs $50")
+        age(60)
+        self.assertEqual(self.reasons(), {"The lift pass costs $50": ["likely_to_change"]})
 
     def test_keep_update_and_retire(self):
         past = (date.today() - timedelta(days=1)).isoformat()

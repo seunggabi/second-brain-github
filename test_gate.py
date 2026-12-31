@@ -46,11 +46,11 @@ STORED = {
 SHOWS_HELD = {"get", "review_held"}
 # The functions that write. Each says in its call to store.mutate how its text comes in, or gets the strict rules.
 WRITERS = {
-    "brain.py": {"edit", "update_approved", "_save", "update_memory", "delete_memory", "append", "update", "undo", "move_project", "link",
+    "brain.py": {"edit", "update_approved", "_save", "update_memory", "delete_memory", "appended", "update", "undo", "move_project", "link",
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "projects.py": {"empty", "steps"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -200,7 +200,8 @@ class GateCase(test_digest.DigestCase):
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
             accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),
-            project_summary=dict(project="p"), write_digest=dict(project="p"), restore_project=dict(items=[dict(id=k["plain"], revision=1, to=0)]), empty_project=dict(project="p", seen=projects.empty("p")["seen"], apply=True), dismiss_links=dict(keys=["0" * 24]),
+            delete_project=dict(project="p", target="q", seen=projects.delete("p", "q")["seen"], apply=True), undelete_project=dict(undo=dict(project="p", target="q", notes=[dict(id=k["plain"], tags=[])], added=[], about=[], archived=False)),
+            core_capsule={}, project_summary=dict(project="p"), write_digest=dict(project="p"), restore_project=dict(items=[dict(id=k["plain"], revision=1, to=0)]), empty_project=dict(project="p", seen=projects.empty("p")["seen"], apply=True), dismiss_links=dict(keys=["0" * 24]),
             unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
 
     def tools(self):
@@ -406,10 +407,15 @@ class OutTest(GateCase):
                         result = {a: b for a, b in result.items() if a not in ("filters",)}
                     if name != "export" and self.judge(name, result):
                         marked.add(name)
-        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask"}, marked)
+        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask", "core_capsule"}, marked)
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))
+        for name in ("theirs", "held"):
+            row, on = store.load().entries[k[name]], store.now()
+            self.edit(k[name], updated_at=on, history=[*row["history"], dict(action="append", at=on, by="brain", before={a: b for a, b in row.items() if a not in ("id", "history")})])
+        found = dashboard.ACTIONS["ai_changes"](dict(project=""))
+        self.assertEqual((found["groups"][0]["waiting"], self.judge("ai_changes", found)), ([k["held"]], True))
         self.assertEqual({w["text"] for w in dashboard.waits(store.load(), store.load().entries[k["job"]])},
                          {digest.HELD_TEXT, f"{OTHERS} garden thread about the roof"})
 

@@ -13,7 +13,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from pathlib import Path
 from typing import get_args
 
@@ -122,7 +122,7 @@ def accept_links(pairs):
 
 def ai_changes(snapshot, project):
     """Add the held notes to the changes of AI tools, because the user can release them there."""
-    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)])
+    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)], True)
 
 
 def settle_held(data):
@@ -143,14 +143,23 @@ def due_text(data, row=None):
     return f"{data['due']}T{clock} {place}"
 
 
+def written(data):
+    """Return when a draft that this browser kept was written, or "" for one of today. A time that cannot be true counts as today."""
+    at = brain.read_time(data.get("written"))
+    return at.astimezone(timezone.utc).isoformat() if at and brain.digests.FIRST_DAY <= at.date().isoformat() < brain.today() else ""
+
+
 def save(data):
     """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember.
 
-    task: a state of the board, or true for the first one.
+    task: a state of the board, or true for the first one. written: for a kept draft, see written.
     """
+    since = written(data)
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=due_text(data) or None, task=task)
+    due = due_text(data) or None
+    sure = dates.certain(text, brain.today(), weekly.local_day(since)) if not due and task != "done" and dates.sets_due() else None
+    return brain._save(text, project, sure=sure, written=since, tags=brain.clean_tags(data["tags"]), due=due, task=task)
 
 
 def named_dates(snapshot, row):
@@ -164,7 +173,10 @@ def receipt(key):
     """Say how a note was stored, and which other note of its project is most like it."""
     snapshot = store.load()
     row = brain.pick(snapshot, key)
-    out = dict(note=brain.view(row), dates=named_dates(snapshot, row))
+    made = bool(row["history"]) and row["history"][-1]["action"] == brain.DATED
+    out = dict(note=brain.view(row), dates=named_dates(snapshot, row), date_set=made)
+    if made and (clock := dates.CLOCK.search(row["text"])):
+        out["time_not_set"] = clock[0].strip()
     near = [snapshot.entries[pair["source" if pair["target"]["id"] == key else "target"]["id"]]
             for pair in brain.digests.suggest(snapshot, row["project"], 5, near=key)[0]]
     try:
@@ -507,7 +519,7 @@ def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
     try:
         settings = hook.raw_settings()
-        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="")
+        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit())
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 
@@ -649,7 +661,7 @@ ACTIONS = dict(
     receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
     edit=edit,
-    append=lambda d: brain.append(d["id"], d["text"]),
+    append=lambda d: brain.appended(d["id"], d["text"], on=weekly.local_day(written(d))),
     landed=landed,
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
@@ -693,10 +705,13 @@ ACTIONS = dict(
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    core_capsule=lambda d: whole_projects.core(),
     project_summary=lambda d: whole_projects.shown(d["project"]),
     write_digest=lambda d: whole_projects.write_digest(d["project"]),
     restore_project=lambda d: whole_projects.restore(d["items"]),
     empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
+    delete_project=lambda d: whole_projects.delete(d["project"], d["target"], d.get("apply") is True, d.get("seen")),
+    undelete_project=lambda d: whole_projects.undelete(d["undo"]),
     dismiss_links=lambda d: proposed_links.dismiss(d["keys"], d.get("back") is True),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
@@ -735,6 +750,9 @@ def stranger(request):
 async def api(request):
     if refused := stranger(request):
         return refused
+    sent = []
+    # The thread has a copy of the context, but the same list.
+    store.SENT.set(sent)
     try:
         body, backup = bytearray(), request.url.path == "/import"
         async for chunk in request.stream():
@@ -754,7 +772,10 @@ async def api(request):
                 return JSONResponse(await run_in_threadpool(missing, data), 410)
             except Exception:
                 pass
-        return JSONResponse(*await run_in_threadpool(failure, error))
+        answer, status = await run_in_threadpool(failure, error)
+        if answer["kind"] == "unknown" and not sent:
+            answer["kind"] = "failed"
+        return JSONResponse(answer, status)
 
 
 def failure(error):

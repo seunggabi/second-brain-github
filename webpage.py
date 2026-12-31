@@ -35,6 +35,48 @@ def is_private(name):
             or any(before in dict(key=BEFORE_KEY, keys=BEFORE_KEY, code=BEFORE_CODE, response=("saml",)).get(last, ()) for words in (parts, whole) for before, last in zip(words, words[1:])))
 
 
+# What begins a field, as it is or encoded once or more, in an address that is a value in another one.
+MARK = re.compile("([?&;#]|%(?:25)*(?:3f|26|3b|23))", re.IGNORECASE)
+
+
+def holds_private(text):
+    """Tell whether a part of an address has a private field. It can be encoded more than once."""
+    for _ in range(5):
+        plain = unquote(text)
+        if plain == text:
+            return any(is_private(name) for name in re.findall(r"[?&;#]([^?&;#=/]+)=", text))
+        text = plain
+    # Nobody encodes an address so often, and each time costs as much as the first one.
+    return True
+
+
+def without_private(text):
+    """Return a query with its ?, or a part of a path, without private fields, also those of an address inside it.
+
+    A private value can hold any sign itself. So in a path all that follows goes, and in a query all up to the next &. One
+    that is encoded more often than the field belongs to the value.
+    """
+    first, *rest = MARK.split(text)
+    out, begins, private = [first], "", 0
+    for mark, field in zip(rest[::2], rest[1::2]):
+        sign = unquote(mark.replace("25", ""))
+        if private and (sign != "&" or len(mark) > private):
+            continue
+        private = 0
+        if holds_private(mark + field) or "=" in field and is_private(field.partition("=")[0]):
+            if not text.startswith("?"):
+                break
+            private = len(mark)
+            # The next field of the same address takes the ? of the first one.
+            begins = begins or (mark if sign == "?" else "")
+        else:
+            out.append((begins if len(begins) == len(mark) else mark) + field)
+            begins = ""
+    left = "".join(out)
+    # The same look once more, because a sign can be written in a way that MARK does not know.
+    return "" if holds_private(left) else left
+
+
 def parsed(page, origin=None):
     """Return (title, address, host, text). origin: the site that sent the page, as the browser named it."""
     if len(page) > INPUT_LIMIT:
@@ -66,8 +108,15 @@ def parsed(page, origin=None):
     if origin is not None and origin != f"{address.scheme}://{where}":
         raise ValueError("The page named an address of another site, so nothing was taken.")
     # Private fields and the part after #, which can hold an access token, are left out.
-    query = "&".join(f for f in address.query.split("&") if not is_private(f.split("=")[0]))
-    return " ".join(title.split()), urlunsplit((address.scheme, where, address.path, query, "")), host, text.strip()
+    # The whole name of a field first: a sign that is encoded in it does not end it.
+    query = "&".join(f for f in address.query.split("&") if not is_private(f.partition("=")[0]))
+    query = without_private("?" + query)[1:] if query else ""
+    path = "/".join(map(without_private, address.path.split("/")))
+    url = urlunsplit((address.scheme, where, path, query, ""))
+    if holds_private(url):
+        # The last look, at what is saved. Whatever the steps above missed goes with the whole query.
+        url = urlunsplit((address.scheme, where, path, "", ""))
+    return " ".join(title.split()), url, host, text.strip()
 
 
 def save_page(page, project="default", apply=False, origin=None):

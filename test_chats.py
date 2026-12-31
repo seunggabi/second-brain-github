@@ -73,14 +73,16 @@ class ChatTest(RepositoryTest):
 
     def test_claude_archive(self):
         data = [dict(uuid="c1", name="Garden", chat_messages=[dict(sender="human", text="Seeds?"),
-                                                            dict(sender="assistant", text="After frost.")])]
+                                                            dict(sender="assistant", text="After frost.", content=[
+                                                                dict(type="thinking", thinking="PLANT"), dict(type="tool_use", input="PLANT"),
+                                                                dict(type="tool_result", content=[]), dict(type="text", text="After frost.")])])]
         path = self.folder / "export.zip"
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("conversations.json", json.dumps(data))
             archive.writestr("../escape.txt", "never written")
         self.assertEqual(chats.chats(path)[0]["messages"], 2)
         saved = chats.chats(path, "c1", apply=True)
-        self.assertEqual((saved["hidden"], brain.get(saved["id"])["text"]), (0, "User: Seeds?\n\nAssistant: After frost."))
+        self.assertEqual((saved["hidden"], brain.get(saved["id"])["text"]), (3, "User: Seeds?\n\nAssistant: After frost."))
         self.assertFalse((self.folder.parent / "escape.txt").exists())
 
     def test_damaged_and_oversized_files_are_refused(self):

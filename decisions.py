@@ -22,6 +22,8 @@ INSTRUCTION_LIMIT = 1_000
 RESPONSE_LIMIT = 4_000
 # Notes saved without a project are here, so an instruction here is for no project in particular.
 EVERYWHERE = "default"
+# How many of them come with a recall that names another project.
+GENERAL_MOST = 2
 # With search_text.FILLER, words that nearly every question holds. A Korean one also counts inside a word.
 COMMON = FILLER | set("i me my we you your it its this that these those there and or but not no yes on at by from as be are was were am do does did "
                       "have has had can will would should what when where which who why if so all any some "
@@ -303,6 +305,16 @@ def refuse_common(project, tags, stored=()):
                              "up in every recall without a project. Use a word that only the requests you mean hold.")
 
 
+def approved_tags(row):
+    """Return the tags that an instruction had when it was switched on. update can put in a trigger that nobody approved.
+
+    The oldest version that is kept counts too: it is what add wrote, or older than the history.
+    """
+    versions = [*(h["before"] for h in row["history"]), row]
+    on = [after for change, after in zip(row["history"], versions[1:]) if change["action"] == "resume"]
+    return {t for v in (*versions[:1], *on) if "standing" in v["tags"] and v["project"] == row["project"] for t in v["tags"]}
+
+
 def approve(row, rows, **fields):
     """The only way, besides adding a new note, to switch an instruction on."""
     wanted = {**row, **fields}
@@ -318,7 +330,7 @@ def approve(row, rows, **fields):
         check_room(rows, row["project"])
     # One that the user approved before keeps working, also after a snooze.
     if not store.in_force(row):
-        refuse_common(wanted["project"], wanted["tags"], row["tags"])
+        refuse_common(wanted["project"], wanted["tags"], approved_tags(row))
     return store.revise(row, "resume", **fields, snoozed_until=None,
                         status="canonical" if row["status"] == "canonical" else "active",
                         approved=store.approval(wanted))
@@ -330,7 +342,8 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
 
     A memory of that project with the same text becomes the instruction, and created is then false.
 
-    project: in "default" it comes up in every recall without a project, so a trigger there cannot be only common words.
+    project: in "default" it comes up in every recall that fits, also of other projects, so a trigger there cannot be only
+    common words.
     triggers: words or phrases in a request that bring it up. Without triggers a new one applies to every request.
     An existing one added again keeps its triggers: to remove them, update it with tags=["standing"], then resume it
     with set_standing_instruction.
@@ -403,8 +416,8 @@ def closeness(query, phrases, embed):
     return {p: close(p) for p in phrases}
 
 
-def fitting(rows, project, query, embed=None):
-    """Return the one instruction that most trigger phrases bring up, or None. One without a trigger would come each time.
+def fitting(rows, project, query, embed=None, most=1):
+    """Return the instructions that most trigger phrases bring up, the best first. One without a trigger would come each time.
 
     embed: compare the meaning too when no phrase is in the question.
     """
@@ -418,13 +431,23 @@ def fitting(rows, project, query, embed=None):
             scores = closeness(query, [p for _, phrases in near for p in phrases], embed) if near else {}
         except Exception:
             # A damaged model must not take the recall down with it: only words count then.
-            return None
+            return []
         found = [(score, row) for row, phrases in near if (score := max(scores[p] for p in phrases))]
         how = dict(matched="similar meaning")
-    if not found:
-        return None
-    row = max(found, key=lambda pair: pair[0])[1]
-    return dict(notice=OWN, id=row["id"], text=row["text"], **how)
+    # The sort is stable, so the oldest of equal ones comes first.
+    return [dict(notice=OWN, id=row["id"], text=row["text"], **how) for _, row in sorted(found, key=lambda pair: -pair[0])[:most]]
+
+
+def general(snapshot, rows, query, embed=None):
+    """Return up to GENERAL_MOST instructions of the project default for a recall that names another project."""
+    rows = [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]]
+    try:
+        # Unreadable settings do not say what to leave out, so nothing comes then.
+        if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or brain.organize.excluded([EVERYWHERE]):
+            return []
+    except ValueError:
+        return []
+    return fitting(rows, EVERYWHERE, query, embed, GENERAL_MOST)
 
 
 def preview_instructions(project, prompt, instruction="", triggers=()):

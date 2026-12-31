@@ -10,6 +10,13 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `review_stale`, **Needs a look** and the counts of `brief` and the reminders also name notes that are out of date by their words: a price, a version in use or a plan of long ago, and a meeting whose day has passed. A note that you keep does not come back until its text changes.
+- A new setting, `set_clear_dates`, makes the one clear later day in the text of a new note its due date. It is off until you turn it on, the answer names the day and a time that was not set, and `undo` takes back only the date. A cancelled, moved or quoted day is never set, and "tomorrow" in a draft that is sent later counts from the day on which it was written.
+- `recall` with a project also brings up to two standing instructions of the project `default` that fit the question, as `general_instructions`. An AI client that moves a confirmed instruction to `default` switches it off until it is resumed.
+- **Settings** in the dashboard deletes a project and keeps its notes: they move to the project you pick or to `default`, after a preview, and one **Undo** brings all of it back.
+- **Changed by AI tools** in the Overview is read from the history of the notes, so edits from your other computers are listed too. A new note is listed only on the computer that saved it, except for a captured session.
+- The dashboard shows the core capsule beside the tasks and the decisions: its four slots, the note behind each, and why a note is not used. A note opens from there, and an empty slot sets the tags of a new note.
+- An exclusion in `hooks.json` now reaches further: to Git repositories further down in an excluded folder, to a project that was renamed on another computer, and from the common file to profiles that have their own list. A place that cannot be read counts as left out or unknown, never as allowed.
 - Two new settings decide how close a note must be to be found: `search_least_meaning` and `search_least_letters`. `cli.py settings` and `GET /config` also show the fixed values that decide the order of a search. With the defaults nothing changes.
 - `remember` answers with `offered_dates` when a new note names one clear later day. Nothing is set until the user says yes. Birthdays, ranges and version numbers are no offer, also not in the dashboard.
 - `migrate` shows before it starts about how many commits, requests and minutes it takes. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
@@ -139,6 +146,7 @@ Intended differences from the first four tools:
 
 ### Security
 
+- Merging two projects no longer makes an outdated digest current when its source was moved to the other project before. Its text could then show notes that you had put away.
 - One check decides for every way in whether a text may be saved, waits for you or is refused. Decisions, standing instructions and digests of an AI client wait in a burst too, and a client cannot change the text of a note that you released with an order in it. The search also reads full-width letters and words split by invisible characters.
 - The page shows no text of a held note outside the queue and the trash, and marks text by others in links, versions, titles and maps.
 - Saving rejects text that looks like a credential or an identity number.

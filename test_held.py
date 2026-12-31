@@ -108,6 +108,80 @@ class HeldTest(BulkCase):
         brain.settle_held([brain.Source(id=late["id"], revision=1)], "release")
         self.assertEqual(len(brain.search_memories("late", "p")), 1)
 
+    def test_a_note_of_a_burst_that_waits_is_not_saved_again_after_the_burst(self):
+        with patch.object(digest, "burst", return_value=True):
+            first = brain.remember("fact", project="p")
+        self.assertEqual(brain.remember("fact", project="p"), dict(id=first["id"], created=False, held="burst"))
+        self.assertEqual(len(store.load().entries), 1)
+        # The original tool has no words for a note that waits, and what the user types is in use at once.
+        self.assertTrue(brain.save_memory("fact", "p")["created"])
+
+    def test_a_held_note_takes_what_a_second_save_of_its_text_adds(self):
+        with patch.object(digest, "burst", return_value=True):
+            key = brain.remember("pay rent", "p", when="2030-01-01T09:00", tags=["home"])["id"]
+        again = lambda: brain.remember("pay rent", "p", when="2030-02-01", task=True, tags=["money", ORDER], volatility="state")
+        writer = store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.reset, writer)
+        # The answer holds nothing about the note, such as the time that it had already.
+        self.assertEqual(again(), dict(id=key, created=False, held="burst"))
+        row, commits = store.load().entries[key], self.github.commits
+        self.assertEqual((row["due"], row["due_time"][:5], row["task"], row["status"], len(store.load().entries)), ("2030-02-01", "09:00", "todo", "draft", 1))
+        self.assertLessEqual({"home", "money", "volatility:state", "held:burst"}, set(row["tags"]))
+        again()
+        self.assertEqual((store.load().entries[key], self.github.commits), (row, commits))
+        self.assertEqual(brain.search_memories("rent", "p"), [])
+        # The user sees what the second save brought, and only the version that was shown can be released.
+        self.assertEqual([m["text"] for m in brain.review_held()["items"][0]["matched"]], [ORDER])
+        store.WRITER.set(store.USER)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            brain.settle_held([brain.Source(id=key, revision=1)], "release")
+        brain.settle_held([brain.Source(id=key, revision=2)], "release")
+        self.assertEqual([r["due"] for r in brain.search_memories("rent", "p")], ["2030-02-01"])
+        brain.undo(key)
+        self.assertTrue(digest.is_held(store.load().entries[key]))
+
+    def test_a_held_note_takes_nothing_from_the_same_words_of_someone_else(self):
+        page = lambda text: brain.save_approved(text, "p", tags=["web"], source="web:example.org", from_others=True)
+        mine, theirs = brain.remember(ORDER, "p")["id"], page(ORDER + " now")["id"]
+        rows = store.load().entries
+        self.assertEqual(page(ORDER), dict(id=mine, created=False, held="instructions", not_saved=["from_others", "source", "tags"]))
+        self.assertEqual(brain.remember(ORDER + " now", "p", when="2030-01-01"), dict(id=theirs, created=False, held="instructions", not_saved=["due"]))
+        self.assertEqual(brain.remember(ORDER + " now", "p"), dict(id=theirs, created=False, held="instructions"))
+        self.assertEqual(store.load().entries, rows)
+
+    def test_a_digest_of_what_others_wrote_waits_only_once(self):
+        key = brain.save_approved("what they said", "p", source="web:example.org", from_others=True)["id"]
+        self.addCleanup(store.WRITER.reset, store.WRITER.set(store.CLIENT))
+        with patch.object(digest, "burst", return_value=True):
+            first, again = (brain.save_digest("p", "summary", "2020-01-01", "2100-01-01", [brain.Source(id=key, revision=1)]) for _ in range(2))
+        self.assertTrue(store.from_others(store.load().entries[first["id"]]))
+        self.assertEqual((first["held"], again["id"], len(store.load().entries)), ("burst", first["id"], 2))
+
+    def test_a_note_that_nobody_has_looked_at_is_still_listed_after_an_import(self):
+        with patch.object(digest, "burst", return_value=True):
+            key = brain.save_memory("fact typed", "p")["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            portability.export_notes(Path(folder, "notes.json"))
+            row = store.load().entries[key]
+            for path in [p for p in self.github.files if key in p]:
+                del self.github.files[path]
+            self.github.commits += 1
+            self.assertEqual(portability.import_notes(Path(folder, "notes.json"), apply=True)["imported"], 1)
+            self.assertEqual(store.load().entries[key], row)
+            self.assertEqual([i["id"] for i in brain.review_held()["items"]], [key])
+            self.assertEqual(portability.import_notes(Path(folder, "notes.json"), apply=True)["imported"], 0)
+
+    def test_only_the_hooks_name_a_session_as_the_source(self):
+        with self.assertRaisesRegex(ValueError, "source is reserved"):
+            brain.remember("fact", project="p", source=f"claude-session:{'a' * 16}")
+        (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
+        hook.save("claude", dict(text="what was said", project="p", key="a" * 16))
+        [row] = store.load().entries.values()
+        self.assertEqual(row["source"], f"claude-session:{'a' * 16}")
+        # A capture that is there already can still be changed.
+        brain.update(row["id"], content="what was meant")
+        self.assertEqual(store.load().entries[row["id"]]["source"], row["source"])
+
     def test_save_memory_refuses_orders_and_names_the_way_out(self):
         for given in ((ORDER, "p"), ("plain", ORDER)):
             with self.assertRaisesRegex(ValueError, "Use remember"):
@@ -455,7 +529,7 @@ class HeldTest(BulkCase):
         store.mutate(lambda s: (None, {r["id"]: r for r in (row, wait)}), owns=store.ANY)
         first, again = self.imported()
         rows = store.load().entries
-        self.assertEqual((rows[row["id"]]["tags"], rows[wait["id"]]["tags"]), (["mine"], ["held:burst", "held-from:canonical"]))
+        self.assertEqual((rows[row["id"]]["tags"], rows[wait["id"]]["tags"]), (["mine", "review:burst"], ["held:burst", "held-from:canonical"]))
         self.assertEqual((first["imported"], again["imported"]), (2, 0))
 
     def test_an_automatic_write_cannot_take_the_source_of_a_capture(self):

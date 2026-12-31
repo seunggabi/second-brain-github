@@ -85,6 +85,7 @@ The first command only reports the number of notes, whether the new name is alre
 
 - Notes in the trash move too. IDs, times, links, status and history stay.
 - Standing instructions, project capsules and digests follow the new name.
+- Instructions of `default` reach every project. When an AI client moves a project there, its standing instructions are off until they are resumed, which an AI client can do too. When you move it, they stay on. A trigger that is too common for `default` stops the move for both.
 - Up to 500 notes are written in one commit. Larger projects, and notes of more than about 950 KB together, need more commits. If one fails, run the command again to finish.
 
 Check these yourself:
@@ -92,7 +93,7 @@ Check these yourself:
 - **There is no single undo.** `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
 - After a merge, a project can have more than 10 standing instructions, or two notes for one capsule slot. The extra instructions and that slot are then left out.
 - A note in another project can be tagged `capsule:project:old name`. It is not changed. The report counts such notes as `capsule_notes_in_other_projects`.
-- **Notes that the session hooks leave out stay out.** If `~/.second-brain-github/hooks.json` excludes the old project and does not list the new name, the report says so under `exclusion` and names the entry to add. `--apply` is refused until you add it, and also while that file cannot be read. The new name must be an entry of its own, because the path of a folder does not cover another folder with the same name. A name that cannot be an entry, such as `a/b`, needs the path of its folder, and the report says that other folders are not covered. The old project counts as excluded by its name, by the path of its folder, or through `projects`. An excluded folder such as `~/work` also covers the projects directly inside it. Deeper folders are not searched: the report then says so under `exclusion_limit`, and you have to check that yourself.
+- **Notes that the session hooks leave out stay out.** If `~/.second-brain-github/hooks.json` excludes the old project and does not list the new name, the report says so under `exclusion` and names the entry to add. `--apply` is refused until you add it, and also while that file cannot be read. The new name must be an entry of its own, because the path of a folder does not cover another folder with the same name. A name that cannot be an entry, such as `a/b`, needs the path of its folder, and the report says that other folders are not covered. The old project counts as excluded by its name, by the path of its folder, or through `projects`. An excluded folder such as `~/work` also covers the projects directly inside it, and repositories at any depth. Hidden folders, links, deeper folders that are no repository, repositories inside a repository, folders further down that cannot be read or not in time and what is beyond 20,000 folders are not searched: the report then says so under `exclusion_limit`, and you have to check that yourself. If a folder that this file names cannot be read, or not in time, the move is refused until this program may read it, or until `projects` names a folder of the old project that it can read.
 - **Every computer has its own `hooks.json`.** The command checks only the one it runs on. Add the new name on your other computers **before** you move the notes.
 - An Obsidian note keeps the ID it got under the old name. If you import the vault again under the new name, a file that changed since comes in as a new note.
 - `refused` gives any other reason why `--apply` would be refused, such as a name over 200 characters or one that looks like a secret. If a note has a capsule tag with the project name, the new name can hold up to 112 characters.
@@ -112,13 +113,22 @@ Composed and decomposed spellings of one name, as macOS gives them for Korean or
 Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
-- **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
+- **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. If `remember` begins a project whose name is an alias of another one, it says so under `new_project`. Only an exclusion in `hooks.json` also counts for the project that has that name as an alias. A project of that name comes before an alias, and capitals in an alias do not matter.
 - The dashboard shows the descriptions, aliases and archived projects under **Projects**. Make and change them there under **Settings**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
 - The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
 - **Settings** also shows the summary of a project: its capsule notes and its newest digest. **List the first lines as a digest** saves the first lines of your own notes of the last 30 days as a proposal. It is a list and no written summary, and it stays out of recall until you confirm it. **Move all notes to the trash** asks first, says how many, and has an Undo. After a reload, **Restore N moved together** in the trash does the same. The note with the description stays, and so do standing instructions, because no undo switches one on again, and notes of other projects that were added to this one.
+- **Preview the delete**, also under **Settings**, removes a project and keeps its notes.
+  - They move to the project you pick, or to `default`. Notes in the trash and notes held for review move too, and stay there or held.
+  - The description goes to the trash, and the aliases go with it. Settings that name the project are listed and stay as they are.
+  - Links between notes stay. A link to the description leads nowhere until the description is back.
+  - A digest that was outdated before stays outdated, also when its source comes into the same project. A merge follows the same rule.
+  - A note that is saved into the project while the delete runs moves too. When another computer moves notes away meanwhile, the page says where they went. A later save with the old name or an old alias makes a new project.
+  - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`. The preview lists the notes that stop it.
+  - **Undo** takes everything back, also standing instructions and digests. It lasts until you close or reload the page. If a delete stops on the way, delete the project again to go on.
+  - Only `hooks.json` of this computer is checked. Change it on your other computers first.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
@@ -159,11 +169,11 @@ The search for orders also reads full-width letters, separate Korean letters and
 
 A burst also holds a new decision, standing instruction or digest of an AI client, and the result says `held`. If you release a standing instruction, it applies from then on. When a client marks 30 notes as checked with `keep` in 10 minutes, the later ones stay in use and `review_held` lists them.
 
-`save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
+`save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`, also after an export and import.
 
-The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `notion/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
+The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `notion/`, `sync:`, `digest:` and those of captured sessions, such as `claude-session:`, cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
 
-Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
+Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Only `remember` with the same text adds its new tags, date or task to it. If one of the two texts is by someone else, nothing is added and the answer names the fields under `not_saved`. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 
 ## Review large changes as pull requests
 
@@ -259,6 +269,7 @@ The first command shows every setting of this computer with its range and defaul
 - `search_least_meaning` (10 to 60, default 20) is how close in meaning a note without the words of the query must be, in percent. A long note needs 10 more. `search_least_letters` (20 to 100, default 34) is the part of the letters that it must share instead, which also finds other spellings. `recall` leaves out notes below both, and the other searches list them last. Higher numbers give fewer results. If `recall` then finds nothing, `settings_help` names the higher setting. A change counts from the next search and needs no `--apply`. The defaults are [measured](search.md).
 - The entries with `fixed` show what else decides the order of a search. They were measured together and cannot be changed.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
+- `set_clear_dates` is off. When it is on and the text of a new note names one clear later day, that day becomes its due date, if nothing in the text speaks against it. No day is set when the text says that something was cancelled, moved or postponed, when its line says "not", "maybe" or "if" or names what somebody said, when the day is in a quote or in code, or when the text also names another later day or an unclear one such as 3/4. It goes by words, so a wrong day can still get in: look at the answer. `remember` still names such a clear day in `offered_dates`. When a day is set, `remember` answers with `date_set`, and the dashboard says so below the saved note. A time in the text is not set, and both name it: `remember` as `time_not_set`. `undo` takes back only the date. A note with a date of its own, one that waits for your review and one that others wrote get none. `save_memory` sets none, because its result cannot say so.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
 
 ## Empty the trash
@@ -496,7 +507,7 @@ BRAIN_PROFILE=work .venv/bin/python cli.py list_recent
 ```
 
 - Sign in with `gh auth login` first. The profile stores the names only, never a token, and stays on this computer.
-- Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one.
+- Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one. The first change in a profile makes its own copy. An exclusion that you add to the common file later still reaches that profile, unless you take it out there. This also counts for a `hooks.json` that you wrote by hand or that an earlier version made: the exclusions of the common file are added to it.
 - For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
 - A program keeps the profile it started with. To switch, restart it with another one.
 - Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.
@@ -543,7 +554,16 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
-**Overview** in the dashboard uses this log to show what AI tools changed and which client it was, and takes a group back in one commit. A note of the group that is held for review is shown there with its text, and you can release or reject it. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+**Overview** in the dashboard shows what AI tools changed and which client it was, and takes a group back in one commit. It reads the history of the notes, so edits from your other computers are listed too. A note of the group that is held for review is shown there with its text, and you can release or reject it. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+
+The history does not know everything:
+
+- **Who first saved a note.** A new note has no history. This log knows it, so a new note is listed only on the computer that saved it. A captured session is listed everywhere, because its tag and source say that a session hook saved it.
+- **Older versions that a note no longer keeps**, see `versions_kept`. Their changes are not listed.
+- **Changes made before the history named a program.** This log is used for them, if it still has the row.
+- **The original format.** It has no history, so the Overview is empty until you migrate.
+
+`undo --group latest` and the undo of an AI client still take back only what this computer changed.
 
 ## Most recalled notes
 
@@ -610,7 +630,7 @@ Save chosen threads of a ChatGPT or Claude data export. The file is read on this
 .venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
 ```
 
-The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System, tool and hidden messages and replaced branches are never included. `hidden` gives the number of system, tool and hidden messages, without their text. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System, tool and hidden messages and replaced branches are never included. `hidden` gives the number of system, tool and hidden messages, and of tool calls and reasoning inside an answer, without their text. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
 
 ## Mail
 
@@ -664,7 +684,7 @@ Keep the [dashboard](../README.md) open in a tab of the same browser. Select tex
 - Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window.
 - Some pages do not allow bookmarks that run code. Nothing happens there.
 - The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
-- Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address. The rest stays, also a secret inside the path or in another field. The preview shows the address that is saved.
+- Text that looks like a secret is replaced with `[redacted]`. The part after `#` and private fields are cut from the address, also in its path (`;jsessionid=`) and from an address inside it, whose other fields stay. After a private field of a query everything up to the next `&` goes, and in the path everything up to the next `/`, because the value can hold a `;`. The rest stays, also a secret that is a plain part of the path or in another field. The preview shows the address that is saved.
   - Cut when it is the whole name, also with signs or digits around it, as in `code[]`: `code`, `key`, `pass`, `sess`, `sid`, `sig`, `ticket`
   - Cut when it is a part of the name, also with an `s`: `auth`, `authorization`, `credential`, `jwt`, `oauth`, `otp`, `passcode`, `passwd`, `password`, `pwd`, `secret`, `session`, `signature`, `token`
   - Cut when a part ends with it: `accesskey`, `apikey`, `authkey`, `loginkey`, `oobcode`, `password`, `privatekey`, `samlresponse`, `secret`, `secretkey`, `sessid`, `sessionid`, `token`, `verificationcode`

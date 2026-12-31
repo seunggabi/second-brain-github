@@ -7,7 +7,9 @@ import hashlib
 import re
 import unicodedata
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 
+import dates
 import guard
 from search_text import FILLER, PARTICLE, fold
 
@@ -23,22 +25,56 @@ MARK = re.compile(r"digest(-tag)?:(\d{4}-\d\d-\d\d)/(\d{4}-\d\d-\d\d):([a-z]*)")
 TEMPORARY = re.compile(r"(?=[tncf오내이다현당임])(?:\b(?:today|tomorrow|this (?:week|month|quarter)|next (?:week|month)|currently|for now|temporar\w+)\b"
                        r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시)", re.IGNORECASE)
 WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Restore the source or write a new digest.]"
+# How much of a note is read for a guess. A pasted page says what it says of now at its start or not at all.
+SCANNED = 5_000
+FIRST_DAY = "1970-01-01"
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 # The due date of a note is the day of an event, not a day to finish something by. A tag, so every version keeps it.
 EVENT = "when:event"
 # How long a fact holds, as the user said. A tag, so every version keeps it. None: age alone never makes it stale.
 VOLATILITY, VOLATILE_DAYS = "volatility:", dict(durable=None, state=180, volatile=30)
 _MONEY = r"(?:[$€£₩]\s?\d|(?<![\d,.])\d[\d,.]{0,15}\s?(?:(?:천|만|억)?\s?원|달러|유로|엔|dollars?\b|euros?\b|won\b|usd\b|krw\b|eur\b))"
-_PRICE = r"(?:\b(?:prices?|priced|costs?|fares?|exchange rate)\b|가격|시세|환율|값[은이])"
+# The words that the guess of recall and the narrower one of the list share, so that a new one counts in both.
+_PRICES, _KO_PRICES = "prices?|{}fares?|exchange rate", "가격|시세|환율"
+_PLANS, _KO_PLAN, _KO_HOME, _KO_GOES = "phone|data|mobile", "요금제", "에 ?살고", "에 ?다닌다"
+_PRICE = rf"(?:\b(?:{_PRICES.format('priced|costs?|')})\b|{_KO_PRICES}|값[은이])"
 _VERSION = r"(?:\bv\d+(?:\.\d+)+|\bversion \d|(?<![\d.])\d{1,4}(?:\.\d{1,6}){0,3} ?버전|버전[은이]? ?\d)"
 _IN_USE = r"(?:\b(?:uses?|using|runs?|running|current|latest|default|now on)\b|쓰고|쓴다|사용|기본|최신|현재)"
 # How long a note holds, guessed from words that nearly always mean it. The first match counts, so what changes soonest wins.
 GUESSED = {name: re.compile(words, re.IGNORECASE) for name, words in dict(
     volatile=rf"{_PRICE}.{{0,80}}{_MONEY}|{_MONEY}.{{0,80}}{_PRICE}",
-    state=r"\b(?:(?:phone|data|mobile|subscription|insurance) plan|subscri(?:bes?|bed|ption) to|(?:lives?|living) in|works? (?:at|for)|working (?:at|for))\b"
-          rf"|요금제|구독 ?중|에 ?살고|에 ?산다|에 ?다닌다|{_VERSION}.{{0,80}}{_IN_USE}|{_IN_USE}.{{0,80}}{_VERSION}",
+    state=rf"\b(?:(?:{_PLANS}|subscription|insurance) plan|subscri(?:bes?|bed|ption) to|(?:lives?|living) in|works? (?:at|for)|working (?:at|for))\b"
+          rf"|{_KO_PLAN}|구독 ?중|{_KO_HOME}|에 ?산다|{_KO_GOES}|{_VERSION}.{{0,80}}{_IN_USE}|{_IN_USE}.{{0,80}}{_VERSION}",
     durable=r"\b(?:birthday|anniversary)(?: is (?!at\b)|:| on )|\b(?:born (?:on|in)|blood type is|maiden name|allergic to)\b"
             r"|(?:생일|기념일|혈액형)(?:은|:| ?\d)|태어났|(?:알레르기|알러지)(?:가|는)? ?있").items()}
+
+# For the list to review a line has to say it of now, because a note that is still right costs the user a decision. So these
+# are narrower than GUESSED. Letter case counts: "she works at Acme", not "it works at night".
+_WON = r"\d[\d,.]{0,15}\s?(?:천|만|억)?\s?(?:원|달러|유로|엔)(?: ?정도)?(?=\s*(?:$|[.,;)])|이다|이고|이며|이에요|입니다)"
+_END = r"[\d,.]*(?: (?:each|now|today|an? \w+))?\s*(?:$|[.,;)])"
+OF_NOW = {name: re.compile(words) for name, words in dict(
+    volatile=rf"\b(?i:{_PRICES.format('')})\b.{{0,40}} (?:is|are) (?:now |currently |about |around |only )?{_MONEY}{_END}"
+             rf"|\b(?:costs|(?:is|are) priced at) (?:now |currently |about |around |only )?{_MONEY}{_END}"
+             rf"|(?:{_KO_PRICES}|월세|(?<![가-힣])값)(?:은|는|이|가|:)? ?(?:지금 |현재 |약 |대략 )?{_WON}",
+    state=r"\b(?:[Cc]urrent|[Ll]atest) version(?: of [\w.-]+)? is v?\d|\b(?:[Ww]e|I) (?:now |currently )?(?:use|run|are (?:on|using|running)) .{0,30}(?:\bversion \d|\bv\d+\.\d)[\d.]{0,12}(?=\s*(?:$|[.,;)]|(?:of|in|on|for|now)\b))"
+          r"|(?:현재|최신|지금|기본) ?버전(?:은|이|:)? ?v?\d|\d ?버전(?:을|를)? ?(?:쓰고 ?있|쓴다|사용 ?(?:중|하고 ?있|한다))"
+          rf"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:{_PLANS}|insurance) plan (?:has|is|costs|includes|covers)\b|{_KO_PLAN}(?:는|:) .{{0,20}}\d"
+          rf"|\b(?:I|[Hh]e|[Ss]he) (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
+# Without one of these no line can fit.
+_MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline", "회의|미팅|면담|약속|마감"
+CUE = re.compile(rf"{_PRICES.format('priced|costs|')}|version| v\d|plan|live|work|{_KO_PRICES}|월세|값|버전|{_KO_PLAN}|살고|다니|다닌|{_MEETINGS}|{_KO_MEETINGS}", re.IGNORECASE)
+MEETING = re.compile(rf"\b(?:{_MEETINGS})\b|{_KO_MEETINGS}", re.IGNORECASE)
+# The day must belong to it: "meeting with Kim on June 5" and "6월 5일 오후 3시 회의", not "the meeting point is ... June 5".
+BEFORE_DAY = re.compile(rf"(?:\b(?:{_MEETINGS})(?: (?:with|for|about) [^,;:]{{1,40}}?)?(?: is)?(?: on)?|(?:{_KO_MEETINGS})(?:은|는|이|가)?)\s*[:,]?\s*$", re.IGNORECASE)
+AFTER_DAY = re.compile(rf"\s*(?:에 )?(?:(?:오전|오후) ?)?(?:\d{{1,2}}시 ?(?:반|\d{{1,2}}분)? ?)?(?:에 )?(?:\S{{1,12}} )?(?:{_KO_MEETINGS})\s*[.!]?\s*$")
+# Every Korean syllable with the ending of the past, such as 했 and 갔, but not 있 and 겠.
+_PAST = "".join(chr(c) for c in range(0xAC00, 0xD7A4) if (c - 0xAC00) % 28 == 20 and chr(c) not in "있겠")
+# What happened, a wish, a rule or an example does not go out of date.
+NOT_OF_NOW = re.compile(
+    r"\b(?:was|were|had|paid|bought|sold|spent|went|met|said|told|decided|agreed|discussed|attended|missed|cancell?ed|moved|notes|minutes|outcome|result|range|between|per"
+    r"|if|when|once|until|since|unless|below|under|above|over|than|budget|target|goal|ideal|limit|max(?:imum)?|min(?:imum)?|most|least|should|must|would|could|never|always|usually"
+    r"|every|each|weekly|daily|monthly|yearly|example|e\.g|test|sample|format|requires?|required)\b"
+    rf"|[{_PAST}]|결정|합의|논의|결과|정리|취소|목표|예산|최대|최소|한도|예시|테스트|형식|표시|필요|부터|이상|이하|단위|매주|매일|매월|매달|정기|항상|보통|[가-힣](?:면|때) ", re.IGNORECASE)
 
 
 # ---- writes that wait for the user ----
@@ -75,7 +111,9 @@ HELD_FROM = "held-from:"
 LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
-RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", "phone:")
+# A session whose name is taken is never saved, so only the hooks set those.
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", "phone:",
+                    *(f"{client}-session:" for client in ("claude", "codex", "cursor", "devin", "opencode")))
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
@@ -95,6 +133,15 @@ def waits(text, row=None):
     # The user can have released the text that is stored, so only new text is searched for orders.
     stored = row and text.strip() == row["text"]
     return bool(row and is_held(row) or not stored and passages(dict(text=text)))
+
+
+def hold_back(report):
+    """Return a report of an import with every text in it withheld that reads like orders, also the names of keys."""
+    if isinstance(report, dict):
+        return {hold_back(k): hold_back(v) for k, v in report.items()}
+    if isinstance(report, (list, tuple)):
+        return [hold_back(v) for v in report]
+    return NOT_SHOWN if isinstance(report, str) and waits(report) else report
 
 
 HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
@@ -552,6 +599,45 @@ def is_fact(row):
     return volatility(row) == "durable" or bool(GUESSED["durable"].search(row["text"])) and holds_for(row) == "durable"
 
 
+def kept_as_it_is(row):
+    """Tell whether the user said that this text is still true. A guess from its words must not ask again then."""
+    last = next((h for h in reversed(row["history"]) if h["action"] in ("keep", "undo")), None)
+    return bool(last) and last["action"] == "keep" and last["before"].get("text") == row["text"]
+
+
+def announced(line, written):
+    """Return the one clear day of a meeting or a deadline that a line of that day announces, or "". Without its day none is clear."""
+    days = dates.clear(line, written) if written and MEETING.search(line) else []
+    if len(days) != 1:
+        return ""
+    before, _, after = line.partition(days[0]["words"])
+    return days[0]["date"] if BEFORE_DAY.search(before[-80:]) or AFTER_DAY.match(after) else ""
+
+
+# A text says the same each time, and the home view reads all old notes with every refresh.
+@lru_cache(maxsize=10_000)
+def said_of_now(text, written):
+    """Return (how long what the lines say holds, the days of the meetings that they announce)."""
+    lines = [line for line in text.split("\n") if not NOT_OF_NOW.search(line)]
+    return (frozenset(name for name, words in OF_NOW.items() if any(map(words.search, lines))),
+            [day for line in lines if (day := announced(line, written))])
+
+
+def sounds_outdated(row, on, age):
+    """Tell whether the words of a note say something of now that has probably changed. It would rather miss one."""
+    # The age first: most notes are out before any text is read.
+    if age < VOLATILE_DAYS["volatile"] or not CUE.search(row["text"]) or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
+        return False
+    # An age that is counted from such a day says nothing either.
+    if changed_on(row) < FIRST_DAY:
+        return False
+    # A file edited by hand can name a day long before any note or after today. That is no day to count from.
+    written = local_day(row["created_at"])
+    holds, days = said_of_now(row["text"][:SCANNED], written if FIRST_DAY <= written <= on else "")
+    # Somebody who changed the note after the day has seen it since.
+    return any(age >= VOLATILE_DAYS[name] for name in holds) or not row.get("due") and any(changed_on(row) < day < on for day in days)
+
+
 def stale_reasons(snapshot, row, on, guess=False):
     # Without a readable date the age is unknown, so only the other reasons can apply.
     age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row) or on)).days
@@ -567,14 +653,16 @@ def stale_reasons(snapshot, row, on, guess=False):
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
         temporary_wording=not given and age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
         unchanged_for_a_year=not given and guessed != "durable" and age >= STALE_DAYS["unchanged"],
-        may_have_changed=limit is not None and age >= limit, likely_to_change=likely is not None and age >= likely)
+        may_have_changed=limit is not None and age >= limit,
+        likely_to_change=likely is not None and age >= likely or sounds_outdated(row, on, age))
     return [name for name, found in checks.items() if found]
 
 
 def stale(snapshot, project, on, among=None, guess=False):
     """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes.
 
-    guess: also judge by the words how long a note holds. For a warning only: nobody has to review what a rule guessed.
+    guess: also warn by words that only often mean it. Without it only the clear ones of sounds_outdated count, because
+    somebody has to review them.
     """
     chosen = kept(snapshot) if among is None else [r for r in among if not r.get("deleted_at") and not is_held(r)]
     rows = [r for r in chosen if r["status"] != "deprecated"

@@ -1,7 +1,9 @@
+import base64
 import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -103,6 +105,26 @@ class UnconfirmedTest(StoreTest):
 
 
 class BrokenFileTest(StoreTest):
+    def test_a_wrong_answer_is_not_kept(self):
+        key, second = brain.remember("fine")["id"], brain.remember("second")["id"]
+        path, real = store.entry_path(key), self.github.api
+
+        def wrong(address, payload=None):
+            if "/git/blobs/" in address:
+                return dict(content=base64.b64encode(b"cut off").decode())
+            out = real(address, payload)
+            for name, blob in ((out.get("data") or {}).get("repository") or {}).items() if payload else ():
+                if re.fullmatch(r"b\d+", name) and blob and "fine" in blob["text"]:
+                    blob["text"] = "cut off"
+            return out
+        store.cache_path(store.repository()).unlink()
+        with patch.object(store, "api", wrong), contextlib.redirect_stderr(io.StringIO()) as out:
+            self.assertEqual(list(store.load().entries), [second])
+            # A save must not turn the wrong content into the known one.
+            brain.append(second, "more")
+        self.assertIn(path, out.getvalue())
+        self.assertEqual(set(store.load().entries), {key, second})
+
     def test_the_rest_stays_usable(self):
         key = brain.remember("fine")["id"]
         good = json.loads(self.github.files[store.entry_path(key)])
@@ -183,7 +205,7 @@ class CacheTest(StoreTest):
         self.assertIn("Garden plan", self.github.files[name])
         self.assertEqual(self.github.blob_reads, reads + 1)
 
-    def test_an_empty_text_in_the_copy_is_read_again_and_one_from_github_is_named_once(self):
+    def test_an_empty_text_in_the_copy_or_from_github_is_named_and_read_again(self):
         key = brain.remember("Garden plan")["id"]
         path, name = store.cache_path("user/notes"), store.entry_path(key)
         cached = json.loads(path.read_text("utf-8"))
@@ -208,7 +230,9 @@ class CacheTest(StoreTest):
             with patch.object(store, "api", api), contextlib.redirect_stderr(out):
                 self.assertEqual(store.load().skipped, (name,))
             self.assertIn(f"Skipped a broken note file: {name}", out.getvalue())
-        self.assertEqual(len(raw), 1)
+        self.assertEqual(len(raw), 2)
+        # The next answer is right again.
+        self.assertEqual(self.texts(), {"Garden plan"})
 
     def test_a_copy_of_another_repository_or_version_is_not_used(self):
         brain.remember("one")

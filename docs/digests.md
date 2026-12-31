@@ -23,7 +23,7 @@ A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `o
 
 A confirmed digest with a changed source is listed under **Needs a look** in the dashboard. **Keep** says that it still holds.
 
-A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted.
+A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted. A merge, a rename or a delete of a project never makes an outdated digest current, also when its source comes into the same project. So a digest can stay outdated after a rename that you take back, although its text is still right. `undo` with the ID of the digest makes it current again.
 
 | Source | Text of the digest | To use it again |
 | --- | --- | --- |
@@ -54,10 +54,13 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
+| `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home or a job (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
+
+`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit or a rule is left out. A note that you `keep` is not listed for this reason again until its text changes.
 
 Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state`.
 
-`recall` names the same reasons in `may_be_outdated` of a result. Only there, a rule guesses from the words how long a note without a volatility holds. Nothing is stored, and the guess puts no note on a list to review.
+`recall` names the same reasons in `may_be_outdated` of a result. There, more words count for the guess than in the list, because nobody has to review a result. Nothing is stored.
 
 | Words such as | Guess | In `recall` |
 | --- | --- | --- |

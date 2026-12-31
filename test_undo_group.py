@@ -27,6 +27,14 @@ class UndoGroupTest(test_history.HistoryCase):
     def in_brain(self, name, **given):
         return self.by("brain", self.ai, name, **given)
 
+    def test_a_date_from_the_text_goes_back_with_its_new_note(self):
+        brain.dates.set_due(True)
+        with patch.object(brain, "today", lambda: "2027-01-01"), self.named("Cursor"):
+            key = self.in_brain("remember", content="Call Kim on June 5", project="work")["id"]
+        self.assertEqual((self.row(key)["due"], self.last(key)["by"], self.last(key)["client"]), ("2027-06-05", "brain", "Cursor"))
+        self.assertEqual(self.back()["count"], 1)
+        self.assertTrue(self.row(key)["deleted_at"])
+
     def test_a_bulk_edit_goes_back_in_one_commit_after_a_preview(self):
         keys = self.notes("one", "two", tags=["old"])
         group, commits = self.bulk(keys), self.github.commits

@@ -7,6 +7,7 @@ import json
 from typing import NamedTuple
 
 import brain
+import dates
 import hook
 import links
 import phone
@@ -125,6 +126,8 @@ TABLE = dict(
                                  lambda old, new: new > 0 and not 0 < (old or 0) <= new),
     search_least_meaning=search_setting("meaning", "A note without the words of the query is found from this closeness in meaning, so a higher number gives fewer and closer results."),
     search_least_letters=search_setting("letters", "A note is also found when it shares this part of the letters of the query, so a higher number forgives fewer other spellings."),
+    set_clear_dates=Setting(False, ON_OFF, dates.sets_due, dates.set_due, lambda old, new: False,
+                            about="When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back."),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
     review_captures=Setting(False, ON_OFF, lambda: hook.raw_settings().get("review", False), configure("review"), TURNED_OFF),
     include_others=Setting(False, ON_OFF, hook.include_others, configure("include_others"), TURNED_ON),

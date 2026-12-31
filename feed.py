@@ -42,21 +42,34 @@ def save(name, state):
 
 
 def current(projects):
+    """Return ({ID: [revision, projects]}, the IDs of which nobody can tell now whether the tool may know them)."""
     # hook imports brain, and brain must be able to import without it.
     import hook
 
     names, folders, mapped, _ = hook.settings()
     closed = names | {hook.folded(Path(folder).name) for folder in folders} | {
         hook.folded(name) for path, name in mapped.items() if any(Path(path).is_relative_to(f) for f in folders)}
-    rows = sorted(brain.live(store.load()), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
-    found = {}
+    snapshot = store.load()
+    rows = sorted(brain.live(snapshot), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
+    about = brain.about_projects(snapshot)
+
+    unknown, found, unsure = set(), {}, set()
+    for name in {p for own in map(brain.projects_of, rows) if not set(projects).isdisjoint(own) for p in own} - set(projects):
+        try:
+            if hook.left_out(name, about):
+                closed.add(hook.folded(name))
+        except PermissionError:
+            unknown.add(name)
     for row in rows:
         own = brain.projects_of(row)
         inside = [name for name in own if name in projects]
         # A note that also belongs to an excluded project stays unannounced for a tool that was not given that project.
         if inside and not any(hook.folded(name) in closed for name in own if name not in projects):
-            found[row["id"]] = [row.get("revision", 1), inside]
-    return found
+            if unknown.isdisjoint(own):
+                found[row["id"]] = [row.get("revision", 1), inside]
+            else:
+                unsure.add(row["id"])
+    return found, unsure
 
 
 def alone(function):
@@ -74,7 +87,7 @@ def add(name, projects):
     projects = sorted({store.composed(project) for project in projects})
     path = state_path(name)
     old = load(name) if path.exists() else dict(projects=[], seen={})
-    now, added = current(projects), set(projects) - set(old["projects"])
+    now, added = current(projects)[0], set(projects) - set(old["projects"])
     # What was pending stays pending. Only notes that the tool could not see before start without an event.
     # A note that is still visible keeps its old revision, also when it moved, so that its change is reported.
     seen = {key: [revision, inside] for key, (revision, before) in {
@@ -100,12 +113,12 @@ def read(name, after=""):
         state.update(seen=state["pending"]["seen"], cursor=after, pending=None, told={}, round=secrets.token_hex(4))
     elif after and after != state["cursor"]:
         raise ValueError("Unknown cursor. Read without --after to get the unconfirmed changes again.")
-    seen, now = state["seen"], current(state["projects"])
+    seen, (now, unsure) = state["seen"], current(state["projects"])
     changes = [(key, value, "changed" if key in seen else "created") for key, value in now.items() if seen.get(key) != value]
     # A note that was sent but never confirmed must still be reported when it goes.
     told = state.get("told", {})
     known = {**told, **seen}
-    changes += [(key, None, "removed") for key in known if key not in now]
+    changes += [(key, None, "removed") for key in known if key not in now and key not in unsure]
     events, reached = [], dict(seen)
     for key, value, kind in changes[:BATCH]:
         revision = value[0] if value else known[key][0]

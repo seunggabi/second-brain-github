@@ -60,6 +60,35 @@ class DatesTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(clear(text), [])
 
+    def test_a_day_is_set_only_when_nothing_speaks_against_it(self):
+        day = lambda text, on="2027-01-01": (dates.certain(text, on) or {}).get("date")
+        for text in ("Call Kim on June 5", "Met Kim today. Call him on June 5", "Signed on 2026-12-20, pay by June 5", "Don't forget the dentist on June 5", "Pay no later than June 5",
+                     "It's Kim's party on June 5, don’t forget", "Bring 'Dune' by June 5", "- [ ] Pay by June 5", "    - Pay by June 5", "```\ncode\n```\nPay by June 5", "Run `make`, then ship by June 5",
+                     "June 5: dentist. Leave early on June 5", "6월 5일 안과 예약", "6월 5일 회의, 잊지 말 것", "6월 5일 가족 경주 여행", "6월 5일 냉장고 배송", "Gift for Kim by June 5", "Invoice no. 4 is due June 5"):
+            with self.subTest(text):
+                self.assertEqual(day(text), "2027-06-05")
+        for text in ("The meeting on June 5 is cancelled", "The meeting on June 5 was canceled", "Meeting June 5\nKim called it off", "6월 5일 회의 취소됨", "Not on June 5", "I can't come on June 5", "I cant come on June 5",
+                     "No meeting on June 5", "6월 5일 말고 다른 날", "6월 5일은 안 됨", "6월 5일 회의 없음",
+                     "> See you on June 5", "- > See you on June 5", 'Kim said "see you on June 5"', "Kim: 'see you on June 5'", "Kim said “see you\non June 5” again", "김: '6월 5일에 봐'라고 함", "「6월 5일」 노래", "~~Pay by June 5~~",
+                     "```\ndue = June 5\n```", "```\ndue = June 5", "Set `June 5` there", "Like this:\n\n    due June 5", "June 5" + " word" * 5_000,
+                     "The meeting on June 5 is postponed", "The meeting moved from June 5 to June 9", "회의가 6월 5일에서 6월 9일로 연기", "Moved from 2026-12-28 to June 5",
+                     "The June 5 trip fell through", "We skip June 5", "Maybe June 5", "If it rains on June 5", "Closed on June 5", "Kim says he comes on June 5", "6월 5일 약속 깨짐", "6월 5일 모임 파토",
+                     "6월 5일은 패스", "아마 6월 5일", "6월 5일쯤 방문", "6월 5일 휴무", "6월 5일에 온다고 민수가 말함",
+                     "June 5 or June 8", "June 5 or 3/4", "June 5 or next Friday", "Pay by June 5 or December 28", "June 5 or 2027-02-30"):
+            with self.subTest(text):
+                self.assertIsNone(day(text))
+        # One meaning of 3/4 has passed, but it still has two.
+        self.assertIsNone(day("Pay by 3/4/2027", "2027-03-20"))
+        self.assertEqual(dates.clear("Pay by 3/4/2027", "2027-03-20")[0]["date"], "2027-04-03")
+        for text, clock in (("Dentist on June 5 at 3pm", "3pm"), ("Dentist June 5, 14:00", "14:00"), ("6월 5일 오후 3시 치과", "오후 3시"), ("6월 5일 3시간 걸림", None), ("Dentist on June 5", None)):
+            with self.subTest(text):
+                self.assertEqual(dates.certain(text, "2027-01-01").get("time_not_set"), clock)
+
+    def test_the_words_count_from_the_day_of_the_text(self):
+        day = lambda text, written: (dates.certain(text, "2027-01-04", written) or {}).get("date")
+        self.assertEqual([day("dentist tomorrow", "2027-01-01"), day("dentist in 10 days", "2027-01-01"), day("Call Kim on January 3", "2027-01-01"), day("dentist tomorrow", "")],
+                         [None, "2027-01-11", None, "2027-01-05"])
+
     def test_a_long_text_of_dates_takes_no_time(self):
         for text in ("every June 5 ", "born June 5 ", "2027.6.5 ", "June 5-7 ", "June 5. "):
             with self.subTest(text):
