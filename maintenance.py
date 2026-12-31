@@ -114,18 +114,19 @@ def check_index():
     Vectors are kept only in the memory of each program, so there is no file of them to repair. The model is tried only
     when it is already here: a download needs the user.
     """
-    repo = store.repository()
-    if cached := store.read_cache(repo):
-        def whole(sha, text):
-            try:
-                return store.blob_sha(text) == sha
-            except UnicodeEncodeError:
-                return False
-        good = {path: [sha, text] for path, (sha, text) in cached["blobs"].items() if whole(sha, text)}
-        if len(good) < len(cached["blobs"]):
-            # Without the head the next read asks for the list of files, and fetches the missing ones.
-            store.write_cache(repo, "", good)
-    snapshot = store.load()
+    def whole(sha, text):
+        try:
+            return store.blob_sha(text) == sha
+        except UnicodeEncodeError:
+            return False
+    snapshot, repo = store.load(), store.repository()
+    cached = store.read_cache(repo)
+    damaged = {path: sha for path, (sha, text) in cached["blobs"].items() if not whole(sha, text)} if cached else {}
+    if damaged:
+        # The copy may be the last one, so it stays as it is until GitHub has sent every part.
+        fresh = store.fetch_blobs(repo, {sha: 0 for sha in damaged.values()})
+        store.write_cache(repo, cached["head"], cached["blobs"] | {path: [sha, fresh[sha]] for path, sha in damaged.items()})
+        snapshot = store.load()
     if brain.model_state() == "ready":
         brain.embed(["check"])
     return len(snapshot.entries)

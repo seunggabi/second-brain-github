@@ -21,6 +21,7 @@ import brain
 import dates
 import decisions
 import hook
+import limits
 import organize
 import overview
 import portability
@@ -534,7 +535,8 @@ def failure(error):
     # Subclasses such as JSONDecodeError carry details that were not written for the page.
     if type(error) is ValueError:
         return dict(error=str(error), kind="invalid"), 400
-    if type(error) in (RuntimeError, store.Unconfirmed):
+    # Both say that nothing was sent or changed, so the page can offer to keep the text and send it later.
+    if type(error) is RuntimeError or isinstance(error, (store.Offline, store.Unconfirmed, limits.RateLimited)):
         return dict(error=str(error), kind=access_problem()), 502
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
