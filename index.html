@@ -290,10 +290,13 @@ const STATES = {todo:'To do', in_progress:'In progress', in_review:'In review', 
 const STATUSES = {active:'Active', canonical:'Confirmed', draft:'Draft', deprecated:'Outdated'}
 const OUTCOMES = {right:'Right', wrong:'Wrong', mixed:'Mixed', unknown:'Unknown'}
 const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','Cause of'], decided:['Decided','Decided by'],
-  follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of']}
+  follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of'],
+  depends_on:['Waits for','Holds up']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
+  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
+  repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
+const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year'}
@@ -356,6 +359,10 @@ function item(note) {
   return el('button', {type:'button', className:'item', data:{id:note.id}, onclick:follow}, el('span', {}, shorten(note.text)))
 }
 
+const repeating = note => !!note.task && Object.hasOwn(REPEATS, note.repeat?.every)
+// Done ends a whole task, so a repeating one is finished for its date.
+const finishing = note => repeating(note) ? {label:'Done for ' + show(note.repeat.occurrence), said:`Done for ${show(note.repeat.occurrence)}.`,
+  action:'finish', fields:{occurrence:note.repeat.occurrence}} : {label:'Done', said:'Marked done.', action:'settle', fields:{how:'done'}}
 const isAuto = note => note.tags?.includes('auto-capture')
 
 function labels(note, project = true, on = data.today) {
@@ -364,6 +371,7 @@ function labels(note, project = true, on = data.today) {
     project && el('span', {}, note.project),
     note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : 'Due ') + show(note.due)),
     note.task && el('span', {className:'state'}, STATES[note.task]),
+    repeating(note) && el('span', {className:'state'}, REPEATS[note.repeat.every]),
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
@@ -1098,9 +1106,10 @@ function upkeep(note, place) {
   const snooze = (until, pressed) => act(note, 'settle', {how:'snooze', until}, `Snoozed until ${show(until)}.`, pressed)
   const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date'},
     oninput:() => snoozing.set(key, until.value)})
+  const done = finishing(note)
   return el('div', {className:'upkeep', data:{row:note.id}},
-    !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:'Done: ' + name},
-      onclick:event => act(note, 'settle', {how:'done'}, 'Marked done.', event.target)}, 'Done'),
+    !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:`${done.label}: ${name}`},
+      onclick:event => act(note, done.action, done.fields, done.said, event.target)}, done.label),
     el('details', {open:snoozing.has(key), ontoggle:event => event.target.open ? snoozing.set(key, until.value) : snoozing.delete(key)},
       el('summary', {data:{press:'snooze'}, aria:{label:'Snooze: ' + name}}, 'Snooze'),
       el('button', {type:'button', data:{press:'tomorrow'}, onclick:event => snooze(date(1), event.target)}, 'Tomorrow'),
@@ -1132,7 +1141,8 @@ async function act(note, action, fields, message, pressed) {
     for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)
     load()
     if (here()) await view(note.id)
-    say(message, () => undo(saved))
+    // A retry after a lost answer changes nothing, and Undo would reverse something else.
+    say(message, saved.changed !== false && (() => undo(saved)))
   } catch (error) {
     going.delete(note.id)
     controls.forEach(c => c.disabled = false)
@@ -1221,7 +1231,7 @@ function card(note) {
     ondragstart:event => event.dataTransfer.setData('text/plain', note.id)},
     item(note), labels({...note, task:null}),
     el('details', {}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
-      targets.map(s => button(STATES[s], () => move(note, s, true)))))
+      targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))))
 }
 
 async function move(note, state, focus) {
@@ -1234,11 +1244,12 @@ async function move(note, state, focus) {
     board()
     if (focus) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   }
-  place(state)
-  say(`Moving to ${STATES[state]}…`)
+  const once = state === 'done' && repeating(note) && finishing(note)
+  place(once ? 'todo' : state)
+  say(once ? 'Saving…' : `Moving to ${STATES[state]}…`)
   try {
-    const moved = await write('move', {id:note.id, state})
-    say(`Moved to ${STATES[state]}.`, () => undo(moved))
+    const moved = await (once ? write(once.action, {id:note.id, ...once.fields}) : write('move', {id:note.id, state}))
+    say(once ? once.said : `Moved to ${STATES[state]}.`, moved.changed !== false && (() => undo(moved)))
     if (!waiting) await load()
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
@@ -1507,7 +1518,8 @@ function editor() {
   const tags = el('input', {defaultValue:(note.tags || []).join(', ')})
   const due = el('input', {type:'date', defaultValue:note.due || ''})
   const status = el('select', {}, options(STATUSES, note.status))
-  const task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
+  const once = repeating(note) && note.task !== 'done' && finishing(note), task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
+  if (once) task.querySelector('[value=done]').remove()
   const latest = el('div')
   const draw = () => { if (look.open) look.lastElementChild.replaceWith(formatted(text.value)) }
   const look = el('details', {ontoggle:draw}, el('summary', {}, 'Preview'), el('div'))
@@ -1580,6 +1592,11 @@ function editor() {
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
         el('label', {}, 'Status', status), el('label', {}, 'Task', task)]),
+    once && el('div', {className:'upkeep'}, el('span', {}, 'This task repeats.'), button(once.label, event => {
+      if (!settled()) return
+      dropDraft()
+      act(note, once.action, once.fields, once.said, event.target)
+    })),
     el('p', {className:'error', role:'alert'}), latest,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
       button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
@@ -1590,7 +1607,10 @@ function editor() {
     }}), 'Keep unsaved changes in this browser for a day'))
   const draft = drafts().find(d => d.id === note.id)
   if (draft) {
-    values(note).forEach(([field], i) => { if (NAMES[i] in draft.fields) field.value = draft.fields[NAMES[i]] })
+    values(note).forEach(([field, old], i) => {
+      if (NAMES[i] in draft.fields) field.value = draft.fields[NAMES[i]]
+      if (field.options && field.selectedIndex < 0) field.value = old
+    })
     // Nothing is left to change when the save worked and only the page went away.
     if (!Object.keys(changes()).length) unkeep(draft.key)
     else {

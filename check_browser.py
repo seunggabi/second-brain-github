@@ -2021,6 +2021,37 @@ def review_queue(page):
     expect(page.locator("#sheet")).to_contain_text("Not resolved yet.")
 
 
+def repeating_task(page):
+    """Done finishes one date of a repeating task, from the note, the edit form and the board."""
+    import tasks
+    today = date.today()
+    key = brain.remember("Water the plants", "home", when=today.isoformat(), task="todo")["id"]
+    tasks.set_repeat(key, "daily", "UTC")
+    with patch.object(tasks, "following", lambda rule: (date.fromisoformat(rule["occurrence"]) + timedelta(days=1)).isoformat()):
+        row = lambda: store.load().entries[key]
+        page.reload()
+        open_note(page, "Water the plants")
+        expect(page.locator("#sheet")).to_contain_text("Repeats daily")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        expect(page.locator("#sheet").get_by_label("Task", exact=True).locator("option[value=done]")).to_have_count(0)
+        page.locator("#sheet").get_by_role("button", name="Done for").click()
+        expect(page.locator("#toast")).to_contain_text("Done for")
+        assert (row()["task"], row()["due"]) == ("todo", (today + timedelta(days=1)).isoformat())
+        page.locator("#sheet").get_by_role("button", name="Done for").click()
+        expect(page.locator("#sheet")).to_contain_text("History (3)")
+        page.get_by_text("History (3)").click()
+        expect(page.locator("#sheet")).to_contain_text("Done for one date")
+        expect(page.locator("#sheet")).to_contain_text("Repeating changed")
+        page.keyboard.press("Escape")
+        page.click("nav a[href='#tasks']")
+        page.locator(f"[data-card='{key}'] summary").click()
+        page.locator(f"[data-card='{key}']").get_by_role("button", name="Done for").click()
+        expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(1)
+        answered(page)
+        assert (row()["task"], row()["due"]) == ("todo", (today + timedelta(days=3)).isoformat())
+        expect(page.locator(f"#board [data-state=todo] [data-card='{key}']")).to_have_count(1)
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2082,7 +2113,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

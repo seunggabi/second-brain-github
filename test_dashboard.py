@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 import brain
 import dashboard
 import store
+import tasks
 from test_brain import RepositoryTest
 
 
@@ -212,6 +213,17 @@ class ActionTest(RepositoryTest):
         self.call("settle", 400, id=key, how="not_a_task")
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
+
+    def test_the_edit_form_does_not_end_a_repeating_task(self):
+        key = self.save("water", due="2026-01-01", task=True)
+        tasks.set_repeat(key, "daily", "UTC")
+        row = store.load().entries[key]
+        form = dict(id=key, text="water", project=row["project"], tags=[], due=row["due"], status="active",
+                    expected={k: row[k] for k in ("revision", "text", "project")})
+        self.assertIn("repeats", self.call("edit", 400, **form, task="done")["error"])
+        self.assertTrue(self.call("finish", id=key, occurrence="2026-01-01")["changed"])
+        self.assertFalse(self.call("finish", id=key, occurrence="2026-01-01")["changed"])
+        self.assertIn("daily, ", self.call("detail", id=key)["facts"]["repeat"])
 
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]

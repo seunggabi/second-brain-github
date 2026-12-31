@@ -18,6 +18,7 @@ import brain
 import decisions
 import organize
 import store
+import tasks
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -113,6 +114,9 @@ def load(data):
 def facts(snapshot, version):
     """Everything about one version of a note but its text, with links in words."""
     found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    if tasks.is_repeat(found.get("repeat")):
+        rule = found["repeat"]
+        found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
     if version["links"]:
         texts = {n["target"]: snapshot.entries.get(n["target"], {}).get("text", "a missing note")[:60] for n in version["links"]}
         found["links"] = [f"{n['type']}: {texts[n['target']]}" for n in version["links"]]
@@ -169,6 +173,8 @@ def edit(data):
             raise ValueError("This memory already exists.")
         if all(row.get(k) == v for k, v in fields.items()):
             return brain.view(row), {}
+        if fields["task"] == "done":
+            brain.refuse_repeating(row)
         row = store.revise(row, "update", **fields)
         return brain.view(row), {row["id"]: row}
     return store.mutate(change, "Update memory")
@@ -187,6 +193,7 @@ ACTIONS = dict(
     append=lambda d: brain.append(d["id"], d["text"]),
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
+    finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
