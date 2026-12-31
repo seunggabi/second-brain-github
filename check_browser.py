@@ -2975,6 +2975,29 @@ def damaged_dates(page):
     assert "Invalid" not in page.locator("body").inner_text()
 
 
+def without_account(page):
+    """Without BRAIN_GH_USER, a save and a refresh still work. A setting that was not stored shows its old value."""
+    import hook
+    with patch.dict(os.environ, BRAIN_GH_USER=""):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        page.fill("#text", "Saved without an account name")
+        page.get_by_role("button", name="Save memory").click()
+        expect(page.locator("#status")).to_have_text("43 memories")
+        brain.remember("From another client", "home")
+        page.click("#refresh")
+        expect(page.locator("#status")).to_have_text("44 memories")
+        expect(page.locator("#problem")).to_be_empty()
+        expect(page.locator("#toast")).not_to_contain_text("wrong")
+        page.click("nav a[href='#settings']")
+        expect(page.locator("#draft-setting input")).to_have_count(0)
+        review = page.get_by_label("Review captured sessions here")
+        with patch.object(hook, "configure", side_effect=OSError):
+            review.click()
+            expect(page.locator("#toast")).to_contain_text("Something went wrong")
+        expect(review).not_to_be_checked()
+
+
 def library_map(page):
     """The map shows the linked notes, and its lists name the same ones and open them with the keyboard."""
     keys = [brain.remember(t, "maps")["id"] for t in ("Hub " + SCRIPT, "Beta", "Gamma", "Lonely map note")]
@@ -3233,7 +3256,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

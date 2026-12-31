@@ -912,7 +912,11 @@ async function captured(given) {
       load()
     } catch (error) {
       event.target.disabled = false
-      told ? told.textContent = failed('saved', error) : say(failed('changed', error))
+      if (told) return told.textContent = failed('saved', error)
+      say(failed('changed', error))
+      // A switch shows the new value already, so the stored one is read again.
+      box.key = null
+      captured()
     }
   }
   const told = () => el('p', {className:'error', role:'alert'})
@@ -1148,10 +1152,10 @@ function render(query, mode, message) {
   decided()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
-  const drafting = $('draft-setting')
-  if (!drafting.firstChild) drafting.replaceChildren(draftSetting() || '')
-  // The edit form has the same switch.
-  else drafting.querySelector('input').checked = kept('drafts') !== false
+  const drafting = $('draft-setting').querySelector('input')
+  // The edit form has the same switch. Without an account name nothing is kept, so there is none.
+  if (drafting) drafting.checked = kept('drafts') !== false
+  else if (profile()) $('draft-setting').replaceChildren(draftSetting())
   bin()
 }
 
