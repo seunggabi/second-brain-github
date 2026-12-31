@@ -722,3 +722,22 @@ test("the diagnostics report holds no planted secret, name, path or note", (t) =
   assert.deepEqual(data.hookErrors, { "cursor end RuntimeError": 1 });
   assert.notEqual(box.run(["diagnostics", "--output", saved]).code, 0, "an existing file is kept");
 });
+
+test("rules that block commits are found without a test commit", (t) => {
+  const repos = { [DATA]: { visibility: "private", files: ["README.md"], protected: true, rules: [{ type: "pull_request" }] },
+    "octo/old": { visibility: "private", files: ["README.md"], archived: true },
+    "octo/weak": { visibility: "private", files: ["README.md"], scopes: "gist" } };
+  const box = sandbox(t, { clients: ["cursor"], repos });
+  const refused = box.run(["--yes"]);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.text, /rule pull_request; the default branch is protected[^]*Notes can be read/);
+  assert.doesNotMatch(refused.text, /bypass|disable/i);
+  assert.match(box.run(["--yes", "--repo", "octo/old"]).text, /cannot write to octo\/old/);
+  assert.match(box.run(["--yes", "--repo", "octo/weak"]).text, /no repo scope/);
+  // Reading stays possible when the user says so.
+  assert.match(box.ok([], "y\ny\n"), /Cursor/);
+  assert.match(box.run(["doctor"]).text, /FAIL {2}write access/);
+  const calls = read(path.join(box.bin, "gh.log"));
+  // GraphQL reads are sent with POST, and the fake refuses a mutation.
+  assert(!/"(PUT|PATCH|DELETE)"|"create"/.test(calls), "nothing was written");
+});
