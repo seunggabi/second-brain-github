@@ -710,7 +710,7 @@ def undo_elsewhere(page):
     page.fill("#sheet textarea[data-draft=add]", "typing on B")
     brain.forget(note_with("Morning walks")["id"])
     page.locator("#toast").get_by_role("button", name="Undo").click()
-    expect(page.locator("#toast")).to_contain_text("Not undone.")
+    expect(page.locator("#toast")).to_contain_text("This try changed nothing.")
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
     expect(page.locator("#sheet textarea[data-draft=add]")).to_have_value("typing on B")
     assert not asked, asked
@@ -723,12 +723,12 @@ def refused(page):
                else r.continue_())
     page.fill("#sheet textarea[data-draft=add]", "never sent")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
+    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("never sent either")
     page.get_by_role("button", name="Save changes").click()
-    expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
+    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
 
 
 def double_click(page):
@@ -799,7 +799,7 @@ def elsewhere(page):
     page.locator("#sheet textarea").fill("a long rewrite")
     brain.forget(note_with("Morning walks")["id"])
     page.get_by_role("button", name="Save changes").click()
-    expect(page.locator("#sheet .error")).to_contain_text("in the trash")
+    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing. This memory is in the trash")
     expect(page.locator("#sheet textarea")).to_have_value("a long rewrite")
     expect(article(page, "Morning walks")).to_have_count(0)
     page.once("dialog", lambda d: d.accept())
@@ -1258,7 +1258,189 @@ def update_after_outcome(page):
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
 
 
-CHECKS = dict(upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
+def home_project(page):
+    """The home lists and counts follow the project, and an empty one speaks only about that project."""
+    counts = page.locator("#home h2 span")
+    expect(counts).to_have_text(["1", "1", "2"])
+    page.select_option("#in-project", "home")
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    expect(counts).to_have_text(["1", "0", "1"])
+    expect(page.locator("#home .item")).to_have_text(["Renew the library card", "Pick a paint color for the hallway"])
+    expect(page.locator("#home section").nth(1)).to_contain_text("Nothing is due soon in home.")
+    page.select_option("#in-project", "travel")
+    expect(page.locator("#home section").first).to_contain_text("Nothing is late in travel.")
+    page.select_option("#in-project", "")
+    expect(counts).to_have_text(["1", "1", "2"])
+
+
+def not_written(page):
+    """A failure before the write speaks only about this try. A lost answer still says that it may have been saved."""
+    import dashboard
+    toast, error = page.locator("#toast"), page.locator("#sheet .error")
+    add = page.get_by_role("button", name="Add update")
+    # The first try is stored and its answer lost. The page forgets it when the note is closed or the page reloaded.
+    for text, again in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
+        open_note(page, "Morning walks")
+        page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.abort())
+        page.fill(UPDATE, text)
+        add.click()
+        expect(error).to_contain_text("It may have been saved.")
+        page.unroute("**/api")
+        page.once("dialog", lambda d: d.accept())
+        again()
+        open_note(page, "Morning walks")
+        page.fill(UPDATE, text)
+        nothing = "This try saved nothing. "
+        world.offline = True
+        add.click()
+        expect(error).to_contain_text(nothing + "GitHub could not be reached")
+        expect(error).to_contain_text("check the note before you try again")
+        expect(error).not_to_contain_text("Not saved")
+        world.offline = False
+        with patch.object(dashboard, "TOKEN", "second-run"):
+            add.click()
+            expect(error).to_contain_text(nothing + "This page needs the link")
+        expect(page.locator(UPDATE)).to_have_value(text)
+        page.fill(UPDATE, "")
+        page.keyboard.press("Escape")
+        assert note_with("Morning walks")["text"].count(text) == 1
+    done = page.locator("#home").get_by_role("button", name="Done: Renew")
+    tomorrow = page.locator("#home section").first.get_by_role("button", name="Tomorrow")
+    world.offline = True
+    done.click()
+    expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
+    page.locator("#home summary").first.click()
+    tomorrow.click()
+    expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
+    page.click("nav a[href='#tasks']")
+    card = page.locator(".card").filter(has_text="Renew")
+    card.locator("summary").click()
+    card.get_by_role("button", name="Blocked").click()
+    expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
+    page.click("nav a[href='#library']")
+    # An update that may be saved stays unsure when the next try cannot even read.
+    world.offline = False
+    open_note(page, "Morning walks")
+    page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.abort())
+    page.fill(UPDATE, "UNSURE")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    world.offline = True
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .error")).to_contain_text("It may have been saved. GitHub could not be reached")
+    world.offline = False
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("Added.")
+    page.keyboard.press("Escape")
+    page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "settle" else r.continue_())
+    done.click()
+    expect(toast).to_contain_text("It may have been saved.")
+    expect(done).to_have_count(0)
+    # Only the text whose answer was lost is unsure, not the next one in the same form.
+    page.unroute("**/api")
+    page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] == "save" else r.continue_())
+    save(page, "First text")
+    expect(page.locator("#capture-error")).to_contain_text("It may have been saved.")
+    page.unroute("**/api")
+    world.offline = True
+    for text, start in (("First text", "It may have been saved."), ("Second text", "This try saved nothing.")):
+        save(page, text)
+        expect(page.locator("#capture-error")).to_contain_text(start + " GitHub could not be reached")
+
+
+def update_changed_back(page):
+    """An unconfirmed update that is edited, fails again and is changed back is stored once."""
+    open_note(page, "Morning walks")
+    error, add = page.locator("#sheet .error"), page.get_by_role("button", name="Add update")
+    stored = ["FIRST"]
+
+    def lose(route):
+        data = route.request.post_data_json
+        if data["action"] == "append" and data["text"] in stored:
+            route.fetch()
+        route.abort()
+    page.route("**/api", lose)
+    for text in ("FIRST", "SECOND"):
+        page.fill(UPDATE, text)
+        add.click()
+        expect(add).to_be_enabled()
+        expect(error).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    page.fill(UPDATE, "FIRST")
+    add.click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    text = note_with("Morning walks")["text"]
+    assert (text.count("FIRST"), text.count("SECOND")) == (1, 0), text
+
+
+def moved_project(page):
+    brain.move_project("journal", "diary", apply=True)
+    page.reload()
+    open_note(page, "Morning walks")
+    expect(page.locator("#sheet .meta")).to_contain_text("diary")
+    page.get_by_text("History (1)").click()
+    expect(page.locator("#sheet ol li strong")).to_have_text("Moved to another project")
+
+
+def errors_after_redraw(page):
+    """The reason of a refused save stays, whichever answer of two saves in one note comes first."""
+    key = open_decision(page, "The launch slips")
+    outcome, words = page.get_by_label("How did it turn out?"), page.get_by_label("Note (optional)")
+    refusal, failure = page.locator("#sheet .error").first, page.locator("#sheet .error").last
+    reason = "This memory changed somewhere else while you were editing."
+
+    def until(ready):
+        for _ in range(100):
+            if ready():
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError("The expected request did not come.")
+
+    # The first detail request redraws after the update, the second one belongs to the refused outcome.
+    for update, redraw_first in (("One.", True), ("Two.", False)):
+        brain.append(key, "Theirs.")
+        held = []
+        page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "detail" else r.continue_())
+        page.fill(UPDATE, update)
+        outcome.select_option("right")
+        words.fill("Still held")
+        page.get_by_role("button", name="Add update").click()
+        page.get_by_role("button", name="Save outcome").click()
+        until(lambda: len(held) == 2)
+        for answer in held if redraw_first else held[::-1]:
+            answer.continue_()
+            page.wait_for_timeout(500)
+        page.unroute("**/api")
+        expect(refusal).to_contain_text(reason)
+        expect(words).to_have_value("Still held")
+        expect(outcome).to_have_value("right")
+        expect(page.locator(UPDATE)).to_have_value("")
+        assert "Still held" not in store.load().entries[key]["text"]
+        answered(page)
+    # A failed update keeps its error when an outcome is saved after it.
+    page.route("**/api", lambda r: r.fulfill(status=502, json=dict(error="GitHub request failed.", kind="github"))
+               if r.request.post_data_json["action"] == "append" else r.continue_())
+    page.fill(UPDATE, "Three.")
+    page.get_by_role("button", name="Add update").click()
+    expect(failure).to_contain_text("This try saved nothing.")
+    page.unroute("**/api")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#toast")).to_contain_text("Outcome saved.")
+    expect(refusal).to_be_empty()
+    expect(failure).to_contain_text("This try saved nothing.")
+    expect(page.locator(UPDATE)).to_have_value("Three.")
+    # Giving up the text also takes its error away.
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Undo last edit").click()
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    expect(failure).to_be_empty()
+
+
+CHECKS = dict(errors_after_redraw=errors_after_redraw,
+              home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
+              moved_project=moved_project,
+              upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
               outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,

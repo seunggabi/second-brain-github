@@ -25,7 +25,8 @@ STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 
 
 def is_digest(row):
-    return bool(MARK.fullmatch(row.get("source") or ""))
+    # A note in the original format can hold any type here.
+    return isinstance(row.get("source"), str) and bool(MARK.fullmatch(row["source"]))
 
 
 def is_proposal(row):

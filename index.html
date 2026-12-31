@@ -347,7 +347,7 @@ function explain(error) {
   return {
     stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
     token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
-    repo:['The dashboard now uses another repository.', 'Nothing was changed. Copy what you typed, then reload this page.'],
+    repo:['The dashboard now uses another repository.', 'Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
     signin:['You are not signed in to GitHub.', 'Run gh auth login in a terminal, then try again.'],
     github:['GitHub could not be reached, or it refused the request.', 'Check your connection first. If it works, run gh auth status and check that your account can use this repository.'],
@@ -355,10 +355,16 @@ function explain(error) {
   }[error.kind] || [error.error || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
+// These failures come before the write, so after them only an earlier try of the same save can be in GitHub.
+const UNREAD = ['github', 'signin', 'install']
 /* The change may be in GitHub although no answer says so. */
-const lost = error => !error.unsaved && ['stopped', 'github', 'unknown', 'unconfirmed'].includes(error.kind)
-// The text of an unconfirmed save says by itself that it may be stored.
-const failed = (prefix, error) => (error.kind === 'unconfirmed' ? '' : lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
+const lost = error => !error.unsaved && (['stopped', 'unknown', 'unconfirmed'].includes(error.kind)
+  || error.unsure && UNREAD.includes(error.kind))
+// An earlier try may have saved the same text before the note was closed, so the words are only about this one.
+const NOTHING = {saved:'This try saved nothing. ', changed:'This try changed nothing. '}
+// The texts of an unconfirmed save and of a refused secret say by themselves what happened.
+const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.startsWith('Not saved') ? ''
+  : lost(error) ? 'It may have been saved. ' : NOTHING[what]) + sentence(error) + (error.hint || '')
 
 /* Writes run one after another, because each one is a commit on the same branch. */
 function write(action, fields) {
@@ -372,16 +378,19 @@ function write(action, fields) {
 async function submit(form, job) {
   const controls = [...form.elements].filter(c => !c.disabled), focused = document.activeElement
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
+  const typed = JSON.stringify(controls.map(c => c.value))
   error.textContent = ''
   send.textContent = 'Saving…'
   form.setAttribute('aria-busy', 'true')
   controls.forEach(c => c.disabled = true)
   let failure
   try { await job() } catch (problem) { failure = problem }
+  if (failure && form.unsure === typed) failure.unsure = true
+  form.unsure = failure && lost(failure) && typed
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
-  if (failure) error.textContent = failed('Not saved.', failure)
+  if (failure) error.textContent = failed('saved', failure)
   if (form.isConnected && document.activeElement === document.body || form.contains(focused)) focused.focus()
   return !failure
 }
@@ -424,7 +433,7 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
     // A refused undo stays refused, so show the newer version instead of offering a retry.
     const refused = ['invalid', 'trashed', 'gone'].includes(error.kind)
     if ((refused || lost(error)) && unchanged && unchanged()) await view(id)
-    say(failed('Not undone.', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
+    say(failed('changed', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
   }
   await load()
   refocus()
@@ -460,12 +469,13 @@ async function load(message = '') {
   $('status').textContent = data ? (query ? 'Searching…' : 'Refreshing…') : 'Loading your notes from GitHub…'
   $('list').ariaBusy = 'true'
   try {
-    const fresh = await request('load', {query, mode, project:$('in-project').value, tag:$('in-tag').value,
+    const project = $('in-project').value
+    const fresh = await request('load', {query, mode, project, tag:$('in-tag').value,
       decision_project:$('decision-project').value})
     // A newer request or an unfinished write would make this answer outdated.
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
-    data = fresh
+    data = {...fresh, project}
     going.clear()
     keep(() => {
       $('problem').replaceChildren()
@@ -553,15 +563,15 @@ async function watch(mine) {
 const unfolded = name => Math.max(3, +(document.querySelector(`[data-rows="${name}"]`)?.dataset.shown || 0))
 
 function home() {
-  const {overdue, upcoming, open_tasks} = data.agenda
+  const {overdue, upcoming, open_tasks} = data.agenda, where = data.project && ` in ${data.project}`
   $('home').hidden = !upgraded() || !data.total
-  $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late.'], ['Next 7 days', upcoming, 'Nothing is due soon.'],
-    ['Open, no date', open_tasks, 'No open tasks.']].map(([title, all, none]) => {
+  $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late'], ['Next 7 days', upcoming, 'Nothing is due soon'],
+    ['Open, no date', open_tasks, 'No open tasks']].map(([title, all, none]) => {
       const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
       grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), note.due && el('small', {}, show(note.due)),
         upkeep(note, 'home')), 3, unfolded(title))
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
-        el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none))
+        el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
     }))
 }
 
@@ -640,7 +650,7 @@ async function act(note, action, fields, message, pressed) {
     going.delete(note.id)
     controls.forEach(c => c.disabled = false)
     redraw()
-    say(failed('Not changed.', error))
+    say(failed('changed', error))
     load()
     if (lost(error) && here()) await view(note.id)
     refocus()
@@ -695,7 +705,7 @@ async function move(note, state, focus) {
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
     place(before)
-    say(failed('Not moved.', error))
+    say(failed('changed', error))
     if (lost(error)) load()
   }
 }
@@ -744,7 +754,7 @@ function outcomeForm(note, decision) {
     const sent = {outcome:outcome.value, notes:words.value}
     // The same save again after a lost answer. The note may have been redrawn since, so its first text decides.
     const tried = open.tried?.outcome === sent.outcome && open.tried.notes === sent.notes && open.tried
-    let result, conflict
+    let result
     if (!await submit(form, async () => {
       const last = await writes
       // The change right after the version on screen came from this page, so it is not a conflict.
@@ -753,21 +763,17 @@ function outcomeForm(note, decision) {
       try {
         result = await write('resolve', {id:note.id, ...sent, expected, since:tried ? tried.text : expected.text})
       } catch (error) {
-        conflict = error.kind === 'conflict'
+        error.unsure = !!tried
         if (open && lost(error) && !tried) open.tried = {...sent, text:expected.text}
-        throw error
-      }
-    })) {
-      if (!conflict) return
-      try {
-        const now = (await request('detail', {id:note.id})).note
+        if (error.kind !== 'conflict') throw error
+        // Read inside the save, because a redraw waits for a running save and would otherwise replace this form.
+        const {note:now} = await request('detail', {id:note.id}).catch(problem => { throw {...problem, unsaved:true} })
         expected = {revision:now.revision, text:now.text, project:now.project}
-        form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
         latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to record your outcome on it.'),
           oldText(now.text, 'Version saved now'), labels(now))
-      } catch (error) { form.querySelector('.error').textContent = failed('Not saved.', error) }
-      return
-    }
+        throw {error:'This memory changed somewhere else while you were editing.'}
+      }
+    })) return
     words.value = outcome.value = ''
     if (open) open.tried = null
     if (form.isConnected && $('detail').open) await view(note.id)
@@ -812,14 +818,16 @@ async function view(id, from = document.activeElement) {
     if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
-    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value === f.dataset.was ? '' : f.value]) : []
-    // An update that may be saved is remembered only while its text is still in the field.
-    const added = again && drafts.some(([name, value]) => name === 'add' && value.trim() === open.added?.text) && open.added
+    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
+      [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
+    // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
+    const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, added}
     sheet()
-    for (const [name, value] of drafts) {
-      const field = value && $('sheet').querySelector(`[data-draft="${name}"]`)
-      if (field) field.value = value
+    for (const [name, value, told] of drafts) {
+      const field = $('sheet').querySelector(`[data-draft="${name}"]`)
+      if (field && value) field.value = value
+      if (field && told) field.form.querySelector('.error').textContent = told
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
@@ -843,6 +851,7 @@ const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : 
 function discard() {
   if (!confirm('Discard what you typed?')) return false
   $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => f.value = f.defaultValue)
+  $('sheet').querySelectorAll('.error').forEach(n => n.textContent = '')
   snoozing.delete('sheet' + open?.note.id)
   return true
 }
@@ -942,10 +951,10 @@ function editor() {
         field.value = values(now)[i][1]
       })
       base = now
-      form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
+      form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Fields you did not change now show it. Save again to keep your changes, or cancel.'),
         oldText(now.text, 'Version saved now'), labels(now))
-    } catch (error) { form.querySelector('.error').textContent = 'Not saved. ' + sentence(error) }
+    } catch (error) { form.querySelector('.error').textContent = NOTHING.saved + sentence(error) }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text),
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
@@ -960,35 +969,39 @@ function editor() {
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}})
   // The saved note, if an earlier attempt added this text although its answer was lost.
-  const landed = async () => {
+  const landed = async tried => {
     const now = (await request('detail', {id:note.id})).note
     // Another device may have added its own update after this one.
     const count = body => (body + '\n\n[').split('] ' + text.value.trim() + '\n\n[').length
-    return count(now.text) > count(open.added.was) && now
+    return count(now.text) > count(tried.was) && now
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    let result
+    const sent = text.value.trim()
+    let result, tried = open.added.get(sent)
     const saved = await submit(form, async () => {
-      const sent = text.value.trim()
-      if (open.added?.text === sent && (result = await landed())) return
       try {
+        if (tried && (result = await landed(tried))) return
         result = await write('append', {id:note.id, text:text.value})
-        open.added = null
+        tried = null
       } catch (error) {
-        if (!lost(error)) throw error
+        error.unsure = !!tried
+        if (!lost(error)) {
+          if ([...UNREAD, 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
+          throw error
+        }
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (open.added?.text !== sent) open.added = {text:sent, was:note.text, revision:note.revision}
-        result = await landed().catch(() => null)
+        if (!tried) open.added.set(sent, tried = {was:note.text, revision:note.revision})
+        result = await landed(tried).catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
       }
     })
     if (!saved) return
     // Undo reverses the latest change, which is another one if something followed this update.
-    const latest = !open?.added || result.revision === open.added.revision + 1
+    const latest = !tried || result.revision === tried.revision + 1
     text.value = ''
-    if (open) open.added = null
+    open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
     say('Added.', upgraded() && latest && (() => undo(result)))
     load()
@@ -1009,7 +1022,7 @@ function connections(note, links) {
       load()
     } catch (error) {
       pressed.disabled = false
-      say(failed('Not changed.', error))
+      say(failed('changed', error))
       if (!lost(error)) return
       if (here()) await view(note.id)
       load()
@@ -1073,7 +1086,7 @@ async function remove(event) {
     load()
   } catch (error) {
     pressed.disabled = false
-    say(failed('Not deleted.', error))
+    say(failed('changed', error))
     if (!lost(error)) return
     if (unchanged()) await view(note.id)
     load()
