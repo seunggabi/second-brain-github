@@ -107,7 +107,7 @@ class DatesTest(unittest.TestCase):
                      "roof not June 5", "all except June 5", "all except on June 5", "trips excluding June 5", "June 5 onwards costs",
                      *(f"{day} {words} 적은 것" for day in ("6월 5일", "2026년 6월") for words in (
                          "전에", "전의", "전에는", "후에", "후로", "뒤에", "이전에", "이후로", "이후의", "까지의", "부터", "이틀 전", "3일 뒤에",
-                         "말고", "빼고", "제외하고", "외에", "이외에", "이내", "이내에", "기준"))):
+                         "말고", "빼고", "제외하고", "외에", "이외에", "이내", "이내에", "기준", "아니요", "아니고"))):
             with self.subTest(text):
                 self.assertIsNone(dates.asked(text, "2027-01-01"))
 

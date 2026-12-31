@@ -526,8 +526,9 @@ class StaleTest(DigestCase):
         brain.set_status(key, "draft")
         with self.assertRaisesRegex(Exception, "Only the user can confirm"):
             call("undo", id=key)
-        # One that the user confirmed can be retired and come back.
-        brain.set_status(key, "active")
+        # One that the user confirmed, here on the command line, can be retired and come back.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["set_status", key, "active"]), 0)
         call("set_status", id=key, status="deprecated")
         call("set_status", id=key, status="active")
 

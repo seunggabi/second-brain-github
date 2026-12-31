@@ -80,6 +80,8 @@ class RepeatTest(TaskCase):
         self.assertEqual(brain.append(key, "and water", when=shown)["due"], "2026-01-19")
         brain.update(key, content="choir practice", when=shown)
         self.assertEqual((self.row(key)["due"], self.row(key)["repeat"]["occurrence"]), ("2026-01-05", "2026-01-05"))
+        # An older version can have removed only the date.
+        self.assertEqual(tasks.unmoved({k: v for k, v in self.row(key).items() if k != "due"}, "2026-01-19", {}), "2026-01-19")
         # A day on which it never was is a new date.
         brain.update(key, when="2026-01-13")
         self.assertEqual(self.row(key)["due"], "2026-01-13")
