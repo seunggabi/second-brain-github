@@ -181,7 +181,7 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 
 SHOWN = 50
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
-                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project):")
+                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held):")
 
 
 def left_out(snapshot):

@@ -589,7 +589,11 @@ def save(client, job):
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
-        row = {**store.new_entry(job["text"], job["project"], source=source), "tags": ["auto-capture"],
+        import digest
+
+        reason = digest.hold_reason(job["text"], snapshot)
+        row = {**store.new_entry(job["text"], job["project"], source=source),
+               "tags": ["auto-capture", *([digest.HELD + reason] if reason else [])],
                "status": "draft"}
         return None, {row["id"]: row}
 

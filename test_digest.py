@@ -76,6 +76,7 @@ class DigestTest(DigestCase):
             self.assertEqual(digest.changed_on(row), "2026-03-01")
         time.tzset()
 
+    @patch.object(digest, "BURST_NOTES", 1000)
     def test_limits_and_redaction(self):
         with patch.object(store.guard, "check"):
             self.save(f"{'x' * (digest.SOURCE_CHARS - 5)} {SECRET}")
@@ -356,6 +357,7 @@ class DigestTest(DigestCase):
         brain.link(second, first, "supersedes")
         self.assertEqual([s["id"] for s in brain.digest("a")["saved"]], [second])
 
+    @patch.object(digest, "BURST_NOTES", 1000)
     def test_largest_digest_fits_the_storage_rules(self):
         rows = [self.save(f"note {i}", tags=["t" * 128]) for i in range(digest.MAX_SOURCES)]
         key = self.propose(tag="t" * 128)
@@ -376,7 +378,7 @@ class DigestTest(DigestCase):
 class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
-    WRITES = {"set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+    WRITES = {"settle_held", "set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     FILES = {"check_cache", "disk", "drill", "profile", "profile_add", "completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar"}  # A backup holds everything on purpose.
@@ -405,7 +407,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], privacy_scan=[[]])
+            activity=[[]], privacy_scan=[[]], suggest_merges=[["a"]], review_held=[[]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

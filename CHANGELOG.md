@@ -15,6 +15,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.
+- Automatic notes that look like orders to an AI, or come in a burst, wait in a queue: `review_held` lists them and `settle_held` releases or rejects them. `suggest_merges` previews near duplicates.
 - `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
 - `set_repeat` makes a task repeat daily, weekly or monthly in a time zone, and `finish_occurrence` completes, skips or edits one date.
 - The link type `depends_on` lets a task wait for another one, and `blocked_tasks` shows what each task waits for.

@@ -121,6 +121,21 @@ Without `--apply` each command only shows what it would change.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
 
+## Review held notes
+
+```sh
+.venv/bin/python cli.py review_held
+```
+
+Some notes wait for you before any search, digest, link view, recall or session hook can use them:
+
+- `instructions`: the text reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
+- `burst`: 30 or more notes were created in the last 10 minutes.
+
+`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. `save_memory`, edits and the original format are never held.
+
+`settle_held` releases notes or moves them to the trash, all in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions do not know the queue and show these notes.
+
 ## Change several notes
 
 ```sh
