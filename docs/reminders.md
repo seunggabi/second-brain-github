@@ -18,6 +18,8 @@ The same notes are not announced twice. A new one that becomes due, a changed du
 
 This prints the launchd, cron or Task Scheduler setup for your system. It installs nothing. Add `--show-text` to schedule that variant.
 
+Each [profile](cli.md#profiles-for-several-accounts) has its own schedule. Run `setup` once for each, with `BRAIN_PROFILE` set.
+
 Add `--weekly` to also get one notification a week when digests wait for a yes or notes may be out of date. It shows only a count. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
 
 A scheduler does not see the variables of your terminal, such as `GH_TOKEN`. Sign in with `gh auth login` so that scheduled runs can read your notes. If `gh` has several accounts, set `BRAIN_GH_USER` to the one that reads your notes before you run `setup`. If a scheduled run shows nothing, run `reminders.py` by hand to see the error.

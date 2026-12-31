@@ -467,7 +467,7 @@ class LinkTest(BulkCase):
 
     def test_names_in_the_text(self):
         def note(text, project="p", **more):
-            return brain.remember(text, project=project, **more)["id"]
+            return brain._save(text, project, **more)["id"]
         target = note("body", source="obsidian/Sub/여행 Plan.md")
         note("여행 plan\nother project", "q")
         text = "see [[여행 plan#Day 1|the plan]] and [[Nowhere]] ![[pic.png]] `[[code]]`\n```\n[[ -f x ]]\n```"

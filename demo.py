@@ -86,7 +86,11 @@ def main():
         import dashboard
         print("Demo with made-up notes. Nothing leaves this computer. Press Ctrl+C to leave; the demo notes are removed.")
         print(f"Open http://{dashboard.ADDRESS}/#token={dashboard.TOKEN}", flush=True)
-        uvicorn.run(dashboard.app, host=dashboard.HOST, port=dashboard.PORT, log_level="warning")
+        server = uvicorn.Server(uvicorn.Config(dashboard.app, host=dashboard.HOST, port=dashboard.PORT, log_level="warning"))
+        if hasattr(signal, "SIGHUP"):
+            # uvicorn handles SIGTERM itself, but an exit raised inside a request would only end that request.
+            signal.signal(signal.SIGHUP, lambda *_: setattr(server, "should_exit", True))
+        server.run()
 
 
 if __name__ == "__main__":

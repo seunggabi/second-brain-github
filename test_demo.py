@@ -64,6 +64,40 @@ class DemoTest(unittest.TestCase):
             self.assertEqual(list(temporary.glob("second-brain-demo-*")), [])
             self.assertEqual([p.name for p in home.rglob("*")], ["keep"])
 
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "Windows has no SIGHUP")
+    def test_closed_terminal_during_a_request_ends_the_demo(self):
+        code = """
+import os, signal, uvicorn
+start = uvicorn.Config.__init__
+def config(self, app, **options):
+    async def closing(scope, receive, send):
+        if scope["type"] == "http":
+            os.kill(os.getpid(), signal.SIGHUP)
+        await app(scope, receive, send)
+    start(self, closing, **options)
+uvicorn.Config.__init__ = config
+import demo
+demo.main()
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            process = subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=os.environ | dict(TMPDIR=folder),
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            self.addCleanup(process.stdout.close)
+            self.addCleanup(process.kill)
+            process.stdout.readline()
+            page = process.stdout.readline().split()[1].split("#")[0]
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            while process.poll() is None:
+                try:
+                    opener.open(page, timeout=30).close()
+                    break
+                except OSError as error:
+                    if not isinstance(getattr(error, "reason", error), ConnectionRefusedError):
+                        break
+                    time.sleep(0.1)
+            process.wait(30)
+            self.assertEqual(list(Path(folder).glob("second-brain-demo-*")), [])
+
     def test_other_computers_and_programs_are_refused(self):
         code = """
 import demo, socket, subprocess, sys

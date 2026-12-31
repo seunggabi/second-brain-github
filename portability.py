@@ -281,13 +281,11 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
 
     def screened(note, targets, key):
         """Return a note as it is written. Text from a file that reads like orders to an AI waits for review."""
+        # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
         row = dict(relink(note, targets), id=key)
-        if (reason := brain.digests.hold_reason(row["text"])) and not brain.digests.is_held(row):
-            row["tags"] = [*row["tags"], brain.digests.HELD + reason]
-        return row
-
-    def as_given(row):
-        return dict(row, tags=[t for t in row["tags"] if t != f"{brain.digests.HELD}instructions"])
+        waited, row = brain.digests.is_held(row), brain.digests.unheld(row)
+        reason = brain.digests.hold_reason(row) or waited and "burst"
+        return brain.digests.hold(row, reason) if reason else row
 
     def plan(snapshot):
         if snapshot.format == 1:
@@ -305,7 +303,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 continue
             row, item = snapshot.entries.get(key), dict(
                 id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
-            if row and (matches(row, note, originals, refusals) or matches(as_given(row), note, originals, refusals)):
+            if row and (matches(row, note, originals, refusals) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(note), originals, refusals)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:
@@ -317,7 +316,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
             elif (note["project"], note["text"]) in texts:
                 targets[key] = None
                 found["identical"].append(item)
-            elif not sources.allowed(provider, note["project"], given):
+            elif not all(sources.allowed(provider, p, given) for s in states(note) for p in brain.projects_of(s)):
                 targets[key] = None
                 found["refused"].append(dict(id=key, reason=sources.NOT_ALLOWED))
             elif key in refusals:
