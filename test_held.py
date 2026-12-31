@@ -458,7 +458,7 @@ class HeldTest(BulkCase):
         self.assertEqual((first["imported"], again["imported"]), (2, 0))
 
     def test_an_automatic_write_cannot_take_the_source_of_a_capture(self):
-        for source in ("chat:x", "github-thread:1", "obsidian/a.md", "sync:mail:1", "Chat:x", "digest:2026-01-01/2026-01-08:"):
+        for source in ("chat:x", "github-thread:1", "obsidian/a.md", "notion/a", "sync:mail:1", "Chat:x", "digest:2026-01-01/2026-01-08:"):
             with self.subTest(source), self.assertRaisesRegex(ValueError, "reserved"):
                 brain.remember("plain", source=source)
 

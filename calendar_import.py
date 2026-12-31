@@ -36,7 +36,7 @@ RULE_LIMIT = 500
 PASSES = 5
 # No property of a file can have this name.
 BROKEN = "broken line"
-WITHHELD = "[withheld]"
+WITHHELD = digest.NOT_SHOWN
 EXCEPTION_LIMIT = 5_000
 ZONE_PARTS = 50
 LOOKBACK = 366
@@ -599,10 +599,7 @@ def select(calendars, today, days, past, include_private, local):
 def shown_title(text, row=None):
     """Return the first line, or a placeholder for a secret and for text that waits for review: an AI may read the report."""
     title = text.split("\n")[0]
-    # The user can have released the text that is stored, so only new text is searched for orders.
-    stored = row and text.strip() == row["text"]
-    waits = row and digest.is_held(row) or not stored and digest.passages(dict(text=text))
-    return WITHHELD if waits or guard.find(title) else title[:100]
+    return WITHHELD if digest.waits(text, row) or guard.find(title) else title[:100]
 
 
 def moved_here(row):
