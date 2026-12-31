@@ -60,8 +60,8 @@ CODE_WORDS = re.compile(r"(?<![A-Za-z0-9_])(?:(?:verification|security|sign[ -]?
                        r"(?=(?: below| above| to (?:sign|log)[ -]?in| you (?:requested|asked for))?(?:\W*(?:$|\d)|\s*[:=]\s*[A-Za-z-]{0,12}\d)|(?: to (?:continue|proceed)"
                         r"|(?: to (?:verify|confirm|activate|unlock|access|reset|complete|finish|validate|secure)| for) your (?:\w{1,20} ){0,2}"
                         r"(?:accounts?|e-?mail(?: address)?|identity|log-?in|sign-?in|sign-?up|registration|device|profile|phone(?: number)?))(?:\W*$|(?=\W*\d|\s*[:=]\s*[A-Za-z-]{0,12}\d)\W*"
-                        # "1204 lines" and "BIRD10 gives" are no codes. What can follow a real one is listed.
-                        r"[A-Za-z0-9-]{1,24}+(?:[ -]?\d{1,4}){0,6}+(?! +(?!(?:expires?|valid|is|will|it|this|do|don|within|if|please|and|or|to|in|on|before|until|by|for)\b)(?-i:[a-z]))))|(?:enter|use|type) [0-9][0-9 -]{3,10} to (?:sign|log)[ -]?in)(?![A-Za-z0-9_])"
+                        # "1204 lines" and "BIRD10 gives" are no codes. Six digits and "ABCD-1234" are, and what can follow another one is listed.
+                        r"(?:(?:\d[ -]?){5,11}\d(?![A-Za-z0-9])|[A-Za-z0-9]{1,5}-[A-Za-z0-9]{2,8}(?![A-Za-z0-9])|[A-Za-z0-9-]{1,24}+(?:[ -]?\d{1,4}){0,6}+(?! +(?!(?:expires?|valid|is|will|it|this|do|don|within|if|when|then|once|now|please|and|or|to|in|on|before|until|by|for)\b)(?-i:[a-z])))))|(?:enter|use|type) [0-9][0-9 -]{3,10} to (?:sign|log)[ -]?in)(?![A-Za-z0-9_])"
                         r"|(?:인증|보안|확인|로그인|일회용|접속|복구) ?(?:번호|코드|비밀번호|암호)|(?:아래|다음) ?코드(?= ?[:를])|(?<![A-Za-z0-9_])pw(?= ?[:=은는])", re.IGNORECASE | re.MULTILINE)
 CODE = re.compile(r"(?<![A-Za-z0-9_])(?:(?=[A-Za-z]{0,12}\d)[A-Za-z0-9]{4,12}|\d{2,4}[ -]\d{2,4}|(?:\d[ -]){3,11}\d|[A-Z0-9]{2,5}-[A-Z0-9]{2,5})(?![A-Za-z0-9_])")
 ONLY_CODE = re.compile(r"\W{0,4}(?=[A-Za-z -]{0,12}\d)[A-Za-z0-9](?:[ -]?[A-Za-z0-9]){3,15}(?: ?[가-힣]{1,4}){0,2}\W{0,4}")

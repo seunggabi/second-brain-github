@@ -400,7 +400,7 @@ class HostileTest(MailCase):
                      "Here is the code you requested\n\nA1B2C3", "Here's your code\n482913", "Copy this code\n482913", "Use 482913 to sign in.", "Use the following code: 482-913", "PW는 a482913입니다", "482913\n\nEnter the code above to log in",
                      "Here is the code to verify your email: 482913", "Here is the code for your account: 482913", "Copy this code to continue: 482913", "Here is the code to confirm your new email address:\n\n482913",
                      "Here is the code for your Trip account: A1B2C3. It expires soon.",
-                     "Copy this code to continue: 482913 expires in 10 minutes", "Copy this code to continue: 482 913 (valid today)", "Here is the code for your new phone: 482913 Thanks", "Here is the code for your registration: G-482913\nwe wish you fun",
+                     "Copy this code to continue: 482913 expires in 10 minutes", "Copy this code to continue: 482 913 (valid today)", "Here is the code for your new phone: 482913 Thanks", "Copy this code to proceed: 482913 whenever asked", "Here is the code for your device: ABC-482913 opens it", "Copy this code to continue: 4829 then press OK", "Here is the code for your registration: G-482913\nwe wish you fun",
                      "Here is the code for your registration: 482913 입니다"):
             with self.subTest(text):
                 self.assertNotRegex(mail.mask(text)[0], "482|913")
