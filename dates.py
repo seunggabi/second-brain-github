@@ -126,7 +126,9 @@ ENGLISH = {"어제": "yesterday", "오늘": "today", "지난": "last", "저번":
 
 def written(question, on):
     """Return like asked for the one date that a question writes out, or None if it is not clearly one."""
-    found = [*(m for m in PATTERN.finditer(question) if m["name"] or m["dayfirst"] or m["komonth"]), *MONTHLY.finditer(question)]
+    found = [*(m for m in PATTERN.finditer(question) if m["name"] or m["dayfirst"] or m["komonth"])]
+    # "5 June 2026" holds "June 2026" too.
+    found += [m for m in MONTHLY.finditer(question) if not any(d.start() <= m.start() < d.end() for d in found)]
     if len(found) != 1:
         return None
     m, given = found[0], found[0].groupdict()

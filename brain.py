@@ -1095,9 +1095,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     on, created = day(as_of, "as_of") or today(), created_within(after, before)
     snapshot = store.load()
     project = known_project(snapshot, project)
+    usable = live(snapshot)
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
-    replaced = {k for r in live(snapshot) for k in supersedes(r)} if as_of else set()
-    rows = [r for r in live(snapshot) if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
+    replaced = {k for r in usable for k in supersedes(r)} if as_of else set()
+    rows = [r for r in usable if (not tag or tag in r["tags"]) and created(r) and of_kind(r, kind) and (is_current(r, on) or (
         r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on)))]
     if not project:
         rows = unarchived(snapshot, rows)
@@ -1142,8 +1143,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             row["outside_dates"] = True
         if outside:
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
-    known = live(snapshot) if project else unarchived(snapshot, live(snapshot))
-    if rule := decisions.fitting(known, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
+    rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
+    rules = rules if project or not rules else unarchived(snapshot, rules)
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()

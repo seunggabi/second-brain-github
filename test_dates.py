@@ -65,7 +65,7 @@ class DatesTest(unittest.TestCase):
                 ("the meeting of June 5", "June 5", june, "the meeting of"), ("roof, the 5th of June", "5th of June", june, "roof, the"),
                 ("who came on 5 June to dinner", "on 5 June", june, "who came to dinner"), ("last June 5 trip", "last June 5", june, "trip"),
                 ("budget around June 5", "around June 5", ("2026-06-02", "2026-06-09"), "budget"),
-                ("June 5th, 2024 roof", "June 5th, 2024", ("2024-06-05", "2024-06-06"), "roof"),
+                ("roof 5 June 2024", "5 June 2024", ("2024-06-05", "2024-06-06"), "roof"), ("June 5th, 2024 roof", "June 5th, 2024", ("2024-06-05", "2024-06-06"), "roof"),
                 ("budget June 2026", "June 2026", ("2026-06-01", "2026-07-01"), "budget"),
                 ("costs in December 2026", "in December 2026", ("2026-12-01", "2027-01-01"), "costs"),
                 ("lunch on May 5 with Kim", "on May 5", ("2026-05-05", "2026-05-06"), "lunch with Kim"),
