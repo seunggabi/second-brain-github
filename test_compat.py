@@ -11,7 +11,8 @@ from pathlib import Path
 from test_contract import sandbox, serve
 
 ROOT = Path(__file__).parent
-FOLDER = "my brain's \"home\" $(x) 기억"
+# Windows allows no double quote in a file name.
+FOLDER = "my brain's home & %PATH% $(x) 기억" if sys.platform == "win32" else "my brain's \"home\" $(x) 기억"
 
 
 def install(folder):

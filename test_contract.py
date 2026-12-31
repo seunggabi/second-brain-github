@@ -93,6 +93,17 @@ print(json.dumps(out))
 '''
 
 
+WINDOWS_GH = r'''
+import os, subprocess, sys
+start = subprocess.Popen.__init__
+def redirect(self, args, *rest, **named):
+    if isinstance(args, list) and args[:1] == ["gh"]:
+        args = [sys.executable, "-X", "utf8", os.path.join(os.path.dirname(__file__), "fake_gh.py"), *args[1:]]
+    start(self, args, *rest, **named)
+subprocess.Popen.__init__ = redirect
+'''
+
+
 @contextlib.contextmanager
 def sandbox(files=None):
     """A temporary home, a fake gh on PATH and a fake repository. No embedding model."""
@@ -105,6 +116,10 @@ def sandbox(files=None):
         gh.chmod(0o755)
         env = dict(PATH=f"{folder}{os.pathsep}{os.environ['PATH']}", HOME=str(folder), HF_HUB_OFFLINE="1",
                    BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=str(folder / "cache"), FAKE_GH_STATE=str(state))
+        if sys.platform == "win32":
+            # Windows starts only gh.exe by the name gh, so each Python of the sandbox redirects the call.
+            (folder / "sitecustomize.py").write_text(WINDOWS_GH, encoding="utf-8")
+            env.update(PYTHONPATH=str(folder), USERPROFILE=str(folder), SYSTEMROOT=os.environ["SYSTEMROOT"])
         yield folder, env, state
 
 
