@@ -1,5 +1,6 @@
 import contextlib
 import hashlib
+import json
 import os
 import re
 import sys
@@ -688,6 +689,24 @@ def moved(snapshot, row, source, target):
     return dict(out, revision=revised["revision"], history=revised["history"])
 
 
+def lost_exclusion(source, target):
+    """Say why a move would give notes that hooks.json keeps from AI clients to the hooks, or None."""
+    import hook
+
+    file = "~/.second-brain-github/hooks.json"
+    try:
+        if True not in hook.project_exclusion(source) or hook.project_exclusion(target) == {True}:
+            return None
+    except (RuntimeError, OSError, ValueError):
+        return (f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it is unknown whether the hooks leave "
+                "this project out. Fix the file first.")
+    name = json.dumps(target, ensure_ascii=False)
+    entry = f"The name {name} cannot be an entry, so add the full path of its folder" if (
+        hook.is_path(target) or hook.unusable(target)) else f"Add {name}"
+    return (f"The session hooks on this computer leave the source project out, but not the target. {entry} to "
+            f'"exclude" in {file} first. Otherwise the hooks could send these notes to an AI client.')
+
+
 @server.tool()
 def move_project(source: str, target: str, apply: bool = False) -> dict:
     """Rename a project, or merge it into one that exists. Read-only without apply: it then only reports.
@@ -695,6 +714,9 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
     Moves every note of source, trash included. notes counts them, and same_titles lists up to five titles that both
     projects have. Show the report to the user, and pass apply only after they agree. There is no single undo: undo
     takes back one note at a time, and moving back after a merge also takes the notes that target had before.
+
+    exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
+    target. Every other computer has its own hooks.json, which this tool cannot check. Tell the user to update those too.
     """
     source, target = (store.composed(name.strip()) for name in (source, target))
     if not source or not target or source == target:
@@ -713,8 +735,11 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
                     same_titles=[digests.excerpt(t, 80)["text"] for t in titles[source] if t in titles[target]][:5],
                     **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}))
 
+    problem = lost_exclusion(source, target)
     if not apply:
-        return report(store.load())
+        return dict(report(store.load()), **(dict(exclusion=problem) if problem else {}))
+    if problem:
+        raise ValueError(f"{problem} Nothing was moved.")
     import portability
 
     def change(snapshot):

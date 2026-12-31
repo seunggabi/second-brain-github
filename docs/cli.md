@@ -73,7 +73,9 @@ Check these yourself:
 - **There is no single undo.** `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
 - After a merge, a project can have more than 10 standing instructions, or two notes for one capsule slot. The extra instructions and that slot are then left out.
 - A note in another project can be tagged `capsule:project:old name`. It is not changed. The report counts such notes as `capsule_notes_in_other_projects`.
-- `~/.second-brain-github/hooks.json` is not changed. If it names the old project under `exclude` or `projects`, add the new name there **before** you move the notes. Otherwise the hooks may send them to an AI client.
+- **Notes that the session hooks leave out stay out.** If `~/.second-brain-github/hooks.json` excludes the old project and not the new one, the report says so under `exclusion` and names the entry to add. `--apply` is refused until you add it, and also while that file cannot be read. A project counts as excluded by its name, by the path of its folder, or through `projects`. An excluded parent folder such as `~/work` is not linked to the projects inside it, so check that yourself.
+- **Every computer has its own `hooks.json`.** The command checks only the one it runs on. Add the new name on your other computers **before** you move the notes.
+- `hooks.json` itself is never changed. Update its `projects` if it gives a folder the old name.
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
 
