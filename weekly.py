@@ -65,11 +65,12 @@ def week(snapshot, project):
     """Return the review of one project, or of all of them. Notes that recall leaves out count nowhere."""
     on = brain.today()
     rows = [r for r in brain.live(snapshot) if brain.in_project(r, project)]
+    rows = rows if project else brain.unarchived(snapshot, rows)
     seen = changes(rows, on)
-    names = list(dict.fromkeys(r["project"] for r in sorted(rows, key=digest.changed_on, reverse=True)))[:PROJECTS]
+    names = [project] if project else list(dict.fromkeys(r["project"] for r in sorted(rows, key=digest.changed_on, reverse=True)))[:PROJECTS]
     links = [dict(p, key=key(p["source"]["id"], p["target"]["id"]), project=name)
              for name in names for p in digest.suggest(snapshot, name, LINKS)[0]]
-    summaries = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["status"] == "draft"
+    summaries = [r for r in brain.stored(snapshot) if r["status"] == "draft"
                  and digest.is_proposal(r) and brain.in_project(r, project)]
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]

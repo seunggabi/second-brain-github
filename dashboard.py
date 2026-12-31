@@ -5,6 +5,7 @@ import os
 import secrets
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 from typing import get_args
 
@@ -48,7 +49,37 @@ def known(value, allowed):
     return value
 
 
-def review(snapshot, on):
+def in_view(snapshot, rows, project):
+    """Return the notes of one project, or without a project those of all that are not archived."""
+    return [r for r in rows if brain.in_project(r, project)] if project else brain.unarchived(snapshot, rows)
+
+
+def about(snapshot, notes):
+    """Return {project: count, description, aliases, archived}. A note in several projects counts in each."""
+    known_ones, counts = brain.about_projects(snapshot), Counter(p for r in notes for p in brain.projects_of(r))
+    return {name: dict(brain.project_view(known_ones.get(name)), memories=n) for name, n in counts.items()}
+
+
+def held(snapshot, project):
+    """List the notes that wait for a decision, with their whole text, because the user must read it before releasing it."""
+    rows = [r for r in snapshot.entries.values() if brain.digests.is_held(r) and not r.get("deleted_at") and brain.in_project(r, project)]
+    return [dict(id=r["id"], revision=r["revision"], text=r["text"], project=r["project"], created_at=r["created_at"],
+                 held=brain.tagged(r, brain.digests.HELD), **brain.digests.origin(r)) for r in sorted(rows, key=lambda r: r["created_at"])]
+
+
+def settle_held(data):
+    brain.settle_held([brain.Source(id=data["id"], revision=data["revision"])], known(data["how"], ("release", "reject")))
+    return dict(id=data["id"], revision=data["revision"] + 1)
+
+
+def save(data):
+    """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember."""
+    text, project = brain.clean(data["text"], data["project"])
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
+                       task="todo" if data["task"] else None)
+
+
+def review(snapshot, on, project):
     """List automatic drafts, then notes that may be out of date. The rules are those of review_stale."""
     if snapshot.format == 1:
         return []
@@ -58,11 +89,12 @@ def review(snapshot, on):
     # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
     rows += [r for r in snapshot.entries.values() if "sources_changed" in stale.get(r["id"], [])
              and not brain.digests.text_withheld(snapshot, r)]
+    rows = in_view(snapshot, rows, project)
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
 
-def narrow(notes, query):
+def narrow(snapshot, notes, query):
     """Apply the filters in a query. Returns (notes, the words to look for, the parts of the query, what is wrong)."""
     try:
         parts = organize.parse(query)
@@ -73,7 +105,11 @@ def narrow(notes, query):
     # As in organize.find_memories.
     words = " ".join('"' + p["value"].replace('"', " ") + '"' if p["phrase"] else p["value"].replace('"', " ")
                      for p in parts if p["field"] == "text" and not p["exclude"])
-    return list(filter(organize.matcher(parts), notes)), words, parts, ""
+    try:
+        named = [dict(p, value=brain.named_project(snapshot, p["value"])) if p["field"] == "project" else p for p in parts]
+    except ValueError as error:
+        return [], "", parts, str(error)
+    return list(filter(organize.matcher(named), notes)), words, parts, ""
 
 
 def rename_tag(data):
@@ -100,7 +136,11 @@ def load(data):
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, query, parts, wrong = narrow([r for r in notes if not tag or tag in r["tags"]], query)
+    wanted, query, parts, wrong = narrow(snapshot, [r for r in notes if not tag or tag in r["tags"]], query)
+    # As in organize.find_memories: an archived project shows only when it is named.
+    shown = brain.unarchived(snapshot, notes)
+    if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
+        wanted = brain.unarchived(snapshot, wanted)
     broken = False
     try:
         rows, used = brain.search(wanted, query, data["project"], mode, explain=data.get("explain") is True)
@@ -114,13 +154,12 @@ def load(data):
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
-        account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
-        projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
+        account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
+        projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
         filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
-        tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in notes if r.get("task")],
-        review=review(snapshot, on),
-        agenda=brain.agenda([r for r in brain.live(snapshot)
-                             if brain.in_project(r, data["project"]) and brain.is_current(r, on)], on),
+        tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
+        review=review(snapshot, on, data["project"]),
+        agenda=brain.agenda([r for r in in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
@@ -302,7 +341,8 @@ ACTIONS = dict(
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
     graph=graph,
-    save=lambda d: brain.remember(d["text"], d["project"], d["tags"], when=d["due"], task=d["task"]),
+    save=save,
+    settle_held=settle_held,
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),

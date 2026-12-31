@@ -243,6 +243,7 @@ h1{margin-top:32px}
 <div id="captured"></div>
 <section id="library">
 <div id="home" hidden></div>
+<section id="held" aria-labelledby="held-title" hidden></section>
 <section id="needs" aria-labelledby="needs-title" hidden></section>
 <details id="week" hidden><summary>This week</summary><div></div></details>
 <h1 tabindex="-1">Library</h1>
@@ -259,6 +260,7 @@ h1{margin-top:32px}
 <button>Search</button>
 </form>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
+<details id="about" hidden><summary>Projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
@@ -315,7 +317,7 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
   depends_on:['Waits for','Holds up']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
+  release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
   annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
@@ -1001,10 +1003,10 @@ async function load(message = '') {
   }
 }
 
-function fill(select, first, names) {
+function fill(select, first, names, label = n => n) {
   const value = select.value
   // The chosen filter stays visible even when its last note is gone.
-  select.replaceChildren(new Option(first, ''), ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(n, n)))
+  select.replaceChildren(new Option(first, ''), ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n)))
   select.value = value
 }
 
@@ -1012,7 +1014,9 @@ function render(query, mode, message) {
   $('repo').textContent = 'Private / ' + data.repo
   $('upgrade').hidden = upgraded()
   document.querySelectorAll('[data-v2]').forEach(n => n.hidden = !upgraded())
-  fill($('in-project'), 'All projects', data.projects)
+  fill($('in-project'), 'All projects', data.projects, p => data.about[p]?.archived ? p + ' (archived)' : p)
+  aboutProjects()
+  heldNotes()
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
 
@@ -1252,6 +1256,48 @@ function home() {
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
         el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
     }))
+}
+
+/* What is known about each project. An archived one shows its notes only when it is chosen. */
+function aboutProjects() {
+  const box = $('about'), names = Object.keys(data.about).sort((a, b) => (data.about[a].archived ?? false) - (data.about[b].archived ?? false) || a.localeCompare(b))
+  box.hidden = !upgraded() || !names.length
+  box.firstElementChild.textContent = `Projects (${names.length})`
+  const rows = el('div')
+  grow(rows, names, name => {
+    const {memories, description, aliases = [], archived} = data.about[name]
+    return el('div', {data:{project:name}}, el('button', {type:'button', className:'link', onclick:() => { $('in-project').value = name; load() },
+      aria:{label:`Open project ${name}`}}, name), el('small', {}, ` ${memories === 1 ? '1 memory' : memories + ' memories'}`
+        + (archived ? ' · Archived, its notes show only when you choose it' : '') + (aliases.length ? ` · Also called ${aliases.join(', ')}` : '')),
+      description && el('p', {}, shorten(description, 300)))
+  }, 20)
+  box.lastElementChild.replaceChildren(rows)
+}
+
+/* Notes that a program saved and that wait for a decision. The text may try to give orders, so it is shown as plain text only. */
+const HOLDS = {instructions:'It reads like instructions to an AI, or holds invisible characters', burst:'Many notes came at once'}
+function heldNotes() {
+  const box = $('held'), notes = data.held.filter(n => !going.has(n.id)), rows = el('div', {data:{rows:'held'}})
+  box.hidden = !notes.length
+  const settle = (note, how, message) => async event => {
+    const pressed = event.target
+    pressed.disabled = true
+    try {
+      const saved = await write('settle_held', {id:note.id, revision:note.revision, how})
+      heading().focus()
+      say(message, () => undo(saved))
+    } catch (error) {
+      pressed.disabled = false
+      say(failed('changed', error))
+    }
+    load()
+  }
+  grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
+    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || note.origin} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
+      el('div', {className:'row'}, button('Release', settle(note, 'release', 'Released. It can be found and recalled now.')),
+        button('Reject', settle(note, 'reject', 'Moved to trash. Git history also keeps it.'))))), 10, unfolded('held'))
+  box.replaceChildren(el('h2', {id:'held-title'}, `Held for review (${notes.length})`),
+    el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them. Read the whole text first.'), rows)
 }
 
 /* Automatic drafts and notes that may be out of date. */

@@ -30,8 +30,9 @@ class HeldTest(BulkCase):
             recent=brain.list_recent(50), digest=brain.digest("p")["sources"], stale=brain.review_stale()["items"],
             links=[brain.connections(r["id"]) for r in brain.live(store.load())], brief=brain.brief(),
             capsule=brain.get_prompt_capsule("core"), merges=brain.suggest_merges("p"), suggested=brain.suggest_links("p"),
-            tags=organize.list_tags(), broken=organize.check_links(), page=dashboard.load(
-                dict(query=word, mode="hybrid", tag="", project="")))
+            tags=organize.list_tags(), broken=organize.check_links(),
+            # The page lists held notes only in their own part.
+            page={k: v for k, v in dashboard.load(dict(query=word, mode="hybrid", tag="", project="")).items() if k != "held"})
         with patch.object(brain, "model_state", return_value="ready"), patch.object(brain, "embedding_model"), \
                 patch.object(brain, "embed", side_effect=embed):
             for read in (lambda: brain.search_memories("other", mode="semantic"), lambda: brain.suggest_links("p"), lambda: dashboard.load(

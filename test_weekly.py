@@ -86,6 +86,14 @@ class WeekTest(RepositoryTest):
         self.assertEqual((row["id"], row["ready"]), (key, False))
         self.assertNotIn("swordfish", str(self.week()))
 
+    def test_archived_projects_show_only_when_named(self):
+        for word in ("paint", "gate", "wood"):
+            self.save(f"fence {word}")
+        organize.set_project("a", "Old garden", archived=True, apply=True)
+        self.save("fence x", "b")
+        self.assertEqual((self.week("")["kinds"], self.week("")["patterns"]), (dict(created=1), []))
+        self.assertEqual((self.week("a")["kinds"], len(self.week("a")["patterns"])), (dict(created=4), 1))
+
     def test_links_are_proposed_once(self):
         one, two = self.save("Paint the garden fence"), self.save("The garden fence needs paint")
         [link] = self.week()["links"]
