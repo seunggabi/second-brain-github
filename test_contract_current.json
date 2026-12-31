@@ -49,6 +49,32 @@
   },
   "output": null
  },
+ "blocked_tasks": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
  "brief": {
   "input": {
    "properties": {
@@ -418,7 +444,8 @@
       "decided",
       "follows",
       "supersedes",
-      "drawn_from"
+      "drawn_from",
+      "depends_on"
      ],
      "type": "string"
     }
@@ -1106,7 +1133,8 @@
         "decided",
         "follows",
         "supersedes",
-        "drawn_from"
+        "drawn_from",
+        "depends_on"
        ],
        "type": "string"
       },

@@ -62,7 +62,7 @@ MODEL = "minishlab/potion-multilingual-128M"
 # A fixed commit, so a change to the model's main branch never reaches users unreviewed.
 MODEL_REVISION = "73908c3438cf03b6a01bcb9611d62b23d0726f08"
 TASKS = ("todo", "in_progress", "in_review", "blocked", "done")
-LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "drawn_from"]
+LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "drawn_from", "depends_on"]
 CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles"),
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
@@ -585,6 +585,8 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
+        if set(tasks.prerequisites(before)) - set(tasks.prerequisites(row)):
+            tasks.refuse_cycle({**snapshot.entries, **changed}, id)
         old, new = supersedes(row), supersedes(before)
         # An undo can be followed at once by a status from the links. The version in between was never chosen.
         last = [h["action"] for h in row["history"][:past[-1] + 1]][-2:]
@@ -880,14 +882,14 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
     """Connect two memories, read as source TYPE target. supersedes also deprecates the target.
 
     The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
-    its last 50 changes no longer show the earlier status. Use set_status then.
+    its last 50 changes no longer show the earlier status. Use set_status then. depends_on: the source task waits
+    for the target task.
     """
     if source_id == target_id:
         raise ValueError("A memory cannot link to itself.")
 
     def change(snapshot):
-        source = pick(snapshot, source_id)
-        pick(snapshot, target_id)
+        source, target = pick(snapshot, source_id), pick(snapshot, target_id)
         item = dict(target=target_id, type=type)
         if item in source["links"]:
             return dict(created=False), {}
@@ -895,7 +897,11 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
             raise ValueError("The sources of a digest cannot be changed. Write a new digest instead.")
         if type == "supersedes" and digests.is_proposal(source):
             raise ValueError("This digest is not confirmed, so it cannot replace a memory. Confirm it first.")
+        if type == "depends_on" and not (source.get("task") and target.get("task")):
+            raise ValueError("Only a task can depend on a task.")
         changed = {source_id: store.revise(source, "link", links=[*source["links"], item])}
+        if type == "depends_on":
+            tasks.refuse_cycle({**snapshot.entries, **changed}, source_id)
         if type == "supersedes":
             settle(snapshot, changed, target_id, force=True)
         return dict(created=True), changed

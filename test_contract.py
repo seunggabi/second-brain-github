@@ -645,7 +645,8 @@ class ScenarioTest(TransportContract):
             await ok(server, dict(due="2020-01-31"), "set_repeat", id=chore, every="daily", timezone="Asia/Seoul")
             await ok(server, dict(changed=True, completed=True), "finish_occurrence", id=chore, occurrence="2020-01-31",
                      action="done")
-            await server.call("forget", id=chore)
+            await server.call("link", source_id=chore, target_id=await remember("Buy a can", task=True), type="depends_on")
+            await ok(server, [dict(blocked=True, some_unavailable=False)], "blocked_tasks", project="ops")
 
             # Its text is for a person, so it is not the JSON of the structured content that call() expects.
             for arguments in (dict(project="ops"), dict(id=a)):

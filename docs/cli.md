@@ -155,6 +155,20 @@ The task needs a due date, which is the first occurrence. `done` and `skip` move
 - `resolve done` and `move_task done` refuse a repeating task, so one occurrence is not taken for the whole task.
 - Older versions show such a task and keep its rule, but can mark it as done as a whole. They refuse it when they import an export file.
 
+## Tasks that wait for others
+
+```sh
+.venv/bin/python cli.py link ID NEEDED_ID --type depends_on
+.venv/bin/python cli.py blocked_tasks --project home
+```
+
+The first task waits for the second one. A link that would make a task wait for itself, also through other tasks, is refused.
+
+- `waiting_for` lists the open tasks that hold a task up. This is worked out on every read, so finishing or reopening one takes effect at once. The task stays in its column of the board, and you can still finish it.
+- `some_unavailable` means that a task it waits for was deleted, or belongs to a project that `hooks.json` excludes. The two are not told apart, and such a task does not block.
+- A repeating task holds others up only while its current date is due.
+- Older versions show these links, but refuse the note when they import an export file.
+
 ## Check links
 
 ```sh

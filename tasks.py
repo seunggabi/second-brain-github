@@ -134,3 +134,52 @@ def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", 
                                snoozed_until=None)
         return dict(brain.shown(snapshot, new), changed=True, completed=action == "done"), {id: new}
     return store.mutate(change, "Change one occurrence of a task")
+
+
+# ---- tasks that wait for others ----
+
+def prerequisites(row):
+    return [e["target"] for e in row["links"] if e["type"] == "depends_on"]
+
+
+def refuse_cycle(entries, key):
+    """Refuse a state in which a task would wait for itself. The path is not named, as part of it may be private."""
+    seen, edge = set(), prerequisites(entries[key])
+    while edge:
+        if key in edge:
+            raise ValueError("This task would wait for itself, directly or through other tasks.")
+        seen.update(edge)
+        edge = [t for k in edge if k in entries for t in prerequisites(entries[k]) if t not in seen]
+
+
+def is_open(row):
+    """Say whether a task holds up those that depend on it. A repeating one does so until its due occurrence is done."""
+    if not row.get("task") or row["task"] == "done" or row["status"] == "deprecated":
+        return False
+    return not repeats(row) or (row.get("due") or "") <= brain.today()
+
+
+@brain.server.tool()
+def blocked_tasks(project: str = "") -> list[dict]:
+    """List open tasks that wait for others, with the open tasks each one waits for. Read-only.
+
+    Connect them with link type depends_on. A task is free again when what it waits for is done, and waits again when
+    that is reopened. some_unavailable: a prerequisite was deleted or may not be shown, so its state is unknown.
+    """
+    snapshot = store.load()
+    notes, found = organize.permitted(snapshot), []
+
+    def about(row):
+        return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"],
+                    **(dict(due=row["due"]) if row.get("due") else {}))
+
+    for row in notes.values():
+        needs = prerequisites(row)
+        if not needs or not row.get("task") or row["task"] == "done" or row["status"] == "deprecated" \
+                or not brain.in_project(row, project):
+            continue
+        waiting = [about(notes[k]) for k in needs if k in notes and is_open(notes[k])]
+        unknown = any(k not in notes for k in needs)
+        if waiting or unknown:
+            found.append(dict(about(row), blocked=bool(waiting), waiting_for=waiting, some_unavailable=unknown))
+    return found

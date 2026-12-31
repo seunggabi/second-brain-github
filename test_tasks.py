@@ -136,5 +136,70 @@ class RepeatTest(TaskCase):
         self.assertEqual(portability.note_problem(self.row(key), {key}), "missing or invalid repeat")
 
 
+class DependencyTest(TaskCase):
+    def waiting(self, **options):
+        return {r["title"]: ([w["title"] for w in r["waiting_for"]], r["blocked"], r["some_unavailable"])
+                for r in tasks.blocked_tasks(**options)}
+
+    def test_completing_reopening_and_removing(self):
+        paint, wall, buy = self.task("paint"), self.task("wall"), self.task("buy")
+        brain.link(paint, wall, "depends_on")
+        brain.link(paint, buy, "depends_on")
+        self.assertEqual(self.waiting(), {"paint": (["wall", "buy"], True, False)})
+        self.assertEqual(self.waiting(project="q"), {})
+        brain.resolve(wall, "done")
+        brain.resolve(buy, "done")
+        self.assertEqual(self.waiting(), {})
+        brain.resolve(wall, "reopen")
+        self.assertEqual(self.waiting(), {"paint": (["wall"], True, False)})
+        brain.forget(wall)
+        self.assertEqual(self.waiting(), {"paint": ([], False, True)})
+        brain.undo(wall)
+        brain.unlink(paint, wall, "depends_on")
+        self.assertEqual(self.waiting(), {})
+
+    def test_cycles_are_refused(self):
+        a, b, c = self.task("a"), self.task("b"), self.task("c")
+        plain = brain.remember("plain", project="p")["id"]
+        brain.link(a, b, "depends_on")
+        brain.link(b, c, "depends_on")
+        for source, target, problem in ((a, a, "itself"), (c, a, "itself"), (b, a, "itself"), (a, plain, "Only a task")):
+            with self.subTest(problem), self.assertRaisesRegex(ValueError, problem):
+                brain.link(source, target, "depends_on")
+        brain.link(c, a, "relates_to")
+        # An undo must not bring back the other half of a circle.
+        brain.unlink(a, b, "depends_on")
+        brain.link(c, a, "depends_on")
+        with self.assertRaisesRegex(ValueError, "itself"):
+            brain.undo(a)
+
+    def test_a_restricted_prerequisite_looks_like_a_deleted_one(self):
+        paint, secret, gone = self.task("paint"), self.task("secret plan", project="closed"), self.task("gone")
+        other = self.task("other")
+        brain.link(paint, secret, "depends_on")
+        brain.link(other, gone, "depends_on")
+        brain.link(secret, other, "depends_on")
+        brain.forget(gone)
+        self.exclude("closed")
+        found = {r["title"]: {k: r[k] for k in ("waiting_for", "blocked", "some_unavailable")} for r in tasks.blocked_tasks()}
+        self.assertEqual(sorted(found), ["other", "paint"])
+        self.assertEqual(found["paint"], found["other"])
+        self.assertNotIn("secret", str(tasks.blocked_tasks()))
+        self.assertNotIn("closed", str(tasks.blocked_tasks()))
+        with self.assertRaises(ValueError) as caught:
+            brain.link(other, paint, "depends_on")
+        self.assertNotIn("secret", str(caught.exception))
+
+    def test_a_repeating_prerequisite_blocks_until_its_occurrence_is_done(self):
+        paint, check = self.task("paint"), self.task("check", "2026-01-31")
+        brain.link(paint, check, "depends_on")
+        tasks.set_repeat(check, "daily", "UTC")
+        with patch.object(brain, "today", return_value="2026-01-31"):
+            self.at("2026-01-31T10:00:00+00:00")
+            self.assertEqual(self.waiting(), {"paint": (["check"], True, False)})
+            tasks.finish_occurrence(check, "2026-01-31", "done")
+            self.assertEqual(self.waiting(), {})
+
+
 if __name__ == "__main__":
     unittest.main()

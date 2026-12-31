@@ -16,6 +16,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
 - `set_repeat` makes a task repeat daily, weekly or monthly in a time zone, and `finish_occurrence` completes, skips or edits one date.
+- The link type `depends_on` lets a task wait for another one, and `blocked_tasks` shows what each task waits for.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
 - The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.
