@@ -331,11 +331,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client in the list, no release of a held note there, and only writes from this computer in 30 days |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics and the most recalled notes. No panels for the capsule, top tags or connected sources |
+| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The capsule of a project is under **Settings**, not on the board |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
 | `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`) |
@@ -344,10 +344,10 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `daily-limit-banner.js` | missing | - |
 | `download-app.js` | missing | - |
 | `due.js` | implemented | The Today view (`plan`) with done, snooze and edit |
-| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 150 notes, and `graph` one note. No zoom |
+| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups with zoom, up to 1,000 notes, and `graph` one note. 1,500 were not smooth in WebKit |
 | `history-view.js` | partial | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean. Server messages with a value in them stay English |
+| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean, also for server messages with a value in them |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
@@ -358,7 +358,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `notifications.js` | missing | - |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | partial | `aboutProjects` and `projectbook` describe, archive, rename and merge projects. No capsule or digest of a project, no new empty project, no delete |
+| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. No delete of the project itself |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
 | `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |

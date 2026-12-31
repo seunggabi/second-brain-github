@@ -47,6 +47,7 @@
     "obsidian.py",
     "operations.py",
     "organize.py",
+    "projects.py",
     "proposals.py",
     "overview.py",
     "phone.py",

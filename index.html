@@ -1583,7 +1583,54 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
-  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename)
+  const summary = el('div', {data:{project:name}}, el('p', {}, 'Loading…'))
+  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), summary, form, rename)
+  projectSummary(name, summary)
+}
+/* What stands for the whole project: its summary notes, its newest digest, and a way to empty it. */
+async function projectSummary(name, box) {
+  let found
+  try { found = await request('project_summary', {project:name}) } catch (error) { return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+  const {summary, digest} = found, others = n => n.from_others && el('small', {}, 'Written by someone else')
+  const digests = button('Write a digest from the notes', async event => {
+    event.target.disabled = true
+    try {
+      const made = await write('write_digest', {project:name})
+      say('Digest saved as a proposal. Read it, then confirm or reject it here.', () => write('forget', {id:made.id}).then(load))
+      await load()
+      projectSummary(name, box)
+    } catch (error) { event.target.disabled = false; say(named(failed('saved', error))) }
+  })
+  const decided = (how, fields, message) => async event => {
+    event.target.disabled = true
+    try {
+      const saved = await write(how, {id:digest.id, ...fields})
+      say(message, () => undo(saved))
+      await load()
+      projectSummary(name, box)
+    } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
+  }
+  const empty = button('Move all notes to the trash', async event => {
+    event.target.disabled = true
+    try {
+      const plan = await request('empty_project', {project:name})
+      if (!plan.count) return say('This project has no notes to move.')
+      if (!confirm(`Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
+        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))) return
+      say('Saving…')
+      const done = await write('empty_project', {project:name, seen:plan.count, apply:true})
+      await load()
+      projectSummary(name, box)
+      say(`${notes(done.count)} moved to the trash.` + (done.count < plan.count ? ` ${plan.count - done.count} stayed. ${worded(done.stopped || 'They changed in the meantime.')}` : ''), async () => {
+        for (let i = 0; i < done.undo.length; i += 500) await revert(done.undo.slice(i, i + 500))
+        projectSummary(name, box)
+      })
+    } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
+  })
+  box.replaceChildren(...[el('h3', {}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
+    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && oldText(digest.text, 'Digest'),
+    digest && others(digest), digest && !digest.confirmed && el('div', {className:'row'}, button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
 $('new-project').onsubmit = async event => {
   event.preventDefault()

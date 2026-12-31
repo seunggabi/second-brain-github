@@ -42,6 +42,7 @@ import tasks
 import trash
 import weekly
 import preferences
+import projects as whole_projects
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -666,7 +667,11 @@ ACTIONS = dict(
     ai_changes=lambda d: ai_changes(store.load(), d["project"]),
     statistics=lambda d: dict(overview.statistics(store.load(), d["project"], d["period"]), connected=sync.sources()),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
-    undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    # As many as emptying a project moves in one commit.
+    undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True, most=store.FILES_PER_COMMIT),
+    project_summary=lambda d: whole_projects.shown(d["project"]),
+    write_digest=lambda d: whole_projects.write_digest(d["project"]),
+    empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
