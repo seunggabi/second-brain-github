@@ -71,7 +71,7 @@ MCP tools were compared by argument names and some routes by their request field
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
-| Browser, phone and other client capture | partial | `hook.py` for three clients. A bookmark and `webpage.save_page` for a selected part of a page. Missing: extension, shortcuts, other clients |
+| Browser, phone and other client capture | partial | `hook.py` for three clients. A bookmark and `webpage.save_page` for a selected part of a page. `phone.py` for issues written on a phone. Missing: extension, shortcuts, other clients |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work

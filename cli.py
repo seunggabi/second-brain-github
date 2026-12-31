@@ -24,6 +24,7 @@ import completions
 import feedback
 import github_capture
 import obsidian
+import phone
 import portability
 import privacy
 import profiles
@@ -144,6 +145,14 @@ def build_parser(tools):
     sub.add_argument("page", help="the copied text, or - to read it from standard input")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
+    sub = command("phone_form", "Show the issue form for notes from a phone. Adds it to your data repository only with --apply.")
+    sub.add_argument("--apply", action="store_true", help="write the shown file and create its label")
+    sub = command("phone_import", "Save the notes that wait as issues in your data repository, and close those issues.")
+    switch = sub.add_mutually_exclusive_group()
+    switch.add_argument("--on", action="store_true", help="from now on, also import when the dashboard or an AI client starts")
+    switch.add_argument("--off", action="store_true", help="stop that")
+    sub.add_argument("--allow", action="append", metavar="LOGIN",
+                     help="also import issues of this person; repeat it. Replaces the list, and an empty value clears it")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
     sub.add_argument("--text", default="", help="the note to save first")
     sub.add_argument("--project", default="default")
@@ -308,6 +317,10 @@ def run(name, arguments, confirmed):
         return github_capture.capture(**arguments)
     if name == "save_page":
         return webpage.save_page(**arguments)
+    if name == "phone_form":
+        return phone.form(**arguments)
+    if name == "phone_import":
+        return phone.command(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":
@@ -418,7 +431,7 @@ def main(argv=None):
         # The message of an unforeseen error could quote a note or a credential.
         print_error("unexpected", f"Unexpected error ({type(error).__name__}).", as_json)
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian") and result["refused"] else 0
+    return 3 if name in ("export", "drill", "import", "obsidian", "phone_import") and result.get("refused") else 0
 
 
 if __name__ == "__main__":
