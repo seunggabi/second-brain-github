@@ -7,6 +7,7 @@ A standing instruction is a note tagged `standing` in one project, with optional
 Tags alone do not switch it on: `approved` must hold the hash that add or resume wrote for its current content.
 """
 import re
+from datetime import date, timedelta
 from typing import Literal
 
 import brain
@@ -118,6 +119,69 @@ def resolve(id, outcome, notes="", check=None, since=None):
         row = store.revise(row, "resolve", tags=[*tags, f"outcome:{outcome}"], text=text, task="done")
         return (decision(row), True), {id: row}
     return store.mutate(change, "Resolve decision")
+
+
+REVIEW = re.compile(r"^\[(\d{4}-\d\d-\d\d)\] Review, next in (\d+) days?(?:: (.*))?$", re.MULTILINE)
+
+
+def reviews(row):
+    """The reviews in the text of a decision, oldest first."""
+    return [dict(on=on, days=int(days), notes=said) for on, days, said in REVIEW.findall(row["text"])]
+
+
+def next_interval(row):
+    """Suggest when to look again. Each review without an outcome comes sooner than the one before."""
+    past = reviews(row)
+    return max(1, min(3650, past[-1]["days"]) // 2) if past else 30
+
+
+def pick_decision(snapshot, id, resolved=None):
+    row = brain.pick(snapshot, id)
+    if "decision" not in row["tags"]:
+        raise ValueError("This memory is not a decision.")
+    if brain.digests.text_withheld(snapshot, row):
+        raise ValueError(brain.digests.WITHHELD)
+    if resolved is not None and (decision(row)["outcome"] is not None) != resolved:
+        raise ValueError("This decision has no outcome yet." if resolved else "This decision already has an outcome. Reopen it first.")
+    return row
+
+
+def review(id, days, notes="", since=None):
+    """Record that a decision is still open, and move its review date. The due date alone drives every reminder.
+
+    since: the text that the reader saw. The same review added to it since then, on any day, is this save.
+    """
+    if type(days) is not int or not 1 <= days <= 3650:
+        raise ValueError("Choose 1 to 3650 days.")
+
+    def change(snapshot):
+        row, on, said = pick_decision(snapshot, id), brain.today(), notes.strip()
+        due = (date.fromisoformat(on) + timedelta(days=days)).isoformat()
+        words = f"Review, next in {days} day{'s' * (days != 1)}{': ' + said if said else ''}"
+        line = f"[{on}] {words}"
+        if since is None:
+            written = row.get("due") == due and f"{row['text']}\n\n".endswith(f"\n\n{line}\n\n")
+        else:
+            same = re.compile(rf"\n\n\[\d{{4}}-\d\d-\d\d\] {re.escape(words)}(?=\n\n\[|\Z)")
+            written = len(same.findall(row["text"])) > len(same.findall(since))
+        # A retry of a save that went through changes nothing, also when the decision got an outcome since.
+        if written:
+            return dict(brain.view(row), changed=False), {}
+        pick_decision(snapshot, id, False)
+        row = store.revise(row, "review", text=f"{row['text']}\n\n{line}", due=due, snoozed_until=None)
+        return dict(brain.view(row), changed=True), {id: row}
+    return store.mutate(change, "Review decision")
+
+
+def reopen(id):
+    """Take the outcome off. The review date was never removed, so its reminders return."""
+    def change(snapshot):
+        row = pick_decision(snapshot, id, True)
+        before = next((h["before"] for h in reversed(row["history"]) if h["action"] == "resolve"
+                       and tag(h["before"], "outcome") is None), {})
+        row = store.revise(row, "reopen", tags=[t for t in row["tags"] if not t.startswith("outcome:")], task=before.get("task"))
+        return brain.view(row), {id: row}
+    return store.mutate(change, "Reopen decision")
 
 
 @brain.server.tool()

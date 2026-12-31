@@ -336,7 +336,11 @@ def named(rows, query):
     return found[0] if len(found) == 1 else None
 
 
-def rank(records, query, project, mode, drop_weak=False, phrases=False):
+def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=False):
+    """Order notes for a query. explain adds why: the values of this note alone.
+
+    Never add a place or a count to why. Both would tell how many other notes there are.
+    """
     rows = [r for r in records if in_project(r, project)]
     if not query.split() or not rows:
         return rows
@@ -350,12 +354,14 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False):
     if mode == "keyword":
         # Sorting is stable, so notes stay newest first among those that match the same way.
         found = [(3 if i == chosen else score(fields(r)), r) for i, r in enumerate(rows)]
-        return [r for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
+        found = [(rank, r) for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
+        return [dict(r, why=dict(words=rank)) if explain else r for rank, r in found]
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
 
     wanted, vectors = memo.embed(embedding_model(), query, [r["text"] for r in rows], embed)
     similarity = (vectors @ wanted).astype(float).round(4)
+    exact = letters = None
     if mode == "semantic":
         order = (-similarity).argsort(kind="stable")
     else:
@@ -372,7 +378,14 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False):
         order = fuse(exact, similarity, letters, drop_weak)
     if chosen is not None:
         order = [chosen, *(i for i in order if i != chosen)]
-    return [dict(rows[i], similarity=float(similarity[i])) for i in order]
+    found = [dict(rows[i], similarity=float(similarity[i])) for i in order]
+    if explain:
+        for i, row in zip(order, found):
+            row["why"] = dict(words=3 if i == chosen else exact[i] if exact else None, meaning=row["similarity"],
+                              letters=round(float(letters[i]), 2) if exact else None)
+            row["why"]["weak"] = bool(exact and not row["why"]["words"] and similarity[i] < MIN_SIMILARITY
+                                      and letters[i] < MIN_SHARED)
+    return found
 
 
 def fuse(exact, similarity, letters, drop_weak):
@@ -391,7 +404,7 @@ def fuse(exact, similarity, letters, drop_weak):
     return order[~weak[order]] if drop_weak else order
 
 
-def search(records, query, project, mode, drop_weak=False):
+def search(records, query, project, mode, drop_weak=False, explain=False):
     """Rank notes, using keywords while the embedding model is still being downloaded."""
     if query.strip() and mode != "keyword" and records and model_state() == "ready":
         try:
@@ -400,8 +413,8 @@ def search(records, query, project, mode, drop_weak=False):
             pass  # model_state now says failed, and the fallback below applies.
     if query.strip() and mode != "keyword" and model_state() != "ready":
         download_model()
-        return rank(records, query, project, "keyword", phrases=mode == "hybrid"), "keyword"
-    return rank(records, query, project, mode, drop_weak), mode
+        return rank(records, query, project, "keyword", phrases=mode == "hybrid", explain=explain), "keyword"
+    return rank(records, query, project, mode, drop_weak, explain=explain), mode
 
 
 # ---- original tools: names, parameters and results stay compatible ----

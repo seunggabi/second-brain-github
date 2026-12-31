@@ -138,11 +138,11 @@ Without `--apply` you see each note with its added and removed tags and its new 
 ## Tasks that repeat
 
 ```sh
-.venv/bin/python cli.py set_repeat ID monthly --timezone Asia/Seoul
-.venv/bin/python cli.py finish_occurrence ID 2026-01-31 done
-.venv/bin/python cli.py finish_occurrence ID 2026-02-28 skip
-.venv/bin/python cli.py finish_occurrence ID 2026-03-31 edit --when 2026-04-02 --note "bring the ladder"
-.venv/bin/python cli.py set_repeat ID never
+.venv/bin/python cli.py set_repeat TASK_ID monthly --timezone Asia/Seoul
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-01-31 done
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-02-28 skip
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-03-31 edit --when 2030-04-02 --note "bring the ladder"
+.venv/bin/python cli.py set_repeat TASK_ID never
 ```
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
@@ -173,7 +173,7 @@ This writes every task with a due date as an all-day event. Import the file into
 ## Tasks that wait for others
 
 ```sh
-.venv/bin/python cli.py link ID NEEDED_ID --type depends_on
+.venv/bin/python cli.py link TASK_ID NEEDED_ID --type depends_on
 .venv/bin/python cli.py blocked_tasks --project home
 ```
 
@@ -285,6 +285,29 @@ Standard error can also hold progress and model download messages, even when the
 | 3 | `export`, `import` or `obsidian` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
+
+## Activity log
+
+Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
+
+```sh
+.venv/bin/python cli.py activity
+.venv/bin/python cli.py activity --result denied --since 2026-01-31
+.venv/bin/python cli.py activity --redact --json
+.venv/bin/python cli.py activity --keep_days 7
+```
+
+`--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
+
+## Privacy scan
+
+Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.
+
+```sh
+.venv/bin/python cli.py privacy_scan
+```
+
+Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
 
 ## Export
 

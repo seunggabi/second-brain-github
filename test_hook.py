@@ -847,9 +847,11 @@ class FailureTest(HookTest):
         with patch.object(store.json, "dump", interrupted):
             self.assertEqual(self.context(), "")
         self.assertIn("claude start Deadline", self.log())
-        self.assertEqual(list(folder.iterdir()), [])
+        # The log of the first save stays.
+        files = lambda: [p.name for p in folder.iterdir() if p.suffix != ".jsonl"]
+        self.assertEqual(files(), [])
         self.assertIn("A private note", self.context())
-        self.assertEqual([p.name for p in folder.iterdir()], ["user__notes.json"])
+        self.assertEqual(files(), ["user__notes.json"])
 
     def test_log_never_quotes_input(self):
         self.call("claude", "start", b'{"PRIVATE": PRIVATE}')

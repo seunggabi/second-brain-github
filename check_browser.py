@@ -8,7 +8,7 @@ import socket
 import tempfile
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -475,7 +475,7 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("tasks", "decisions", "trash"):
+            for view in ("today", "tasks", "decisions", "trash"):
                 page.click(f"nav a[href='#{view}']")
                 look(view)
             page.click("nav a[href='#library']")
@@ -595,6 +595,116 @@ def access(page):
     other.goto(origin)
     expect(other.locator("#problem")).to_contain_text("needs the link from the terminal")
     other.close()
+
+
+def tab_to(page, target):
+    """Reach the control with Tab only. Fails when the keyboard cannot get there."""
+    expect(target).to_be_visible()
+    for _ in range(200):
+        if target.evaluate("n => n === document.activeElement"):
+            return
+        page.keyboard.press("Tab")
+    raise AssertionError(f"Tab does not reach {target}")
+
+
+def keyboard(page):
+    """Capture, search, edit, trash and restore without a pointer. Setup is a terminal program."""
+    def press(target, key="Enter"):
+        tab_to(page, target)
+        page.keyboard.press(key)
+
+    tab_to(page, page.locator("#text"))
+    page.keyboard.type("Typed by keyboard")
+    press(page.locator("#capture .primary"))
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    tab_to(page, page.locator("#query"))
+    page.keyboard.type("Typed by keyboard")
+    page.keyboard.press("Enter")
+    item = article(page, "Typed by keyboard").locator(".item")
+    press(item)
+    expect(page.locator("#detail-title")).to_be_focused()
+    press(page.get_by_role("button", name="Edit", exact=True))
+    box = page.locator("#sheet textarea:focus, #sheet textarea").first
+    tab_to(page, box)
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Edited by keyboard")
+    press(page.locator("#sheet").get_by_role("button", name="Save", exact=False).first)
+    expect(page.locator("#sheet .text")).to_contain_text("Edited by keyboard")
+    press(page.get_by_role("button", name="Move to trash"))
+    expect(page.locator("#toast")).to_contain_text("Git history also keeps it")
+    press(page.locator("nav a[href='#trash']"))
+    press(page.locator("#bin article").filter(has_text="Edited by keyboard").get_by_role("button", name="Restore"))
+    expect(page.locator("#trash h1")).to_be_focused()
+    press(page.locator("nav a[href='#library']"))
+    expect(page.locator("#library")).to_be_visible()
+
+
+# A small scanner of our own, not a full WCAG audit: names of controls, text contrast, duplicate IDs and motion.
+SCAN = """() => {
+  const seen = n => n.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+  const found = []
+  for (const n of document.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex="0"]')) {
+    const by = (n.getAttribute('aria-labelledby') || '').split(' ').map(i => document.getElementById(i)?.textContent)
+    const name = [n.getAttribute('aria-label'), ...by, ...[...(n.labels || [])].map(l => l.textContent),
+      n.matches('input,select,textarea') ? '' : n.textContent, n.title].join('').trim()
+    if (seen(n) && !name) found.push('no name: ' + n.outerHTML.slice(0, 100))
+  }
+  const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true})
+  const rgba = color => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1)
+    return canvas.getImageData(0, 0, 1, 1).data }
+  const light = c => [.2126, .7152, .0722].reduce((sum, weight, i) => { const v = c[i] / 255
+    return sum + weight * (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4) }, 0)
+  const behind = n => { for (; n; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor)
+    if (c[3] === 255) return c } return rgba('white') }
+  for (const n of document.body.querySelectorAll('*')) {
+    if (!seen(n) || n.closest('[disabled],option') || ![...n.childNodes].some(c => c.nodeType === 3 && c.data.trim()))
+      continue
+    const style = getComputedStyle(n), size = parseFloat(style.fontSize)
+    const [low, high] = [light(rgba(style.color)), light(behind(n))].sort((a, b) => a - b)
+    const ratio = (high + .05) / (low + .05)
+    const least = size >= 24 || size >= 18.66 && style.fontWeight >= 700 ? 3 : 4.5
+    if (ratio < least) found.push(`contrast ${ratio.toFixed(2)}: ${n.outerHTML.slice(0, 100)}`)
+  }
+  const ids = [...document.querySelectorAll('[id]')].map(n => n.id)
+  found.push(...ids.filter((id, i) => ids.indexOf(id) !== i).map(id => 'duplicate id: ' + id))
+  for (const n of document.querySelectorAll('*'))
+    if (getComputedStyle(n).animationName !== 'none' || parseFloat(getComputedStyle(n).transitionDuration) > 0)
+      found.push('moves despite reduced motion: ' + n.outerHTML.slice(0, 100))
+  return found
+}"""
+
+
+def scan(page):
+    problems = []
+
+    def look(name):
+        problems.extend(f"{scheme} {name}: {p}" for p in page.evaluate(SCAN))
+    for scheme in ("light", "dark"):
+        page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+        page.click("nav a[href='#library']")
+        expect(page.locator("#library")).to_be_visible()
+        look("library")
+        page.click("#capture summary")
+        look("capture")
+        page.click("#capture summary")
+        open_note(page, "Use one commit")
+        look("memory")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        look("edit")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+        for view in ("tasks", "decisions", "trash"):
+            page.click(f"nav a[href='#{view}']")
+            expect(page.locator(f"#{view}")).to_be_visible()
+            look(view)
+    assert not problems, "\n" + "\n".join(problems[:30]) + f"\n{len(problems)} problems"
+    # The scanner itself must see a fault.
+    page.evaluate("""() => { const faint = document.createElement('span'); faint.textContent = 'faint'
+      faint.style.cssText = 'color:#ddd;background:#fff'
+      document.querySelector('#trash').prepend(document.createElement('input'), faint) }""")
+    faults = page.evaluate(SCAN)
+    assert [f.split()[0] for f in faults] == ["no", "contrast"], faults
 
 
 UPDATE = "#sheet textarea[data-draft=add]"
@@ -1009,6 +1119,8 @@ def open_decision(page, text):
     page.click("nav a[href='#decisions']")
     page.get_by_label("Project of decisions").select_option("ledger")
     page.locator("#decided .item").filter(has_text=text).click()
+    # The version on screen must be read before a check changes the note elsewhere.
+    expect(page.locator("#detail-title")).to_have_text("Memory")
     return key
 
 
@@ -1409,8 +1521,9 @@ def errors_after_redraw(page):
         page.get_by_role("button", name="Save outcome").click()
         until(lambda: len(held) == 2)
         for answer in held if redraw_first else held[::-1]:
-            answer.continue_()
-            page.wait_for_timeout(500)
+            with page.expect_event("requestfinished", lambda r: r == answer.request):
+                answer.continue_()
+            page.wait_for_timeout(100)
         page.unroute("**/api")
         expect(refusal).to_contain_text(reason)
         expect(words).to_have_value("Still held")
@@ -1437,7 +1550,540 @@ def errors_after_redraw(page):
     expect(failure).to_be_empty()
 
 
-CHECKS = dict(errors_after_redraw=errors_after_redraw,
+def compare_versions(page):
+    long = [f"줄 {i} stays" for i in range(3000)]
+    note = brain.remember("\n".join(long + ["숙소는 바다 근처 <b>old</b>"]), "alpha", tags=["one"])
+    changed = "\n".join(["A new first line", *long, "숙소는 산 근처 <b>new</b>"])
+    brain.update(note["id"], changed)
+    brain.set_status(note["id"], "canonical")
+    row = next(r for r in store.load().entries.values() if r["id"] == note["id"])
+    page.reload()
+    open_note(page, "A new first line")
+    page.get_by_text("History (2)").click()
+    page.get_by_text("Compare two versions").click()
+    expect(page.locator("#sheet")).to_contain_text("The text is the same.")
+    expect(page.locator("#sheet details li").first).to_have_text("status: Active → Confirmed")
+    first = page.get_by_label("First version")
+    first.select_option("2")
+    compared = page.locator(".compare")
+    expect(compared.locator("del")).to_have_text(["바다", "old"])
+    expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
+    expect(compared).to_contain_text("2996 equal lines")
+    assert compared.locator("b").count() == 0
+    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})", row["created_at"])
+    expect(first.locator("option").nth(2)).to_have_text(f"Version 1, {zone}")
+    page.keyboard.press("Escape")
+    # A note that came from another workspace without its first versions.
+    with patch.object(store, "revise", lambda entry, action, **fields: dict(entry, **fields, history=[], revision=9)):
+        brain.set_status(note["id"], "active")
+    page.reload()
+    open_note(page, "A new first line")
+    page.get_by_text("History (0)").click()
+    expect(page.locator("#sheet")).to_contain_text("8 earlier versions are not available here.")
+
+
+def unsaved_edits(page):
+    saved = lambda: page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('draft:')).length")
+
+    def start(text):
+        open_note(page, "Morning walks")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#sheet textarea").fill(text)
+
+    def crash():
+        import dashboard
+        # Closing a page like this runs no handler of the page.
+        address, context = page.url, page.context
+        other = context.new_page()
+        page.close()
+        other.goto(address.split("#")[0] + "#token=" + dashboard.TOKEN)
+        expect(other.locator("#status")).to_have_text("42 memories")
+        return other
+
+    start("Morning walks and <b>tea</b>")
+    page.locator("#sheet").get_by_label("Status").select_option("draft")
+    assert page.evaluate("Object.values(localStorage).some(v => v.includes('help me think'))") is False
+    page = crash()
+    offer = page.locator("#drafts .notice")
+    offer.get_by_role("button", name="Continue editing").click()
+    expect(page.locator("#sheet textarea")).to_have_value("Morning walks and <b>tea</b>")
+    expect(page.locator("#sheet").get_by_label("Status")).to_have_value("draft")
+    expect(page.locator("#sheet .old")).to_have_count(0)
+    page.reload()
+    note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
+    brain.append(note["id"], "Changed on another device.")
+    offer.get_by_role("button", name="Continue editing").click()
+    expect(page.locator("#sheet .old")).to_contain_text("Changed on another device.")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks and <b>tea</b>")
+    page.keyboard.press("Escape")
+    expect(offer).to_have_count(0)
+    assert saved() == 0
+    # Cancel, a new day and another account each delete it.
+    start("Morning walks one")
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    assert saved() == 0
+    page.keyboard.press("Escape")
+    start("Morning walks two")
+    page.evaluate("""for (const k in localStorage) if (k.startsWith('draft:')) {
+        const d = JSON.parse(localStorage[k]); d.at -= 864e5; localStorage[k] = JSON.stringify(d) }""")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    assert saved() == 0
+    start("Morning walks three")
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(offer).to_have_count(0)
+        assert saved() == 0
+    page.reload()
+    start("Morning walks four")
+    assert saved() == 1
+    # A refused secret leaves the browser at once and does not return with another field.
+    page.locator("#sheet textarea").fill("Morning walks password: abcd1234")
+    assert saved() == 1
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error")).to_contain_text("looks like it contains")
+    assert saved() == 0
+    page.locator("#sheet").get_by_label("Status").select_option("draft")
+    assert saved() == 0
+    page.locator("#sheet textarea").fill("Morning walks six")
+    assert saved() == 1
+    page.get_by_label("Keep unsaved changes").uncheck()
+    page.locator("#sheet textarea").fill("Morning walks five")
+    assert saved() == 0
+
+
+def saved_searches(page):
+    names = lambda: page.locator("#searches > button").all_inner_texts()
+
+    def keep_as(name):
+        page.get_by_text("Save this search").click()
+        page.get_by_label("Name of this search").fill(name)
+        page.locator("#searches").get_by_role("button", name="Save", exact=True).click()
+
+    page.select_option("#in-project", "home")
+    page.select_option("#sort", "old")
+    expect(page.locator("#list .item").first).to_contain_text("A car with four wheels")
+    page.select_option("#sort", "new")
+    expect(page.locator("#list .item").first).to_contain_text("Pick a paint color")
+    keep_as("House <b>")
+    page.select_option("#in-project", "")
+    page.select_option("#sort", "")
+    page.select_option("#mode", "keyword")
+    page.fill("#query", "walks")
+    page.press("#query", "Enter")
+    keep_as("Walks")
+    assert names() == ["House <b>", "Walks"]
+    page.reload()
+    page.get_by_role("button", name="House <b>", exact=True).click()
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    expect(page.locator("#sort")).to_have_value("new")
+    expect(page.locator("#query")).to_have_value("")
+    # Without access nothing from before may stand under the name.
+    world.offline = True
+    page.get_by_role("button", name="Walks", exact=True).click()
+    expect(page.locator("#problem")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#list article")).to_have_count(0)
+    world.offline = False
+    page.get_by_text("Edit saved searches").click()
+    page.get_by_role("button", name="Move up Walks").click()
+    assert names() == ["Walks", "House <b>"]
+    page.get_by_label("Name of Walks").fill("House <b>")
+    page.get_by_role("button", name="Rename Walks").click()
+    expect(page.locator("#toast")).to_contain_text("Another search has this name")
+    page.get_by_label("Name of Walks").fill("Daily")
+    page.get_by_role("button", name="Rename Walks").click()
+    assert names() == ["Daily", "House <b>"]
+    page.get_by_role("button", name="Delete Daily").click()
+    assert names() == ["House <b>"]
+    for note in list(store.load().entries.values()):
+        if note["project"] == "home" and not note.get("deleted_at"):
+            brain.forget(note["id"])
+    page.get_by_role("button", name="House <b>", exact=True).click()
+    expect(page.locator("#list")).to_contain_text('No note is in the project "home" now.')
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("39 memories")
+        assert names() == []
+
+
+def note_templates(page):
+    page.get_by_text("Start from a template").click()
+    box = page.locator("#templates")
+    fields = box.locator("[data-field]")
+    put = box.get_by_role("button", name="Put it in the box")
+    fields.nth(0).fill("{{Reason}} $& " + SCRIPT)
+    fields.nth(1).fill("   ")
+    fields.nth(3).fill("2027-02-03")
+    put.click()
+    expect(page.locator("#text")).to_have_value("")
+    fields.nth(1).fill("바다가 가까워서")
+    text = "Decision: {{Reason}} $& " + SCRIPT + "\nWhy: 바다가 가까워서\nReview on: 2027-02-03"
+    expect(box.locator(".old")).to_have_text(text + "\n\n#decision")
+    put.click()
+    expect(page.locator("#text")).to_have_value(text)
+    expect(page.locator("#due")).to_have_value("2027-02-03")
+    page.click("#capture .primary")
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    made = lambda: next(r for r in store.load().entries.values() if r["text"].startswith("Decision:"))
+    before = made()
+    assert (before["text"], before["tags"], before["due"]) == (text, ["decision"], "2027-02-03"), before
+    box.get_by_text("Change this template").click()
+    words = box.locator("details textarea")
+    words.fill("Chosen: {{Decision:number}}")
+    box.get_by_role("button", name="Save template").click()
+    expect(box.locator(".error")).to_contain_text("not written correctly")
+    words.fill("Chosen: {{Choice}}")
+    box.get_by_label("Default tags").fill("choice")
+    box.get_by_role("button", name="Save template").click()
+    expect(page.locator("#toast")).to_contain_text("Template saved")
+    assert made() == before
+    page.reload()
+    page.get_by_text("Start from a template").click()
+    expect(box.locator(".fields label")).to_have_text(["Choice"])
+    box.get_by_label("Template", exact=True).select_option("Task")
+    page.once("dialog", lambda d: d.accept())
+    box.get_by_text("Change this template").click()
+    box.get_by_role("button", name="Delete template").click()
+    assert box.get_by_label("Template", exact=True).locator("option").all_inner_texts() == ["Decision", "Meeting", "New template…"]
+    assert page.evaluate("window.hacked") is None
+    # Another account has its own templates.
+    with patch.dict(os.environ, BRAIN_GH_USER="someone-else"):
+        page.reload()
+        page.get_by_text("Start from a template").click()
+        expect(box.locator(".fields label").nth(1)).to_have_text("Reason")
+
+
+def filter_chips(page):
+    status, chips = page.locator("#status"), page.locator("#chips li")
+    page.fill("#query", 'project:home -tag:garage "card"')
+    page.press("#query", "Enter")
+    expect(status).to_have_text("1 of 42 memories")
+    expect(chips).to_have_count(3)
+    page.get_by_role("button", name='Remove "card"').click()
+    expect(status).to_have_text("2 of 42 memories")
+    expect(page.locator("#query")).to_have_value("project:home -tag:garage")
+    part = chips.nth(1).locator("input")
+    part.fill("tag:garage")
+    part.press("Enter")
+    expect(status).to_have_text("1 of 42 memories")
+    expect(part).to_be_focused()
+    expect(article(page, "four wheels")).to_have_count(1)
+    part.fill('tag:"garage')
+    part.press("Enter")
+    expect(page.locator("#list")).to_contain_text("A quotation mark is not closed")
+    expect(chips).to_have_count(0)
+    # The other lists of the page still work.
+    expect(page.locator("#home")).to_contain_text("Renew the library card")
+    page.fill("#query", "tag:제주")
+    page.press("#query", "Enter")
+    expect(status).to_have_text("1 of 42 memories")
+    page.fill("#query", "walks")
+    page.press("#query", "Enter")
+    expect(article(page, "Morning walks")).to_have_count(1)
+    expect(chips).to_have_count(0)
+
+
+def many_notes(page):
+    page.select_option("#in-project", "home")
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    page.get_by_role("button", name="Select notes").click()
+    bar, plan = page.locator("#bulk"), page.locator("#bulk [role=status]")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan).to_contain_text("Select at least one memory")
+    page.get_by_label("Select: Renew the library card").check()
+    page.get_by_label("Select: A car with four").check()
+    expect(bar).to_contain_text("2 selected")
+    # Notes out of sight are never changed.
+    page.select_option("#in-tag", "garage")
+    expect(bar).to_contain_text("1 selected")
+    page.select_option("#in-tag", "")
+    expect(page.locator("#status")).to_have_text("3 of 42 memories")
+    expect(page.get_by_label("Select: A car with four")).to_be_checked()
+    page.get_by_label("Select: Renew the library card").check()
+    bar.get_by_label("Add tags").fill("errand, #garage")
+    bar.get_by_label("Move to project").fill("chores")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan).to_contain_text("2 memories would change.")
+    expect(plan.locator("li")).to_have_text(["A car with four wheels needs new tires before winter. home → chores · +#errand",
+                                             "Renew the library card home → chores · +#errand · +#garage"])
+    before = {k: (r["project"], r["tags"], r["revision"]) for k, r in store.load().entries.items()}
+    # A plan for another selection is not kept.
+    page.get_by_label("Select: Pick a paint").check()
+    expect(plan).to_be_empty()
+    page.get_by_label("Select: Pick a paint").uncheck()
+    commits = world.github.commits
+    bar.get_by_role("button", name="Preview changes").click()
+    plan.get_by_role("button", name="Apply to 2 memories").click()
+    expect(page.locator("#toast")).to_contain_text("Changed 2 memories.")
+    assert world.github.commits == commits + 1
+    changed = [k for k, r in store.load().entries.items() if r["project"] == "chores"]
+    assert len(changed) == 2 and all(r["revision"] == before[k][2] for k, r in store.load().entries.items() if k not in changed)
+    brain.append(changed[0], "Changed since.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back. 1 memory changed again since then and stayed.")
+    now = store.load().entries
+    assert (now[changed[1]]["project"], now[changed[1]]["tags"]) == before[changed[1]][:2]
+    assert now[changed[0]]["project"] == "chores"
+    # A refused note is named by its text.
+    brain.remember("Pick a paint color for the hallway", "travel")
+    page.select_option("#in-project", "")
+    page.get_by_role("button", name="Select notes").click()
+    page.locator("#list article").filter(has_text="travel").get_by_label("Select: Pick a paint").check()
+    bar.get_by_label("Move to project").fill("home")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan.locator(".error")).to_contain_text('has the same text')
+    expect(plan.get_by_role("button")).to_have_count(0)
+    brain.decisions.add_standing_instruction("Answer in short sentences", "travel")
+    page.reload()
+    page.get_by_role("button", name="Select notes").click()
+    page.get_by_label("Select: Answer in short").check()
+    bar.get_by_label("Move to project").fill("home")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan.locator(".error")).to_contain_text('cannot be moved in a way that can be undone')
+    expect(plan.locator(".error")).to_contain_text('"Answer in short sentences"')
+
+
+def tag_names(page):
+    for text, tags in (("Paint the gate", ["Spring"]), ("Sow beans", ["spring", "Spring"]), ("Old plan", ["spring"])):
+        note = brain.remember(text, "home", tags=tags)["id"]
+    brain.forget(note)
+    page.evaluate("""localStorage['searches:example@example/notes'] = JSON.stringify([
+        {name:'By filter', tag:'spring'}, {name:'By words', query:'beans -tag:SPRING'}, {name:'Other', query:'spring'}, {name:'Broken', query:'tag:"'}])""")
+    page.reload()
+    page.get_by_text("Rename or merge tags").click()
+    box = page.locator("#tagbook")
+    expect(box).to_contain_text("Written in more than one way")
+    box.get_by_role("button", name="Merge into #Spring", exact=True).click()
+    plan = box.locator("[role=status]")
+    expect(plan).to_contain_text("#Spring is already on 2 memories, so the two tags become one. 1 memory with both keep one.")
+    expect(plan).to_contain_text("1 memory in the trash will keep the old tag.")
+    expect(plan).to_contain_text("afterwards: By filter, By words. Save")
+    expect(plan.locator("li")).to_have_count(2)
+    count = lambda tag: sum(tag in r["tags"] and not r.get("deleted_at") for r in store.load().entries.values())
+    assert (count("spring"), count("Spring")) == (2, 2)
+    plan.get_by_role("button", name="Apply to 2 memories").click()
+    expect(page.locator("#toast")).to_contain_text("Changed 2 memories.")
+    assert (count("spring"), count("Spring")) == (0, 3)
+    expect(box).not_to_contain_text("Written in more than one way")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories changed back.")
+    assert (count("spring"), count("Spring")) == (2, 2)
+    expect(box).to_contain_text("Written in more than one way")
+    box.get_by_label("New name").fill("capsule:core")
+    box.get_by_role("button", name="Preview changes").click()
+    expect(plan).to_contain_text("has a special meaning")
+
+
+def formatted(page):
+    lines = ["# Plan <img src=x onerror='window.hacked = 1'>", "", "Some **bold**, *soft* and `a <b> c` text, 5 * 3 * 2 = 30.", "",
+             "- one", "  1. inner", "  2. second", "- two", "", "| Name | 수 |", "|---|:-:|", "| `x` | **2** |", "",
+             "````md", "```js", "alert(1)", "```", "````", "", "> quoted [site](https://example.org/a)", "",
+             "[bad](javascript:window.hacked=1) [data](data:text/html,x) [mail](mailto:a@example.org)",
+             "![photo](https://example.org/p.png) <script>window.hacked = 1</script>", "[odd](JaVaScRiPt:x) [tab](java\tscript:x)", "\\*plain\\*  "]
+    text = "\r\n".join(lines).strip()
+    note = brain.remember(text, "home")["id"]
+    page.reload()
+    open_note(page, "Plan")
+    raw = page.locator("#sheet p.text").inner_text()
+    page.get_by_role("button", name="Show formatted").click()
+    shown = page.locator("#sheet .md")
+    expect(shown.locator("h3")).to_have_text("Plan <img src=x onerror='window.hacked = 1'>")
+    expect(shown.locator("strong").first).to_have_text("bold")
+    expect(shown.locator("em")).to_have_text(["soft"])
+    expect(shown.locator("code").first).to_have_text("a <b> c")
+    expect(shown.locator("> ul > li")).to_have_count(2)
+    expect(shown.locator("ul ol > li")).to_have_text(["inner", "second"])
+    expect(shown.locator("th")).to_have_text(["Name", "수"])
+    expect(shown.locator("td")).to_have_text(["x", "2"])
+    assert shown.locator("pre").inner_text() == "```js\nalert(1)\n```"
+    links = shown.locator("a").evaluate_all("all => all.map(a => a.getAttribute('href'))")
+    assert links == ["https://example.org/a", "mailto:a@example.org", "https://example.org/p.png"], links
+    expect(shown).to_contain_text("[bad](javascript:window.hacked=1)")
+    expect(shown).to_contain_text("Image, not loaded: photo")
+    expect(shown).to_contain_text("*plain*")
+    assert shown.locator("img,script,iframe,style").count() == 0
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.get_by_text("Preview", exact=True).click()
+    expect(shown.locator("th")).to_have_count(2)
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("nothing to change")
+    assert store.load().entries[note]["text"] == text
+    # Above the limits the source is shown.
+    wide = "|a" * 1500 + "|\n" + "|-" * 1500 + "|\n" + "|b|\n" * 10
+    count = page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('td,th').length, d.textContent] }", wide)
+    assert count == [0, wide.strip()], count[0]
+    many = (("|a" * 50 + "|\n" + "|-" * 50 + "|\n" + "|b|\n" * 50) + "\n") * 9
+    assert 0 < page.evaluate("t => formatted(t).querySelectorAll('td,th').length", many) <= 5000
+    run = "x " + "`" * 40 + "a" + "`" * 40
+    assert page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('code').length, d.textContent] }", run) == [0, run]
+    # Hostile text must not hold up the page.
+    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
+        assert page.evaluate("t => (formatted(t), true)", bad)
+    page.get_by_role("button", name="Show as written").click()
+    assert page.locator("#sheet p.text").inner_text() == raw
+    assert page.evaluate("window.hacked") is None
+
+
+def explained_order(page):
+    page.fill("#query", "car")
+    page.press("#query", "Enter")
+    expect(article(page, "four wheels")).to_be_visible()
+    expect(page.locator(".why")).to_have_count(0)
+    page.get_by_label("Explain the order").check()
+    expect(article(page, "four wheels").locator(".why")).to_contain_text("Words: match as typed · Meaning: ")
+    expect(page.locator(".why").last).to_contain_text("Links: not used")
+    page.fill("#query", "")
+    page.press("#query", "Enter")
+    expect(page.locator(".why")).to_have_count(0)
+
+
+def day_plan(page):
+    import dashboard
+
+    today = date.today()
+    at = lambda hour, days=0, page=page: page.clock.set_fixed_time(datetime(today.year, today.month, today.day, hour, 30) + timedelta(days=days))
+    brain.remember("Call the plumber", "home", when=today.isoformat(), task=True)
+    titles = lambda part: page.locator(f"#plan h2:has-text('{part}') + div .item").all_inner_texts()
+    page.goto(page.url.split("#")[0] + "#today")
+    at(2)
+    page.reload()
+    page.get_by_label("My day starts at").select_option("4")
+    expect(page.get_by_label("My day starts at")).to_be_focused()
+    # At 02:30 it is still yesterday, so the call is not due yet.
+    assert titles("Due, not planned") == ["Renew the library card"]
+    at(5)
+    page.reload()
+    expect(page.locator("#plan h2").first).to_have_text("Due, not planned (2)")
+    for name in ("Pick a paint", "Call the plumber", "Renew the library"):
+        page.get_by_role("button", name="Add to today: " + name).click()
+    page.get_by_role("button", name="Move up: Renew").click()
+    expect(page.get_by_role("button", name="Move up: Renew")).to_be_focused()
+    order = ["Pick a paint color for the hallway", "Renew the library card", "Call the plumber"]
+    assert titles("Priorities") == order
+    # Putting an item off keeps its due date and its place.
+    row = page.locator("#plan article").filter(has_text="Renew the library")
+    row.locator("summary").click()
+    row.get_by_role("button", name="Tomorrow").click()
+    expect(page.locator("#toast")).to_contain_text("Snoozed until")
+    expect(page.locator("#plan h2").first).to_have_text("Priorities (2)")
+    note = next(r for r in store.load().entries.values() if r["text"] == "Renew the library card")
+    assert note["due"] == (today - timedelta(days=3)).isoformat() and note["snoozed_until"]
+    with patch.object(brain, "today", lambda: (today + timedelta(days=1)).isoformat()):
+        at(5, 1)
+        page.reload()
+        expect(page.locator("#plan h2").first).to_have_text("Priorities (3)")
+        assert titles("Priorities") == order
+        expect(page.locator("#plan article").first).to_contain_text("Since ")
+        # Another time zone changes the day and never the order.
+        other = page.context.browser.new_context(timezone_id="Pacific/Kiritimati", storage_state=page.context.storage_state())
+        far = other.new_page()
+        at(5, 1, far)
+        far.goto(page.url)
+        far.evaluate("t => { sessionStorage.token = t }", dashboard.TOKEN)
+        far.reload()
+        expect(far.locator("#plan h2").first).to_have_text("Priorities (3)")
+        assert far.locator("#plan h2:has-text('Priorities') + div .item").all_inner_texts() == order
+        other.close()
+    page.get_by_role("button", name="Take off today: Pick").click()
+    assert titles("Priorities") == order[1:]
+    for r in list(store.load().entries.values()):
+        if (r.get("due") or r.get("task")) and not r.get("deleted_at"):
+            brain.forget(r["id"])
+    page.reload()
+    expect(page.locator("#plan")).to_contain_text("Nothing to do")
+
+
+def review_queue(page):
+    late = (date.today() - timedelta(days=9)).isoformat()
+    item = brain.remember("The shop opens in spring", "home", tags=["decision", "confidence:60"], source="stated", when=late)["id"]
+    page.goto(page.url.split("#")[0] + "#decisions")
+    page.reload()
+    queue = page.locator("#decided")
+    expect(queue.locator("h2").first).to_have_text("To review (1)")
+    expect(queue).to_contain_text("Review is 9 days late.")
+    queue.get_by_role("button", name="The shop opens").click()
+    page.get_by_label("Look at it again").select_option("14")
+    page.get_by_label("What you know so far").fill("The lease is signed")
+    page.get_by_role("button", name="Save review").click()
+    expect(page.locator("#toast")).to_contain_text("Review saved.")
+    expect(page.locator("#sheet")).to_contain_text("Reviewed once.")
+    expect(page.locator("#sheet .text")).to_contain_text("Review, next in 14 days: The lease is signed")
+    expect(queue.locator("h2").first).to_have_text("Open (2)")
+    assert store.load().entries[item]["due"] == (date.today() + timedelta(days=14)).isoformat()
+    page.get_by_label("How did it turn out?").select_option("right")
+    page.get_by_role("button", name="Save outcome").click()
+    page.get_by_role("button", name="Reopen this decision").click()
+    expect(page.locator("#toast")).to_contain_text("Reopened.")
+    expect(page.locator("#sheet")).to_contain_text("Not resolved yet.")
+
+
+def review_sent_again(page):
+    """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
+    import decisions
+    key = open_decision(page, "The launch slips")
+    row = lambda: store.load().entries[key]
+    words, days, save = page.get_by_label("What you know so far"), page.get_by_label("Look at it again"), page.get_by_role("button", name="Save review")
+    undo = page.locator("#toast").get_by_role("button", name="Undo")
+    page.get_by_text("Not known yet?").click()
+    for number, said in enumerate(("Other device", "Redrawn"), 1):
+        first = days.input_value()
+        words.fill(said)
+        page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "review" else r.continue_())
+        save.click()
+        expect(page.locator("#sheet")).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        answered(page)
+        if said == "Other device":
+            brain.append(key, "Theirs.")
+        else:
+            page.fill(UPDATE, "In between")
+            page.get_by_role("button", name="Add update").click()
+            expect(page.locator("#toast")).to_contain_text("Added.")
+            answered(page)
+        expect(words).to_be_visible()
+        expect(words).to_have_value(said)
+        expect(days).to_have_value(first)
+        with patch.object(brain, "today", return_value="2999-01-01"):
+            save.click()
+            expect(page.locator("#toast")).to_contain_text("Review saved.")
+            answered(page)
+        assert len(decisions.reviews(row())) == number, row()["text"]
+        expect(undo).to_have_count(0)
+        page.get_by_text("Not known yet?").click()
+        expect(words).to_have_value("")
+    # The same words again after an answer are a new review.
+    days.select_option("30")
+    words.fill("Other device")
+    save.click()
+    expect(undo).to_have_count(1)
+    assert len(decisions.reviews(row())) == 3
+
+
+def damaged_storage(page):
+    # Any program that used this address before may have left other values.
+    for value in ("{}", "5", "[null]", '"x"', "{", '[{"name":5}]', '[{"name":"x","text":{},"tags":5,"query":[]}]',
+                  '{"start":99,"picks":[null,{"id":1}]}', '{"who":"example@example/notes","at":99999999999999}'):
+        page.evaluate("""v => { for (const k of ['searches:example@example/notes', 'templates:example@example/notes',
+            'plan:example@example/notes', 'drafts', 'markdown', 'draft:x']) localStorage[k] = v }""", value)
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(page.locator("#problem")).to_be_empty()
+        expect(page.locator("#templates select option").first).to_be_attached()
+        expect(page.locator("#plan select")).to_have_value("0")
+    page.evaluate("""localStorage['searches:example@example/notes'] = '[null,{"name":"Good","query":"walks","mode":"nonsense"}]'""")
+    page.reload()
+    page.get_by_role("button", name="Good", exact=True).click()
+    expect(article(page, "Morning walks")).to_be_visible()
+    expect(page.locator("#mode")).to_have_value("hybrid")
+    expect(page.locator("#problem")).to_be_empty()
+
+
+CHECKS = dict(review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+              errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
@@ -1457,14 +2103,16 @@ def main():
     listener, port = free_port()
     failed = []
     with tempfile.TemporaryDirectory() as cache, \
-            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
+            patch.dict(os.environ, BRAIN_REPO="example/notes", BRAIN_GH_USER="example", BRAIN_CACHE_DIR=cache, BRAIN_PORT=str(port)), \
             patch.object(store, "api", world.api), patch.object(brain, "model_state", lambda: world.model), \
             patch.object(brain, "download_model", world.download), \
             patch.object(brain, "embedding_model", StubModel):
         import dashboard
         server = uvicorn.Server(uvicorn.Config(dashboard.app, log_level="error"))
         threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True).start()
-        with patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
+        import hook
+        # The projects that hooks leave out must not come from the home of this computer.
+        with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             for name in args.checks or CHECKS:
                 world.reset()
@@ -1482,7 +2130,7 @@ def main():
                     expect(page.locator("#status")).to_have_text("42 memories")
                     CHECKS[name](page, args.shots) if name == "layout" else CHECKS[name](page)
                     if args.shots:
-                        page.screenshot(path=str(args.shots / f"after-{name}.png"))
+                        context.pages[-1].screenshot(path=str(args.shots / f"after-{name}.png"))
                     assert not problems, problems
                     print("ok  ", name, flush=True)
                 except AssertionError as error:

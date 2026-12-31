@@ -26,6 +26,28 @@ class TaskCase(BulkCase):
 
 
 class RepeatTest(TaskCase):
+    def test_the_same_rule_again_keeps_the_day_the_weekday_and_the_note(self):
+        self.at("2026-01-31T09:00+00:00")
+        monthly, weekly = self.task(), self.task("take out the bins", "2026-02-06")
+        tasks.set_repeat(monthly, "monthly", "Asia/Seoul")
+        self.finish(monthly)
+        self.assertEqual(self.row(monthly)["due"], "2026-02-28")
+        before = self.row(monthly)
+        tasks.set_repeat(monthly, "monthly", "Asia/Seoul")
+        self.assertEqual(self.row(monthly), before)
+        tasks.set_repeat(monthly, "monthly", "UTC")
+        self.assertEqual(self.row(monthly)["repeat"], {**before["repeat"], "timezone": "UTC"})
+        self.finish(monthly)
+        self.assertEqual(self.row(monthly)["due"], "2026-03-31")
+
+        tasks.set_repeat(weekly, "weekly", "UTC")
+        self.finish(weekly, "edit", when="2026-02-09", note="late")
+        before = self.row(weekly)
+        tasks.set_repeat(weekly, "weekly", "UTC")
+        self.assertEqual(self.row(weekly), before)
+        self.finish(weekly)
+        self.assertEqual(self.row(weekly)["due"], "2026-02-13")
+
     def finish(self, key, action="done", **more):
         return tasks.finish_occurrence(key, self.row(key)["repeat"]["occurrence"], action, **more)
 

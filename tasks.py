@@ -73,6 +73,7 @@ def following(rule):
 @brain.server.tool()
 def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], timezone: str = "") -> dict:
     """Make a task with a due date repeat from that date, or stop it with never. Completed dates are kept.
+    The same call again changes only the timezone. To start from a new date, stop the task and set it again.
 
     timezone: where the task lives, such as Asia/Seoul. It decides when a day ends. A monthly task on day 31 falls on
     the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
@@ -91,6 +92,9 @@ def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], t
             rule = {**old, "every": "never"}
         elif not row.get("task") or row["task"] == "done" or not row.get("due") or "decision" in row["tags"]:
             raise ValueError("Only an open task with a due date can repeat.")
+        elif old and old["every"] == every:
+            # The due date can be a short month or a moved occurrence, so it must not become the new start.
+            rule = {**old, "timezone": timezone}
         else:
             rule = dict(every=every, timezone=timezone, occurrence=row["due"], done=(old or {}).get("done", {}))
             if every == "monthly":

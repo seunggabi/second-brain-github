@@ -34,14 +34,24 @@ if (args[0] === "auth" && args[1] === "status") {
   } else if (args.includes("graphql")) {
     const { variables } = JSON.parse(fs.readFileSync(0, "utf8"));
     const repo = state.repos[`${variables.owner}/${variables.name}`];
-    print({ data: { repository: repo && {
+    if (!repo) {
+      print({ data: { repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
+      fail("gh: Could not resolve to a Repository");
+    }
+    print({ data: { repository: {
       visibility: repo.visibility.toUpperCase(), defaultBranchRef: { name: "main", target: { oid: "a".repeat(40) } } } } });
   } else {
-    const [, owner, name, rest] = /^repos\/([^/]+)\/([^/]+)(.*)$/.exec(args[3]);
+    const [, owner, name, rest] = /^repos\/([^/]+)\/([^/]+)(.*)$/.exec(args.find((arg) => arg.startsWith("repos/")));
     const repo = state.repos[`${owner}/${name}`];
     if (!repo) fail("gh: Not Found (HTTP 404)");
     if (rest === "") {
-      print({ full_name: `${owner}/${name}`, visibility: repo.visibility, permissions: { push: true } });
+      if (args.includes("-i")) console.log(`HTTP/2.0 200 OK\nX-Oauth-Scopes: ${repo.scopes ?? "gist, repo"}\n`);
+      print({ full_name: `${owner}/${name}`, visibility: repo.visibility, archived: Boolean(repo.archived),
+        default_branch: "main", permissions: { push: true } });
+    } else if (rest === "/rules/branches/main") {
+      print(repo.rules || []);
+    } else if (rest === "/branches/main") {
+      print({ protected: Boolean(repo.protected) });
     } else if (rest === "/contents/README.md" && args.includes("PUT")) {
       repo.files = ["README.md"];
       fs.writeFileSync(file, JSON.stringify(state));
