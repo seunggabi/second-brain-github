@@ -5,6 +5,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import get_args
@@ -22,6 +23,7 @@ import decisions
 import hook
 import organize
 import overview
+import portability
 import store
 import tasks
 import weekly
@@ -350,6 +352,50 @@ def accept(data):
     return brain.edit(data["id"], "status", "Set memory status", lambda row: seen(row, data["expected"]), status="active")
 
 
+def finished(action):
+    """Run a change of several commits. When it stops halfway, the page must show how far it came."""
+    try:
+        return action()
+    except RuntimeError as error:
+        if " stopped after " not in str(error):
+            raise
+        raise ValueError(str(error)) from error
+
+
+def export(data):
+    """Return the file of cli.py export. The folder is only for this user and is gone afterwards."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "notes.json")
+        made = portability.export_notes(path)
+        return dict(name=f"second-brain-{brain.today()}.json", text=path.read_text("utf-8"), count=made["count"], refused=made["refused"])
+
+
+@contextlib.contextmanager
+def uploaded(text):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "notes.json")
+        path.write_bytes(text.encode())
+        yield path
+
+
+IMPORT_SHOWN = 20
+
+
+def import_file(data):
+    """Compare a backup with the library, or import it with apply. Both are cli.py import."""
+    with uploaded(data["text"]) as path:
+        found = finished(lambda: portability.import_notes(path, data.get("apply") is True))
+    kinds = ("new", "identical", "conflicting", "refused")
+    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
+                imported=found["imported"])
+
+
+def take_back_import(data):
+    with uploaded(data["text"]) as path:
+        found = finished(lambda: portability.rollback_import(path, True))
+    return dict(removed=found["removed"], kept=len(found["kept"]))
+
+
 ACTIONS = dict(
     load=load,
     model=lambda d: brain.model_state(),
@@ -385,12 +431,17 @@ ACTIONS = dict(
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
+    set_project=lambda d: organize.set_project(d["project"], d["description"], d["aliases"], d["archived"] is True, d.get("apply") is True),
+    move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
+    export=export,
+    take_back_import=take_back_import,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: overview.changes(store.load(), d["project"]),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
+    **{"import": import_file},
 )
 
 

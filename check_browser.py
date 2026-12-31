@@ -2801,6 +2801,103 @@ def hints(page):
     expect(hint).to_have_count(3)
 
 
+def library_map(page):
+    """The map shows the linked notes, and its lists name the same ones and open them with the keyboard."""
+    keys = [brain.remember(t, "maps")["id"] for t in ("Hub " + SCRIPT, "Beta", "Gamma", "Lonely map note")]
+    brain.link(keys[0], keys[1], "caused_by")
+    brain.link(keys[2], keys[0], "follows")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("46 memories")
+    page.click("nav a[href='#overview']")
+    page.get_by_text("Show the map").click()
+    box = page.locator("#map-body")
+    expect(box.locator("svg circle")).to_have_count(5)
+    expect(box.locator("svg line")).to_have_count(3)
+    expect(box.locator("summary").first).to_contain_text("3 memories around “Hub <script>")
+    page.select_option("#overview-project", "maps")
+    expect(box.locator("svg circle")).to_have_count(3)
+    box.locator("summary").first.focus()
+    page.keyboard.press("Enter")
+    box.locator(".item").filter(has_text="Gamma").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#sheet .text")).to_have_text("Gamma")
+    page.keyboard.press("Escape")
+    expect(box.locator(".item").filter(has_text="Gamma")).to_be_focused()
+    box.get_by_text("1 memory without a link").click()
+    expect(box).to_contain_text("Lonely map note")
+    box.locator("svg circle").nth(1).click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.keyboard.press("Escape")
+    assert not page.evaluate("window.hacked")
+    page.set_viewport_size(dict(width=375, height=900))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    box.scroll_into_view_if_needed()
+
+
+def change_projects(page):
+    """A project gets a description and is archived after a preview, and a move shows what it does first."""
+    page.click("#projectbook summary")
+    box = page.locator("#projectbook")
+    box.locator("select").select_option("travel")
+    box.get_by_label("Description").fill("Trips " + SCRIPT)
+    box.get_by_label("Archived").check()
+    # A refresh keeps the typing.
+    page.evaluate("load()")
+    answered(page)
+    expect(box.get_by_label("Description")).to_have_value("Trips " + SCRIPT)
+    commits = world.github.commits
+    box.get_by_role("button", name="Preview changes").click()
+    expect(box).to_contain_text("It is archived")
+    assert world.github.commits == commits
+    fits(page)
+    box.get_by_role("button", name="Apply").click()
+    expect(page.locator("#toast")).to_contain_text("Changed the project travel.")
+    expect(page.locator("#in-project option[value=travel]")).to_have_text("travel (archived)")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("Changed back.")
+    expect(page.locator("#in-project option[value=travel]")).to_have_text("travel")
+    page.click("#projectbook summary")
+    box.locator("select").select_option("journal")
+    box.get_by_label("New name").fill("home")
+    box.get_by_role("button", name="Preview the move").click()
+    expect(box).to_contain_text("Moves 1 memory from journal to home.")
+    expect(box).to_contain_text("exists already")
+    box.get_by_role("button", name="Apply").click()
+    expect(page.locator("#toast")).to_contain_text("1 memory moved to home.")
+    assert note_with("Morning walks")["project"] == "home"
+
+
+def backup_file(page):
+    """A backup is downloaded, and brings notes back after a preview. The import can be taken back."""
+    page.click("nav a[href='#overview']")
+    box = page.locator("#backup")
+    with page.expect_download() as waiting:
+        box.get_by_role("button", name="Download a backup").click()
+    path = waiting.value.path()
+    assert waiting.value.suggested_filename == f"second-brain-{date.today().isoformat()}.json"
+    expect(box).to_contain_text("holds 43 memories")
+    expect(box).to_contain_text("not encrypted")
+    world.github = FakeGitHub()
+    brain.remember("Only here", "home")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("1 memory")
+    choose = box.get_by_label("Bring back notes")
+    choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
+    expect(box).to_contain_text("New: 43")
+    expect(page.locator("#status")).to_have_text("1 memory")
+    fits(page)
+    box.get_by_role("button", name="Import 43 memories").click()
+    expect(page.locator("#toast")).to_contain_text("43 memories imported.")
+    expect(page.locator("#numbers .figures")).to_contain_text("43")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("moved to the trash.")
+    choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=b"x" * 2_000_000)])
+    expect(box).to_contain_text("too large for the page")
+    choose.set_input_files(files=[dict(name="bad.json", mimeType="application/json", buffer=b"{")])
+    expect(box).to_contain_text("not valid JSON")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2862,7 +2959,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

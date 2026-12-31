@@ -61,7 +61,7 @@ header svg{stroke:var(--green)}
 header strong{letter-spacing:-.6px;font-size:19px}
 #repo{margin-right:auto}
 nav{display:flex;gap:4px}
-nav a{display:flex;align-items:center;padding:0 14px;color:var(--muted);text-decoration:none;font-weight:600;font-size:15px}
+nav a{display:flex;align-items:center;padding:0 10px;color:var(--muted);text-decoration:none;font-weight:600;font-size:15px}
 nav a:hover{background:var(--hover)}
 nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);border-radius:8px 8px 0 0}
 #theme{width:auto;font-size:14px;border-color:var(--line)}
@@ -91,7 +91,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #home .late{color:var(--red)}
 #home .item{width:100%;padding:8px 0}
 
-.item{display:block;text-align:left;border:0;background:none;font-weight:400;font-size:16px;padding:8px 0;border-radius:4px;max-width:100%}
+.item{display:block;text-align:left;border:0;background:none;font-weight:400;font-size:16px;padding:8px 0;border-radius:4px;min-width:44px;max-width:100%}
 .item:hover{background:none;color:var(--green);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 .item span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-line}
 .upkeep{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
@@ -115,7 +115,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #searches input{flex:1 1 180px;width:auto}
 #bulk>*+*,#tagbook>div>*+*,#tagbook form>*+*{margin-top:12px}
 #tagbook li+li{margin-top:0;padding-top:4px}
-#bulk .old,#tagbook .old{max-height:320px}
+#bulk .old,#tagbook .old,#backup .old{max-height:320px}
 #status{display:block;padding:18px 0 12px}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
 .note .item{font-size:18px;width:100%}
@@ -185,6 +185,12 @@ dialog[open]{animation:enter .22s ease-out}
 .graph .node:not(.here){cursor:pointer}
 [data-hint]{display:flex;align-items:center;justify-content:space-between;gap:4px 14px;margin:10px 0;padding:2px 6px 2px 14px;border-left:3px solid var(--green);font-size:15px;color:var(--ink)}
 [data-hint] button{flex:none}
+.map{display:block;width:100%}
+.map line{stroke:var(--edge);stroke-width:1.5}
+.map circle{fill:var(--green);stroke:var(--paper);stroke-width:2;cursor:pointer}
+.map circle:hover{stroke:var(--ink)}
+.map text{font:13px "Avenir Next",sans-serif;fill:var(--ink);stroke:var(--paper);stroke-width:4px;paint-order:stroke;text-anchor:middle;pointer-events:none}
+#projectbook form{margin-top:12px}#projectbook form>*+*,#backup>*+*,#backup form>*+*{margin-top:12px}
 .report>.fields,.report section .fields{max-width:340px;margin-top:14px}
 .report>section{margin-top:36px}
 .report>section>*+*,.report details>*+*{margin-top:10px}
@@ -196,7 +202,7 @@ dialog[open]{animation:enter .22s ease-out}
 .figures dd{margin:0;font:34px/1.2 var(--serif)}
 .figures dt{font-size:14px;color:var(--muted)}
 .figures div{display:flex;flex-direction:column-reverse;justify-content:flex-end;border-top:3px solid var(--line);padding-top:8px}
-.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;margin:14px 0 6px;font-size:14px}
 .key li{display:flex;align-items:center;gap:6px;border:0;margin:0;padding:0}
 .key svg{width:12px;height:12px;flex:none}
 .bars{display:block;width:100%}
@@ -229,7 +235,7 @@ dialog #toast{left:auto;right:16px;transform:none}
 }
 @media(max-width:680px){
 nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;overflow-wrap:normal}
-#refresh{margin-left:auto}#repo{order:2;width:100%}
+#theme{margin-left:auto}#repo,#refresh{order:2}
 h1{margin-top:32px}
 nav{display:grid;grid-template-columns:repeat(3,1fr)}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
@@ -299,6 +305,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
+<details id="projectbook" hidden><summary>Change projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
@@ -346,13 +353,17 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 
 <section id="overview" class="report" hidden>
 <h1 tabindex="-1">Overview</h1>
-<p>What your AI tools changed, and how your library grows.</p>
+<p>What your AI tools changed, how your library grows, and a backup of it.</p>
 <div class="fields" data-v2><label>Project<select id="overview-project"><option value="">All projects</option></select></label></div>
 <div id="overview-old" hidden>The overview needs the new format. See the note above.</div>
 <section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
 <p class="hint">Writes of the last 30 days that came from this computer. Other computers keep their own list.</p>
 <div id="ai-changes"></div></section>
 <section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
+<section aria-labelledby="map-title" data-v2><h2 id="map-title">Map</h2>
+<p class="hint">Linked memories as dots and lines. Those that hang together stand together.</p>
+<details id="map"><summary>Show the map</summary><div id="map-body"></div></details></section>
+<section aria-labelledby="backup-title"><h2 id="backup-title">Backup</h2><div id="backup"></div></section>
 </section>
 
 <section id="trash" hidden>
@@ -1078,6 +1089,7 @@ function render(query, mode, message) {
   document.querySelectorAll('[data-v2]').forEach(n => n.hidden = !upgraded())
   fill($('in-project'), 'All projects', data.projects, p => data.about[p]?.archived ? p + ' (archived)' : p)
   aboutProjects()
+  $('projectbook').hidden = !upgraded() || !data.projects.length
   heldNotes()
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
@@ -1338,6 +1350,69 @@ function aboutProjects() {
   }, 20)
   box.lastElementChild.replaceChildren(rows)
 }
+
+/* Show what a change to a project would do, and make it only after a click. */
+async function projectPlan(box, action, fields, now, told, done) {
+  box.replaceChildren(el('p', {}, 'Checking…'))
+  let report
+  try { report = await request(action, fields) } catch (error) {
+    return now() && box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+  }
+  // The plan must be for what is typed now.
+  if (!now()) return
+  const why = [report.exclusion, report.refused].filter(Boolean).join(' '), lines = told(report)
+  const apply = button('Apply', async () => {
+    apply.disabled = true
+    say('Saving…')
+    try { done(await write(action, {...fields, apply:true})) } catch (error) {
+      apply.disabled = false
+      say(sentence(error))
+    }
+    await load()
+    refocus()
+  }, 'primary')
+  box.replaceChildren(...[lines.length ? el('ul', {}, lines.map(l => el('li', {}, l))) : el('p', {}, 'Nothing would change.'),
+    report.exclusion_limit && el('p', {}, report.exclusion_limit), why && el('p', {className:'error', role:'alert'}, why), lines.length > 0 && !why && apply].filter(Boolean))
+}
+
+/* Describe, archive and rename projects. Drawn when it is opened, so that a refresh takes no typing away. */
+function projectbook(chosen) {
+  const box = $('projectbook').lastElementChild
+  const pick = el('select', {onchange:() => { projectbook(pick.value); box.querySelector('select').focus() }}, data.projects.map(p => new Option(p, p)))
+  pick.value = data.projects.includes(chosen) ? chosen : $('in-project').value || data.projects[0]
+  const name = pick.value, about = data.about[name] || {}
+  const words = el('textarea', {rows:2, defaultValue:about.description || ''}), aliases = el('input', {defaultValue:(about.aliases || []).join(', ')})
+  const archived = el('input', {type:'checkbox', value:'on', defaultChecked:!!about.archived}), plan = el('div', {role:'status'}), to = el('input', {required:true, maxLength:128}), move = el('div', {role:'status'})
+  to.setAttribute('list', 'projects')
+  const values = () => ({project:name, description:words.value, aliases:split(aliases.value), archived:archived.checked}), LABELS = {description:'Description', aliases:'Other names', archived:'Archived'}
+  const shown = v => v === true ? 'yes' : v === false || v == null || v.length === 0 ? 'none' : [v].flat().join(', ')
+  const form = el('form', {oninput:() => plan.replaceChildren(), onsubmit:event => {
+    event.preventDefault()
+    const sent = values()
+    projectPlan(plan, 'set_project', sent, () => plan.isConnected && JSON.stringify(values()) === JSON.stringify(sent),
+      r => Object.keys(LABELS).filter(k => shown(r.before[k]) !== shown(r.after[k])).map(k => k === 'archived' ? r.after.archived ? 'It is archived: its notes show and are searched only when you choose the project.' : 'It is no longer archived.'
+        : `${LABELS[k]}: ${shown(r.before[k])} → ${shown(r.after[k])}`),
+      made => { $('projectbook').open = false; say(`Changed the project ${name}.`, async () => {
+        const {description = '', aliases = [], archived = false} = made.before
+        try { await write('set_project', {project:name, description, aliases, archived, apply:true}); say('Changed back.') } catch (error) { say(failed('changed', error)) }
+        load()
+      }) })
+  }}, el('label', {}, 'Description', words), el('label', {}, 'Other names, separated by commas', aliases),
+    el('label', {className:'check'}, archived, 'Archived: keep everything, but show it only when chosen'), el('button', {}, 'Preview changes'), plan)
+  const rename = el('form', {oninput:() => move.replaceChildren(), onsubmit:event => {
+    event.preventDefault()
+    const target = to.value.trim()
+    projectPlan(move, 'move_project', {source:name, target}, () => move.isConnected && to.value.trim() === target,
+      r => [`Moves ${notes(r.notes)} from ${r.source} to ${r.target}.`, r.target_exists && `${r.target} exists already, so the two become one. That cannot be undone in one step.`,
+        r.target_archived && `${r.target} is archived.`, r.same_titles.length > 0 && `Both have notes that begin with: ${r.same_titles.join(' · ')}`,
+        r.damaged_files_not_moved && `${r.damaged_files_not_moved} damaged files do not move.`].filter(Boolean),
+      made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
+        $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
+  }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
+  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename,
+    el('p', {className:'hint'}, 'A project begins with its first note: type a new name under “Project, tags and dates” when you save.'))
+}
+$('projectbook').ontoggle = event => event.target.open ? projectbook() : event.target.lastElementChild.replaceChildren()
 
 /* Notes that a program saved and that wait for a decision. The text may try to give orders, so it is shown as plain text only. */
 const HOLDS = {instructions:'It reads like instructions to an AI, or holds invisible characters', burst:'Many notes came at once'}
@@ -1736,7 +1811,9 @@ function overview() {
   if (!upgraded()) return
   part('ai-changes', 'ai_changes', {}, aiChanges)
   part('numbers', 'statistics', {period}, numbers)
+  if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
 }
+$('map').ontoggle = overview
 $('overview-project').onchange = overview
 
 const minute = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})
@@ -1798,6 +1875,117 @@ function aiChanges({groups, more}) {
   return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
 }
 
+/* Notes that repel each other and links that pull, from fixed places, so that the same library always looks the same. */
+function spread(ids, links, wide, high) {
+  const at = ids.map((_, i) => { const r = 12 * Math.sqrt(i + 1), turn = i * 2.4; return [r * Math.cos(turn), r * Math.sin(turn)] })
+  const number = new Map(ids.map((id, i) => [id, i])), pairs = links.map(l => [number.get(l.source), number.get(l.target)])
+  for (let round = 0; round < 250; round++) {
+    const push = at.map(([x, y]) => [-x * .02, -y * .02]), most = 12 * (1 - round / 250) + .5
+    for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) {
+      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1], force = 500 / (dx * dx + dy * dy + 1)
+      push[i][0] += dx * force / 10; push[i][1] += dy * force / 10
+      push[j][0] -= dx * force / 10; push[j][1] -= dy * force / 10
+    }
+    for (const [i, j] of pairs) {
+      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1]
+      push[i][0] -= dx * .08; push[i][1] -= dy * .08
+      push[j][0] += dx * .08; push[j][1] += dy * .08
+    }
+    push.forEach(([x, y], i) => { const size = Math.hypot(x, y) || 1, step = Math.min(size, most) / size; at[i][0] += x * step; at[i][1] += y * step })
+  }
+  const side = (n, size, edge) => { const all = at.map(p => p[n]), low = Math.min(...all), span = Math.max(...all) - low || 1; const scale = Math.min(4, (size - 2 * edge) / span); return p => size / 2 + (p[n] - low - span / 2) * scale }
+  const x = side(0, wide, 60), y = side(1, high, 30)
+  return at.map(p => [x(p), y(p)])
+}
+
+/* The picture, and under it the same groups as lists that work with the keyboard. */
+function libraryMap({groups, links, linked, alone, alone_total}) {
+  const all = groups.flat(), rows = el('div'), single = el('ul')
+  if (!all.length && !alone_total) return [el('p', {}, 'No memories here yet.')]
+  const parts = []
+  if (all.length) {
+    const wide = Math.max(280, $('map-body').clientWidth), high = Math.min(620, wide, 180 + all.length * 12), place = spread(all.map(n => n.id), links, wide, high)
+    const at = Object.fromEntries(all.map((n, i) => [n.id, place[i]])), first = groups.slice(0, wide < 600 ? 4 : 10).map(g => g[0])
+    parts.push(draw('svg', {viewBox:`0 0 ${wide} ${high}`, class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
+      links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})),
+      all.map(n => {
+        const dot = draw('circle', {cx:at[n.id][0], cy:at[n.id][1], r:Math.min(16, 6 + 1.5 * Math.sqrt(n.links))}, draw('title', {}, n.text))
+        dot.onclick = () => view(n.id, $('map').firstElementChild)
+        return dot
+      }),
+      first.map(n => draw('text', {x:Math.min(wide - 70, Math.max(70, at[n.id][0])), y:at[n.id][1] - 18 < 12 ? at[n.id][1] + 30 : at[n.id][1] - 18}, shorten(n.text.split('\n')[0], 18)))),
+      linked > all.length && el('p', {className:'hint'}, `Only ${all.length} of ${linked} linked memories are shown, the largest groups first.`))
+    grow(rows, groups, group => el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`),
+      el('ul', {}, group.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`))))), 10)
+    // The button of a longer list gives the focus to the next group.
+    parts.push(rows)
+  } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to another memory”.'))
+  grow(single, alone, n => el('li', {}, item(n), el('small', {}, n.project)), 20)
+  if (alone_total) parts.push(el('details', {}, el('summary', {}, `${notes(alone_total)} without a link`), single, alone_total > alone.length && el('p', {className:'hint'}, `The first ${alone.length} are listed.`)))
+  return parts
+}
+
+/* A copy as a file, and the way back. The checks are those of the command line. */
+function backup() {
+  const box = $('backup'), out = el('div', {role:'status'}), file = el('input', {type:'file', accept:'.json,.jsonl'})
+  const wrong = error => out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+  const save = button('Download a backup', async () => {
+    save.disabled = true
+    out.replaceChildren(el('p', {}, 'Reading every note…'))
+    try {
+      const made = await request('export'), address = URL.createObjectURL(new Blob([made.text], {type:'application/json'}))
+      el('a', {href:address, download:made.name}).click()
+      setTimeout(() => URL.revokeObjectURL(address), 60000)
+      out.replaceChildren(...[el('p', {}, `${made.name} holds ${notes(made.count)}, also those in the trash.`),
+        made.refused.length > 0 && el('p', {className:'error'}, `${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`)].filter(Boolean))
+    } catch (error) { wrong(error) }
+    save.disabled = false
+    save.focus()
+  })
+  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${r.reason ?? ''}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
+  const read = async () => {
+    const chosen = file.files[0]
+    if (!chosen) return out.replaceChildren()
+    out.replaceChildren(el('p', {}, 'Checking the file…'))
+    const text = await chosen.text(), here = () => file.files[0] === chosen
+    if (new Blob([JSON.stringify(text)]).size > 1.9e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 2 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
+    try {
+      const plan = await request('import', {text})
+      if (!here()) return
+      const fresh = plan.counts.new + plan.counts.conflicting
+      const apply = button(`Import ${notes(fresh)}`, async () => {
+        apply.disabled = file.disabled = true
+        say('Importing…')
+        try {
+          const made = await write('import', {text, apply:true})
+          file.value = ''
+          out.replaceChildren(el('p', {}, `${notes(made.imported)} imported.`))
+          say(`${notes(made.imported)} imported.`, made.imported && (async () => {
+            say('Undoing…')
+            try { const back = await write('take_back_import', {text}); say(`${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')) } catch (error) { say(sentence(error)) }
+            load()
+          }))
+        } catch (error) {
+          apply.disabled = false
+          // A part of a long import may be saved already. The text of the error says so.
+          say(sentence(error))
+        }
+        file.disabled = false
+        await load()
+        refocus()
+      }, 'primary')
+      out.replaceChildren(...[el('p', {}, 'Nothing is saved yet. This file holds:'), el('ul', {}, [list('New', plan.new, plan.counts.new), list('Already here', plan.identical, plan.counts.identical),
+        list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
+        plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
+        fresh > 0 ? apply : el('p', {}, 'There is nothing to import.')].filter(Boolean))
+    } catch (error) { if (here()) wrong(error) }
+  }
+  file.onchange = read
+  box.replaceChildren(el('p', {}, 'The file holds every note with its history, also the trash and notes held for review. It is not encrypted, so keep it in a safe place.'),
+    el('div', {className:'row'}, save), el('label', {}, 'Bring back notes from a backup file. You see what it would do first.', file), out)
+}
+backup()
+
 let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
@@ -1822,7 +2010,7 @@ function numbers({total, before, sources, bins, projects, open_tasks, links, unl
     el('h3', {}, 'Links'), el('p', {}, (Object.entries(links).map(([k, n]) => `${LINKS[k]?.[0] || k}: ${n}`).join(' · ') || 'No links yet') + '.'
       + (total ? ` ${notes(unlinked)} without a link.` : '')),
     most_linked.length > 0 && el('p', {}, 'Most linked:'),
-    most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
+    most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item({...n, text:n.text.split('\n')[0]}), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
     el('p', {className:'hint'}, 'Counted are the notes that recall can find, by the day they were made. Trash, notes held for review, unconfirmed summaries, archived projects and projects that the session hooks leave out are not counted.')]
 }
 

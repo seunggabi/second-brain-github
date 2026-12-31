@@ -358,6 +358,52 @@ class ActionTest(RepositoryTest):
         for named in (self.load("fence", "b"), self.load("fence project:b"), self.load("fence project:yard")):
             self.assertEqual([r["text"] for r in named["rows"]], ["fence two"])
 
+    def test_projects_change_after_a_preview(self):
+        self.save("fence", "b")
+        fields = dict(project="b", description="Garden", aliases=["yard"], archived=True)
+        plan, commits = self.call("set_project", **fields), self.github.commits
+        self.assertEqual((plan["applied"], plan["after"]["description"], self.load()["about"]["b"]["memories"]), (False, "Garden", 1))
+        self.call("set_project", **fields, apply=True)
+        self.assertEqual((self.github.commits, self.load()["about"]["b"]["archived"]), (commits + 1, True))
+        self.call("set_project", **dict(fields, archived=False), apply=True)
+        self.assertEqual(self.call("move_project", source="b", target="c")["notes"], 2)
+        self.call("move_project", source="b", target="c", apply=True)
+        self.assertEqual(self.load()["projects"], ["c"])
+        self.call("set_project", 400, **dict(fields, project="nowhere"))
+
+    def test_a_backup_comes_back_into_an_empty_repository(self):
+        kept, gone = self.save("한글 note\u2028x", tags=["x"]), self.save("gone")
+        self.call("forget", id=gone)
+        made = self.call("export")
+        self.assertEqual((made["count"], made["refused"]), (2, []))
+        self.assertEqual(self.call("import", text=made["text"])["counts"]["identical"], 2)
+        type(self).setUp(self)
+        plan = self.call("import", text=made["text"])
+        self.assertEqual((plan["counts"]["new"], plan["imported"], self.load()["total"]), (2, 0, 0))
+        self.assertEqual(self.call("import", text=made["text"], apply=True)["imported"], 2)
+        self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
+        self.save("mine")
+        self.assertEqual(self.call("take_back_import", text=made["text"]), dict(removed=1, kept=0))
+        self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
+        self.assertIn("not valid JSON", self.call("import", 400, text="{")["error"])
+
+    def test_an_import_that_stops_halfway_says_so(self):
+        for key in "ab":
+            self.save(key)
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        with patch.object(dashboard.portability, "BATCH_NOTES", 1):
+            real, calls = store.commit, []
+
+            def commit(*args):
+                calls.append(args)
+                if len(calls) > 1:
+                    raise RuntimeError("GitHub request failed.")
+                return real(*args)
+            with patch.object(store, "commit", commit):
+                found = self.call("import", 400, text=text, apply=True)
+        self.assertIn("stopped after 1 notes", found["error"])
+
     def test_requests_need_the_token_of_this_run(self):
         for value in ("", "wrong", dashboard.TOKEN[:-1], "\xff"):
             response = self.client.post("/api", json=dict(action="model"),
