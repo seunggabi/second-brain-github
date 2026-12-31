@@ -99,7 +99,6 @@ def remind(show_text=False):
         return 0
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Created before notifying: if the folder cannot be written, fail instead of repeating on every run.
-    # shortcut: two runs at the same moment can both notify, add a lock if schedulers ever overlap.
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
