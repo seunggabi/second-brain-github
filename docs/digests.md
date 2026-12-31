@@ -65,6 +65,7 @@ These are hints, not findings. For each note the user can `keep` it, `update` it
 Open **This week** below the task lists. It follows the project filter.
 
 - **Changes** of the last 7 days by day and by kind, and the notes that changed last.
+- **An older note**: one confirmed note a week that nobody touched for 60 days. Tasks, digests, text by other people and projects that `hooks.json` excludes are left out.
 - **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
 - **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. Notes by other people are left out. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
 - **Links to consider**: the pairs of `suggest_links`, compared by words.

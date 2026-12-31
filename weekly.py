@@ -9,12 +9,14 @@ from datetime import date, datetime, timedelta, timezone
 import activity
 import brain
 import digest
+import hook
 import organize
 import store
 
 DAYS, RECENT, PATTERNS, LINKS, PROJECTS = 7, 10, 5, 5, 20
 # A word in two notes is usually chance.
 ENOUGH = 3
+OLDER_DAYS = 60
 
 
 def local_day(at):
@@ -63,6 +65,29 @@ def patterns(snapshot, project, on):
     return sorted(out, key=lambda p: (-len(p["notes"]), p["words"]))[:PATTERNS]
 
 
+def shareable(rows):
+    """Leave out text by other people and projects that hooks.json excludes: nobody asked to see these notes now."""
+    names = {name for r in rows for name in brain.projects_of(r)}
+    try:
+        closed = {name for name in names if True in hook.project_exclusion(name)}
+    except RuntimeError:
+        # The settings cannot be read, so nobody knows what is excluded.
+        return []
+    return [r for r in rows if not store.from_others(r) and not closed.intersection(brain.projects_of(r))]
+
+
+def older(rows, on):
+    """Choose one confirmed note that nobody touched for a long time. It stays the same for the whole week."""
+    day = date.fromisoformat(on)
+    monday, before = (day - timedelta(days=day.weekday())).isoformat(), (day - timedelta(days=OLDER_DAYS)).isoformat()
+    rows = shareable([r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
+                      and brain.is_current(r, on) and digest.changed_on(r) < before])
+    if not rows:
+        return None
+    row = min(rows, key=lambda r: key(monday, r["id"]))
+    return dict(id=row["id"], text=row["text"][:300], project=row["project"], on=digest.changed_on(row), key=key(monday, row["id"]))
+
+
 def week(snapshot, project):
     """Return the review of one project, or of all of them. Notes that recall leaves out count nowhere."""
     on = brain.today()
@@ -76,7 +101,7 @@ def week(snapshot, project):
                  and digest.is_proposal(r) and brain.in_project(r, project)]
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
-    return dict(seen, patterns=[p for name in names for p in patterns(snapshot, name, on)],
+    return dict(seen, older=older(rows, on), patterns=[p for name in names for p in patterns(snapshot, name, on)],
                 links=sorted(links, key=lambda p: -p["score"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
                 model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))

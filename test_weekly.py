@@ -1,6 +1,8 @@
 import json
+import tempfile
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import brain
@@ -100,6 +102,46 @@ class WeekTest(RepositoryTest):
         self.save("fence x", "b")
         self.assertEqual((self.week("")["kinds"], self.week("")["patterns"]), (dict(created=1), []))
         self.assertEqual((self.week("a")["kinds"], len(self.week("a")["patterns"])), (dict(created=4), 1))
+
+    def aged(self, text, days, project="a", **fields):
+        """Save a note as if it was made some days ago."""
+        key = self.save(text, project, **fields)
+        path = store.entry_path(key)
+        at = f"{date.fromisoformat(brain.today()) - timedelta(days=days)}T12:00:00+00:00"
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": at})
+        self.github.commits += 1
+        return key
+
+    def settings(self, text):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        Path(folder.name, "hooks.json").write_text(text)
+        item = patch.object(weekly.hook, "home", lambda: Path(folder.name))
+        item.start()
+        self.addCleanup(item.stop)
+
+    def test_one_older_note_comes_back_each_week(self):
+        self.settings('{"exclude": ["private"]}')
+        self.aged("recent", 40)
+        self.aged("a finished task", 90, task=True)
+        self.aged("theirs", 90, source="github-thread:1")
+        self.aged("summary", 90, source="digest:2026-01-01/2026-01-08:")
+        self.aged("excluded", 90, "private")
+        self.aged("shared with an excluded project", 90, tags=["in-project:private"])
+        self.assertIsNone(self.week("")["older"])
+        keys = {self.aged(f"old {n}", 90 + n) for n in range(12)}
+        monday = date.fromisoformat(brain.today())
+        monday -= timedelta(days=monday.weekday())
+        seen = []
+        for offset in (0, 6, 7, 14, 21):
+            with patch.object(brain, "today", lambda: (monday + timedelta(days=offset)).isoformat()):
+                seen.append(self.week("")["older"])
+        self.assertLessEqual({s["id"] for s in seen[:2]}, keys)
+        self.assertEqual((seen[0]["id"], seen[0]["key"]), (seen[1]["id"], seen[1]["key"]))
+        self.assertGreater(len({s["id"] for s in seen}), 1)
+        self.assertEqual(len({s["key"] for s in seen}), 4)
+        self.settings("{")
+        self.assertIsNone(self.week("")["older"])
 
     def test_links_are_proposed_once(self):
         one, two = self.save("Paint the garden fence"), self.save("The garden fence needs paint")
