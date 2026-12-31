@@ -33,6 +33,7 @@
     "decisions.py",
     "demo.py",
     "digest.py",
+    "clip.html",
     "explorer.html",
     "explorer.py",
     "guard.py",

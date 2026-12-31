@@ -3006,6 +3006,86 @@ ENGLISH = """() => {
 }"""
 
 
+def clip(page):
+    """The bookmark brings the selected part of a page of another site, and only a click saves it."""
+    context, here = page.context, page.url.split("/#")[0].rstrip("/")
+    code = next(line for line in Path("docs/cli.md").read_text("utf-8").splitlines() if line.startswith("javascript:"))[11:]
+    code = code.replace("http://127.0.0.1:8765", here)
+    article = "<title>How to paint</title><p>Use &lt;img src=x onerror=alert(1)&gt; two coats.</p>"
+    context.route("https://*.example.org/**", lambda route: route.fulfill(
+        content_type="text/html", body=article, headers={"Cross-Origin-Opener-Policy": "same-origin"} if "//cut." in route.request.url else {}))
+    other = context.new_page()
+
+    def opened(script, address="https://www.example.org/fence?p=1&token=abc#part"):
+        other.goto(address)
+        other.evaluate("getSelection().selectAllChildren(document.querySelector('p'))")
+        with context.expect_page() as found:
+            other.evaluate(f"() => {{ {script} }}")
+        found.value.wait_for_load_state()
+        return found.value
+    commits = world.github.commits
+    small = opened(code)
+    expect(small.locator("#status")).to_have_text("Check the text. Nothing is saved yet.")
+    expect(small.locator("#text")).to_have_text(
+        "Web page: How to paint\n\nUse <img src=x onerror=alert(1)> two coats.\n\nSource: https://www.example.org/fence?p=1", use_inner_text=True)
+    assert not small.locator("img, a").count()
+    small.evaluate("dispatchEvent(new Event('focus'))")
+    expect(small.locator("#save")).to_be_disabled()
+    expect(small.locator("#save")).to_be_enabled()
+    small.close()
+    assert world.github.commits == commits, "a closed preview saved something"
+    small = opened(code)
+    small.locator("#project").fill("reading")
+    small.locator("#save").click()
+    expect(small.locator("#status")).to_have_text("Saved. You can close this page.")
+    small.wait_for_timeout(1300)
+    expect(small.locator("#save")).to_be_disabled()
+    [row] = [r for r in store.load().entries.values() if r.get("source") == "web:www.example.org"]
+    assert row["project"] == "reading" and store.from_others(row), row
+    small.close()
+    small = opened(code)
+    small.locator("#project").fill("reading")
+    small.locator("#save").click()
+    expect(small.locator("#status")).to_have_text("This note was already saved.")
+    small.close()
+    # A page that names another site, sends no text, or changes the text after it was shown.
+    send = "const w = open('%s/clip'); let n = 0; const i = setInterval(() => { n++ > 20 ? clearInterval(i) : w.postMessage(%s, '%s') }, 100)"
+    said = lambda text: send % (here, text, here)
+    small = opened(said("{title:'T', url:'https://bank.example/', text:'x'}"))
+    expect(small.locator("#status")).to_have_text("The page named an address of another site, so nothing was taken.")
+    expect(small.locator("#found")).to_be_hidden()
+    small.close()
+    small = opened(said("{title:'T', url:location.href, text:{}}"))
+    expect(small.locator("#status")).to_contain_text("This is not a copied page.")
+    small.close()
+    small = opened(said("{title:'T', url:location.href, text:'version ' + n}"))
+    expect(small.locator("#text")).to_contain_text("version")
+    shown = small.locator("#text").inner_text()
+    small.wait_for_timeout(1500)
+    assert small.locator("#text").inner_text() == shown
+    small.locator("#save").click()
+    expect(small.locator("#status")).to_have_text("Saved. You can close this page.")
+    assert any(r["text"] == shown for r in store.load().entries.values()), shown
+    small.close()
+    # Such a site cuts the connection, so the bookmark shows the text and the user pastes it.
+    asked = []
+    other.on("dialog", lambda dialog: (asked.append(dialog.default_value), dialog.dismiss()))
+    small = opened(code, "https://cut.example.org/")
+    other.wait_for_timeout(2500)
+    small.evaluate("""text => { const data = new DataTransfer(); data.setData('text/plain', text)
+        document.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true})) }""", asked[0])
+    expect(small.locator("#text")).to_contain_text("Source: https://cut.example.org/")
+    small.close()
+    # Without an open dashboard the page waits for one.
+    link = f"{here}/#token={page.evaluate('token')}"
+    page.goto("about:blank")
+    small = opened(code)
+    expect(small.locator("#status")).to_contain_text("Open the dashboard with the link that it printed")
+    expect(small.locator("#found")).to_be_hidden()
+    page.goto(link)
+    expect(small.locator("#text")).to_contain_text("two coats")
+
+
 def korean(page):
     """The page speaks Korean after a choice in Settings and remembers it. The words of a note stay as they are."""
     page.click("nav a[href='#settings']")
@@ -4147,7 +4227,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,

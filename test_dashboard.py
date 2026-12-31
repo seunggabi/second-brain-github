@@ -614,10 +614,14 @@ class ActionTest(RepositoryTest):
             self.assertIn(shown, korean)
         for left in ("__NONCE__", "__VERSION__", "__MIGRATE__", ">Save memory<"):
             self.assertNotIn(left, korean)
+        clip = self.client.get("/clip").text
+        self.assertIn(">이 기억 저장<", clip)
+        for english in (r"say\('[A-Z]", r": '[A-Z]", r">[A-Z][a-z]"):
+            self.assertNotRegex(clip.replace("Second Brain", ""), english)
         self.client.cookies.set("brain_lang", "../ko")
         self.assertIn('<html lang="en">', self.client.get("/").text)
         # A text that was changed in the page needs its Korean words again.
-        self.assertEqual([k for k in words["page"] if k not in source], [])
+        self.assertEqual([k for k in words["page"] if k not in source + dashboard.PAGE.with_name("clip.html").read_text("utf-8")], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
         dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
@@ -845,6 +849,25 @@ class ActionTest(RepositoryTest):
                                         headers={"x-brain-token": value.encode("latin-1")})
             self.assertEqual((response.status_code, response.json()["kind"]), (401, "token"))
         self.assertNotIn(dashboard.TOKEN, self.client.get("/").text)
+
+    def test_the_page_of_the_bookmark_saves_only_for_this_address_with_a_token(self):
+        page = json.dumps(dict(title="Fence", url="https://user:pw@example.org/a?p=1&access_token=x#part", text="Two coats"))
+        body = dict(action="clip", page=page, project="home", apply=True)
+        shown = self.client.get("/clip")
+        self.assertNotIn(dashboard.TOKEN, shown.text)
+        self.assertNotIn("__NONCE__", shown.text)
+        self.assertIn("frame-ancestors 'none'", shown.headers["content-security-policy"])
+        self.assertEqual(self.client.get("/clip", headers={"host": "example.org"}).status_code, 403)
+        for headers, status in ((dict(origin="https://example.org"), 403), (dict(origin="null"), 403), ({"x-brain-token": "old"}, 401)):
+            self.assertEqual(self.client.post("/api", json=body, headers=headers).status_code, status)
+        preview = self.call("clip", page=page, project="home")
+        self.assertEqual((preview["saved"], preview["text"], self.github.commits),
+                         (False, "Web page: Fence\n\nTwo coats\n\nSource: https://example.org/a?p=1", 0))
+        self.assertTrue(self.call("clip", page=page, project="home", apply=True)["saved"])
+        self.assertFalse(self.call("clip", page=page, project="home", apply=True)["saved"])
+        [row] = store.load().entries.values()
+        self.assertTrue(store.from_others(row))
+        self.assertEqual((row["text"], row["project"]), (preview["text"], "home"))
 
     def test_body_limit(self):
         response = self.client.post("/api", content=iter([b"x" * 1024 * 1024] * 3),

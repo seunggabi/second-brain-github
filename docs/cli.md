@@ -649,21 +649,32 @@ Save a thread that you choose as one note, with its address and the date of the 
 Save a part of a page that you select in the browser. Make a bookmark with this address:
 
 ```text
+javascript:(()=>{const a='http://127.0.0.1:8765',d={title:document.title,url:location.href,text:String(getSelection())},w=open(a+'/clip','_blank','width=640,height=760');let n=0;const i=setInterval(()=>{if(!w||w.closed||n++>40){clearInterval(i);if(n<8)prompt('Copy this text:',JSON.stringify(d))}else w.postMessage(d,a)},250)})()
+```
+
+Keep the [dashboard](../README.md) open in a tab of the same browser. Select text on a page and click the bookmark. A small page shows what would be saved. Choose the project and click **Save this note**. If you set `BRAIN_PORT`, change 8765 in the bookmark.
+
+- **Nothing is saved without your click.** The button works one second after the text or the window appears, so that a page cannot put it under a double click.
+- **The bookmark holds no token.** The small page asks an open dashboard tab, which only pages of the dashboard's own address can do. It takes one text, only from the page that opened it, and only with an address of that same site.
+- The text goes from page to page inside the browser. It is not part of an address, because an address stays in the browser history and may be synced to other devices.
+- Some sites, for example GitHub, cut the connection between pages. The bookmark then shows the text there: copy it and paste it into the small page. The same happens when the browser blocks the new window.
+- Some pages do not allow bookmarks that run code. Nothing happens there.
+- The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
+- Text that looks like a secret is replaced with `[redacted]`. A name, a password, fields with names such as `token`, `code` or `signature`, and the part after `#` are cut from the address. The rest stays, also a secret inside the path, so check the address in the preview.
+- A repository in the original format cannot keep the mark, so saving needs `migrate` first.
+
+Without the dashboard, this bookmark copies the same text for the command line:
+
+```text
 javascript:(()=>{const t=JSON.stringify({title:document.title,url:location.href,text:String(getSelection())});(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>alert('Copied for second brain'),()=>prompt('Copy this text:',t))})()
 ```
 
-Select text on a page and click the bookmark. It copies the title, the address and the selection. Then preview and save it. This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
+This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
 
 ```sh
 pbpaste | .venv/bin/python cli.py save_page -
 pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
 ```
-
-- The page never reaches the dashboard or this program, and no token is stored in the browser. Nothing is read from the web.
-- The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
-- Text that looks like a secret is replaced with `[redacted]`. A name, a password and the part after `#` are cut from the address. The rest of the address stays, so check it in the preview.
-- Some pages do not allow bookmarks that run code. Nothing is copied there.
-- A repository in the original format cannot keep the mark, so saving needs `migrate` first.
 
 ## Notes from a phone
 

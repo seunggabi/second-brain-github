@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Save from a page · Second Brain</title>
+<style nonce="__NONCE__">
+:root{color-scheme:light dark}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 20px}
+h1{font-size:24px;margin:0 0 8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;border:1px solid;border-radius:8px;padding:12px;max-height:50vh;overflow:auto}
+label{display:block;margin:12px 0}
+input,button{font:inherit;min-height:44px;padding:6px 14px;box-sizing:border-box}
+input{display:block;width:100%}
+:lang(ko){word-break:keep-all}
+</style>
+</head>
+<body>
+<main>
+<h1>Save from a page</h1>
+<p id="status" role="status">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.</p>
+<div id="found" hidden>
+<pre id="text" tabindex="0" aria-label="What will be saved"></pre>
+<p>Others wrote this text. Automatic recall will leave the note out, and search will mark it.</p>
+<label>Project <input id="project" value="default" autocomplete="off"></label>
+<button id="save" disabled>Save this note</button>
+</div>
+</main>
+<script nonce="__NONCE__">
+'use strict'
+const $ = id => document.getElementById(id)
+const SAID = {}
+const say = text => { $('status').textContent = SAID[text] ?? text }
+try { document.documentElement.dataset.theme = localStorage.theme || '' } catch {}
+
+const LIMIT = 1_000_000, tried = new Set()
+let page = null, token = '', shown = false, busy = false, saved = false, armed = 0
+
+async function clip(apply) {
+  let response, result
+  try {
+    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
+      body:JSON.stringify({action:'clip', page, project:$('project').value, apply})})
+    result = await response.json()
+  } catch {
+    throw {error:'The dashboard is not running. Start it, then try again.'}
+  }
+  if (response.ok) return result
+  if (result.kind === 'token') {
+    // Another tab may still hold the link of an earlier start.
+    tried.add(token)
+    token = ''
+    result.error = OPEN
+  }
+  throw result
+}
+
+/* A page could open this one right below a double click, so a click counts only a second after the text or the window appears. */
+function arm() {
+  clearTimeout(armed)
+  $('save').disabled = true
+  if (shown && !busy && !saved) armed = setTimeout(() => { $('save').disabled = false }, 1000)
+}
+addEventListener('focus', arm)
+
+async function preview() {
+  if (busy) return
+  busy = true
+  try {
+    const found = await clip(false)
+    $('text').textContent = found.text
+    $('found').hidden = false
+    shown = true
+    say(found.redacted.length ? 'Check the text. What looked like a secret was replaced. Nothing is saved yet.' : 'Check the text. Nothing is saved yet.')
+  } catch (error) {
+    say(error.error)
+  }
+  busy = false
+  arm()
+}
+
+$('save').onclick = async () => {
+  if (busy || saved) return
+  busy = true
+  arm()
+  try {
+    const found = await clip(true)
+    saved = true
+    $('project').disabled = true
+    say(found.held ? 'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'
+      : found.saved ? 'Saved. You can close this page.' : 'This note was already saved.')
+  } catch (error) {
+    say(error.error)
+  }
+  busy = false
+  arm()
+}
+
+// A dashboard that is open in another tab gives its link. Only pages of this address can hear or answer.
+const OPEN = 'Open the dashboard with the link that it printed, in another tab. This page then goes on.'
+const link = new BroadcastChannel('second-brain')
+link.onmessage = ({data}) => {
+  if (!page || token || typeof data?.token !== 'string' || tried.has(data.token)) return
+  token = data.token
+  if (!shown) preview()
+}
+function ask() {
+  if (page && !token) link.postMessage('link?')
+}
+setInterval(ask, 1000)
+
+/* Take the first page that arrives and no other, so that what is saved is what was shown. */
+function take(given, origin) {
+  if (page) return
+  const {title, url, text} = given ?? {}
+  if (![title, url, text].every(v => typeof v === 'string')) return say('This is not a copied page. Select text on a page, click the bookmark and try again.')
+  if (title.length + url.length + text.length > LIMIT) return say('This is too large. Select a shorter part of the page.')
+  let from = ''
+  try { from = new URL(url).origin } catch {}
+  if (origin !== undefined && from !== origin) return say('The page named an address of another site, so nothing was taken.')
+  page = JSON.stringify({title, url, text})
+  say(OPEN)
+  ask()
+}
+addEventListener('message', event => {
+  if (opener && event.source === opener) take(event.data, event.origin)
+})
+addEventListener('paste', event => {
+  if (event.target === $('project')) return
+  let given
+  try { given = JSON.parse(event.clipboardData.getData('text/plain')) } catch {}
+  take(given)
+})
+</script>
+</body>
+</html>

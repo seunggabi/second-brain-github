@@ -1,10 +1,10 @@
-"""Save the part of a web page that the user selected, as a note. The bookmark in docs/cli.md copies it.
+"""Save the part of a web page that the user selected, as a note. The bookmarks in docs/cli.md send it.
 
-The text comes from the clipboard. Nothing here opens a page, and no page can reach this program.
+The text comes from clip.html, where the user clicks Save, or from the clipboard. Nothing here opens a page.
 """
 import json
 import re
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import brain
 import guard
@@ -12,6 +12,8 @@ import store
 
 INPUT_LIMIT = 1_000_000
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
+# Names of query fields that often sign the reader in. Their values have no form that guard.py could know.
+PRIVATE = re.compile(r"(?i)token|secret|passw|pwd|auth(?!or)|credential|signature|sess(?:ion|id)|jwt|ticket|key$|^(?:sig|sid|code|otp)$")
 HELP = "This is not a copied page. Select text on a page, click the bookmark and try again."
 
 
@@ -31,8 +33,9 @@ def parsed(page):
         raise ValueError(HELP) from None
     if address.scheme not in ("http", "https") or not host:
         raise ValueError("Only pages with an http or https address can be saved.")
-    # A name and password in the address, and the part after #, which can hold an access token, are left out.
-    return " ".join(title.split()), urlunsplit((address.scheme, where, address.path, address.query, "")), host, text.strip()
+    # A name and password in the address, private fields, and the part after #, which can hold an access token, are left out.
+    query = "&".join(f for f in address.query.split("&") if not PRIVATE.search(unquote(f.split("=")[0])))
+    return " ".join(title.split()), urlunsplit((address.scheme, where, address.path, query, "")), host, text.strip()
 
 
 def save_page(page, project="default", apply=False):

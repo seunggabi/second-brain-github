@@ -1154,9 +1154,11 @@ test("a settings file with comments that only names our folder does not stop set
 });
 
 test("the bookmark of the command line guide copies the selection and asks when it may not", async () => {
-  const code = /^javascript:(.*)$/m.exec(read(path.join(REPO, "docs", "cli.md")))[1];
+  const codes = [...read(path.join(REPO, "docs", "cli.md")).matchAll(/^javascript:(.*)$/gm)].map(([, code]) => code);
+  const [, code] = codes;
   // Browsers decode a percent sign and cut the address at a hash.
-  assert(!/[%#]/.test(code));
+  assert.equal(codes.length, 2);
+  assert(!codes.some((text) => /[%#]/.test(text)));
   const page = (navigator) => {
     const said = [];
     new Function("document", "location", "getSelection", "navigator", "alert", "prompt", code)({ title: "T" }, { href: "https://example.org/" },

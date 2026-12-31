@@ -73,7 +73,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
-| Browser, phone and other client capture | partial | `hook.py`: capture for three clients, recall for seven. `webpage.py` saves a copied part of a page. `phone.py` saves issues written on a phone. Missing: capture in one step from the browser, other clients |
+| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -381,7 +381,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `agent-hooks-core` | implemented | `hook.py` |
-| `bookmarklet.js` | partial | A bookmark copies the page, then `cli.py save_page` saves it. Two steps and a terminal, one click upstream |
+| `bookmarklet.js` | implemented | A bookmark opens a small page of the dashboard with a preview and a Save button. It holds no token, unlike upstream, so a dashboard tab must be open |
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |

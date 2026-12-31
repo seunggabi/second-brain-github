@@ -933,7 +933,24 @@
   "`${notes(made.count)} changed back. `": "`기억 ${made.count}개를 되돌렸습니다. `",
   "`Restore ${together[note.deleted_at].length} moved together`": "`함께 옮긴 ${together[note.deleted_at].length}개 복원`",
   "`Choose ${title(p.source)} and ${title(p.target)}`": "`${title(p.source)}, ${title(p.target)} 선택`",
-  "'Dismissed.'": "'제안을 닫았습니다.'"
+  "'Dismissed.'": "'제안을 닫았습니다.'",
+  "<title>Save from a page · Second Brain<": "<title>웹 페이지에서 저장 · Second Brain<",
+  "<h1>Save from a page<": "<h1>웹 페이지에서 저장<",
+  ">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.<": ">페이지를 기다리고 있습니다. 아무것도 오지 않으면 북마크가 그 페이지에 보여 주는 글을 복사해 여기에 붙여 넣으세요.<",
+  "aria-label=\"What will be saved\"": "aria-label=\"저장할 내용\"",
+  ">Others wrote this text. Automatic recall will leave the note out, and search will mark it.<": ">다른 사람이 쓴 글입니다. 자동 회상에서는 빠지고, 검색에서는 표시가 붙습니다.<",
+  "<label>Project <input id=\"project\" value=\"default\"": "<label>프로젝트 <input id=\"project\" value=\"default\"",
+  ">Save this note<": ">이 기억 저장<",
+  "'The dashboard is not running. Start it, then try again.'": "'대시보드가 실행되고 있지 않습니다. 시작한 뒤 다시 시도하세요.'",
+  "'Check the text. What looked like a secret was replaced. Nothing is saved yet.'": "'내용을 확인하세요. 비밀값처럼 보이는 부분은 바꿨습니다. 아직 저장하지 않았습니다.'",
+  "'Check the text. Nothing is saved yet.'": "'내용을 확인하세요. 아직 저장하지 않았습니다.'",
+  "'Saved. It reads like orders to an AI, so it waits for your review in the dashboard.'": "'저장했습니다. AI 에게 하는 지시처럼 읽혀서 대시보드에서 검토를 기다립니다.'",
+  "'Saved. You can close this page.'": "'저장했습니다. 이 페이지를 닫아도 됩니다.'",
+  "'This note was already saved.'": "'이미 저장한 기억입니다.'",
+  "'Open the dashboard with the link that it printed, in another tab. This page then goes on.'": "'대시보드가 출력한 링크를 다른 탭에서 여세요. 그러면 이 페이지가 이어서 진행합니다.'",
+  "'This is not a copied page. Select text on a page, click the bookmark and try again.'": "'복사한 페이지가 아닙니다. 페이지에서 글을 선택하고 북마크를 누른 뒤 다시 시도하세요.'",
+  "'This is too large. Select a shorter part of the page.'": "'너무 큽니다. 페이지에서 더 짧은 부분을 선택하세요.'",
+  "'The page named an address of another site, so nothing was taken.'": "'페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다.'"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1141,6 +1158,10 @@
   "Calendar file": "캘린더 파일",
   "Mail file": "메일 파일",
   "{} is no longer a project of its own. The name now stands for {}. Nothing was changed.": "{1} 은(는) 이제 따로 있는 프로젝트가 아닙니다. 지금 이 이름은 {2} 을(를) 가리킵니다. 바뀐 것은 없습니다.",
-  "There is no project {} any more. Nothing was changed.": "{1} 프로젝트가 이제 없습니다. 바뀐 것은 없습니다."
+  "There is no project {} any more. Nothing was changed.": "{1} 프로젝트가 이제 없습니다. 바뀐 것은 없습니다.",
+  "This is not a copied page. Select text on a page, click the bookmark and try again.": "복사한 페이지가 아닙니다. 페이지에서 글을 선택하고 북마크를 누른 뒤 다시 시도하세요.",
+  "This is too large. Select a shorter part of the page.": "너무 큽니다. 페이지에서 더 짧은 부분을 선택하세요.",
+  "Only pages with an http or https address can be saved.": "http 또는 https 주소의 페이지만 저장할 수 있습니다.",
+  "This is over 100 KB, the limit of one note. Select a shorter part of the page.": "기억 하나의 한도인 100 KB 를 넘습니다. 페이지에서 더 짧은 부분을 선택하세요."
  }
 }
