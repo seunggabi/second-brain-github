@@ -41,6 +41,9 @@ SECRETS = [
     ("a" * 15 + C, C), ("a" * 17 + C, C), ("a" * 23 + C, C), ("g" + "a" * 15 + C, C), ("a" * 16 + C + "z", C), ("카드" + "a" * 16 + C, C),
     ("x_" + "a" * 16 + C, C), (C[:8] + "-" + "-".join([C[8:12]] * 3) + "-" + "0" * 12, C[:8]),
     (IDS[0] + " " + CARD, CARD), (CARD + " " + IDS[0], CARD), (IDS[0] + "-" + C, C), (IDS[0] + "\n" + RRN, RRN), (IDS[3] + " " + C, C),
+    # The data of a card's stripe, and a number filled up to the length of an ID
+    *((text.ljust(size, "F"), C) for text in (C + "D30121010000", C + "d3012101000000000") for size in (32, 40, 64) if len(text) <= size),
+    *((C + pad * 16, C) for pad in "fF"),
     ("a" * 28 + "4111 1111 1111 1111", "1111 1111 1111"), ("a" * 16 + "\u200b" + C, C),
     # Keys and headers
     (PGP, "Secondfakeline"), (PGP, "lQOYBFake"),

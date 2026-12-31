@@ -88,9 +88,10 @@ _GAP = rf"[ .\n·{_DASH}]{{1,3}}"
 SPLIT_CARD = re.compile(rf"(?<!\d)(?=((?:\d{{4}}{_GAP}){{3}}\d{{4}}(?!\d)|\d{{4}}{_GAP}\d{{6}}{_GAP}\d{{4,5}}(?!\d)))")
 RESIDENT = re.compile(rf"(?<!\d){_BIRTH}[1-8]\d{{6}}(?!\d)")
 # A note ID, commit, checksum or UUID, whose digits pass for a card number about once in a thousand. This is a way past
-# the check, so the whole word must have exactly that form and hold a letter.
-ID = re.compile(r"(?<!\w)(?:(?=[0-9]*[a-f])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})"
-                r"|(?=[0-9-]{0,35}[a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?!\w)", re.IGNORECASE)
+# the check, so the whole word must have exactly that form and hold a letter other than D and F. The data of a
+# card's stripe is digits with a D, filled up with F.
+ID = re.compile(r"(?<!\w)(?:(?=[0-9df]*[abce])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})"
+                r"|(?=[0-9df-]{0,35}[abce])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?!\w)", re.IGNORECASE)
 
 
 def _is_card(text):
