@@ -820,20 +820,17 @@ test("the diagnostics report holds no planted secret, name, path or note", (t) =
   assert.notEqual(box.run(["diagnostics", "--output", saved]).code, 0, "an existing file is kept");
 });
 
-test("rules that block commits are found without a test commit", (t) => {
+test("rules that may block commits are shown without a test commit, and only certain cases stop setup", (t) => {
   const repos = { [DATA]: { visibility: "private", files: ["README.md"], protected: true, rules: [{ type: "pull_request" }] },
     "octo/old": { visibility: "private", files: ["README.md"], archived: true },
     "octo/weak": { visibility: "private", files: ["README.md"], scopes: "gist" } };
   const box = sandbox(t, { clients: ["cursor"], repos });
-  const refused = box.run(["--yes"]);
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.text, /the default branch is protected, so saving may fail[^]*rule pull_request[^]*Notes can be read/);
-  assert.doesNotMatch(refused.text, /bypass|disable/i);
+  const warned = box.ok(["--yes"]);
+  assert.match(warned, /default branch is protected, so saving may fail[^]*WARNING: repository rule pull_request[^]*Cursor/);
+  assert.doesNotMatch(warned, /bypass|disable/i);
+  assert.match(box.ok(["doctor"]), /ok {4}write access: WARNING/);
+  assert.match(box.ok(["--yes", "--repo", "octo/weak"]), /WARNING: the token has no repo scope/);
   assert.match(box.run(["--yes", "--repo", "octo/old"]).text, /cannot write to octo\/old/);
-  assert.match(box.run(["--yes", "--repo", "octo/weak"]).text, /no repo scope/);
-  // Reading stays possible when the user says so.
-  assert.match(box.ok([], "y\ny\n"), /Cursor/);
-  assert.match(box.run(["doctor"]).text, /FAIL {2}write access/);
   const calls = read(path.join(box.bin, "gh.log"));
   // GraphQL reads are sent with POST, so only the other methods count.
   assert(!/"(PUT|PATCH|DELETE)"|"create"/.test(calls), "nothing was written");
