@@ -862,15 +862,17 @@
   "'GitHub logins whose issues are imported'": "'이슈를 가져올 GitHub 계정'",
   "'Projects and folders that the session hooks leave out'": "'세션 훅에서 제외하는 프로젝트와 폴더'",
   "'Which source may capture into which project, as SOURCE:PROJECT'": "'어떤 출처가 어떤 프로젝트에 저장할 수 있는지 (출처:프로젝트)'",
-  "`Delete notes for good ${days} days after they went to the trash? They cannot be restored afterwards. Git history keeps their text.`": "`휴지통에 넣은 지 ${days}일이 지난 기억을 영구 삭제할까요? 삭제한 뒤에는 복원할 수 없습니다. 글은 Git 기록에 남습니다.`",
   "`Keep ${wanted} earlier versions of each note? A smaller number removes older versions with the next change of a note. The Git history keeps them.`": "`기억마다 이전 버전을 ${wanted}개 남길까요? 수를 줄이면 다음에 기억이 바뀔 때 오래된 버전이 지워집니다. Git 기록에는 남습니다.`",
   "'Change what the session hooks leave out? A project that is no longer left out is recalled and saved again, and captures that wait from a newly left out one are discarded.'": "'세션 훅에서 제외하는 대상을 바꿀까요? 제외를 푼 프로젝트는 다시 불러오고 저장하며, 새로 제외한 프로젝트에서 대기 중인 수집 내용은 버립니다.'",
   "'Change which sources may add notes?'": "'기억을 추가할 수 있는 출처를 바꿀까요?'",
-  "` This deletes ${done.count + done.left} now.`": "` 지금 ${done.count + done.left}개를 삭제합니다.`",
   "'A smaller number removes older versions with the next change of a note. The Git history keeps them.'": "'수를 줄이면 다음에 기억이 바뀔 때 오래된 버전이 지워집니다. Git 기록에는 남습니다.'",
   "'Set back to default'": "'기본값으로 되돌리기'",
   "say('Saved.')": "say('저장했습니다.')",
-  "el('button', {}, 'Save')": "el('button', {}, '저장')"
+  "el('button', {}, 'Save')": "el('button', {}, '저장')",
+  "'Let every source add notes again?'": "'모든 출처가 다시 기억을 추가할 수 있게 할까요?'",
+  "'Allow no source to add notes? Captures and imports then save nothing.'": "'어떤 출처도 기억을 추가하지 못하게 할까요? 수집과 가져오기가 아무것도 저장하지 않습니다.'",
+  "'No rules: every source is allowed'": "'규칙 없음: 모든 출처 허용'",
+  "'Nothing to save.'": "'저장할 변경이 없습니다.'"
  },
  "server": {
   "memory ID": "기억의 ID",

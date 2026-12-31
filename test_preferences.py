@@ -42,6 +42,32 @@ class SettingsTest(HistoryCase):
             self.assertFalse(preferences.change(name, value)["applied"])
         self.assertEqual(self.values(), {name: setting.default for name, setting in preferences.TABLE.items()})
 
+    def test_a_wrong_entry_is_refused_in_the_preview(self):
+        for entry in ("../x", "a*", "/no/such/folder"):
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, "Nothing was changed"):
+                preferences.change("excluded", [entry])
+
+    def test_an_empty_list_of_sources_is_only_previewed(self):
+        self.assertEqual(preferences.change("source_rules", "")["new"], [])
+        self.assertIsNone(self.values()["source_rules"])
+
+    def test_ten_versions_keep_undo_after_links_and_a_repeated_try(self):
+        key, other = self.notes("v0", "other")
+        preferences.change("versions_kept", 10, apply=True)
+        for n in range(1, 13):
+            brain.update(key, content=f"v{n}")
+        for _ in range(2):
+            brain.link(other, key, "supersedes")
+            brain.unlink(other, key, "supersedes")
+        brain.undo(key)
+        self.assertEqual(self.row(key)["text"], "v11")
+        dashboard.perform(dict(action="append", id=key, text="once", operation="o" * 32))
+        for n in range(9):
+            brain.update(key, content=f"later {n}")
+        self.assertTrue(dashboard.landed(dict({"try": "o" * 32}, id=key))["saved"])
+        brain.update(key, content="one more")
+        self.assertIsNot(dashboard.landed(dict({"try": "o" * 32}, id=key))["saved"], False)
+
     def test_an_ai_client_cannot_change_and_does_not_see_names(self):
         preferences.change("excluded", ["secret"], apply=True)
         token = store.WRITER.set(store.CLIENT)

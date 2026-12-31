@@ -1403,7 +1403,7 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to", reason: str
     """Connect two memories, read as source TYPE target. supersedes also deprecates the target.
 
     The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
-    its last 50 changes no longer show the earlier status. Use set_status then. depends_on: the source task waits
+    the versions that it keeps no longer show the earlier status. Use set_status then. depends_on: the source task waits
     for the target task. about_person: the target is a memory about that person. part_of_project: the target is the
     memory that describes the project, whose ID list_projects returns.
     """

@@ -3764,6 +3764,7 @@ def proposed_changes(page):
 
 def all_settings(page):
     """Every setting is shown, one that can delete asks first, an invalid value is named, and one is set back."""
+    import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
     expect(box.locator("form")).to_have_count(9)
@@ -3785,6 +3786,10 @@ def all_settings(page):
     days.get_by_role("button", name="Set back to default").click()
     expect(versions).to_have_value("50")
     assert store.versions_kept() == 50 and len(asked) == 2, asked
+    rules = box.locator("form").filter(has_text="Which source")
+    rules.get_by_role("button", name="Save").click()
+    expect(page.locator("#toast")).to_contain_text("Nothing to save.")
+    assert sources.rules() is None and len(asked) == 2, asked
     fits(page)
 
 

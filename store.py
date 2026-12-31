@@ -860,8 +860,9 @@ def in_force(row):
             and (row.get("valid_from") or "") <= today() < (row.get("valid_until") or "9999"))
 
 
-# Undo needs the last change that no link made, and a repeated or concurrent write is recognised by the versions before it.
-# Ten leaves room for both.
+# Conflicts are found by the revision, so any number keeps them. Undo needs the last change that no link made, and a try that
+# is sent again is recognised by the version that it wrote. Ten leaves room for nine changes after it. With more, both
+# refuse and write nothing.
 VERSIONS_KEPT, FEWEST_VERSIONS = 50, 10
 
 

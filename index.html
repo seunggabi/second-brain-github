@@ -969,6 +969,7 @@ async function captured(given) {
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
+  if (given) preferred()
   const {waiting, exclude, review, problem} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
@@ -1027,6 +1028,7 @@ async function proposed(given) {
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
+  if (given) preferred()
   const {on, items, problem} = found
   const change = (action, fields, message) => async event => {
     event.target.disabled = true
@@ -2079,10 +2081,11 @@ const SETTING_NAMES = {trash_days:'Days before a note in the trash is deleted (0
   phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
   source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
 const SETTING_WARNINGS = {
-  trash_days:days => days ? `Delete notes for good ${days} days after they went to the trash? They cannot be restored afterwards. Git history keeps their text.` : '',
+  trash_days:(days, now, done) => days ? purgeQuestion(days, done.count + done.left) : '',
   versions_kept:(wanted, now) => wanted < now ? `Keep ${wanted} earlier versions of each note? A smaller number removes older versions with the next change of a note. The Git history keeps them.` : '',
   excluded:() => 'Change what the session hooks leave out? A project that is no longer left out is recalled and saved again, and captures that wait from a newly left out one are discarded.',
-  source_rules:() => 'Change which sources may add notes?'}
+  source_rules:rules => !rules ? 'Let every source add notes again?' : rules.length ? 'Change which sources may add notes?'
+    : 'Allow no source to add notes? Captures and imports then save nothing.'}
 
 async function preferred(given) {
   const box = $('all-settings')
@@ -2096,8 +2099,10 @@ async function preferred(given) {
   box.replaceChildren(...found.map(setting => {
     const {name, value, problem} = setting, on = typeof setting.default === 'boolean'
     const input = el('input', {type:on ? 'checkbox' : 'text', name, id:'set-' + name})
-    if (on) input.checked = value === true
-    else input.value = Array.isArray(value) ? value.join(', ') : value ?? ''
+    if (on) input.checked = input.defaultChecked = value === true
+    else input.value = input.defaultValue = Array.isArray(value) ? value.join(', ') : value ?? ''
+    // An empty list of rules allows nothing, so no rules at all must not look like it.
+    if (name === 'source_rules' && value === null && !problem) input.placeholder = 'No rules: every source is allowed'
     const told = el('p', {className:'error', role:'alert'}, problem || '')
     const save = async (fields, event) => {
       event.target.disabled = true
@@ -2105,19 +2110,19 @@ async function preferred(given) {
       try {
         let done = await write('set_setting', {name, ...fields})
         if (!done.applied) {
-          const count = done.count === undefined ? '' : ` This deletes ${done.count + done.left} now.`
-          const warning = SETTING_WARNINGS[name]?.(done.new, value)
-          if (warning && !confirm(warning + count)) return
+          const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
+          if (warning && !confirm(warning)) return
           done = await write('set_setting', {name, ...fields, apply:true})
         }
-        box.key = ''
         document.activeElement.blur()
+        await load()
+        box.key = ''
         await preferred()
         $('set-' + name).focus()
         say('Saved.')
       } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
     }
-    return el('form', {onsubmit:event => { event.preventDefault(); save({value:on ? input.checked : input.value}, {target:event.submitter}) }},
+    return el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
       name === 'versions_kept' ? el('p', {className:'hint'}, 'A smaller number removes older versions with the next change of a note. The Git history keeps them.') : '',
       el('div', {className:'row'}, el('button', {}, 'Save'), button('Set back to default', event => save({reset:true}, event))), told)
@@ -2639,6 +2644,8 @@ async function empty(action, fields, message, pressed) {
   refocus()
 }
 
+const purgeQuestion = (days, count) => `Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`
+
 async function retain(days, before, pick) {
   if (days) {
     let due
@@ -2647,7 +2654,7 @@ async function retain(days, before, pick) {
     catch (error) { say(failed('changed', error)) }
     pick.disabled = false
     const count = due && due.count + due.left
-    if (!due || !confirm(`Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`)) return pick.value = before
+    if (!due || !confirm(purgeQuestion(days, count))) return pick.value = before
   }
   await empty('retention', {days, apply:true}, done => !days ? 'Notes stay in the trash until you delete them.'
     : `Saved. Deleted for good: ${done.count}.` + (done.left ? ` ${done.left} more go at the next start.` : ''), pick)

@@ -53,6 +53,13 @@ def configure(key):
 
 
 def leave_out(value, apply):
+    # Checked in the preview too, so that an entry is not refused only after the user said yes.
+    try:
+        missing = hook.parsed(json.dumps(dict(exclude=value)))[3]
+    except RuntimeError:
+        raise ValueError("excluded takes project names, or full paths that start with / or ~, without patterns. Nothing was changed.") from None
+    if set(missing) - set(hook.raw_settings().get("exclude", [])):
+        raise ValueError("This folder does not exist, so it would exclude nothing. Nothing was changed.")
     if apply:
         hook.configure(excluded=value)
         hook.discard_excluded()
