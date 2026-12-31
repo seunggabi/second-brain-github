@@ -1566,7 +1566,7 @@ function heldNotes() {
     load()
   }
   grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
-    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${worded(note.source || note.origin)} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
+    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || worded(note.origin)} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
@@ -2005,7 +2005,10 @@ async function updates(again) {
   const turn = box.turn = (box.turn || 0) + 1
   $('updates').checked = on
   if (!on) { box.replaceChildren(); told.textContent = ''; return }
-  if (again || !isText(known.version) || !(Math.abs(Date.now() - known.at) < DRAFT_LIFE)) {
+  if (again || !(Math.abs(Date.now() - known.at) < DRAFT_LIFE)) {
+    // Also a request that fails counts for this day.
+    known.at = Date.now()
+    keepIn('newest', known)
     told.textContent = 'Asking GitHub…'
     let found
     try { found = await request('newest') } catch (error) {
@@ -2013,11 +2016,11 @@ async function updates(again) {
       return
     }
     if (box.turn !== turn) return
-    Object.assign(known, found, {at:Date.now()})
+    known.version = found.version
     keepIn('newest', known)
   }
   const {version, hidden} = known, newer = /^\d+\.\d+\.\d+$/.test(version) && later(version, VERSION)
-  told.textContent = newer ? `Version ${version} is available.` : version ? 'You have the newest version.' : 'There is no release yet.'
+  told.textContent = newer ? `Version ${version} is available.` : version ? 'You have the newest version.' : version === '' ? 'There is no release yet.' : 'GitHub did not answer today. The next try is tomorrow.'
   box.replaceChildren(newer && hidden !== version ? el('div', {className:'notice', role:'status'}, el('p', {}, `Version ${version} is available. You use ${VERSION}.`), el('div', {className:'row'},
     el('a', {href:RELEASES + version, target:'_blank', rel:'noopener noreferrer'}, 'What is new'), el('a', {href:'#settings'}, 'How to update'),
     button('Hide until the next version', () => { keepIn('newest', {...known, hidden:version}); box.replaceChildren(); heading().focus() }))) : '')
@@ -2613,7 +2616,7 @@ function oldText(text, label) {
 function sheet() {
   const {note, history, links} = open, v2 = upgraded()
   const facts = [`Saved ${show(note.created_at)}`, note.updated_at && `changed ${show(note.updated_at)}`,
-    note.source && `source: ${worded(note.source)}`, note.valid_from && `true from ${show(note.valid_from)}`,
+    note.source && `source: ${open.decision ? worded(note.source) : note.source}`, note.valid_from && `true from ${show(note.valid_from)}`,
     note.valid_until && `true until ${show(note.valid_until)}`].filter(Boolean).join(' · ')
   const written = () => kept('markdown') ? formatted(note.text) : el('p', {className:'text'}, note.text)
   const other = () => kept('markdown') ? 'Show as written' : 'Show formatted'
