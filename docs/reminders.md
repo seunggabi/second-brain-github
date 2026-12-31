@@ -10,7 +10,7 @@ The notification shows only how many notes are due, because it can appear on a l
 
 The same notes are not announced twice. A new one that becomes due, a changed due date or a finished snooze brings one new notification. Done, trashed and deprecated notes are left out.
 
-A date can be the day of an event instead of a day to finish something by: `remember`, `append` and `update` take `when_kind` with `event`, and the dashboard offers both for a date in the text. An event is announced on its day as an event, is never overdue and passes by itself. An event that repeats is then shown and announced on its next date. A decision cannot be an event. The note keeps the tag `when:event`, so that every version of this program, exports and imports keep it. Versions without this feature treat the date as a due date. `when_kind` with `valid_until` stores the date as the end of what the note says.
+A date can be the day of an event instead of a day to finish something by: `remember`, `append` and `update` take `when_kind` with `event`, and the dashboard offers both for a date in the text. An event is announced on its day as an event, is never overdue and passes by itself. An event that repeats is then shown and announced on its next date. A decision cannot be an event. The note keeps the tag `when:event`, so that every version of this program, exports and imports keep it. Versions without this feature treat the date as a due date. `when_kind` with `valid_until` stores the date as the end of what the note says. A date has no time of day: `when` with a time is refused, and so is the kind `wake` of the original server.
 
 ## Run it every hour
 

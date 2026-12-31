@@ -290,6 +290,16 @@ class RestTest(ServerTest):
         self.post("/append", 502, key="k3", id=key, addition="d")
         self.assertEqual(self.get("/entry", id=key)["revision"], 2)
 
+    def test_a_date_with_a_time_is_refused_with_the_reason(self):
+        key = self.post("/capture", content="pay the rent", when="2027-01-05")["id"]
+        for path, data in (("/capture", dict(content="call")), ("/append", dict(id=key, addition="call"))):
+            for when in ("2027-01-06T09:00", "2027-01-06 09:00", "2027-01-06T09:00:00+09:00"):
+                with self.subTest(path, when=when):
+                    self.assertIn("when must be a date without a time", self.post(path, 400, when=when, **data)["error"])
+            self.assertIn("'due', 'event' or 'valid_until'", self.post(path, 400, when="2027-01-06", when_kind="wake", **data)["error"])
+        [row] = self.get("/list")["entries"]
+        self.assertEqual((row["due"], row["revision"]), ("2027-01-05", 1))
+
     def test_offline_is_not_an_unknown_error(self):
         key = self.post("/capture", content="a")["id"]
         with patch.object(store, "api", side_effect=store.Offline("GitHub did not respond in time.")), \

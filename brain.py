@@ -210,6 +210,8 @@ def day(value, name):
     """Normalize a year, month or date to the first day it covers."""
     if value in (None, ""):
         return None
+    if re.match(r"\d{4}-\d{2}-\d{2}[Tt ]+\d", value):
+        raise ValueError(f"{name} must be a date without a time, such as 2026-06-15. A note keeps only the day.")
     match = re.fullmatch(r"(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?", value)
     try:
         return date(int(match[1]), int(match[2] or 1), int(match[3] or 1)).isoformat()

@@ -20,7 +20,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recall`, `list_recent`, `brief` and the other tools that read one project say when the project does not exist, and name the known ones.
 - `update` with `valid_from` or `valid_until` set to `none` removes that date from a note.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions, only events or only other notes.
-- A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
+- A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date. A date with a time of day is refused, and the answer says so.
 - Words such as "yesterday", "last week" or "지난주" in a question limit `recall` to notes of these days. The answer names the days, and says when nothing was found in them and it searched without them.
 - `recall` says in `may_be_outdated` why a result may no longer be true, and with a project it brings up one standing instruction whose trigger is in the question.
 - `connections` says when each link was made and with which program or AI client, also for links from before this version, as far as the history of the note shows it.
