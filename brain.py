@@ -19,6 +19,7 @@ from pydantic import ValidationError
 # Clients start this file with python -I, which leaves its folder out of the import path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import guard
 import memo
 import store
 from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
@@ -701,8 +702,9 @@ def moved(snapshot, row, source, target):
     pairs = [(dict(s, project=source), dict(s, project=target)) for k in digests.drawn_from(row)
              if (s := snapshot.entries.get(k)) and s["project"] in (source, target)]
     out = store.renamed(row, target, pairs)
-    if out["tags"] != row["tags"]:
-        clean_tags(out["tags"])
+    if out["tags"] != row["tags"] and len(target) > 112:
+        raise ValueError("A note is tagged capsule:project: with the project name, and a tag can hold up to 128 "
+                         "characters. Use a name of up to 112 characters.")
     if row.get("deleted_at"):
         # undo restores a trashed note from its last recorded state, which must not lead back to the old name.
         past = list(row["history"])
@@ -714,21 +716,27 @@ def moved(snapshot, row, source, target):
 
 
 def lost_exclusion(source, target):
-    """Say why a move would give notes that hooks.json keeps from AI clients to the hooks, or None."""
+    """Say why a move would give notes that hooks.json keeps from AI clients to the hooks, or what was not checked."""
     import hook
 
     file = "~/.second-brain-github/hooks.json"
     try:
-        if True not in hook.project_exclusion(source) or hook.project_exclusion(target) == {True}:
-            return None
+        if hook.project_exclusion(target) == {True}:
+            return {}
+        if True not in hook.project_exclusion(source):
+            return dict(exclusion_limit=(
+                f"{file} on this computer leaves out whole folders. Only projects directly inside them were checked, and "
+                "they were not searched further. If the source project is deeper inside one, exclude the new name first."
+            )) if hook.settings()[1] else {}
     except (RuntimeError, OSError, ValueError):
-        return (f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it is unknown whether the hooks leave "
-                "this project out. Fix the file first.")
-    name = json.dumps(target, ensure_ascii=False)
+        return dict(exclusion=f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it "
+                              "is unknown whether the hooks leave this project out. Fix the file first.")
+    name = json.dumps(guard.redact(target) if guard.find(target) else target, ensure_ascii=False)
     entry = f"The name {name} cannot be an entry, so add the full path of its folder" if (
         hook.is_path(target) or hook.unusable(target)) else f"Add {name}"
-    return (f"The session hooks on this computer leave the source project out, but not the target. {entry} to "
-            f'"exclude" in {file} first. Otherwise the hooks could send these notes to an AI client.')
+    return dict(exclusion=(
+        f"The session hooks on this computer leave the source project out, but not the target. {entry} to "
+        f'"exclude" in {file} first. Otherwise the hooks could send these notes to an AI client.'))
 
 
 @server.tool()
@@ -740,7 +748,9 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
     takes back one note at a time, and moving back after a merge also takes the notes that target had before.
 
     exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
-    target. Every other computer has its own hooks.json, which this tool cannot check. Tell the user to update those too.
+    target. exclusion_limit says what was not checked. refused gives any other reason. damaged_files_not_moved counts
+    note files that cannot be read, of any project. Every other computer has its own hooks.json, which this tool cannot
+    check. Tell the user to update those too.
     """
     source, target = (store.composed(name.strip()) for name in (source, target))
     if not source or not target or source == target:
@@ -754,26 +764,42 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
                                       if r["project"] == name) for name in (source, target)}
         tag = f"capsule:project:{source}"
         elsewhere = sum(r["project"] != source and tag in map(store.composed, r["tags"]) for r in live(snapshot))
-        return dict(source=source, target=target, applied=False, notes=names.count(source),
+        damaged = len(snapshot.skipped) if snapshot.format == 2 else 0
+        return dict(source=source, target=guard.redact(target) if guard.find(target) else target, applied=False, notes=names.count(source),
                     target_exists=target in names,
                     same_titles=[digests.excerpt(t, 80)["text"] for t in titles[source] if t in titles[target]][:5],
-                    **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}))
+                    **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}),
+                    **(dict(damaged_files_not_moved=damaged) if damaged else {}))
 
-    problem = lost_exclusion(source, target)
-    if not apply:
-        return dict(report(store.load()), **(dict(exclusion=problem) if problem else {}))
-    if problem:
-        raise ValueError(f"{problem} Nothing was moved.")
-    import portability
-
-    def change(snapshot):
+    def renames(snapshot):
+        """Return every changed note, or refuse before the first commit what a later one would refuse."""
         rows = {r["id"]: r for r in snapshot.entries.values() if r["project"] == source}
         # Digests go last. Their sources have then moved, and no digest has to be written twice.
         order = sorted(rows.values(), key=digests.is_digest)
         changed = {r["id"]: moved(snapshot, r, source, target) for r in order}
+        if changed:
+            store.prepared(snapshot, changed)
+        return changed
+
+    exclusion = lost_exclusion(source, target)
+    if not apply:
+        snapshot = store.load()
+        shown = dict(report(snapshot), **exclusion)
+        try:
+            renames(snapshot)
+        except ValueError as error:
+            shown["refused"] = str(error)
+        return shown
+    if "exclusion" in exclusion:
+        raise ValueError(f"{exclusion['exclusion']} Nothing was moved.")
+    import portability
+
+    def change(snapshot):
+        changed = renames(snapshot)
+        total = len(changed)
         if snapshot.format == 2:
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
-        return (report(snapshot), len(changed), len(rows) - len(changed)), changed
+        return (report(snapshot), len(changed), total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project")
     while left:

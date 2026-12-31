@@ -183,9 +183,14 @@ def project_key(path):
 
 def settings():
     """Return (excluded names, excluded folders, {folder: project name}, excluded paths that do not exist)."""
+    return all_settings()[:4]
+
+
+def all_settings():
+    """Return settings and the excluded folders as they are spelled on disk."""
     file = home() / "hooks.json"
     if not present(file):
-        return set(), [], {}, []
+        return set(), [], {}, [], []
     try:
         data = json.loads(file.read_text("utf-8"), object_pairs_hook=unique)
         entries, projects = data.get("exclude", []), data.get("projects", {})
@@ -196,9 +201,10 @@ def settings():
         names = {folded(e.strip()) for e in entries if e not in paths}
         if any(map(unusable, names)):
             raise ValueError
-        return (names, [same_case(full_path(p)) for p in paths],
+        folders = [full_path(p) for p in paths]
+        return (names, [same_case(p) for p in folders],
                 unique([(project_key(full_path(k)), composed(v.strip())) for k, v in projects.items()]),
-                [p for p in paths if not os.path.exists(Path(p.strip()).expanduser())])
+                [p for p in paths if not os.path.exists(Path(p.strip()).expanduser())], folders)
     except (OSError, ValueError, AttributeError, RuntimeError):
         # A setting that cannot be used must not turn into "nothing is excluded".
         raise RuntimeError(
@@ -247,11 +253,14 @@ def describe(folder):
 
 def project_exclusion(name):
     """Return whether hooks.json leaves out each place that it links to a project name: {True}, {False}, both or none."""
-    names, targets, projects, _ = settings()
+    names, _, projects, _, folders = all_settings()
     wanted = folded(name)
     if names & {wanted, wanted.removesuffix(".git")}:
         return {True}
-    found = [describe(folder)[:2] for folder in (*targets, *projects)]
+    # An excluded folder is often the parent of the projects. Deeper ones would need a search of the whole disk.
+    inside = [child for folder in folders if folder.is_dir() for child in folder.iterdir()
+              if folded(child.name) == wanted and child.is_dir()]
+    found = [describe(folder)[:2] for folder in (*folders, *projects, *inside)]
     # An excluded folder inside a repository does not leave out the project itself.
     return {excluded(root) for root, project in found if folded(project) == wanted}
 

@@ -458,6 +458,21 @@ def written_text(row, previous):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 
 
+def prepared(snapshot, changed):
+    """Return the files that a change writes, or refuse it."""
+    for key, row in changed.items():
+        if not row:
+            continue
+        previous = snapshot.entries.get(key, {})
+        if (snapshot.format == 2 and row["text"] != previous.get("text")
+                and len(row["text"].encode()) > NOTE_LIMIT):
+            raise ValueError("A memory can hold up to 100 KB.")
+        if any(len(row.get(f) or "") > 200 and row[f] != previous.get(f) for f in ("project", "source")):
+            raise ValueError("Project and source can hold up to 200 characters.")
+        guard.check(*written_text(row, previous))
+    return serialize(snapshot, changed)
+
+
 def mutate(change, message="Update memories"):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
 
@@ -468,18 +483,9 @@ def mutate(change, message="Update memories"):
         result, changed, *extra = change(snapshot)
         if not changed:
             return result
-        for key, row in changed.items():
-            if not row:
-                continue
-            previous = snapshot.entries.get(key, {})
-            if (snapshot.format == 2 and row["text"] != previous.get("text")
-                    and len(row["text"].encode()) > NOTE_LIMIT):
-                raise ValueError("A memory can hold up to 100 KB.")
-            if any(len(row.get(f) or "") > 200 and row[f] != previous.get(f) for f in ("project", "source")):
-                raise ValueError("Project and source can hold up to 200 characters.")
-            guard.check(*written_text(row, previous))
+        files = prepared(snapshot, changed)
         try:
-            commit(snapshot, {**serialize(snapshot, changed), **(extra[0] if extra else {})}, message)
+            commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
             memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
             return result
         except Conflict:
