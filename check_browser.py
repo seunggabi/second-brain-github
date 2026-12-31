@@ -1009,6 +1009,8 @@ def open_decision(page, text):
     page.click("nav a[href='#decisions']")
     page.get_by_label("Project of decisions").select_option("ledger")
     page.locator("#decided .item").filter(has_text=text).click()
+    # The version on screen must be read before a check changes the note elsewhere.
+    expect(page.locator("#detail-title")).to_have_text("Memory")
     return key
 
 
@@ -1409,8 +1411,9 @@ def errors_after_redraw(page):
         page.get_by_role("button", name="Save outcome").click()
         until(lambda: len(held) == 2)
         for answer in held if redraw_first else held[::-1]:
-            answer.continue_()
-            page.wait_for_timeout(500)
+            with page.expect_event("requestfinished", lambda r: r == answer.request):
+                answer.continue_()
+            page.wait_for_timeout(100)
         page.unroute("**/api")
         expect(refusal).to_contain_text(reason)
         expect(words).to_have_value("Still held")
