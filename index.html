@@ -347,7 +347,7 @@ function explain(error) {
   return {
     stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
     token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
-    repo:['The dashboard now uses another repository.', 'Nothing was changed. Copy what you typed, then reload this page.'],
+    repo:['The dashboard now uses another repository.', 'Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
     signin:['You are not signed in to GitHub.', 'Run gh auth login in a terminal, then try again.'],
     github:['GitHub could not be reached, or it refused the request.', 'Check your connection first. If it works, run gh auth status and check that your account can use this repository.'],
@@ -355,12 +355,16 @@ function explain(error) {
   }[error.kind] || [error.error || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
-/* The change may be in GitHub although no answer says so. The github and signin kinds mean that nothing was written,
-   so after them only an earlier try of the same save can be there. */
+// These failures come before the write, so after them only an earlier try of the same save can be in GitHub.
+const UNREAD = ['github', 'signin', 'install']
+/* The change may be in GitHub although no answer says so. */
 const lost = error => !error.unsaved && (['stopped', 'unknown', 'unconfirmed'].includes(error.kind)
-  || error.unsure && ['github', 'signin', 'install'].includes(error.kind))
-// The text of an unconfirmed save says by itself that it may be stored.
-const failed = (prefix, error) => (error.kind === 'unconfirmed' ? '' : lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
+  || error.unsure && UNREAD.includes(error.kind))
+// An earlier try may have saved the same text before the note was closed, so the words are only about this one.
+const NOTHING = {saved:'This try saved nothing. ', changed:'This try changed nothing. '}
+// The texts of an unconfirmed save and of a refused secret say by themselves what happened.
+const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.startsWith('Not saved') ? ''
+  : lost(error) ? 'It may have been saved. ' : NOTHING[what]) + sentence(error) + (error.hint || '')
 
 /* Writes run one after another, because each one is a commit on the same branch. */
 function write(action, fields) {
@@ -386,7 +390,7 @@ async function submit(form, job) {
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
-  if (failure) error.textContent = failed('Not saved.', failure)
+  if (failure) error.textContent = failed('saved', failure)
   if (form.isConnected && document.activeElement === document.body || form.contains(focused)) focused.focus()
   return !failure
 }
@@ -429,7 +433,7 @@ async function undo({id, revision:expected}, pressed, revision = 0) {
     // A refused undo stays refused, so show the newer version instead of offering a retry.
     const refused = ['invalid', 'trashed', 'gone'].includes(error.kind)
     if ((refused || lost(error)) && unchanged && unchanged()) await view(id)
-    say(failed('Not undone.', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
+    say(failed('changed', error), !refused && (() => undo({id, revision:expected}, pressed, revision)))
   }
   await load()
   refocus()
@@ -646,7 +650,7 @@ async function act(note, action, fields, message, pressed) {
     going.delete(note.id)
     controls.forEach(c => c.disabled = false)
     redraw()
-    say(failed('Not changed.', error))
+    say(failed('changed', error))
     load()
     if (lost(error) && here()) await view(note.id)
     refocus()
@@ -701,7 +705,7 @@ async function move(note, state, focus) {
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
     place(before)
-    say(failed('Not moved.', error))
+    say(failed('changed', error))
     if (lost(error)) load()
   }
 }
@@ -769,10 +773,10 @@ function outcomeForm(note, decision) {
       try {
         const now = (await request('detail', {id:note.id})).note
         expected = {revision:now.revision, text:now.text, project:now.project}
-        form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
+        form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
         latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to record your outcome on it.'),
           oldText(now.text, 'Version saved now'), labels(now))
-      } catch (error) { form.querySelector('.error').textContent = failed('Not saved.', error) }
+      } catch (error) { form.querySelector('.error').textContent = failed('saved', error) }
       return
     }
     words.value = outcome.value = ''
@@ -949,10 +953,10 @@ function editor() {
         field.value = values(now)[i][1]
       })
       base = now
-      form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
+      form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Fields you did not change now show it. Save again to keep your changes, or cancel.'),
         oldText(now.text, 'Version saved now'), labels(now))
-    } catch (error) { form.querySelector('.error').textContent = 'Not saved. ' + sentence(error) }
+    } catch (error) { form.querySelector('.error').textContent = NOTHING.saved + sentence(error) }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text),
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
@@ -984,7 +988,10 @@ function addition(note) {
         tried = null
       } catch (error) {
         error.unsure = !!tried
-        if (!lost(error)) throw error
+        if (!lost(error)) {
+          if ([...UNREAD, 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
+          throw error
+        }
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
         if (!tried) open.added.set(sent, tried = {was:note.text, revision:note.revision})
         result = await landed(tried).catch(() => null)
@@ -1017,7 +1024,7 @@ function connections(note, links) {
       load()
     } catch (error) {
       pressed.disabled = false
-      say(failed('Not changed.', error))
+      say(failed('changed', error))
       if (!lost(error)) return
       if (here()) await view(note.id)
       load()
@@ -1081,7 +1088,7 @@ async function remove(event) {
     load()
   } catch (error) {
     pressed.disabled = false
-    say(failed('Not deleted.', error))
+    say(failed('changed', error))
     if (!lost(error)) return
     if (unchanged()) await view(note.id)
     load()
