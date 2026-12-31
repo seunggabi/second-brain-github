@@ -66,6 +66,16 @@ class ObsidianTest(RepositoryTest):
                          (0, ["Note.md"], ["Sub/Deep.md"]))
         self.assertEqual(len(store.load().entries), 2)
 
+    def test_two_computers_at_once_under_other_names_make_no_copies(self):
+        other = self.root / "other name"
+        self.put("Renamed.md", (self.vault / "Note.md").read_text("utf-8"), other)
+        self.put("Sub/Deep.md", "deep", other)
+        self.put("Only.md", "only here", other)
+        self.github.before_commit = lambda: obsidian.import_vault(other, apply=True)
+        report = self.run_import()
+        self.assertEqual((report["imported"], report["unchanged"]), (0, ["Note.md", "Sub/Deep.md"]))
+        self.assertEqual(len(store.load().entries), 3)
+
     def test_same_text_and_long_path(self):
         self.put("Twin.md", "deep")
         long = "/".join(["folder name"] * 20) + "/x.md"
