@@ -320,11 +320,11 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 ## Link to a person or a project
 
 ```sh
-.venv/bin/python cli.py link NOTE_ID PERSON_NOTE_ID --type about_person
-.venv/bin/python cli.py link NOTE_ID PROJECT_ID --type part_of_project
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type about_person
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type part_of_project
 ```
 
-A person is an ordinary note about them, such as one with only the name. `PROJECT_ID` is the `id` in `list_projects`, which a project has once it is [described](#describe-share-and-archive-projects). In the dashboard, open a note and choose **Link to a memory, a person or a project**: it finds the note or makes it. Older versions show these links, but refuse the note when they import an export file.
+The target is a note. For a person, it is one about them, and the name alone is enough. For a project, it is the `id` in `list_projects`, which a project has once it is [described](#describe-share-and-archive-projects). In the dashboard, open a note and choose **Link to a memory, a person or a project**: it finds the note or makes it. Older versions show these links, but refuse the note when they import an export file.
 
 ## Check links
 
