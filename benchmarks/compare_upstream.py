@@ -1,4 +1,4 @@
-"""Compare search with the upstream project and write docs/benchmark.md.
+"""Compare search with the upstream project and write docs/benchmark.md and the table in README.md.
 
 usage: python benchmarks/compare_upstream.py UPSTREAM_CHECKOUT [quality] [upstream] [speed] [first-note]
        python benchmarks/compare_upstream.py --table
@@ -289,3 +289,8 @@ if __name__ == "__main__":
             # One question per line keeps a later change readable.
             RESULTS.write_text(json.dumps(saved, ensure_ascii=False, separators=(",", ":")).replace('},{"id"', '},\n{"id"') + "\n", "utf-8")
     TABLE.write_text(table(), "utf-8")
+    readme = (ROOT / "README.md").read_text("utf-8")
+    before, rest = readme.split("--table -->\n")
+    after = rest.split("<!-- /benchmark -->")[1]
+    rowed = "\n".join(markdown(short(json.loads(RESULTS.read_text("utf-8")))))
+    (ROOT / "README.md").write_text(f"{before}--table -->\n\n{rowed}\n\n<!-- /benchmark -->{after}", "utf-8")
