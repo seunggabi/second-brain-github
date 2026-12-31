@@ -738,6 +738,27 @@ test("rules that block commits are found without a test commit", (t) => {
   assert.match(box.ok([], "y\ny\n"), /Cursor/);
   assert.match(box.run(["doctor"]).text, /FAIL {2}write access/);
   const calls = read(path.join(box.bin, "gh.log"));
-  // GraphQL reads are sent with POST, and the fake refuses a mutation.
+  // GraphQL reads are sent with POST, so only the other methods count.
   assert(!/"(PUT|PATCH|DELETE)"|"create"/.test(calls), "nothing was written");
+});
+
+test("a setup profile carries choices to a second computer and nothing private", (t) => {
+  const first = sandbox(t, { accounts: ["PLANT-account"], clients: ["claude", "cursor"], hook: true });
+  first.ok(["--yes", "--repo", "PLANT-account/PLANT-repo", "--recall", "--no-capture"]);
+  const saved = path.join(first.base, "profile.json");
+  first.ok(["profile", "--output", saved]);
+  assert.deepEqual(json(saved), { profile: 1, clients: ["claude", "cursor"], recall: true, capture: false });
+  for (const bad of ["PLANT", "SENTINEL", first.home]) assert(!read(saved).includes(bad), bad);
+
+  const second = sandbox(t, { accounts: ["other"], clients: ["cursor"], hook: true });
+  assert.match(second.ok(["setup", "--yes", "--profile", saved]), /Claude Code is not on this computer. Skipped/);
+  assert.equal(servers(second)["second-brain"].env.BRAIN_GH_USER, "other");
+  assert(servers(second)["second-brain"].command.startsWith(runtime(second)), "paths are those of this computer");
+  assert.match(second.ok(["doctor"]), /Cursor: connected, recall on, capture off/);
+
+  for (const [data, message] of [[{ profile: 2 }, /newer version/], [{ clients: [] }, /not a setup profile/],
+    [{ profile: 1, clients: ["rm"] }, /not a setup profile/]]) {
+    fs.writeFileSync(saved, JSON.stringify(data));
+    assert.match(second.run(["setup", "--yes", "--profile", saved]).text, message);
+  }
 });
