@@ -2,12 +2,13 @@
 
 test_contract_c82e33c.json is the last release before the rewrite and never changes. It is the
 list_tools output of that brain.py, which test_fixture_matches_c82e33c checks against Git.
-test_contract_current.json pins today's tools. Additions pass. To pin them as well, run the command below. It refuses a
+test_contract_current.json pins today's tools. An addition fails until it is pinned with the command below, which refuses a
 breaking change: if one is intended, edit test_contract_current.json by hand.
 
     UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract
 """
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -16,15 +17,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+import http_api
+
 ROOT = Path(__file__).resolve().parent
 LEGACY = ROOT / "test_contract_c82e33c.json"
 CURRENT = ROOT / "test_contract_current.json"
+UPSTREAM = ROOT / "test_contract_upstream.json"
+TABLE = ROOT / "docs" / "upstream-contract.md"
 ORIGINAL = ("save_memory", "search_memories", "update_memory", "delete_memory")
 
 # Stands in for `gh api`, so that the unmodified server runs in its own process. It serves the GraphQL calls of
@@ -82,9 +90,9 @@ print(json.dumps(out))
 '''
 
 
-@asynccontextmanager
-async def serve(script=ROOT / "brain.py", files=None):
-    """Start a server on a fake repository, with an empty home folder and no embedding model."""
+@contextlib.contextmanager
+def sandbox(files=None):
+    """A temporary home, a fake gh on PATH and a fake repository. No embedding model."""
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         state, gh = folder / "state.json", folder / "gh"
@@ -94,6 +102,13 @@ async def serve(script=ROOT / "brain.py", files=None):
         gh.chmod(0o755)
         env = dict(PATH=f"{folder}{os.pathsep}{os.environ['PATH']}", HOME=str(folder), HF_HUB_OFFLINE="1",
                    BRAIN_REPO="user/notes", BRAIN_CACHE_DIR=str(folder / "cache"), FAKE_GH_STATE=str(state))
+        yield folder, env, state
+
+
+@asynccontextmanager
+async def serve(script=ROOT / "brain.py", files=None):
+    """Start the stdio server in a sandbox."""
+    with sandbox(files) as (folder, env, state):
         params = StdioServerParameters(command=sys.executable, args=[str(script)], env=env, cwd=folder)
         failure = None
         with open(folder / "stderr", "w") as log:
@@ -218,9 +233,10 @@ class SchemaTest(Contract):
                          + "\n".join(problems))
         if os.environ.get("UPDATE_CONTRACT"):
             CURRENT.write_text(json.dumps(current, indent=1, sort_keys=True) + "\n")
-        elif additions(pinned, current):
-            print(f"\nNot pinned yet: {', '.join(additions(pinned, current))}. "
-                  "Run with UPDATE_CONTRACT=1 and commit test_contract_current.json.", file=sys.stderr)
+            pinned = current
+        self.assertEqual(additions(pinned, current), [], "\nNot pinned yet. Run with UPDATE_CONTRACT=1 and commit "
+                         + CURRENT.name + ".")
+        self.assertEqual(current, pinned, "\nThe contract changed. Run with UPDATE_CONTRACT=1.")
         self.assertTrue(pinned or os.environ.get("UPDATE_CONTRACT"), "test_contract_current.json is missing")
 
     async def test_original_tools_keep_their_schemas(self):
@@ -405,6 +421,223 @@ class CurrentResultsTest(Contract):
                                            omitted=["decisions", "open-questions"], complete=False),
                               "get_prompt_capsule", kind="project", project="site")
             await self.expect(server, "Enter a project.", "get_prompt_capsule", kind="project")
+
+
+def kind(schema):
+    """Reduce one of our argument schemas to the facts recorded for upstream."""
+    inner = next((s for s in schema.get("anyOf", []) if s.get("type") != "null"), schema)
+    found = dict(type=inner.get("type"))
+    if "enum" in inner:
+        found["enum"] = inner["enum"]
+    if "default" in schema:
+        found["default"] = schema["default"]
+    return found
+
+
+def differences(theirs, ours):
+    args, mine = theirs["arguments"], ours["input"]["properties"]
+    required = ours["input"].get("required", [])
+    found = []
+    missing, extra = [n for n in args if n not in mine], [n for n in mine if n not in args]
+    if missing:
+        found.append("missing arguments: " + ", ".join(missing))
+    if extra:
+        found.append("own arguments: " + ", ".join(extra))
+    for name in [n for n in args if n in mine]:
+        old, new = dict(args[name]), kind(mine[name])
+        if old.pop("required") != (name in required):
+            found.append(f"{name}: required differs")
+        for fact in ("type", "default", "enum"):
+            a, b = old.get(fact), new.get(fact)
+            # An empty string, zero, false or null default only means that the argument was left out.
+            if fact == "default":
+                a, b = a or None, b or None
+            if fact == "enum" and a and b:
+                if set(a) != set(b):
+                    changed = [f"{word} {', '.join(sorted(values))}" for word, values in (
+                        ("lacks", set(a) - set(b)), ("adds", set(b) - set(a))) if values]
+                    found.append(f"{name} {'; '.join(changed)}")
+            elif a != b:
+                found.append(f"{name}: {fact} {a} upstream, {b} here")
+    return found
+
+
+def defaults(tool):
+    return [f"{name}={json.dumps(s['default'])}" if "default" in s else name
+            for name, s in tool["input"]["properties"].items()]
+
+
+def render(upstream, current, legacy):
+    tools, cases = upstream["tools"], upstream["cases"]
+    missing = [n for n in tools if n not in current]
+    rows, partial = [], []
+    for name, theirs in tools.items():
+        if name in missing:
+            continue
+        found = differences(theirs, current[name])
+        found += [f"behavior: {c['id']}" for c in cases if name in c["tool"].split(", ") and not c["same"]]
+        if found:
+            partial.append(name)
+        rows.append(f"| `{name}` | {'partial' if found else 'same arguments'} | {theirs['permission']} | "
+                    f"{'; '.join(found) or '-'} |")
+    lines = [
+        "# Upstream MCP contract", "",
+        f"Generated by test_contract.py from test_contract_upstream.json. Do not edit. Upstream: {upstream['source']}",
+        "", "Regenerate: `UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract`", "",
+        "Permissions below are upstream's. Here every tool acts for one user with access to the private repository; "
+        "there are no identities, teams or author checks.", "",
+        f"## Missing tools ({len(missing)})", "", "| Tool | Upstream permission |", "|---|---|",
+        *[f"| `{n}` | {tools[n]['permission']} |" for n in missing], "",
+        f"## Present tools ({len(rows)}, {len(partial)} partial)", "",
+        "| Tool | Status | Upstream permission | Differences |", "|---|---|---|---|", *rows, "",
+        "Value types and defaults are compared. Limits such as lengths and ranges are not.", "",
+        "## Behavior", "", "Each row is exercised over stdio and the local REST API. The Streamable HTTP `/mcp` endpoint serves the same "
+        "tools but these cases are not run over it, and results of the other tools are not compared over REST.", "",
+        "| Case | Tool | Condition | Upstream | Here | Same |", "|---|---|---|---|---|---|",
+        *[f"| {c['id']} | {c['tool']} | {c['condition']} | {c['upstream']} | {c['ours']} | "
+          f"{'yes' if c['same'] else 'no'} |" for c in cases], "",
+        "## Upstream errors", "", "Summaries from reading the upstream source. Only the cases above are exercised, on this server.", "",
+        "| Tool | Errors |", "|---|---|",
+        *[f"| `{n}` | {'; '.join(t['errors']) or '-'} |" for n, t in tools.items()], "",
+        "## Original aliases", "", "Not part of upstream. Pinned against commit c82e33c.", "",
+        "| Tool | Arguments and defaults | Errors at c82e33c |", "|---|---|---|",
+        *[f"| `{n}` | {', '.join(defaults(legacy[n]))} | {'; '.join(upstream['aliases'][n])} |" for n in ORIGINAL], "",
+        "## Tools only here", "",
+        ", ".join(f"`{n}`" for n in sorted(current) if n not in tools and n not in ORIGINAL), ""]
+    return "\n".join(lines)
+
+
+BROKEN_ID = "a" * 32
+BROKEN = {"memories.json": '{"format": 2}', f"entries/aa/{BROKEN_ID}.json": json.dumps(dict(
+    id=BROKEN_ID, revision=1, project="default", text="broken", tags=None, status="canonical", links=[],
+    history=[], created_at="2000-01-01T00:00:00+00:00"))}
+
+
+@contextlib.contextmanager
+def rest(files=None):
+    """Start http_api.py in a sandbox and yield a function that calls a tool through REST."""
+    with sandbox(files) as (folder, env, state):
+        with open(folder / "stderr", "w") as log:
+            process = subprocess.Popen([sys.executable, str(ROOT / "http_api.py"), "--port", "0"], env=env,
+                                       cwd=folder, stdout=subprocess.PIPE, stderr=log, text=True)
+        try:
+            printed = dict(process.stdout.readline().strip().split(": ", 1) for _ in range(3))
+            token = Path(printed["Token file"]).read_text()
+            routes = {tool: (method, path, fixed) for method, path, tool, fixed in http_api.ROUTES}
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+            async def call(name, /, **arguments):
+                method, path, _ = next(
+                    (m, p, f) for m, p, tool, f in http_api.ROUTES
+                    if tool == name and all(arguments.get(k) == v for k, v in f.items()))
+                arguments = {k: v for k, v in arguments.items() if not (path.endswith(f"/{v}") and k == "kind")}
+                url, body = printed["REST"] + path, None
+                if method == "GET":
+                    url += "?" + urllib.parse.urlencode(arguments)
+                else:
+                    body = json.dumps(arguments).encode()
+                request = urllib.request.Request(url, body, {"Authorization": f"Bearer {token}",
+                                                             "Content-Type": "application/json"}, method=method)
+                try:
+                    with opener.open(request, timeout=30) as reply:
+                        return json.load(reply)
+                except urllib.error.HTTPError as error:
+                    return "Error: " + json.load(error)["error"]
+
+            yield call
+        finally:
+            process.terminate()
+            process.wait(timeout=20)
+            process.stdout.close()
+
+
+class UpstreamTest(Contract):
+    def test_table_is_current(self):
+        upstream = json.loads(UPSTREAM.read_text())
+        self.assertEqual(len(upstream["tools"]), 21)
+        table = render(upstream, json.loads(CURRENT.read_text()), json.loads(LEGACY.read_text()))
+        if os.environ.get("UPDATE_CONTRACT"):
+            TABLE.write_text(table, encoding="utf-8")
+        self.assertEqual(TABLE.read_text(encoding="utf-8"), table,
+                         f"{TABLE.name} is out of date. Run with UPDATE_CONTRACT=1 and commit it.")
+
+    async def run_cases(self, call):
+        """Assert what the table says about this server. Returns the IDs of the cases that ran."""
+        ran = set()
+
+        async def note(text, *tags, status="canonical"):
+            key = (await call("remember", content=text, tags=list(tags)))["id"]
+            await call("set_status", id=key, status=status)
+            return key
+
+        async def capsule(**arguments):
+            return await call("get_prompt_capsule", **{"kind": "core", **arguments})
+
+        core = "capsule:core"
+        await note("P", core, "capsule-slot:preferences")
+        first = await note("I", core, "capsule-slot:identity")
+        result = await capsule()
+        self.assertEqual(result["text"], "## identity\nI\n\n## preferences\nP")
+        ran.add("capsule-order")
+
+        await note("C1", core, "capsule-slot:constraints")
+        await note("C2", core, "capsule-slot:constraints")
+        await note("Two", core, "capsule-slot:principles", "capsule-slot:identity")
+        await note("Odd", core, "capsule-slot:unknown")
+        await note("Empty", core, "capsule-slot:")
+        result = await capsule()
+        self.assertEqual(set(result), {"text", "omitted", "complete", "sha256"})
+        self.assertEqual(result["omitted"], ["constraints", "principles"])
+        self.assertIn("## identity\nI", result["text"])
+        ran |= {"capsule-conflict", "capsule-two-slots", "capsule-unknown-slot"}
+
+        async def used(text):
+            found = [(await capsule())["text"]]
+            found += [(await capsule(kind="project", project=name))["text"] for name in ("x", "y")]
+            return [text in t for t in found]
+
+        x, y = "capsule:project:x", "capsule:project:y"
+        await note("CoreSlot", core, x, "capsule-slot:principles")
+        self.assertEqual(await used("CoreSlot"), [True, False, False])
+        await note("ProjectSlot", core, x, "capsule-slot:decisions")
+        self.assertEqual(await used("ProjectSlot"), [False, True, False])
+        await note("TwoProjects", x, y, "capsule-slot:current-state")
+        self.assertEqual(await used("TwoProjects"), [False, True, True])
+        ran.add("capsule-two-targets")
+
+        self.assertEqual(await capsule(), await capsule(project="site"))
+        ran.add("capsule-core-project")
+        self.assertIn("Enter a project.", await capsule(kind="project"))
+        ran.add("capsule-no-project")
+
+        unknown = "0" * 32
+        for name, arguments in (("get", dict(id=unknown)), ("append", dict(id=unknown, addition="x")),
+                                ("update", dict(id=unknown, content="x")), ("forget", dict(id=unknown)),
+                                ("link", dict(source_id=first, target_id=unknown))):
+            self.assertIn("Memory not found.", await call(name, **arguments), name)
+        ran.add("missing-id")
+        self.assertIn("Enter the text to add.", await call("append", id=first, addition=" "))
+        ran.add("empty-addition")
+        return ran
+
+    async def broken_tags(self, call):
+        key = (await call("remember", content="I", tags=["capsule:core", "capsule-slot:identity"]))["id"]
+        await call("set_status", id=key, status="canonical")
+        result = await call("get_prompt_capsule", kind="core")
+        self.assertEqual((set(result), result["text"]),
+                         ({"text", "omitted", "complete", "sha256"}, "## identity\nI"))
+        return {"capsule-null-tags"}
+
+    async def test_cases_over_stdio_and_rest(self):
+        expected = {c["id"] for c in json.loads(UPSTREAM.read_text())["cases"]}
+        async with serve() as server:
+            ran = await self.run_cases(server.call)
+        async with serve(files=BROKEN) as server:
+            self.assertEqual(ran | await self.broken_tags(server.call), expected)
+        with rest() as call:
+            ran = await self.run_cases(call)
+        with rest(files=BROKEN) as call:
+            self.assertEqual(ran | await self.broken_tags(call), expected)
 
 
 if __name__ == "__main__":

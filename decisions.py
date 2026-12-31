@@ -54,8 +54,8 @@ def decision(row):
                 outcome=outcome if outcome in OUTCOMES else None)
 
 
-def decisions(project):
-    return [decision(r) for r in brain.live(store.load())
+def decisions(project, snapshot=None):
+    return [decision(r) for r in brain.live(snapshot or store.load())
             if "decision" in r["tags"] and r["status"] != "deprecated" and brain.in_project(r, project)]
 
 
@@ -78,7 +78,15 @@ def record_decision(prediction: str, confidence: int, review_on: str, project: s
 
 @brain.server.tool()
 def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unknown"], notes: str = "") -> dict:
-    """Record how a decision turned out, on the user's word. Calling it again corrects the outcome."""
+    """Record how a decision turned out, on the user's word. Calling it again corrects the outcome.
+
+    Repeating the same outcome and notes changes nothing, so a call can be retried when its answer was lost.
+    """
+    return resolve(id, outcome, notes)
+
+
+def resolve(id, outcome, notes="", check=None):
+    """resolve_decision, with a check of the stored row that may refuse before anything is written."""
     if outcome not in OUTCOMES:
         raise ValueError("Unknown outcome.")
 
@@ -87,9 +95,16 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
         if "decision" not in row["tags"]:
             raise ValueError("This memory is not a decision.")
         tags = [t for t in row["tags"] if not t.startswith("outcome:")]
-        text = row["text"]
-        if notes.strip():
-            text += f"\n\n[{brain.today()}] Outcome {outcome}: {notes.strip()}"
+        text, said = row["text"], notes.strip()
+        line = f"[{brain.today()}] Outcome {outcome}: {said}"
+        written = tag(row, "outcome") == outcome and (not said or f"{line}\n\n[" in f"{text}\n\n[")
+        # A retry of a save that went through changes nothing, so it comes before the check of the version.
+        if written and row.get("task") == "done":
+            return decision(row), {}
+        if check:
+            check(row)
+        if said and not written:
+            text += f"\n\n{line}"
         # "done" takes the review date out of the agenda without losing it.
         row = store.revise(row, "resolve", tags=[*tags, f"outcome:{outcome}"], text=text, task="done")
         return decision(row), {id: row}
@@ -99,7 +114,11 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
 @brain.server.tool()
 def list_decisions(project: str = "", state: Literal["open", "resolved", "all"] = "open") -> list[dict]:
     """List decisions. Open ones are ordered by review date. An empty project lists every project."""
-    rows = [r for r in decisions(project) if state == "all" or (r["outcome"] is None) == (state == "open")]
+    return in_state(decisions(project), state)
+
+
+def in_state(rows, state):
+    rows = [r for r in rows if state == "all" or (r["outcome"] is None) == (state == "open")]
     return sorted(rows, key=lambda r: r.get("due") or "9999")
 
 
@@ -110,7 +129,11 @@ def calibration(project: str = "") -> dict:
     accuracy = (right + half of mixed) / (right + mixed + wrong). unknown is counted but not scored.
     A bucket with nothing to score has accuracy null. Decisions without a valid confidence are left out.
     """
-    resolved = [r for r in decisions(project) if r["outcome"]]
+    return calibrate(decisions(project))
+
+
+def calibrate(rows):
+    resolved = [r for r in rows if r["outcome"]]
     usable = [r for r in resolved if r["confidence"] is not None and r.get("source") in SOURCES]
     out = {}
     for source in SOURCES:
