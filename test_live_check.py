@@ -77,6 +77,17 @@ class GuardTest(unittest.TestCase):
         self.github.files["memories.json"] = "not json"
         self.refused(script.claim)
 
+    def test_code_repository_without_notes(self):
+        script = self.load("user/unit-test")
+        self.github.files["main.py"] = "print()"
+        self.refused(script.claim)
+
+    def test_leftover_note_files_under_an_empty_index(self):
+        script = self.load()
+        self.note("home")
+        self.github.files["memories.json"] = "[]"
+        self.refused(script.claim)
+
     def test_empty_gets_the_marker(self):
         script = self.load()
         script.claim()
