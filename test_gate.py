@@ -46,8 +46,8 @@ WRITERS = {
     "brain.py": {"edit", "update_approved", "_save", "update_memory", "delete_memory", "append", "update", "undo", "move_project", "link",
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
-    "hook.py": {"save"}, "organize.py": {"bulk", "set_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
+    "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # Conversions of the format write what is there already.
     "store.py": {"commit_if_private", "mutate"}}
 
@@ -129,6 +129,7 @@ class GateCase(test_digest.DigestCase):
         k["proposal"] = brain.save_digest("p", f"{OTHERS} summary", found["start"], found["end"], [brain.Source(**s) for s in used])["id"]
         k["digest"] = brain.save_digest("p", "The roof is done.", found["start"], found["end"], [brain.Source(**s) for s in used])["id"]
         brain.set_status(k["digest"], "active")
+        brain.recall("roof")
         k.update(start=found["start"], end=found["end"], sources=used, on=on)
         return k
 
@@ -191,6 +192,7 @@ class GateCase(test_digest.DigestCase):
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
             move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(text="{}"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
+            most_recalled=dict(project=""), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
             unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), **{"import": dict(text="{}", apply=False)})
 
     def tools(self):
@@ -302,7 +304,9 @@ class Commands:
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
     APART = {"chats", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
-             "completions", "help_json", "profile", "profile_add", "settle_held", "rollback"}
+             "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
+             # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
+             "proposals"}
 
     def __init__(self, case, k):
         file = case.home / "out"
@@ -371,7 +375,7 @@ class OutTest(GateCase):
                         result = {a: b for a, b in result.items() if a not in ("filters",)}
                     if name != "export" and self.judge(name, result):
                         marked.add(name)
-        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions"}, marked)
+        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled"}, marked)
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))
@@ -384,7 +388,7 @@ class OutTest(GateCase):
         paths = {r.path for r in gate.app.routes}
         reads = {"/recall": dict(query="roof"), "/entry": "theirs", "/entry/history": "theirs", "/projects": {}, "/connections": "job", "/brief": {},
                  "/prompt-capsules/core": {}, "/prompt-capsules/project": dict(project="p"), "/health": {}, "/config": {}, "/quota": {},
-                 "/stats/recalled": {}, "/list": {}, "/trash": {}}
+                 "/stats/recalled": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
         writes = {path: name for method, path, name, _ in http_api.ROUTES if method == "POST"}
         self.assertEqual(paths, {"/mcp", *reads, *writes})
         with TestClient(gate, base_url="http://" + address, headers=dict(authorization="Bearer token")) as web:

@@ -118,15 +118,19 @@ def dump(data):
 
 
 @contextlib.contextmanager
-def locked(path):
-    """Let one process at a time read and rewrite a small local state file."""
+def locked(path, wait=True):
+    """Let one process at a time read and rewrite a small local state file. Without wait, yield False if it is taken."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(path.with_suffix(".lock"), "a") as file:
         # Windows has no fcntl. There two commands at the same moment can still cross.
         with contextlib.suppress(ImportError):
             import fcntl
-            fcntl.flock(file, fcntl.LOCK_EX)
-        yield
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+        yield True
 
 
 @lru_cache(maxsize=4)
@@ -637,12 +641,15 @@ def prepared(snapshot, changed, **way):
     return serialize(snapshot, changed) if changed else {}, rows
 
 
-def mutate(change, message="Update memories", **way):
+def mutate(change, message="Update memories", reason="", **way):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
 
-    A third value, {path: text}, is written in the same commit. way: how the change comes in, see admit. The check can
-    change a note, so a result that depends on the saved notes is a function of {id: entry}.
+    A third value, {path: text}, is written in the same commit. A large change by an AI client becomes a pull request
+    instead when the user wants to review those, with the reason that the client gave. way: how the change comes in, see
+    admit. The check can change a note, so a result that depends on the saved notes is a function of {id: entry}.
     """
+    import proposals
+
     with activity.recorded(activity_path(), message) as entry:
         for attempt in range(RETRIES):
             snapshot = load()
@@ -655,10 +662,16 @@ def mutate(change, message="Update memories", **way):
                 result = result(rows)
             if not files:
                 return result
+            files = {**files, **(extra[0] if extra else {})}
+            # Here, because a retry can change more notes than the first try, and no tool can leave this out.
+            if proposals.wanted(changed, message):
+                # A note that waits already is not written again.
+                written = {k: r for k, r in rows.items() if not r or r["id"] == k}
+                return proposals.instead(snapshot, written, files, result, message, reason)
             if operation := operations.CURRENT.get():
                 operation.begin({k: rows.get(k) for k in changed})
             try:
-                commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
+                commit(snapshot, files, message)
                 entry["wrote"] = True
                 memo.keep(row for row in {**snapshot.entries, **rows}.values() if row)
                 return result

@@ -37,6 +37,9 @@ class FakeGitHub:
         self.files, self.commits, self.visibility = {"README.md": "x"}, 0, "PRIVATE"
         self.before_commit = None
         self.blob_reads = 0
+        # Pull requests. lose names mutations that are done but whose answer is lost, refuse those that are denied.
+        self.refs, self.trees, self.pulls, self.sent = {}, {}, [], []
+        self.lose, self.refuse, self.permission = set(), set(), "ADMIN"
 
     @staticmethod
     def sha(text):
@@ -48,10 +51,12 @@ class FakeGitHub:
 
     def api(self, path, payload=None):
         if "/git/trees/" in path:
-            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob")
-                                              for p, t in self.files.items()])
+            files = self.trees.get(path.split("/git/trees/")[1].split("?")[0], self.files)
+            return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob") for p, t in files.items()])
         assert path == "graphql", path
         query, values = payload["query"], payload["variables"]
+        if "pullRequests(" in query or query.startswith("mutation") and values["input"].get("branch", {}).get("branchName") != "main":
+            return dict(data=self.review(query, values))
         if query.startswith("mutation"):
             if self.before_commit:
                 hook, self.before_commit = self.before_commit, None
@@ -68,11 +73,70 @@ class FakeGitHub:
         if "visibility" in query:
             return dict(data=dict(repository=dict(visibility=self.visibility, defaultBranchRef=dict(
                 name="main", target=dict(oid=self.head)))))
-        blobs = {self.sha(t): t for t in self.files.values()}
+        blobs = {self.sha(t): t for files in (self.files, *self.trees.values()) for t in files.values()}
         shas = [part.split('"')[0] for part in query.split('oid:"')[1:]]
         self.blob_reads += len(shas)
         return dict(data=dict(repository={f"b{i}": dict(text=blobs[s], isTruncated=False)
                                           for i, s in enumerate(shas)}))
+
+
+    def review(self, query, values):
+        """Answer for branches and pull requests. A file that both sides changed is a conflict, as in Git."""
+        if "pullRequests(" in query:
+            def clash(p):
+                base, tip = self.trees[p["base"]], self.trees[self.refs[p["headRefName"]]]
+                return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
+            nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=False,
+                          headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt="2026-01-01T00:00:00Z",
+                          changedFiles=sum(self.trees[p["base"]].get(f) != t for f, t in self.trees[self.refs[p["headRefName"]]].items()),
+                          commits=dict(nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]))
+                     for p in reversed(self.pulls) if p["state"] == "OPEN"]
+            name = values["ref"].removeprefix("refs/heads/")
+            return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission,
+                                        ref=dict(id=name) if name in self.refs else None, pullRequests=dict(nodes=nodes)))
+        data, action = values["input"], query.split("{", 1)[1].split("(")[0]
+        self.sent.append((action, data))
+        if action in self.refuse:
+            raise RuntimeError("GitHub request failed. Check gh authentication, permissions and your connection.")
+        pull = next((p for p in self.pulls if p["id"] == data.get("pullRequestId")), None)
+        if action in ("createRef", "updateRef"):
+            name = data["refId"] if action == "updateRef" else data["name"].removeprefix("refs/heads/")
+            assert action == "updateRef" or name not in self.refs, "the branch exists"
+            if data["oid"] == self.head:
+                self.trees[self.head] = dict(self.files)
+            self.refs[name] = data["oid"]
+            answer = dict(ref=dict(id=name))
+        elif action == "createCommitOnBranch":
+            name = data["branch"]["branchName"]
+            assert data["expectedHeadOid"] == self.refs[name]
+            files = dict(self.trees[self.refs[name]], **{
+                f["path"]: base64.b64decode(f["contents"]).decode() for f in data["fileChanges"]["additions"]})
+            self.refs[name] = f"side{len(self.trees)}"
+            self.trees[self.refs[name]] = files
+            answer = dict(commit=dict(oid=self.refs[name]))
+        elif action == "createPullRequest":
+            assert not any(p["state"] == "OPEN" and p["headRefName"] == data["headRefName"] for p in self.pulls)
+            number, first = len(self.pulls) + 1, self.refs[data["headRefName"]]
+            base = next(oid for oid in reversed(self.trees) if oid.startswith("head"))
+            self.pulls.append(dict(id=f"P{number}", number=number, state="OPEN", title=data["title"], body=data["body"],
+                                   headRefName=data["headRefName"], base=base, first=first))
+            answer = dict(pullRequest=dict(number=number))
+        elif action == "mergePullRequest":
+            tip, base = self.trees[self.refs[pull["headRefName"]]], self.trees[pull["base"]]
+            assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
+            self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
+            self.commits += 1
+            pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True))
+        elif action == "closePullRequest":
+            pull["state"], answer = "CLOSED", dict(pullRequest=dict(closed=True))
+        else:
+            assert action == "deleteRef", action
+            del self.refs[data["refId"]]
+            answer = {}
+        if action in self.lose:
+            self.lose.remove(action)
+            raise store.Unconfirmed("GitHub did not respond in time.")
+        return {action: answer}
 
 
 class RepositoryTest(unittest.TestCase):

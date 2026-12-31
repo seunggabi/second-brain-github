@@ -27,6 +27,7 @@ import obsidian
 import portability
 import privacy
 import profiles
+import proposals
 import sources
 import store
 import tasks
@@ -180,6 +181,11 @@ def build_parser(tools):
     sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
     sub.add_argument("action", choices=["release", "reject"])
     sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
+    sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
+    sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick"))
+    sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
+    sub.add_argument("--ids", action="append", metavar="ID", help="a note to take from the proposal; repeat it (pick)")
+    sub.add_argument("--apply", action="store_true", help="save the chosen notes (pick)")
     sub = command("sources", "Show or set which sources may capture or import into which project.")
     sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
     sub.add_argument("--apply", action="store_true", help="write the rules")
@@ -287,8 +293,11 @@ def run(name, arguments, confirmed):
         return show_activity(**{"keep_days": None, **arguments})
     if name == "recalled":
         path, off, on = store.recalls_path(), arguments.pop("off"), arguments.pop("on")
-        if off or on and activity.recalled(path) is None:
-            activity.save_recalled(path, None if off else {})
+        # Without the lock, a recall that is writing could turn counting on again.
+        if off or on:
+            with store.locked(path):
+                if off or activity.recalled(path) is None:
+                    activity.save_recalled(path, None if off else {})
         return brain.most_recalled(**arguments)
     if name == "privacy_scan":
         return privacy.scan()
@@ -316,6 +325,8 @@ def run(name, arguments, confirmed):
         return feed.read(consumer, arguments["after"]) if action == "read" else feed.remove(consumer)
     if name == "list_page":
         return list_page(**arguments)
+    if name == "proposals":
+        return proposals.command(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")

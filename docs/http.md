@@ -43,6 +43,7 @@ Any program running under your user account can read the token file, just as it 
 | `GET /projects` | `list_projects` |
 | `GET /connections` | `connections` |
 | `GET /brief` | `brief` |
+| `GET /digest` | `digest` |
 | `GET /prompt-capsules/core` | `get_prompt_capsule` |
 | `GET /prompt-capsules/project?project=` | `get_prompt_capsule`; upstream puts the project in the path |
 | `POST /capture` | `remember` |
@@ -104,4 +105,4 @@ An MCP client can do the same with `second-brain-github/operation-id` in the `_m
 | `/export`, `/import` | Use `cli.py`, which writes private files |
 | `/` | The dashboard is a separate program |
 | `/count`, `/tags`, the other `/stats*`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
-| `/decisions*`, `/standing*`, `/digest`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [digests and stale notes](digests.md). |
+| `/decisions*`, `/standing*`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [stale notes](digests.md). |

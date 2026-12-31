@@ -103,6 +103,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `set_project` | [Describe a project](docs/cli.md#describe-share-and-archive-projects), give it other names or archive it, after a preview. |
 | `review_held` | List automatic notes that look like orders to an AI or came in a burst. Only you can [release or reject](docs/cli.md#review-held-notes) them. |
+| `bulk_edit`, `rename_tag`, `move_project`, `link`, `save_digest` | With [review](docs/cli.md#review-large-changes-as-pull-requests) on, their large changes wait for you as a pull request. |
 | `identity` | Name the repository, GitHub account and profile that saves go to. |
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
@@ -124,9 +125,10 @@ The **Today** view of the dashboard lists open tasks and due notes. Choose when 
 
 **Overview** in the dashboard shows:
 
-- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are.
+- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are. The history of a note names the program too.
+- which notes your AI clients [recalled most often](docs/cli.md#most-recalled-notes) on this computer
 - how many notes you save, as a chart and a table, and how they are linked, as a map and a list
-- **Backup**: download all notes as one file, and bring them back from it after a preview. The file is [not encrypted](docs/cli.md#export).
+- **Backup**: download all notes as one file, and bring them back from it after a preview. **Undo this import** takes back only what that import saved. The file is [not encrypted](docs/cli.md#export).
 
 In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
 

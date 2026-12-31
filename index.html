@@ -284,6 +284,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <div id="captured"></div>
+<div id="proposals"></div>
 <section id="library">
 <div id="home" hidden></div>
 <section id="held" aria-labelledby="held-title" hidden></section>
@@ -360,6 +361,9 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <p class="hint">Writes of the last 30 days that came from this computer. Other computers keep their own list.</p>
 <div id="ai-changes"></div></section>
 <section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
+<section aria-labelledby="recalled-title" data-v2><h2 id="recalled-title">Most recalled</h2>
+<p class="hint">What recall gave your AI clients most often on this computer. Search in this page does not count.</p>
+<div id="recalled"></div></section>
 <section aria-labelledby="map-title" data-v2><h2 id="map-title">Map</h2>
 <p class="hint">Linked memories as dots and lines. Those that hang together stand together.</p>
 <details id="map"><summary>Show the map</summary><div id="map-body"></div></details></section>
@@ -386,12 +390,13 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
-  annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
+  received:'Received', annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
   unsupported_evidence:'You marked a line that its source does not support',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
-  unchanged_for_a_year:'Not changed for a year'}
+  unchanged_for_a_year:'Not changed for a year', may_have_changed:'You said that it changes over time, and it is old by now'}
+const LASTS = {durable:'Stays true', state:'May change over months', volatile:'Changes often'}
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
 // Notes that an action is taking out of the home view, and the snooze menus that are open with their dates.
 const going = new Set(), snoozing = new Map()
@@ -457,6 +462,12 @@ const finishing = note => repeating(note) ? {label:'Done for ' + show(note.repea
   action:'finish', fields:{occurrence:note.repeat.occurrence}} : {label:'Done', said:'Marked done.', action:'settle', fields:{how:'done'}}
 const isAuto = note => note.tags?.includes('auto-capture')
 
+/* Who owes this to whom. A task has at most one such tag. */
+function owed(note) {
+  const [, way, name] = note.tags?.map(t => /^owed-(by|to):(.+)$/.exec(t)).find(Boolean) || []
+  return way && (way === 'by' ? `${name} owes you this` : `You owe this to ${name}`)
+}
+
 function labels(note, project = true, on = data.today) {
   const late = note.due < on && note.task !== 'done'
   return el('div', {className:'meta'},
@@ -468,7 +479,9 @@ function labels(note, project = true, on = data.today) {
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
-    (note.tags || []).map(t => el('span', {className:'tag'}, '#' + t)),
+    owed(note) && el('span', {className:'state'}, owed(note)),
+    (note.tags || []).map(t => t.startsWith('volatility:') && LASTS[t.slice(11)] ? el('span', {className:'state'}, LASTS[t.slice(11)])
+      : !/^owed-(by|to):/.test(t) && el('span', {className:'tag'}, '#' + t)),
     note.similarity != null && el('span', {}, 'similarity ' + note.similarity.toFixed(2)))
 }
 
@@ -904,6 +917,37 @@ async function captured(given) {
         el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out')))))
 }
 
+/* Large changes by AI clients that wait on GitHub as pull requests, and the switch for them. */
+async function proposed(given) {
+  const box = $('proposals')
+  let found
+  try { found = given || await request('proposals') } catch { return }
+  const {on, items, problem} = found, open = box.querySelector('details')?.open
+  const change = (action, fields, message) => async event => {
+    event.target.disabled = true
+    try {
+      const now = await write(action, fields)
+      await proposed(now)
+      heading().focus()
+      say(typeof message === 'function' ? message(now) : message)
+    } catch (error) {
+      say(failed('changed', error))
+      proposed()
+    }
+  }
+  const remade = now => `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
+  box.replaceChildren(items.length ? el('section', {className:'notice'}, el('h2', {}, `Waiting for your review (${items.length})`),
+      el('p', {}, 'AI clients proposed these changes. Merge one on GitHub to apply it, or close it to discard it. No search or recall uses them before that.'),
+      el('ul', {}, items.map(p => el('li', {}, el('a', {href:p.url, target:'_blank', rel:'noreferrer'}, `#${p.number} ${p.title}`),
+        p.state === 'conflict' && el('p', {}, 'A note changed after this proposal, so GitHub cannot merge it. ',
+          button('Make it again', change('propose_again', {number:p.number}, remade))),
+        p.state === 'checking' && el('p', {}, 'GitHub is still checking whether it can be merged.'))))) : '',
+    el('details', {open:!!open}, el('summary', {}, 'Large changes by AI clients'), problem && el('p', {className:'error'}, problem),
+      el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
+        change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
+        'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
+}
+
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
@@ -1099,6 +1143,7 @@ function render(query, mode, message) {
   receipt()
   queue()
   captured()
+  proposed()
   chips()
   bulk()
   searches()
@@ -1111,7 +1156,7 @@ function render(query, mode, message) {
   board()
   decided()
   fill($('overview-project'), 'All projects', data.projects)
-  overview()
+  overview(false)
   bin()
 }
 
@@ -1328,7 +1373,7 @@ function home() {
   $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late'], ['Next 7 days', upcoming, 'Nothing is due soon'],
     ['Open, no date', open_tasks, 'No open tasks']].map(([title, all, none]) => {
       const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
-      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), note.due && el('small', {}, show(note.due)),
+      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), (note.due || owed(note)) && el('small', {}, [note.due && show(note.due), owed(note)].filter(Boolean).join(' · ')),
         upkeep(note, 'home')), 3, unfolded(title))
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
         el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
@@ -1392,11 +1437,7 @@ function projectbook(chosen) {
     projectPlan(plan, 'set_project', sent, () => plan.isConnected && JSON.stringify(values()) === JSON.stringify(sent),
       r => Object.keys(LABELS).filter(k => shown(r.before[k]) !== shown(r.after[k])).map(k => k === 'archived' ? r.after.archived ? 'It is archived: its notes show and are searched only when you choose the project.' : 'It is no longer archived.'
         : `${LABELS[k]}: ${shown(r.before[k])} → ${shown(r.after[k])}`),
-      made => { $('projectbook').open = false; say(`Changed the project ${name}.`, async () => {
-        const {description = '', aliases = [], archived = false} = made.before
-        try { await write('set_project', {project:name, description, aliases, archived, apply:true}); say('Changed back.') } catch (error) { say(failed('changed', error)) }
-        load()
-      }) })
+      made => { $('projectbook').open = false; say(`Changed the project ${name}.`, () => revert(made.undo)) })
   }}, el('label', {}, 'Description', words), el('label', {}, 'Other names, separated by commas', aliases),
     el('label', {className:'check'}, archived, 'Archived: keep everything, but show it only when chosen'), el('button', {}, 'Preview changes'), plan)
   const rename = el('form', {oninput:() => move.replaceChildren(), onsubmit:event => {
@@ -1516,27 +1557,49 @@ async function week() {
     return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
   }
   const patterns = open(found.patterns), links = open(found.links), total = found.days.reduce((n, d) => n + d.count, 0)
-  const redrawn = document.activeElement.closest('#week')
+  const redrawn = document.activeElement.closest('#week'), others = n => n.from_others ? ' · Written by someone else' : ''
   out.replaceChildren(
     el('h3', {tabIndex:-1}, `Changes (${total})`),
     total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
       el('li', {}, Object.entries(found.kinds).map(([k, n]) => `${k === 'created' ? 'New' : CHANGES[k] || k}: ${n}`).join(' · '))) : el('p', {className:'hint'}, 'Nothing changed in the last 7 days.'),
-    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}${n.from_others ? ' · Written by someone else' : ''}`)))),
+    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}${others(n)}`)))),
     ...part('Summaries to confirm', found.summaries, 'No summary waits for your yes.', n => el('article', {className:'note', data:{row:n.id}},
       el('time', {dateTime:n.created_at}, show(n.created_at)), el('div', {}, item(n), el('small', {}, n.project + (n.ready ? '' : '. A source changed or is gone, so it cannot be confirmed.')),
         el('div', {className:'row'}, n.ready && button('Confirm', event => act(n, 'accept', {expected:{revision:n.revision, text:n.text, project:n.project}}, 'Confirmed.', event.target)),
           button('Reject', event => act(n, 'forget', {}, 'Moved to trash. Git history also keeps it.', event.target)))))),
-    ...part('Patterns of this week', patterns, 'No word came up in three or more notes.', p => el('article', {},
-      el('p', {}, `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
+    ...found.older ? part('An older note', open([found.older]), 'You have seen the one of this week.', n => el('article', {}, item(n), el('small', {}, `${n.project} · ${show(n.on)}`),
+      el('div', {className:'row'}, dismiss(n)))) : [],
+    ...found.dates ? part('Notes that name a date', open(found.dates), 'No note names a date that it could be due on.', n => el('article', {}, item(n), el('small', {}, n.project + others(n)),
+      proposedDates(n, n.dates, ''), el('div', {className:'row'}, dismiss(n)))) : [],
+    ...found.digests ? part('Projects that need a digest', open(found.digests), 'Every project with many changes has a digest.', p => {
+      const ask = `Write a digest of the project ${p.project} from ${p.start} to ${p.end}.`
+      return el('article', {}, el('p', {}, `${p.project}: ${notes(p.changed)} changed ${p.last ? 'since ' + show(p.last) : 'in the last 30 days, no digest yet'}.`),
+        el('p', {}, 'Your AI client can write it. Tell it: ', el('code', {}, ask)),
+        el('div', {className:'row'}, button('Copy this sentence', async () => {
+          try { await navigator.clipboard.writeText(ask); say('Copied.') }
+          catch { say('Not copied. Select the text and copy it yourself.') }
+        }), dismiss(p)))
+    }) : [],
+    ...part('Patterns', patterns, 'No three notes belong together.', p => el('article', {},
+      el('p', {}, p.by ? `${p.notes.length} notes in ${p.project} are about the same subject${p.words.length ? ': ' : '.'}` : `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
       el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, item(p.source), item(p.target),
       el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
       el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
+      found.night !== undefined && el('li', {}, night(found.night)),
       el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
       el('li', {}, found.writes ? `${found.writes} writes from this computer in all projects, ${found.failed} of them did not go through.` : 'No writes from this computer are in the log.'),
       el('li', {}, 'Reminders and session hooks run outside this page, so it cannot tell whether they work.')))
   if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
+}
+
+/* What the daily check counted for all projects. + stands for a list that was full, so there can be more. */
+function night(found) {
+  if (!found) return 'The daily check has not run. See docs/reminders.md.'
+  const sum = counts => Object.values(counts).reduce((a, b) => a + b, 0), names = {dates:'dates', digests:'digests to write', held:'held notes', links:'links', patterns:'patterns', stale:'old notes', summaries:'summaries'}
+  const kinds = Object.keys(found.waiting).filter(k => found.waiting[k]).map(k => `${names[k] || k}: ${found.waiting[k]}${found.limited?.includes(k) ? '+' : ''}`)
+  return `Found by the daily check on ${show(found.day)}, in all projects, also what you dismissed here: ${kinds.join(', ') || 'nothing'}. New that day: ${sum(found.new)}.`
 }
 $('week').ontoggle = () => week()
 
@@ -1652,7 +1715,9 @@ addEventListener('visibilitychange', () => {
 $('refresh').onclick = async () => {
   say('Refreshing…')
   // The page says by itself what went wrong.
-  say(await load() ? 'Up to date.' : '')
+  const read = await load()
+  overview()
+  say(read ? 'Up to date.' : '')
 }
 
 /* The tasks that the filters of the board let through. Every word must be in the text or a tag. */
@@ -1809,15 +1874,17 @@ async function part(name, action, fields, render) {
 }
 
 /* The parts are read only while the page shows them. */
-function overview() {
+function overview(opened = true) {
   if ($('overview').hidden || !data) return
   $('overview-old').hidden = upgraded()
   if (!upgraded()) return
-  part('ai-changes', 'ai_changes', {}, aiChanges)
+  // Reading every change is slow in a large library, so a save does not repeat it.
+  if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
   part('numbers', 'statistics', {period}, numbers)
+  part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
 }
-$('map').ontoggle = overview
+$('map').ontoggle = () => overview(false)
 $('overview-project').onchange = overview
 
 const minute = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})
@@ -1840,6 +1907,7 @@ async function revert(items, pressed) {
     say(failed('changed', error))
   }
   await load()
+  overview()
   refocus()
 }
 
@@ -1951,8 +2019,10 @@ function backup() {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
     out.replaceChildren(el('p', {}, 'Checking the file…'))
+    // What this run has saved so far, also when it was cut off and continued.
+    const wrote = []
     const text = await chosen.text(), here = () => file.files[0] === chosen
-    if (new Blob([JSON.stringify(text)]).size > 1.9e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 2 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
+    if (new Blob([JSON.stringify(text)]).size > 1.7e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 1.7 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
     try {
       const plan = await request('import', {text})
       if (!here()) return
@@ -1961,23 +2031,38 @@ function backup() {
         apply.disabled = file.disabled = true
         say('Importing…')
         try {
-          const made = await write('import', {text, apply:true})
-          file.value = ''
-          out.replaceChildren(el('p', {}, `${notes(made.imported)} imported.`))
-          say(`${notes(made.imported)} imported.`, made.imported && (async () => {
-            say('Undoing…')
-            try { const back = await write('take_back_import', {text}); say(`${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')) } catch (error) { say(sentence(error)) }
-            load()
-          }))
-        } catch (error) {
-          apply.disabled = false
-          // A part of a long import may be saved already. The text of the error says so.
-          say(sentence(error))
-        }
-        file.disabled = false
+          const made = await write('import', {text, apply:true}), before = wrote.length
+          wrote.push(...made.added)
+          const back = wrote.length > 0 && button(`Undo this import (${notes(wrote.length)})`, takeBack)
+          say(made.stopped ? 'The import stopped.' : `${notes(wrote.length)} imported.`)
+          if (!made.stopped) file.value = ''
+          else apply.textContent = 'Continue the import'
+          out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
+            : el('p', {}, `${notes(wrote.length)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
+            back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
+            el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
+          ;(made.stopped ? apply : back || file).focus()
+        } catch (error) { say(sentence(error)) }
+        apply.disabled = file.disabled = false
         await load()
         refocus()
       }, 'primary')
+      const takeBack = async event => {
+        event.target.disabled = true
+        say('Undoing…')
+        try {
+          const back = await write('take_back_import', {text, ids:wrote})
+          wrote.length = 0
+          file.value = ''
+          out.replaceChildren(el('p', {}, `${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')))
+          say('Import undone.')
+          file.focus()
+        } catch (error) {
+          event.target.disabled = false
+          say(failed('changed', error))
+        }
+        load()
+      }
       out.replaceChildren(...[el('p', {}, 'Nothing is saved yet. This file holds:'), el('ul', {}, [list('New', plan.new, plan.counts.new), list('Already here', plan.identical, plan.counts.identical),
         list('Changed here since, so the one from the file is added as a copy', plan.conflicting, plan.counts.conflicting), list('Cannot be imported', plan.refused, plan.counts.refused)]),
         plan.held > 0 && el('p', {}, `${notes(plan.held)} will wait under “Held for review”, because they read like orders to an AI.`),
@@ -1990,11 +2075,15 @@ function backup() {
 }
 backup()
 
+const recalled = ({counting, notes: rows}) => [!counting ? el('p', {}, 'Counting is turned off on this computer.') : rows.length
+  ? el('ul', {}, rows.map(n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, `${n.project} · ${n.recalls === 1 ? 'once' : n.recalls + ' times'}${n.from_others ? ' · Written by someone else' : ''}`))))
+  : el('p', {}, 'Nothing has been recalled yet.')]
+
 let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
 function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
-  const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview() }}, options(PERIODS, period))
+  const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
   const day = b => period === 'months' ? new Date(b.start + 'T00:00').toLocaleDateString('en-US', {year:'numeric', month:'short'}) : (period === 'weeks' ? 'Week of ' : '') + show(b.start)
   const said = b => `${day(b)}: ${notes(sum(b.counts))}` + (sum(b.counts) ? ` (${b.counts.map((n, i) => n && `${sources[i]}: ${n}`).filter(Boolean).join(', ')})` : '')
@@ -2309,7 +2398,7 @@ function sheet() {
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
     ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
     ...[open.dates?.length > 0 && proposedDates(note, open.dates), open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
-      v2 && past(note, history)].filter(Boolean))
+      v2 && past(note, history, open.created_by)].filter(Boolean))
 }
 
 // The note that was saved last, until the reader closes its receipt.
@@ -2345,7 +2434,7 @@ function forgetReceipt() {
 }
 
 /* Dates that the text names. Each choice shows the words it comes from, and only a click sets the due date. */
-function proposedDates(note, found) {
+function proposedDates(note, found, title = 'Dates in the text') {
   const day = d => new Date(d + 'T00:00').toLocaleDateString('en-US', {weekday:'short', year:'numeric', month:'short', day:'numeric'})
   const set = due => async event => {
     if (!settled()) return
@@ -2361,7 +2450,7 @@ function proposedDates(note, found) {
     }
     load()
   }
-  return el('section', {className:'dates'}, el('h3', {}, 'Dates in the text'), el('ul', {}, found.map(f => el('li', {},
+  return el('section', {className:'dates'}, title && el('h3', {}, title), el('ul', {}, found.map(f => el('li', {},
     el('p', {}, `“${f.around}”`, f.days.length > 1 && ` “${f.words}” can mean more than one day. Which one is it?`),
     el('div', {className:'row'}, f.days.map(d => button(`Due ${day(d)}`, set(d))))))))
 }
@@ -2829,12 +2918,13 @@ function comparison(note, history) {
     el('div', {className:'fields'}, left, right), out)
 }
 
-function past(note, history) {
+function past(note, history, by) {
   // Notes that moved from another repository or have many changes do not have every version here.
   const missing = note.revision - 1 - history.length
   const list = el('ol')
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, new Date(h.at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})),
+    h.by && el('small', {}, ` · by: ${h.by}`),
     h.outcome && el('small', {}, ` · Outcome before: ${h.outcome.map(o => OUTCOMES[o] || 'Not resolved').join('. After: ')}.`),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
     oldText(h.text, `Text of version ${h.revision}`),
@@ -2846,6 +2936,7 @@ function past(note, history) {
       : button('Restore this version', event => undo(note, event.target, h.revision), 'link')), 10)
   return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? [comparison(note, history), list]
     : missing > 0 ? null : el('small', {}, 'No changes yet.'),
+    by && el('small', {}, `First saved by: ${by}.`),
     missing > 0 && el('small', {}, `${missing} earlier ${missing === 1 ? 'version is' : 'versions are'} not available here. The Git history of the repository that held the note then may have more.`))
 }
 

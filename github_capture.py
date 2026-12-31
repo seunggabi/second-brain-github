@@ -5,12 +5,16 @@ import brain
 import digest
 import guard
 import store
+import sync
 
 LIMIT = 100
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
-# Up to the first source line of this thread. Below it the user may quote other threads.
-COPY = r".*?\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/%s\nRevision: \S+"
+# The lines that end a copy. The user may quote other threads below it.
+END = r"\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+\nRevision: \S+"
+CHANGED_HERE = ("The copied part of note {} was changed here, or its end cannot be found, so an update could remove your own text. "
+                "Nothing is written. Go back to the version with the copy with undo, update it, and add your text again with "
+                "append. Or edit the note yourself with the text of the preview.")
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
@@ -28,6 +32,17 @@ def fetch(repo, number, comments):
     return item, replies
 
 
+def border(row):
+    """Return where the copied part of a note ends, or None when that part was edited or nobody can tell."""
+    text = row["text"]
+    if known := row.get("source_checksum"):
+        return next((m.end() for m in re.finditer(END, text) if sync.checksum(text[:m.end()]) == known), None)
+    # A note of an earlier version has no checksum. Only its first version is surely the copy alone, and a long history loses it.
+    first = row["history"][0]["before"]["text"] if row["history"] else text
+    whole = row.get("revision") == len(row["history"]) + 1 and re.search(END + r"\Z", first)
+    return len(first) if whole and text.startswith(first) and not text[len(first):][:1].strip() else None
+
+
 def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False):
     """Preview a thread, or save it with apply. Only the chosen fields are copied, with the address and revision."""
     chosen = {f.strip() for f in fields.split(",") if f.strip()}
@@ -41,27 +56,32 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
              (item.get("body") or "").strip() if "body" in chosen else "",
              # Without the login: other people's account names do not belong in the notes.
              *(f"Comment: {(r.get('body') or '').strip()}" for r in replies)]
-    content = "\n\n".join(p for p in parts if p)
+    # GitHub sends CRLF, and an edit in a browser turns it into LF, which would look like a change of the copy.
+    content = "\n\n".join(p for p in parts if p).replace("\r\n", "\n")
     redacted = guard.find(content)
     if redacted:
         content = guard.redact(content)
     # Others write the thread. Indented, their lines cannot pass for the line that ends the copy.
     content = re.sub(r"(?m)^(?=(?:Source|Revision):)", "  ", content)
     # The address comes from GitHub, so a renamed repository gets its current name.
-    text = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
+    copy = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
     # The ID stays the same when the repository is renamed or moved.
     source = f"github-thread:{item['id']}"
+    # Saving strips the text, and the checksum must match what is stored.
+    text = copy.strip()
+    checksum = sync.checksum(text)
     snapshot = store.load()
     found = next((r for r in snapshot.entries.values() if r.get("source") == source), None)
-    if found:
+    end = border(found) if found else None
+    if end:
         # What the user added below the copy stays.
-        # A transferred thread has a new number, so the stored line no longer matches it.
-        copy = re.match(COPY % number, found["text"], re.DOTALL) or re.match(COPY % r"\d+", found["text"], re.DOTALL)
-        text += found["text"][copy.end():] if copy else ""
+        text += found["text"][end:]
     if len(text.encode()) > store.NOTE_LIMIT:
         raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
     if found and found.get("deleted_at"):
         status = "in the trash"
+    elif found and not end:
+        status = "changed here"
     elif found:
         status = "unchanged" if found["text"] == text else "changed"
     else:
@@ -70,12 +90,14 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     if found:
         waits = brain.tagged(found, digest.HELD) if not found.get("deleted_at") else []
         result.update(id=found["id"], **digest.held_result(", ".join(waits)))
+    if status == "changed here":
+        result["next"] = CHANGED_HERE.format(found["id"])
     if not apply:
         return dict(result, text=text, note=NOTICE)
     if status == "new":
-        saved = brain.save_approved(text, project, tags=["github"], source=source)
+        saved = brain.save_approved(text, project, tags=["github"], source=source, source_checksum=checksum)
         result.update(saved=True, id=saved["id"], **digest.held_result(saved.get("held")))
     elif status == "changed":
-        held = brain.update_approved(found["id"], text, found["revision"] if snapshot.format == 2 else 0)
+        held = brain.update_approved(found["id"], text, found["revision"] if snapshot.format == 2 else 0, source_checksum=checksum)
         result.update(saved=True, **digest.held_result(held))
     return result

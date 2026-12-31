@@ -33,7 +33,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
 | `forget` | partial | destructive; author or admin | behavior: missing-id |
 | `undo` | partial | write; author or admin for shared entries | missing arguments: to_version, group; own arguments: expected_revision, to_revision; id: required differs |
-| `link` | partial | write | type lacks about_person, part_of_project; adds depends_on; behavior: missing-id |
+| `link` | partial | write | own arguments: reason; type lacks about_person, part_of_project; adds depends_on; behavior: missing-id |
 | `unlink` | partial | write | type lacks about_person, part_of_project; adds depends_on |
 | `connections` | partial | read | type lacks about_person, part_of_project; adds depends_on |
 
@@ -45,14 +45,14 @@ test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token)
 
 | | stdio | `/mcp` | REST | Reason |
 |---|---|---|---|---|
-| Tools | all 49 | same list and schemas | 17 with a route | REST follows upstream paths where one exists |
+| Tools | all 49 | same list and schemas | 18 with a route | REST follows upstream paths where one exists |
 | Success | MCP content and structured content | identical | the bare JSON value, lists included | REST has no MCP envelope |
 | Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, `{error, kind, request_id}`, message without the prefix | HTTP has its own error form |
 | Unknown argument | error that names it, ignored by the original four tools | identical | error `Unknown parameter` | a misspelled filter must not widen the answer; clients of the original server may send more |
 | Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | same as `/mcp` | a local port is open to other programs |
 | Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |
 
-Tools without a REST route: `add_standing_instruction`, `blocked_tasks`, `bulk_edit`, `calibration`, `check_links`, `delete_memory`, `digest`, `explore_memory`, `find_memories`, `finish_occurrence`, `identity`, `keep`, `list_decisions`, `list_recent`, `list_tags`, `move_project`, `record_decision`, `rename_tag`, `resolve_decision`, `review_held`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_project`, `set_repeat`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `suggest_merges`, `undo_bulk`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
+Tools without a REST route: `add_standing_instruction`, `blocked_tasks`, `bulk_edit`, `calibration`, `check_links`, `delete_memory`, `explore_memory`, `find_memories`, `finish_occurrence`, `identity`, `keep`, `list_decisions`, `list_recent`, `list_tags`, `move_project`, `record_decision`, `rename_tag`, `resolve_decision`, `review_held`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_project`, `set_repeat`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `suggest_merges`, `undo_bulk`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
 
 ## Behavior
 

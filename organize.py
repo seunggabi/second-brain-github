@@ -222,7 +222,7 @@ def title(row):
     return digests.excerpt(row["text"].strip().split("\n")[0].strip(), 80)["text"]
 
 
-def bulk(plan, apply, message):
+def bulk(plan, apply, message, reason=""):
     """Preview or write plan(snapshot, permitted notes) -> (report, {id: changed fields}) as one group in one commit."""
     import portability
 
@@ -281,13 +281,13 @@ def bulk(plan, apply, message):
         if problem:
             raise ValueError(f"{problem} Nothing was changed.")
         return dict(shown, applied=True, **(dict(group=stamp) if changed else {})), changed
-    return store.mutate(change, message, owns=(brain.MEMBER,))
+    return store.mutate(change, message, reason, owns=(brain.MEMBER,))
 
 
 @brain.server.tool()
 def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
               project: str = "", apply: bool = False, add_projects: list[str] | None = None,
-              remove_projects: list[str] | None = None) -> dict:
+              remove_projects: list[str] | None = None, reason: str = "") -> dict:
     """Add or remove tags on several memories, or move them to another project. Read-only without apply.
 
     add_projects also shows them in other existing projects, and remove_projects ends that. Their own project stays.
@@ -331,7 +331,7 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
             if any(row[k] != v for k, v in new.items()):
                 fields[key] = new
         return dict(unchanged=len(ids) - len(fields)), fields
-    return bulk(plan, apply, "Edit several memories")
+    return bulk(plan, apply, "Edit several memories", reason)
 
 
 @brain.server.tool()
@@ -361,6 +361,11 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
     move_project. aliases replaces the whole list. Reads accept an alias or the ID as the project, but saving does not.
     An archived project keeps everything, but is only searched when it is named. Show the preview to the user first.
     """
+    return setting_project(project, description, aliases, archived, apply)[0]
+
+
+def setting_project(project, description="", aliases=None, archived=None, apply=False):
+    """Return the result of set_project, and for overview.undo_changes the notes that it wrote."""
     # The result shows the project as it is from now on, so its note of a burst is only listed.
     way = dict(owns=(brain.PROFILE, brain.ARCHIVED, brain.ALIAS), burst="list")
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
@@ -402,12 +407,14 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
                     after=view), changed, row["id"]
 
     if not apply:
-        return plan(store.load())[0]
+        return plan(store.load())[0], []
 
     def change(snapshot):
         shown, changed, key = plan(snapshot)
         shown["after"]["id"] = key
-        return dict(shown, applied=True), changed
+        undo = [dict(id=k, revision=r["revision"], to=snapshot.entries[k]["revision"] if k in snapshot.entries else 0)
+                for k, r in changed.items()]
+        return (dict(shown, applied=True), undo), changed
     return store.mutate(change, "Set up project", **way)
 
 
@@ -437,7 +444,7 @@ def list_tags(project: str = "") -> list[dict]:
 
 
 @brain.server.tool()
-def rename_tag(source: str, target: str, project: str = "", apply: bool = False) -> dict:
+def rename_tag(source: str, target: str, project: str = "", apply: bool = False, reason: str = "") -> dict:
     """Rename a tag, or merge it into one that exists, in one project or in all. Read-only without apply.
 
     target_in_use counts the memories that already have the new tag, and has_both those with both. Show the preview to
@@ -464,7 +471,7 @@ def rename_tag(source: str, target: str, project: str = "", apply: bool = False)
                     in_trash=sum(bool(r.get("deleted_at")) and not hidden & set(brain.projects_of(r)) and has(r)
                                  and brain.in_project(r, within) for r in snapshot.entries.values())), {
             k: v for k, v in fields.items() if v["tags"] != notes[k]["tags"]}
-    return bulk(plan, apply, "Rename tag")
+    return bulk(plan, apply, "Rename tag", reason)
 
 
 # ---- links that lead nowhere ----

@@ -24,7 +24,8 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Import memories", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
               "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
-              "Set repeating task", "Change one occurrence of a task", "Note on a digest")
+              "Set repeating task", "Change one occurrence of a task", "Note on a digest",
+              "Open proposal", "Merge proposal", "Apply chosen notes")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
@@ -121,12 +122,11 @@ def save_recalled(path, counts):
 
 
 def count_recalled(path, ids, known):
-    """Add one for each note. Notes that are gone lose their count."""
+    """Add one for each note. Notes that are gone lose their count. The caller holds the lock of the file."""
     counts = None if profiles.removed() else recalled(path)
     if counts is None or not ids:
         return
     counts = {k: n for k, n in counts.items() if k in known}
-    # shortcut: of two recalls at the same moment one can be lost. Lock the file if the numbers must be exact.
     # Reading must work even if the count cannot be written.
     with suppress(OSError):
         save_recalled(path, {**counts, **{k: counts.get(k, 0) + 1 for k in ids}})

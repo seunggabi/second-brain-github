@@ -222,12 +222,18 @@ def held_view(row):
                 **(dict(repeat_note=note) if note else {}), **origin(row))
 
 
-def recent(value):
-    """Tell whether a stored time counts for a burst. A file edited by hand can hold something else."""
+def read_time(value):
+    """Return a stored time, or None if it is no date: a file edited by hand must not stop every read."""
     try:
-        return datetime.fromisoformat(value).astimezone() > datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
-    except (OverflowError, ValueError):
-        return False
+        return datetime.fromisoformat(value).astimezone()
+    except (OverflowError, OSError, TypeError, ValueError):
+        return None
+
+
+def recent(value):
+    """Tell whether a stored time counts for a burst."""
+    since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
+    return (read_time(value) or since) > since
 
 
 def burst(snapshot):
@@ -289,9 +295,15 @@ def sources_gone(changes):
     return any(c["change"] in ("trashed", "missing") for c in changes)
 
 
+def local_day(value):
+    """Return the day of a stored time on this computer, or "" if it cannot be read. That is before every period."""
+    at = read_time(value)
+    return at.date().isoformat() if at else ""
+
+
 def changed_on(row):
     # Stored times are UTC, while the periods people ask for are local days.
-    return datetime.fromisoformat(row.get("updated_at") or row["created_at"]).astimezone().date().isoformat()
+    return local_day(row.get("updated_at") or row["created_at"])
 
 
 def excerpt(text, limit):
@@ -463,7 +475,8 @@ def volatility(row):
 
 
 def stale_reasons(snapshot, row, on):
-    age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row))).days
+    # Without a readable date the age is unknown, so only the other reasons can apply.
+    age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row) or on)).days
     given = volatility(row)
     # What the user said about this note comes before a guess from its words or a general limit.
     limit = VOLATILE_DAYS[given] if given else None
