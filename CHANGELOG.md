@@ -137,8 +137,8 @@ Nothing has been released yet. This is what the first version holds so far.
 - An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It cannot bring a version from before the release that holds orders back into use. It also cannot write a line break into a tag, a source or a project name.
 - `proposals` and the dashboard name notes with the same text that a merge on GitHub or an import left.
 - A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there, and a date that you changed stays too.
-- `set_clear_dates` sets a day only when the line says that there is something to do then, so far fewer wrong days get in. Some good days are only offered now.
-- The list of notes that are out of date by their words has fewer false alarms: fines, licences, riddles, novels and films are left out. It finds more rents, fees, versions, homes and jobs.
+- `set_clear_dates` sets a day only when the line says that there is something to do then, so fewer wrong days get in. Look at the day that the answer names, because some are still wrong. Some good days are only offered now.
+- The list of notes that are out of date by their words leaves out fines, licences, riddles, novels and films, and finds more rents, fees, versions, homes and jobs.
 - The day of something cancelled and a date in the name of a file, a version or a newspaper are no offer any more. `dentist:2027-02-03` and `bday party June 5` are.
 - A question such as "notes from yesterday" gives the period, and a word in single quotes does not.
 - The weekly review, the cards for dates and lists of notes with an unknown time zone take less time with many notes, projects and excluded folders.
