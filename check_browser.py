@@ -710,7 +710,7 @@ def undo_elsewhere(page):
     page.fill("#sheet textarea[data-draft=add]", "typing on B")
     brain.forget(note_with("Morning walks")["id"])
     page.locator("#toast").get_by_role("button", name="Undo").click()
-    expect(page.locator("#toast")).to_contain_text("Not undone.")
+    expect(page.locator("#toast")).to_contain_text("This try changed nothing.")
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
     expect(page.locator("#sheet textarea[data-draft=add]")).to_have_value("typing on B")
     assert not asked, asked
@@ -723,12 +723,12 @@ def refused(page):
                else r.continue_())
     page.fill("#sheet textarea[data-draft=add]", "never sent")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
+    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("never sent either")
     page.get_by_role("button", name="Save changes").click()
-    expect(page.locator("#sheet .error")).to_contain_text("Not saved.")
+    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
 
 
 def double_click(page):
@@ -799,7 +799,7 @@ def elsewhere(page):
     page.locator("#sheet textarea").fill("a long rewrite")
     brain.forget(note_with("Morning walks")["id"])
     page.get_by_role("button", name="Save changes").click()
-    expect(page.locator("#sheet .error")).to_contain_text("in the trash")
+    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing. This memory is in the trash")
     expect(page.locator("#sheet textarea")).to_have_value("a long rewrite")
     expect(article(page, "Morning walks")).to_have_count(0)
     page.once("dialog", lambda d: d.accept())
@@ -1274,21 +1274,49 @@ def home_project(page):
 
 
 def not_written(page):
-    """A failure before the write says that nothing was saved. A lost answer still says that it may have been."""
-    toast = page.locator("#toast")
+    """A failure before the write speaks only about this try. A lost answer still says that it may have been saved."""
+    import dashboard
+    toast, error = page.locator("#toast"), page.locator("#sheet .error")
+    add = page.get_by_role("button", name="Add update")
+    # The first try is stored and its answer lost. The page forgets it when the note is closed or the page reloaded.
+    for text, again in (("CLOSED", lambda: page.keyboard.press("Escape")), ("RELOADED", page.reload)):
+        open_note(page, "Morning walks")
+        page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.abort())
+        page.fill(UPDATE, text)
+        add.click()
+        expect(error).to_contain_text("It may have been saved.")
+        page.unroute("**/api")
+        page.once("dialog", lambda d: d.accept())
+        again()
+        open_note(page, "Morning walks")
+        page.fill(UPDATE, text)
+        nothing = "This try saved nothing. "
+        world.offline = True
+        add.click()
+        expect(error).to_contain_text(nothing + "GitHub could not be reached")
+        expect(error).to_contain_text("check the note before you try again")
+        expect(error).not_to_contain_text("Not saved")
+        world.offline = False
+        with patch.object(dashboard, "TOKEN", "second-run"):
+            add.click()
+            expect(error).to_contain_text(nothing + "This page needs the link")
+        expect(page.locator(UPDATE)).to_have_value(text)
+        page.fill(UPDATE, "")
+        page.keyboard.press("Escape")
+        assert note_with("Morning walks")["text"].count(text) == 1
     done = page.locator("#home").get_by_role("button", name="Done: Renew")
     tomorrow = page.locator("#home section").first.get_by_role("button", name="Tomorrow")
     world.offline = True
     done.click()
-    expect(toast).to_contain_text("Not changed. GitHub could not be reached")
+    expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.locator("#home summary").first.click()
     tomorrow.click()
-    expect(toast).to_contain_text("Not changed. GitHub could not be reached")
+    expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.click("nav a[href='#tasks']")
     card = page.locator(".card").filter(has_text="Renew")
     card.locator("summary").click()
     card.get_by_role("button", name="Blocked").click()
-    expect(toast).to_contain_text("Not moved. GitHub could not be reached")
+    expect(toast).to_contain_text("This try changed nothing. GitHub could not be reached")
     page.click("nav a[href='#library']")
     # An update that may be saved stays unsure when the next try cannot even read.
     world.offline = False
@@ -1316,7 +1344,7 @@ def not_written(page):
     expect(page.locator("#capture-error")).to_contain_text("It may have been saved.")
     page.unroute("**/api")
     world.offline = True
-    for text, start in (("First text", "It may have been saved."), ("Second text", "Not saved.")):
+    for text, start in (("First text", "It may have been saved."), ("Second text", "This try saved nothing.")):
         save(page, text)
         expect(page.locator("#capture-error")).to_contain_text(start + " GitHub could not be reached")
 
