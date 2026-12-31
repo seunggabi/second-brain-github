@@ -124,7 +124,7 @@ def check_index():
     """
     snapshot = store.load()
     if brain.model_state() == "ready":
-        texts = [p for r in snapshot.entries.values() if not r.get("deleted_at") for p in search_text.parts(r["text"])]
+        texts = [p for r in digest.kept(snapshot) for p in search_text.parts(r["text"])]
         memo.embed(brain.embedding_model(), "check", texts or ["check"], brain.embed)
     return len(snapshot.entries)
 

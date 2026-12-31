@@ -231,10 +231,14 @@ def cache_path(repo):
     return Path(root) / (repo.replace("/", "__").casefold() + ".json")
 
 
+# Kept for a file that GitHub has but that is no readable text, so that it is named as broken and not asked for each time.
+UNREADABLE = "This file is not readable text."
+
+
 def whole(sha, text):
-    """Say whether a text is what GitHub has under this hash. A file that is not text is kept as an empty one."""
+    """Say whether a text is what GitHub has under this hash."""
     try:
-        return not text or blob_sha(text) == sha
+        return text == UNREADABLE or blob_sha(text) == sha
     except UnicodeEncodeError:
         return False
 
@@ -307,9 +311,8 @@ def fetch_blobs(repo, sizes, found=None):
                 try:
                     blob = dict(text=base64.b64decode(raw["content"]).decode())
                 except UnicodeDecodeError:
-                    # Not text, so parse reports the file as broken.
-                    blob = dict(text="")
-            found[sha] = blob["text"]
+                    blob = dict(text=UNREADABLE)
+            found[sha] = blob["text"] if whole(sha, blob["text"]) else UNREADABLE
     return found
 
 
