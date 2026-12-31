@@ -284,6 +284,9 @@ class ProjectTest(BulkCase):
         for alias in ("b", "SHARED", "a" * 32, "trashed plan"):
             with self.subTest(alias), self.assertRaisesRegex(ValueError, "already"):
                 organize.set_project("app", aliases=[alias])
+        # A project that already has the name of a trashed one as an alias can still be saved.
+        brain.remember("late", project="app", tags=["project-alias:trashed plan"])
+        organize.set_project("app", "About it", aliases=["trashed plan"], apply=True)
         # Another computer or an import can still bring the same alias.
         brain.remember("late", project="b", tags=["project-alias:Shared"])
         with self.assertRaisesRegex(ValueError, "More than one"):

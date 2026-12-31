@@ -15,6 +15,7 @@ import unicodedata
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -1879,6 +1880,13 @@ class RankingTest(unittest.TestCase):
             with self.subTest(query):
                 hits = brain.rank(rows, query, "", "semantic")
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
+
+    def test_a_korean_word_unknown_to_the_model_still_counts(self):
+        # The model splits 백업 into single syllables and knows 사진 as a word.
+        tokenizer = SimpleNamespace(encode=lambda word, **_: SimpleNamespace(tokens=list(word) if word == "백업" else [word]))
+        self.assertEqual(brain.prepare("사진을 백업", tokenizer), "사진 백업 사진")
+        self.assertEqual(brain.prepare("백업", tokenizer), "백업")
+        self.assertEqual(brain.prepare("사진을 photos", tokenizer), "사진 photos")
 
 
 

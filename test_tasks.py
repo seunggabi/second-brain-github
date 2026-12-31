@@ -81,6 +81,29 @@ class RepeatTest(TaskCase):
         self.assertEqual((self.row(key)["text"], self.row(key)["due"], self.row(key)["repeat"]["occurrence"]),
                          ("choir", "2026-01-05", "2026-01-05"))
 
+    def test_a_shown_date_is_stored_when_the_note_stops_being_a_repeating_event(self):
+        clock = patch.object(brain, "today", return_value="2026-01-20")
+        clock.start()
+        self.addCleanup(clock.stop)
+        key = brain.remember("choir", project="p", when="2026-01-05", when_kind="event", task=True)["id"]
+        tasks.set_repeat(key, "weekly", "UTC")
+
+        def edit(**change):
+            row = self.row(key)
+            dashboard.edit(dict(dict(id=key, text=row["text"], project="p", tags=row["tags"], due="2026-01-26",
+                                     status=row["status"], task="todo",
+                                     expected=dict(revision=row["revision"], text=row["text"], project="p")), **change))
+        for name, change in (("update", lambda: brain.update(key, when="2026-01-26", when_kind="due")),
+                             ("append", lambda: brain.append(key, "x", when="2026-01-26", when_kind="due")),
+                             ("decision", lambda: brain.update(key, when="2026-01-26", tags=["decision"])),
+                             ("page without the event tag", lambda: edit(tags=[])),
+                             ("page not a task", lambda: edit(task=None))):
+            with self.subTest(name):
+                change()
+                self.assertEqual(self.row(key)["due"], "2026-01-26")
+                brain.undo(key)
+                self.assertEqual(self.row(key)["due"], "2026-01-05")
+
     def test_every_occurrence_up_to_the_next_one_can_be_finished_on_the_day_of_this_computer(self):
         # Where the rule lives it is already the 13th, or still the 11th. This computer is on the 12th.
         for zone, moment in (("Pacific/Kiritimati", "2026-01-12T11:00+00:00"), ("Pacific/Honolulu", "2026-01-12T05:00+00:00")):

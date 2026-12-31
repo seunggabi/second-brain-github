@@ -146,7 +146,7 @@ def locked(path, wait=True):
 def account_token(user):
     # Resolved per process so that no token is ever written to a client configuration.
     result = subprocess.run(["gh", "auth", "token", "--hostname", "github.com", "--user", user],
-                            capture_output=True, text=True, timeout=30)
+                            capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     if result.returncode or not result.stdout.strip():
         raise RuntimeError(f"GitHub CLI is not signed in as {user}. Run: gh auth login")
     return result.stdout.strip()
@@ -167,7 +167,9 @@ def api(path, payload=None):
         who, data = limits.account(env), None if payload is None else json.dumps(payload).encode()
 
         def send():
-            result = subprocess.run(args, input=data, capture_output=True, timeout=60, env=env)
+            # The stdin of the server carries the protocol. A child that inherits it can hang on Windows.
+            result = subprocess.run(args, input=data, stdin=subprocess.DEVNULL if data is None else None,
+                                    capture_output=True, timeout=60, env=env)
             status, headers, result.stdout = limits.split(result.stdout)
             # Another failure of the last allowed request, such as a 502, can hide a write that was saved.
             return result, *limits.next_time(status, headers, result.stdout, result.returncode)

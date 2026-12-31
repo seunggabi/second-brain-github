@@ -97,9 +97,15 @@ def current(row):
     return row if row.get("deleted_at") else upcoming(row, brain.today())
 
 
-def unmoved(row, due):
-    """Return the date to store. A shown date that a caller sends back does not move the occurrence."""
-    return row.get("due") if due and due == current(row).get("due") else due
+def unmoved(row, due, changes):
+    """Return the date to store. A shown date that a caller sends back does not move the occurrence.
+
+    A note that stops being a repeating event with this change keeps the date that was sent, as the older one would
+    make it late at once.
+    """
+    after = {**row, **changes, "due": due}
+    stays = after.get("task") != "done" and repeats(after) and brain.is_event(after)
+    return row.get("due") if stays and due == current(row).get("due") else due
 
 
 @brain.server.tool()

@@ -388,6 +388,8 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
         elif name not in everything or name in hidden:
             raise ValueError("Project not found.")
         trashed = {p for r in snapshot.entries.values() if r.get("deleted_at") for p in brain.projects_of(r)}
+        # A project that already has such an alias must still be able to save its other fields.
+        trashed -= set(about.get(name, {}).get("aliases", []))
         for alias in wanted or []:
             others = [i for p, i in about.items() if p != name]
             if (alias in everything | trashed or re.fullmatch("[0-9a-f]{32}", alias) or alias.casefold() in {
