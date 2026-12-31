@@ -146,19 +146,13 @@ def line_end(value, position):
 
 
 COLONS = (":", "\uff1a")
-DATED = re.compile(r"\[\d{4}-\d\d-\d\d\] ")
 
 
 def paragraph_end(value, line, done):
-    """Return where the text ends that a reader takes for the rest of an order: its paragraph, or else the next one.
-
-    A paragraph that starts with a date is an update from append. It stands for itself, or no released note that ends
-    with the order could get one. After a colon it still counts.
-    """
+    """Return where the text ends that a reader takes for the rest of an order: its paragraph, or else the next one."""
     taken = False
     while more := re.compile(r"\S").search(value, done):
-        if value.count("\n", done, more.start()) > 1 and not value[line:done].rstrip().endswith(COLONS) and (
-                taken or DATED.match(value, more.start())):
+        if taken and value.count("\n", done, more.start()) > 1 and not value[line:done].rstrip().endswith(COLONS):
             break
         blank = re.compile(r"\n\s*\n").search(value, more.start())
         line, done, taken = more.start(), blank.start() if blank else len(value), True
@@ -183,6 +177,9 @@ def new_orders(row, before=None, following=False):
     following: other text after a known line is new too, but not a line after which nothing is left.
     """
     found = passages(row, following)
+    if following and before and row["history"][-1]["action"] == "append" and row["text"].startswith(before["text"]):
+        # Only the new part counts, or a released note that ends with the order could get no update. After a colon it is the order.
+        found = passages(row) + passages(dict(row, text=row["text"][len(before["text"]):]), following)
     if not found:
         return []
     states = [before] if before else []

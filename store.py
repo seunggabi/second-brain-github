@@ -524,7 +524,7 @@ WRITER = contextvars.ContextVar("writer", default=USER)
 # For owns, when a change brings back an earlier state with all its tags.
 ANY = ("",)
 REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
-           "reviewed it, or ask the user to make this change in the dashboard.")
+           "reviewed it, or ask the user to make this change in the dashboard or on the command line.")
 
 
 def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
