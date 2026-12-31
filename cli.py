@@ -153,6 +153,7 @@ def build_parser(tools):
     sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
+    sub.add_argument("--restic", metavar="SNAPSHOT", help="take the file from this restic snapshot, or from latest")
     command("profile", "Show the repository and account in use, and the profiles on this computer.")
     sub = command("profile_add", "Create a profile with its own repository, account, local copy and settings.")
     sub.add_argument("name")
@@ -290,6 +291,9 @@ def run(name, arguments, confirmed):
     if name == "check_cache":
         return care.check_cache(**arguments)
     if name == "drill":
+        snapshot = arguments.pop("restic")
+        if snapshot:
+            return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
         return care.restore_drill(**arguments)
     if name == "disk":
         return care.disk_use(**arguments)

@@ -198,10 +198,13 @@ class ExampleRunTest(RepositoryTest):
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
         with patch.dict(os.environ, HOME=folder.name):
             for words in examples:
-                # These need a model on disk or a thread on GitHub. Their own tests run them.
-                if "--help" in words or words[0].startswith(("model_", "compare_", "github_")):
+                # These need a model on disk, a thread on GitHub or restic. Their own tests run them.
+                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_")):
                     continue
                 words = [ids.get(w, os.path.expanduser(w)) for w in words]
+                if words[0] == "export":
+                    # Two sections write the same file, and a reader follows one of them.
+                    Path(words[1]).unlink(missing_ok=True)
                 if words == ["import", "notes.json"]:
                     # The guide loads the file into another repository. Rollback needs notes that the import added.
                     self.github.files = {"README.md": "x"}

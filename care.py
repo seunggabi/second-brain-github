@@ -1,9 +1,12 @@
 """Look after the files that this computer keeps: check the local copy, show and clear its space, test a backup."""
+import contextlib
 import hashlib
+import json
 import os
 import re
 import shutil
 import stat
+import subprocess
 import time
 from pathlib import Path
 
@@ -108,18 +111,88 @@ def disk_use(clear=False, apply=False):
 
 # ---- restore drill ----
 
+NO_SPACE = "There is not enough free space for this drill. Nothing was written."
+# The exit codes of restic since 0.17, and what older versions say. Its own text can hold the address of a server with
+# a password in it, so it is never repeated.
+RESTIC = ((10, b"unable to open config file", "restic found no repository. Check RESTIC_REPOSITORY."),
+          (12, b"wrong password", "The key of this restic repository is wrong."),
+          (None, b"an empty password", "restic has no key. Set it in restic's own settings, such as RESTIC_PASSWORD_FILE."),
+          (None, b"resolving password failed", "restic could not read its key. Check RESTIC_PASSWORD_FILE or _COMMAND."),
+          (None, b"no space left", "There was not enough free space for this drill."),
+          (None, b"no matching id found", "This snapshot was not found."),
+          (None, b"no snapshot found", "This snapshot was not found."))
+
+
+def restic(*arguments, output=subprocess.PIPE):
+    # restic finds its repository and key by itself. It has no use for the access to GitHub.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_", "GITHUB_"))}
+    try:
+        # Without a lock nothing is written to the repository. Without input it cannot wait for a typed password.
+        result = subprocess.run(["restic", "--no-lock", "--quiet", *arguments], stdin=subprocess.DEVNULL, stdout=output,
+                                stderr=subprocess.PIPE, env=env)
+    except FileNotFoundError:
+        raise ValueError("restic is not installed. Install it, or run the drill on an export file.") from None
+    if result.returncode:
+        said = result.stderr.lower()
+        raise RuntimeError(next((text for code, words, text in RESTIC if result.returncode == code or words in said),
+                                "restic could not restore this file. The snapshot may be damaged. Run: restic check"))
+    return result.stdout
+
+
+def restic_drill(snapshot, path, folder):
+    """Restore one export file from a restic snapshot into a new or empty folder, then run the drill on it there."""
+    began, folder = time.monotonic(), Path(folder)
+    if not re.fullmatch(r"latest|[0-9a-f]{4,64}", snapshot):
+        raise ValueError("Name a snapshot by its ID, or use latest.")
+    if not path.startswith("/"):
+        raise ValueError("Give the full path of the export file as it is in the snapshot.")
+    check_folder(folder)
+    sizes = []
+    for line in restic("ls", "--json", snapshot, path).splitlines():
+        with contextlib.suppress(ValueError, AttributeError):
+            row = json.loads(line)
+            if row.get("path") == path and row.get("type") == "file":
+                sizes.append(int(row.get("size", 0)))
+    if not sizes:
+        raise ValueError("This snapshot holds no such file.")
+    # The file and the notes in it take about the same space.
+    if shutil.disk_usage(folder if folder.exists() else folder.parent).free < sizes[0] * 2:
+        raise ValueError(NO_SPACE)
+    made = not folder.exists()
+    folder.mkdir(mode=0o700, exist_ok=True)
+    backup = folder / "backup.json"
+    try:
+        with os.fdopen(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+            restic("dump", snapshot, path, output=file)
+        report = restore_drill(backup, folder / "notes")
+    except BaseException:
+        # Half a backup proves nothing, and it is not encrypted.
+        backup.unlink(missing_ok=True)
+        if made:
+            with contextlib.suppress(OSError):
+                folder.rmdir()
+        raise
+    return dict(report, snapshot=snapshot, seconds=round(time.monotonic() - began, 2))
+
+
+def check_folder(folder):
+    if folder.is_symlink() or folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise ValueError("Choose a new or empty folder.")
+    if not folder.exists() and not folder.parent.is_dir():
+        raise ValueError(f"The folder {folder.parent} does not exist.")
+
+
 def restore_drill(backup, folder):
     """Restore an export file into a new or empty folder and read it back. It asks GitHub for nothing."""
     began, folder = time.monotonic(), Path(folder)
     notes, refused = portability.read(backup)
-    if folder.is_symlink() or folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
-        raise ValueError("Choose a new or empty folder.")
+    check_folder(folder)
     files = {store.entry_path(key): store.dump(row) for key, row in notes.items()}
     files[store.INDEX] = store.dump(dict(format=2))
     needed, parent = sum(len(text.encode()) for text in files.values()), folder if folder.exists() else folder.parent
     # Small files take more room than their bytes, so ask for a block of 4 KB on top of each.
     if shutil.disk_usage(parent).free < needed + 4096 * len(files):
-        raise ValueError("There is not enough free space for this drill. Nothing was written.")
+        raise ValueError(NO_SPACE)
     try:
         folder.mkdir(mode=0o700, exist_ok=True)
         for name, text in files.items():

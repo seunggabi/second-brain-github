@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import subprocess
@@ -25,6 +26,35 @@ with mock.patch.object(store.subprocess, "run", run):
     for text in sys.argv[1:]:
         brain.remember(text)
     print(sorted(r["text"] for r in store.load().entries.values()), set(sent))"""
+
+
+SERVE = """import json, sys, threading, unittest.mock as mock
+import brain, hook, http_api, store
+from test_brain import FakeGitHub
+github, seen = FakeGitHub(), set()
+def run(args, **options):
+    if "token" in args:
+        return mock.Mock(returncode=0, stdout="token-of-" + args[-1])
+    sent = json.loads(options["input"]) if options["input"] else None
+    target = (sent or {}).get("variables", {})
+    seen.add((options["env"]["GH_TOKEN"], target.get("name") or target.get("input", {}).get("branch", {}).get(
+        "repositoryNameWithOwner") or args[4]))
+    return mock.Mock(returncode=0, stdout=json.dumps(github.api(args[4], sent)).encode(), stderr=b"")
+store.subprocess = mock.Mock(wraps=store.subprocess, run=run)
+threading.Thread(target=http_api.main, args=(["--port", "0"],), daemon=True).start()
+for line in sys.stdin:
+    command, value = json.loads(line)
+    if command == "save":
+        brain.remember(value)
+    if command == "capture":
+        (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
+        hook.save("claude", dict(text=value, project="p", key="a" * 16))
+    if command == "waiting":
+        (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
+        (hook.home() / "hooks" / value).write_text("not sent")
+    print("::" + json.dumps(dict(notes=sorted(r["text"] for r in store.load().entries.values()), sent=sorted(seen),
+                                 waiting=sorted(p.name for p in (hook.home() / "hooks").glob("*")))), flush=True)
+"""
 
 
 class ProfileTest(unittest.TestCase):
@@ -93,6 +123,71 @@ class ProfileTest(unittest.TestCase):
             text = (root / "profiles" / name / "same__notes.json").read_text("utf-8")
             self.assertIn(f"note of {name}", text)
             self.assertNotIn(f"note of {other}", text)
+
+    def start(self, name):
+        kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_"))}
+        process = subprocess.Popen([sys.executable, "-c", SERVE], cwd=HERE, text=True, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   env=dict(kept, HOME=str(self.home), USERPROFILE=str(self.home), BRAIN_PROFILE=name))
+
+        def stop():
+            process.kill()
+            process.communicate()
+        self.addCleanup(stop)
+        address = token = None
+        while not (address and token):
+            line = process.stdout.readline()
+            self.assertTrue(line, "the server ended")
+            if line.startswith("REST: "):
+                address = line.split("//")[1].strip()
+            if line.startswith("Token file: "):
+                token = Path(line.split(": ", 1)[1].strip())
+
+        def ask(command, value=""):
+            process.stdin.write(json.dumps([command, value]) + "\n")
+            process.stdin.flush()
+            while not (line := process.stdout.readline()).startswith("::"):
+                self.assertTrue(line, "the server ended")
+            return json.loads(line[2:])
+        return ask, address, token
+
+    def fetch(self, connection, token):
+        # The server prints its address before it accepts requests, but the port already queues them.
+        connection.request("GET", "/list", headers={"Authorization": f"Bearer {token}"})
+        answer = connection.getresponse()
+        return answer.status, answer.read().decode()
+
+    def test_a_running_program_keeps_its_profile_when_another_one_starts(self):
+        for name, repo, account in (("a", "one/first", "alice"), ("b", "two/second", "bob")):
+            self.cli("profile_add", name, repo, account)
+        ask_a, address_a, token_a = self.start("a")
+        ask_a("save", "note of a")
+        ask_a("waiting", "unsent-of-a")
+        client = http.client.HTTPConnection(address_a, timeout=20)
+        self.addCleanup(client.close)
+        self.assertIn("note of a", self.fetch(client, token_a.read_text())[1])
+
+        ask_b, address_b, token_b = self.start("b")
+        found = ask_b("save", "note of b")
+        self.assertEqual((found["notes"], found["waiting"]), (["note of b"], []))
+        # The connection that was open before the switch still reaches the first profile, and only that one.
+        status, text = self.fetch(client, token_a.read_text())
+        self.assertEqual((status, "note of a" in text, "note of b" in text), (200, True, False))
+        self.assertNotEqual(token_a.parent, token_b.parent)
+        for address, token, own in ((address_b, token_a, "b"), (address_a, token_b, "a")):
+            other = http.client.HTTPConnection(address, timeout=20)
+            self.addCleanup(other.close)
+            status, text = self.fetch(other, token.read_text())
+            self.assertEqual((status, "note of" in text), (401, False), own)
+
+        found = ask_a("capture", "captured by a, long enough")
+        self.assertEqual(found["notes"], ["captured by a, long enough", "note of a"])
+        self.assertIn("unsent-of-a", found["waiting"])
+        for found, account, repo in ((found, "alice", "first"), (ask_b("read"), "bob", "second")):
+            self.assertEqual({token for token, _ in found["sent"]}, {f"token-of-{account}"})
+            self.assertTrue(all(repo in target for _, target in found["sent"]), found["sent"])
+        found = ask_b("read")
+        self.assertEqual((found["notes"], found["waiting"]), (["note of b"], []))
 
     def test_wrong_profiles_stop_every_read(self):
         self.cli("profile_add", "work", "corp/notes", "worker")
