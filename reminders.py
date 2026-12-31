@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
@@ -25,6 +25,7 @@ if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
 import brain
 import digest
 import guard
+import jobs
 import maintenance
 import profiles
 import store
@@ -98,7 +99,6 @@ def remind(show_text=False):
         return 0
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Created before notifying: if the folder cannot be written, fail instead of repeating on every run.
-    # shortcut: two runs at the same moment can both notify, add a lock if schedulers ever overlap.
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
@@ -112,17 +112,23 @@ def remind(show_text=False):
     return len(rows) if fresh else 0
 
 
+def announced(today):
+    """Say whether the weekly review was announced this week."""
+    monday = today - timedelta(days=today.weekday())
+    try:
+        last = store.cache_path(store.repository()).with_suffix(".weekly").read_text("utf-8")
+    except (OSError, ValueError):
+        return False
+    # A later week means the clock moved to an earlier time zone.
+    return last in (monday.isoformat(), (monday + timedelta(days=7)).isoformat())
+
+
 def remind_weekly():
     """Notify once a week when something waits for the weekly review. Return how many notes and projects, or 0. Only counts are shown."""
     today = date.fromisoformat(brain.today())
     monday = today - timedelta(days=today.weekday())
     path = store.cache_path(store.repository()).with_suffix(".weekly")
-    try:
-        last = path.read_text("utf-8")
-    except (OSError, ValueError):
-        last = ""
-    # A later week means the clock moved to an earlier time zone.
-    if last in (monday.isoformat(), (monday + timedelta(days=7)).isoformat()):
+    if announced(today):
         return 0
     snapshot = store.load()
     proposals = [r for r in digest.kept(snapshot)
@@ -144,7 +150,66 @@ def remind_weekly():
     return count + due
 
 
-def schedule(show_text=False, weekly=False, maintain=False):
+def actions(show_text=False, again=False):
+    """Return what each job does, as (settled, count)."""
+    def weekly_review():
+        count = remind_weekly()
+        # With nothing to say the week stays open, so what comes up on Wednesday is still announced.
+        return bool(count) or announced(date.fromisoformat(brain.today())), count
+
+    def maintain():
+        maintenance.run() if again else maintenance.daily()
+        return True, sum(maintenance.summary()["waiting"].values())
+    return dict(reminders=lambda: (True, remind(show_text)), weekly=weekly_review, maintain=maintain,
+                index=lambda: (True, maintenance.check_index()))
+
+
+def problem(error):
+    if isinstance(error, subprocess.SubprocessError):
+        # The default message repeats the command, which holds the notification text.
+        return "The notification could not be shown."
+    if isinstance(error, FileNotFoundError):
+        return f"{error.filename or 'A required program'} was not found."
+    return str(error)
+
+
+def run(names, show_text=False, again=False):
+    """Run the jobs that are due, each on its own, so that one that fails cannot hold back another. Return the exit code."""
+    work, errors = actions(show_text, again), {}
+    for name in names:
+        try:
+            how = jobs.attempt(name, work[name], again)
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
+            errors[problem(error)] = None
+            continue
+        if how == "offline":
+            print("GitHub was not reached. The next run tries again.", file=sys.stderr)
+            break
+        if again:
+            print(f"{name}: {how}")
+        elif how in ("limited", "waiting"):
+            print(f"{name}: {how}. See reminders.py --status", file=sys.stderr)
+    for text in errors:
+        print(f"error: {text}", file=sys.stderr)
+    return int(bool(errors))
+
+
+def show(names=None):
+    """Print times and counts of the jobs, or with names whether each would run now. It changes nothing."""
+    def local(value):
+        return datetime.fromisoformat(value).astimezone().strftime("%Y-%m-%d %H:%M") if value else "never"
+    found = jobs.status()
+    moved = f" (at the last run: {found['before']})" if found["before"] not in ("", found["zone"]) else ""
+    print(f"Time zone: {found['zone']}{moved}")
+    for row in found["jobs"]:
+        if names is None:
+            print(f"{row['job']}: {row['state']}, last success {local(row['success'])}, next {local(row['next'])}, "
+                  f"count {row['count']}, failed {row['failed']} of {row['retries']}" + f", last problem: {row['error']}" * bool(row["error"]))
+        elif row["job"] in names:
+            print(f"{row['key']}: " + ("would run" if row["state"] == "due" else f"{row['state']}, next {local(row['next'])}"))
+
+
+def schedule(show_text=False, weekly=False, maintain=False, index=False):
     """Return instructions for running this every hour. Nothing is installed."""
     repo = store.repository()
     env = {name: os.environ[name] for name in ("BRAIN_PROFILE", "BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
@@ -157,7 +222,7 @@ def schedule(show_text=False, weekly=False, maintain=False):
     python, script = sys.executable, str(Path(__file__).resolve())
     # Each profile gets its own schedule. One name for all would replace the schedule of the other profile.
     profile, own = profiles.chosen(), f"-{profiles.chosen()}" * bool(profiles.chosen())
-    flags = ["--show-text"] * show_text + ["--weekly"] * weekly + ["--maintain"] * maintain
+    flags = ["--show-text"] * show_text + ["--weekly"] * weekly + ["--maintain"] * maintain + ["--index"] * index
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
         if profile:
@@ -211,31 +276,28 @@ def main(argv=None):
                         help="also notify once a week when notes wait for your review")
     parser.add_argument("--maintain", action="store_true",
                         help="also count once a day what waits for you. No note is changed")
+    parser.add_argument("--index", action="store_true",
+                        help="also check once a day the local copy that searches use, and repair it")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="show which jobs would run now, and run none")
+    mode.add_argument("--status", action="store_true", help="show times and counts of every job")
+    mode.add_argument("--retry", choices=list(jobs.EVERY), help="run this job now, also when it is done or waits")
     parser.add_argument("--profile", default="", help="use this profile, as setup writes it for Windows")
     args = parser.parse_args(argv)
     try:
         if args.profile and args.profile != profiles.chosen():
             raise ValueError("Write the profile as: --profile NAME, or set BRAIN_PROFILE.")
+        names = ["reminders"] + ["weekly"] * args.weekly + ["maintain"] * args.maintain + ["index"] * args.index
         if args.command:
-            print(schedule(args.show_text, args.weekly, args.maintain))
+            if args.dry_run or args.status or args.retry:
+                raise ValueError("Use setup without --dry-run, --status and --retry.")
+            print(schedule(args.show_text, args.weekly, args.maintain, args.index))
+        elif args.status or args.dry_run:
+            show(names if args.dry_run else None)
         else:
-            try:
-                remind(args.show_text)
-                if args.weekly:
-                    remind_weekly()
-            finally:
-                # Last, so that a problem here cannot hold back a reminder, and also after a notification that failed.
-                if args.maintain:
-                    maintenance.daily()
-    except subprocess.SubprocessError:
-        # The default message repeats the command, which holds the notification text.
-        print("error: The notification could not be shown.", file=sys.stderr)
-        return 1
-    except FileNotFoundError as error:
-        print(f"error: {error.filename or 'A required program'} was not found.", file=sys.stderr)
-        return 1
+            return run([args.retry] if args.retry else names, args.show_text, bool(args.retry))
     except (ValueError, RuntimeError, OSError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        print(f"error: {problem(error)}", file=sys.stderr)
         return 1
     return 0
 

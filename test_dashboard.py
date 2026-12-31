@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 
 import brain
 import dashboard
+import limits
 import store
 import tasks
 from test_brain import RepositoryTest
@@ -519,6 +520,13 @@ class ActionTest(RepositoryTest):
         with patch.object(store, "mutate", side_effect=store.Unconfirmed(text)):
             found = self.call("append", 502, id="a" * 32, text="x")
         self.assertEqual((found["kind"], found["error"]), ("unconfirmed", text))
+
+    def test_a_save_that_was_never_sent_can_be_sent_later(self):
+        for error in (store.Offline("GitHub did not respond in time."), limits.RateLimited(2_000_000_000)):
+            with self.subTest(error), patch.object(store, "api", side_effect=error), \
+                    patch.object(dashboard, "access_problem", return_value="github"):
+                found = self.call("append", 502, id="a" * 32, text="x")
+                self.assertEqual((found["kind"], found["error"]), ("github", str(error)))
 
     def test_errors_name_the_cause_without_details(self):
         blank = dict(query="", project="", tag="", mode="hybrid")
