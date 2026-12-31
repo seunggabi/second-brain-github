@@ -137,6 +137,16 @@ def trusted(row):
         t == "standing" or t.startswith("capsule:") for t in row["tags"])
 
 
+def left_there(row):
+    """Return the checksum of a note that is in the trash only because the service deleted its item, or None.
+
+    A sync takes the checksum off when it trashes a note, and nothing else does. After an undo by the user another change is the last one.
+    """
+    last = row["history"][-1] if row["history"] else {}
+    gone = row.get("deleted_at") and last.get("action") == "forget" and "source_checksum" not in row
+    return last["before"].get("source_checksum") if gone else None
+
+
 def named(item):
     """Return the ID of a refused item if it can be shown. The service chose it, and an AI may read the answer."""
     key = item.get("id") if isinstance(item, dict) else None
@@ -170,6 +180,8 @@ def plan(snapshot, name, state, items, earlier, refused=None):
         key = digest(source)[:32]
         row = entries.get(key)
         deleted = item.get("deleted")
+        back = left_there(row) if row and not deleted else None
+        known = back or row and row.get("source_checksum")
         text = "" if deleted or not isinstance(item.get("text"), str) else item["text"].strip()
         dated = {}
         if item.get("day") and not deleted:
@@ -184,19 +196,22 @@ def plan(snapshot, name, state, items, earlier, refused=None):
                             or guard.find(tag(name, item["scope"]))):
             counts["refused"] += 1
             note(place, item)
-        elif row and row.get("deleted_at"):
+        elif row and not back and (row.get("deleted_at") or text == row["text"]):
             counts["unchanged"] += 1
-        elif row and text == row["text"]:
-            counts["unchanged"] += 1
-        elif row and (checksum(row["text"]) != row.get("source_checksum") or trusted(row) or row["status"] == "deprecated" and not deleted):
+        elif row and (checksum(row["text"]) != known or trusted(row) or row["status"] == "deprecated" and not deleted and text != row["text"]):
             counts["conflicts"] += 1
         elif item.get("deleted"):
             if row:
                 counts["trashed"] += 1
-                changed[key] = store.revise(row, "forget", deleted_at=store.now())
+                changed[key] = store.revise(row, "forget", deleted_at=store.now(), source_checksum=None)
         elif row:
+            new = store.admit(store.revise(row, "update", text=text, source_checksum=checksum(text), deleted_at=None, **dated), row, snapshot, store.OTHERS)
+            # The text can have been saved again while the note was in the trash.
+            if back and brain.duplicate(snapshot, {**earlier, **changed}, row, new):
+                counts["echoes"] += 1
+                continue
             counts["updated"] += 1
-            changed[key] = store.admit(store.revise(row, "update", text=text, source_checksum=checksum(text), **dated), row, snapshot, store.OTHERS)
+            changed[key] = new
             counts["held"] += digests.is_held(changed[key]) and not digests.is_held(row)
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])
                  for other in entries.values()):
