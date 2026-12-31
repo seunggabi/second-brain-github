@@ -1936,7 +1936,7 @@ def explained_order(page):
     expect(page.locator(".why")).to_have_count(0)
     page.get_by_label("Explain the order").check()
     expect(article(page, "four wheels").locator(".why")).to_contain_text("Words: match as typed · Meaning: ")
-    expect(page.locator(".why").last).to_contain_text("Links: not used")
+    expect(page.locator(".why").last).to_contain_text("Age: does not count, only orders equal matches · Links: do not count")
     page.fill("#query", "")
     page.press("#query", "Enter")
     expect(page.locator(".why")).to_have_count(0)
@@ -1979,16 +1979,30 @@ def day_plan(page):
         expect(page.locator("#plan h2").first).to_have_text("Priorities (3)")
         assert titles("Priorities") == order
         expect(page.locator("#plan article").first).to_contain_text("Since ")
-        # Another time zone changes the day and never the order.
-        other = page.context.browser.new_context(timezone_id="Pacific/Kiritimati", storage_state=page.context.storage_state())
-        far = other.new_page()
-        at(5, 1, far)
-        far.goto(page.url)
-        far.evaluate("t => { sessionStorage.token = t }", dashboard.TOKEN)
-        far.reload()
-        expect(far.locator("#plan h2").first).to_have_text("Priorities (3)")
-        assert far.locator("#plan h2:has-text('Priorities') + div .item").all_inner_texts() == order
-        other.close()
+        # Another time zone changes the day and never the order. Nothing is lost and nothing is shown twice.
+        every, days = page.locator("#plan .item"), {page.locator("#plan p").first.inner_text()}
+        expected, state = sorted(every.all_inner_texts()), page.context.storage_state()
+        # A traveller goes east, far west and back with the same browser.
+        for zone in ("Pacific/Kiritimati", "Pacific/Pago_Pago", None):
+            other = page.context.browser.new_context(storage_state=state, **(dict(timezone_id=zone) if zone else {}))
+            far = other.new_page()
+            at(5, 1, far)
+            far.goto(page.url)
+            far.evaluate("t => { sessionStorage.token = t }", dashboard.TOKEN)
+            far.reload()
+            # In the far west it is still the day before, so the snoozed item sleeps on and keeps its place.
+            asleep = {"Renew the library card"} if zone == "Pacific/Pago_Pago" else set()
+            expect(far.locator("#plan h2").first).to_have_text(f"Priorities ({3 - len(asleep)})")
+            assert far.locator("#plan h2:has-text('Priorities') + div .item").all_inner_texts() == [t for t in order if t not in asleep]
+            assert sorted(far.locator("#plan .item").all_inner_texts()) == [t for t in expected if t not in asleep]
+            assert len(set(expected)) == len(expected)
+            days.add(far.locator("#plan p").first.inner_text())
+            # Moving an item there and back leaves the hidden one in its place.
+            far.get_by_role("button", name="Move down: Pick").click()
+            far.get_by_role("button", name="Move up: Pick").click()
+            state = other.storage_state()
+            other.close()
+        assert len(days) > 1, days
     page.get_by_role("button", name="Take off today: Pick").click()
     assert titles("Priorities") == order[1:]
     for r in list(store.load().entries.values()):
@@ -2359,7 +2373,7 @@ def captured_sessions(page):
         assert hook.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
         assert not any("Said in" in r["text"] for r in store.load().entries.values())
         page.get_by_text("Automatic capture").click()
-        page.get_by_label("Show captured sessions here").check()
+        page.get_by_label("Review captured sessions here").check()
         expect(page.locator("#toast")).to_contain_text("wait here")
         page.get_by_label("Project name, or full path").fill("client/")
         page.get_by_role("button", name="Leave out").click()
@@ -2373,6 +2387,29 @@ def captured_sessions(page):
         assert hook.raw_settings() == {"exclude": [str(places["three"])], "review": True}
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
+
+
+def waiting_tasks(page):
+    """A card says what its task waits for, and the link can be made and removed there."""
+    page.click("nav a[href='#tasks']")
+    paint = page.locator("[data-card='%s']" % note_with("Pick a paint")["id"])
+    paint.get_by_role("button", name="Wait for another task").click()
+    paint.get_by_label("Task that comes first").select_option(label="Renew the library card")
+    paint.get_by_role("button", name="Wait for it").click()
+    expect(paint.locator(".waits")).to_contain_text("Waits for")
+    expect(paint.locator(".waits .item")).to_have_text("Renew the library card")
+    # The other way round would be a circle.
+    renew = page.locator("[data-card='%s']" % note_with("Renew the library")["id"])
+    renew.get_by_role("button", name="Wait for another task").click()
+    renew.get_by_label("Task that comes first").select_option(label="Pick a paint color for the hallway")
+    renew.get_by_role("button", name="Wait for it").click()
+    expect(page.locator("#toast")).to_contain_text("wait for itself")
+    brain.move_task(note_with("Renew the library")["id"], "done")
+    page.reload()
+    expect(paint.locator(".waits")).to_contain_text("no longer open")
+    paint.get_by_role("button", name="Stop waiting for: Renew").click()
+    expect(paint.locator(".waits .item")).to_have_count(0)
+    assert not note_with("Pick a paint")["links"]
 
 
 def review_sent_again(page):
@@ -2436,7 +2473,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

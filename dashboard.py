@@ -83,6 +83,12 @@ def rename_tag(data):
     return dict(organize.rename_tag(data["source"], data["target"], "", data.get("apply") is True), searches=using)
 
 
+def waits(snapshot, row):
+    """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
+    found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
+    return [dict(id=r["id"], text=r["text"][:300], open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
@@ -105,7 +111,7 @@ def load(data):
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
-        tasks=[brain.view(r) for r in notes if r.get("task")],
+        tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in notes if r.get("task")],
         review=review(snapshot, on),
         agenda=brain.agenda([r for r in brain.live(snapshot)
                              if brain.in_project(r, data["project"]) and brain.is_current(r, on)], on),

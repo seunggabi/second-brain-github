@@ -489,7 +489,7 @@ const formatted = text => el('div', {className:'text md'}, (cellsLeft = CELL_LIM
 function reasons({words, meaning, letters, weak}) {
   const typed = ['no match', 'match without particles or spacing', 'match as typed', 'this is its ID'][words]
   return [typed && 'Words: ' + typed, meaning != null && `Meaning: ${meaning.toFixed(2)}`, letters != null && `Shared letters and words: ${Math.round(letters * 100)}%`,
-    weak && 'Weak match, so it comes last', 'Age: counts only between equal matches', 'Links: not used'].filter(Boolean).join(' · ')
+    weak && 'Weak match, so it comes last', 'Age: does not count, only orders equal matches', 'Links: do not count'].filter(Boolean).join(' · ')
 }
 
 // ---- talking to the dashboard server ----
@@ -794,7 +794,7 @@ async function captured(given) {
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '',
     el('details', {open:!!open}, el('summary', {}, 'Automatic capture'), problem ? el('p', {className:'error'}, problem) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
-        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Show captured sessions here before they are saved'),
+        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
@@ -1382,9 +1382,39 @@ function card(note) {
   const targets = Object.keys(STATES).filter(s => s !== note.task)
   return el('article', {className:'card', draggable:true, data:{card:note.id},
     ondragstart:event => event.dataTransfer.setData('text/plain', note.id)},
-    item(note), labels({...note, task:null}),
+    item(note), labels({...note, task:null}), waiting_for(note),
     el('details', {}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
       targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))))
+}
+
+/* What a task waits for. The list of other tasks is made on demand, because it can be long. */
+function waiting_for(note) {
+  const change = (action, target, message) => async event => {
+    event.target.disabled = true
+    try {
+      await write(action, {id:note.id, target, type:'depends_on'})
+      await load()
+      ;(document.querySelector(`[data-card="${note.id}"] .item`) || heading()).focus()
+      say(message)
+    } catch (error) {
+      event.target.disabled = false
+      say(failed('changed', error))
+      if (lost(error)) load()
+    }
+  }
+  const short = shorten(note.text, 60), box = el('div', {className:'waits'})
+  const choose = () => {
+    const others = data.tasks.filter(t => t.id !== note.id && t.task !== 'done' && t.status !== 'deprecated' && !note.waits.some(w => w.id === t.id))
+    if (!others.length) return say('There is no other open task.')
+    const pick = el('select', {aria:{label:'Task that comes first'}}, others.map(t => new Option(shorten(t.text, 60), t.id)))
+    ask.replaceWith(pick, button('Wait for it', event => change('link', pick.value, 'Added.')(event)))
+    pick.focus()
+  }
+  const ask = el('button', {type:'button', className:'link', onclick:choose, aria:{label:'Wait for another task: ' + short}}, 'Wait for another task')
+  box.append(...note.waits.map(w => el('div', {}, el('small', {}, w.open ? 'Waits for' : 'Waited for, no longer open'), item(w),
+    el('button', {type:'button', className:'link', onclick:change('unlink', w.id, 'It no longer waits for that task.'), aria:{label:`Stop waiting for: ${shorten(w.text, 60)}`}}, 'Stop waiting'))),
+    note.task !== 'done' ? ask : '')
+  return box
 }
 
 async function move(note, state, focus) {
