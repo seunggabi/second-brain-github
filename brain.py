@@ -81,6 +81,9 @@ LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "
 CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles"),
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
+HOLDS = Literal["durable", "state", "volatile"]
+# The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
+OWED_BY, OWED_TO = "owed-by:", "owed-to:"
 
 
 # ---- rules shared by every tool ----
@@ -114,6 +117,26 @@ def own_tags(tags, row=None):
     if wrong := next((t for t in tags if fixed(t) and t not in have), None):
         raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
     return tags
+
+
+def replacing(tags, new):
+    """Add tags to those of a note. How long it holds and who owes it have one answer, so a new one takes the place."""
+    alone = [kinds for kinds in ((digests.VOLATILITY,), (OWED_BY, OWED_TO)) if any(t.startswith(kinds) for t in new)]
+    return clean_tags([*(t for t in tags if not any(t.startswith(kinds) for kinds in alone)), *new])
+
+
+def holding(volatility):
+    return [digests.VOLATILITY + volatility] if volatility else []
+
+
+def owing(by, to):
+    """Return the tag for the person who owes the user something, or to whom the user owes it."""
+    if by.strip() and to.strip():
+        raise ValueError("Pass owed_by or owed_to, not both.")
+    name, prefix = (by.strip(), OWED_BY) if by.strip() else (to.strip(), OWED_TO)
+    if len(name.splitlines()) > 1 or len(prefix + name) > 128:
+        raise ValueError("Enter a short name on one line.")
+    return [prefix + store.composed(name)] if name else []
 
 
 def check_period(row):
@@ -609,7 +632,7 @@ def _save(text, project, screen="", **fields):
                     check_period({**row, **added})
                 tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
                 if tags:
-                    added["tags"] = clean_tags([*row["tags"], *tags])
+                    added["tags"] = replacing(row["tags"], tags)
                 return {"id": row["id"], "created": False}, {
                     row["id"]: store.revise(row, "update", **added)} if added else {}
         if reason and screen != "list":
@@ -690,32 +713,44 @@ def delete_memory(memory_id: str) -> bool:
 
 @server.tool()
 def remember(content: str, project: str = "default", tags: list[str] | None = None, source: str = "",
-             when: str = "", task: bool = False, valid_from: str = "", valid_until: str = "") -> dict:
+             when: str = "", task: bool = False, valid_from: str = "", valid_until: str = "",
+             volatility: HOLDS | None = None, owed_by: str = "", owed_to: str = "") -> dict:
     """Save one self-contained fact, decision or preference. Secrets are rejected.
 
     held in the result: the text reads like orders to an AI, or many notes came at once. No search finds it until the
     user releases it in the dashboard or with cli.py settle_held. Say so.
     when: due date. task: track it on the task board. valid_from and valid_until: when the fact held true.
+    volatility: how long it holds: durable (a birthday), state (a phone plan) or volatile (a price). review_stale asks
+    again after that. Leave it out if the user did not make it clear.
+    owed_by: the person who owes this to the user. owed_to: the person the user owes it to. Both make it a task. Saving
+    the same text again with another person or volatility replaces the earlier one.
     """
     text, project = clean(content, project)
+    owed = owing(owed_by, owed_to)
     start, end = day(valid_from, "valid_from"), day(valid_until, "valid_until")
     if start and end and end <= start:
         raise ValueError("valid_until must be after valid_from.")
     if digests.MARK.fullmatch(source.strip()) or source.strip().casefold().startswith(digests.RESERVED_SOURCES):
         raise ValueError("This source is reserved for digests, imports and captures. Use another one.")
-    return _save(text, project, screen="all", tags=own_tags(tags), source=source.strip() or None, due=day(when, "when"),
-                 task="todo" if task else None, valid_from=start, valid_until=end)
+    return _save(text, project, screen="all", tags=replacing(own_tags(tags), [*holding(volatility), *owed]),
+                 source=source.strip() or None, due=day(when, "when"), task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
-def append(id: str, addition: str) -> dict:
-    """Add a dated update to an existing memory without replacing it."""
+def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = None) -> dict:
+    """Add a dated update to an existing memory without replacing it.
+
+    when: also set the due date. volatility: also set how long it holds, as in remember.
+    """
     if not addition.strip():
         raise ValueError("Enter the text to add.")
+    due = day(when, "when")
 
     def change(snapshot):
         before = pick(snapshot, id)
-        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}")
+        row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}",
+                           **(dict(due=due) if due else {}),
+                           **(dict(tags=replacing(before["tags"], holding(volatility))) if volatility else {}))
         refuse_duplicate(snapshot, {}, before, row)
         return shown(snapshot, row), {id: row}
     return store.mutate(change, "Append to memory")
@@ -723,13 +758,17 @@ def append(id: str, addition: str) -> dict:
 
 @server.tool()
 def update(id: str, content: str = "", tags: list[str] | None = None, project: str = "", when: str = "",
-           valid_from: str = "", valid_until: str = "", expected_revision: int = 0) -> dict:
-    """Change the given fields of a memory. Pass expected_revision to reject a stale edit."""
+           valid_from: str = "", valid_until: str = "", expected_revision: int = 0,
+           volatility: HOLDS | None = None) -> dict:
+    """Change the given fields of a memory. Pass expected_revision to reject a stale edit.
+
+    volatility: how long it holds, as in remember.
+    """
     fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=day(when, "when"),
                   tags=None if tags is None else clean_tags(tags),
                   valid_from=day(valid_from, "valid_from"), valid_until=day(valid_until, "valid_until"))
     fields = {k: v for k, v in fields.items() if v is not None}
-    if not fields:
+    if not fields and not volatility:
         raise ValueError("Nothing to change.")
     seen = [expected_revision] if expected_revision else []
 
@@ -743,6 +782,8 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         given = dict(fields, tags=own_tags(tags, row)) if tags is not None else fields
+        if volatility:
+            given = dict(given, tags=replacing(given.get("tags", row["tags"]), holding(volatility)))
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
@@ -1272,10 +1313,6 @@ def agenda(rows, on):
                 owed_to_you=owed(waiting, OWED_BY), you_owe=owed(waiting, OWED_TO))
 
 
-# The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
-OWED_BY, OWED_TO = "owed-by:", "owed-to:"
-
-
 def owed(rows, prefix):
     rows = [(r, person) for r in rows if r.get("task") for person in tagged(r, prefix)[:1]]
     return [dict(id=r["id"], title=organize.title(r), person=person, project=r["project"],
@@ -1289,7 +1326,7 @@ def brief(project: str = "") -> dict:
 
     owed_to_you lists open tasks that another person owes the user, and you_owe those the user owes someone.
     waiting names what the user has not decided on: stale notes (review_stale) and drafts, with a count and three titles
-    each, and only the number of unconfirmed digests (digest) and held memories (review_held). changed_by_ai counts the
+    each, and only the number of unconfirmed digests (digest) and of memories to review (review_held). changed_by_ai counts the
     memories that AI tools on this computer changed in the last 7 days.
     """
     on = today()
@@ -1300,6 +1337,7 @@ def brief(project: str = "") -> dict:
     kept = kept if project else unarchived(snapshot, kept)
     shown = {r["id"] for r in live(snapshot)}
     rows = [r for r in kept if r["id"] in shown]
+    queue = {r["id"] for r in digests.waiting(snapshot)}
     changed = {key for item in activity.keep(store.activity_path(), 7) for key in item["ids"]
                if item["result"] == "ok" and item["actor"] in activity.AI_PROGRAMS}
 
@@ -1311,7 +1349,7 @@ def brief(project: str = "") -> dict:
             snapshot, "", on, [r for r in rows if read_time(r.get("updated_at") or r["created_at"])])]),
         drafts=titles([r for r in rows if r["status"] == "draft"]),
         digests=sum(r["status"] == "draft" and digests.is_proposal(r) for r in kept),
-        held=sum(map(digests.is_held, kept))), changed_by_ai=len(changed & {r["id"] for r in rows}))
+        held=sum(r["id"] in queue for r in kept)), changed_by_ai=len(changed & {r["id"] for r in rows}))
 
 
 def refuse_repeating(row):

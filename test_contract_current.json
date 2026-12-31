@@ -39,6 +39,26 @@
     },
     "id": {
      "type": "string"
+    },
+    "volatility": {
+     "anyOf": [
+      {
+       "enum": [
+        "durable",
+        "state",
+        "volatile"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "when": {
+     "default": "",
+     "type": "string"
     }
    },
    "required": [
@@ -802,6 +822,14 @@
     "content": {
      "type": "string"
     },
+    "owed_by": {
+     "default": "",
+     "type": "string"
+    },
+    "owed_to": {
+     "default": "",
+     "type": "string"
+    },
     "project": {
      "default": "default",
      "type": "string"
@@ -835,6 +863,22 @@
     "valid_until": {
      "default": "",
      "type": "string"
+    },
+    "volatility": {
+     "anyOf": [
+      {
+       "enum": [
+        "durable",
+        "state",
+        "volatile"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "when": {
      "default": "",
@@ -1377,6 +1421,22 @@
     "valid_until": {
      "default": "",
      "type": "string"
+    },
+    "volatility": {
+     "anyOf": [
+      {
+       "enum": [
+        "durable",
+        "state",
+        "volatile"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "when": {
      "default": "",

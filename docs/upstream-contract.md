@@ -22,9 +22,9 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `resolve` | partial | write; author or admin for shared entries | missing arguments: result, note; action lacks confirm_insight, dismiss_insight, outcome, still_true, stop_standing; adds reopen |
 | `digest` | partial | read | missing arguments: workspace, team; own arguments: end, start; project: required differs |
 | `history` | same arguments | read | - |
-| `remember` | partial | write | missing arguments: volatility, workspace, team, when_kind, standing, decision, confidence, confidence_source, review_by, owed_by, owed_to; own arguments: task; project: default None upstream, default here |
-| `append` | partial | write; author or admin | missing arguments: volatility, when, when_kind; behavior: missing-id; behavior: empty-addition |
-| `update` | partial | write; author or admin | missing arguments: volatility; own arguments: expected_revision, project, when; behavior: missing-id |
+| `remember` | partial | write | missing arguments: workspace, team, when_kind, standing, decision, confidence, confidence_source, review_by; own arguments: task; project: default None upstream, default here |
+| `append` | partial | write; author or admin | missing arguments: when_kind; behavior: missing-id; behavior: empty-addition |
+| `update` | partial | write; author or admin | own arguments: expected_revision, project, when; behavior: missing-id |
 | `set_status` | partial | write; author or admin | status adds active |
 | `get_prompt_capsule` | partial | read | missing arguments: project_id, workspace, team; own arguments: project; behavior: capsule-two-targets; behavior: capsule-null-tags; behavior: capsule-core-project |
 | `recall` | partial | read | missing arguments: kind, workspace, team, explain; after: type integer upstream, string here; before: type integer upstream, string here |

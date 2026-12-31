@@ -139,12 +139,12 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `list_teams` | missing | - |
 | `list_projects` | partial | `brain.list_projects`. No workspace, team, archive |
 | `brief` | partial | `brain.brief`. No workspace, team |
-| `resolve` | partial | `brain.resolve`. Decisions, stale notes and standing instructions have their own tools. No insights, owed items |
+| `resolve` | partial | `brain.resolve`. Decisions, stale notes and standing instructions have their own tools. No insights |
 | `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. Always needs a project. No workspace, team |
 | `history` | implemented | `brain.history` |
-| `remember` | partial | `brain.remember`. No volatility, date kind, owed items, workspace, team |
-| `append` | partial | `brain.append`. No volatility, date |
-| `update` | partial | `brain.update`. No volatility |
+| `remember` | partial | `brain.remember`. No date kind, workspace, team. Volatility is only given, never classified |
+| `append` | partial | `brain.append`. No date kind |
+| `update` | partial | `brain.update`. Volatility is only given, never classified |
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
 | `get_prompt_capsule` | partial | `brain.get_prompt_capsule`. No workspace, team |
@@ -350,7 +350,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `integrations.js` | missing | - |
 | `kanban.js` | partial | Task board. No filters |
 | `ledger.js` | missing | - |
-| `loops.js` | partial | Open tasks. No owed items |
+| `loops.js` | partial | Open tasks. Owed items only in `brief` |
 | `memory-crud.js` | partial | Add, edit, append, delete. No review queue |
 | `nav.js` | partial | Project and tag filters. No tag management |
 | `notifications.js` | missing | - |
