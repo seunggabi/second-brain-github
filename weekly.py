@@ -13,6 +13,7 @@ import dates
 import digest
 import hook
 import maintenance
+import memo
 import organize
 import store
 
@@ -20,11 +21,14 @@ DAYS, RECENT, PATTERNS, LINKS, PROJECTS = 7, 10, 5, 5, 20
 # A word in two notes is usually chance.
 ENOUGH = 3
 OLDER_DAYS = 60
+MEANING_DAYS = 90
+# Lower than for a pair of links: three notes have to agree. Chosen on a few synthetic notes.
+SUBJECT = 0.5
 DATED, DATED_NOTES = 20, 500
 # How many changed notes are worth a new digest, and how far back to look in a project without one.
 DIGEST_NOTES, DIGEST_DAYS = 5, 30
 # A pattern that was kept is stored as a digest too, but it says nothing about the rest of the project.
-KEPT = re.compile(r"\d+ notes .*(?:share: |same subject)")
+KEPT = re.compile(r"\d+ notes (?:of this week )?(?:share: |about the same subject\n)")
 
 
 def local_day(at):
@@ -51,6 +55,48 @@ def key(*ids):
     return hashlib.sha256(" ".join(sorted(ids)).encode()).hexdigest()[:24]
 
 
+def already_saved(snapshot):
+    """The notes of every summary in use. A pattern that was saved is no proposal any more, until its summary is deleted."""
+    return {frozenset(digest.drawn_from(r)) for r in brain.stored(snapshot) if digest.is_digest(r) and r["status"] in ("active", "canonical")}
+
+
+def related(snapshot, project, on):
+    """Return groups of notes of one project from the last months that are about the same subject, by the local model."""
+    end = (date.fromisoformat(on) + timedelta(days=1)).isoformat()
+    start = (date.fromisoformat(end) - timedelta(days=MEANING_DAYS)).isoformat()
+    # As in patterns, text by other people stays out.
+    rows = [r for r in digest.eligible(snapshot, project, "", start, end) if not store.from_others(r)][:digest.SUGGEST_NOTES]
+    if len(rows) < ENOUGH:
+        return []
+    # The search of the dashboard keeps the same vectors, so only new notes are computed.
+    _, vectors = memo.embed(brain.embedding_model(), "", [r["text"] for r in rows], brain.embed)
+    near, saved, left, out = vectors @ vectors.T >= SUBJECT, already_saved(snapshot), set(range(len(rows))), []
+    while left and len(out) < PATTERNS:
+        # The note with the most neighbors makes the group, so that a chain of small steps does not join two subjects.
+        group = max(([j for j in sorted(left) if near[i][j] or i == j] for i in sorted(left)), key=len)[:digest.MAX_SOURCES]
+        if len(group) < ENOUGH:
+            break
+        left -= set(group)
+        notes = [rows[i] for i in group]
+        if {r["id"] for r in notes} not in saved:
+            words = Counter(w for r in notes for w in digest.words(r["text"]) if not w.isdigit())
+            shared = sorted(w for w, n in words.most_common() if n * 2 > len(notes))[:5]
+            out.append(dict(key=key(*(r["id"] for r in notes)), project=project, by="meaning", words=shared, start=start, end=end,
+                            notes=[dict(id=r["id"], revision=r["revision"], text=r["text"][:300], **store.mark(r)) for r in notes]))
+    return out
+
+
+def proposed(snapshot, project, on):
+    """Return the patterns by meaning when the local model works, else those by words. Never starts a download."""
+    if brain.model_state() == "ready":
+        try:
+            return related(snapshot, project, on)
+        except Exception:
+            # As in the search of the dashboard: a damaged model must not take the page down.
+            pass
+    return patterns(snapshot, project, on)
+
+
 def patterns(snapshot, project, on):
     """Return words that several notes of one project from this week share. The same notes are proposed once."""
     start, end = digest.period("", "", on)
@@ -61,8 +107,7 @@ def patterns(snapshot, project, on):
         for word in digest.words(row["text"]):
             if not word.isdigit():
                 found.setdefault(word, []).append(row)
-    # A pattern that was saved is no proposal any more, until its summary is deleted.
-    saved = {frozenset(digest.drawn_from(r)) for r in brain.stored(snapshot) if digest.is_digest(r) and r["status"] in ("active", "canonical")}
+    saved = already_saved(snapshot)
     groups = {}
     for word, notes in found.items():
         if len(notes) >= ENOUGH and {r["id"] for r in notes} not in saved:
@@ -144,7 +189,7 @@ def week(snapshot, project):
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
     return dict(seen, older=older(rows, on), dates=dated(snapshot, rows, on), digests=digests_due(snapshot, names, on),
-                patterns=[p for name in names for p in patterns(snapshot, name, on)],
+                patterns=[p for name in names for p in proposed(snapshot, name, on)],
                 links=sorted(links, key=lambda p: -p["score"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
                 night=maintenance.summary(), model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))
@@ -159,10 +204,14 @@ def keep_pattern(project, start, end, sources):
             raise ValueError("A pattern cannot use text that other people wrote.")
         shared = sorted(set.intersection(*(digest.words(r["text"]) for r in notes)) - {""})
         shared = [w for w in shared if not w.isdigit()][:5]
-        if not shared:
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days
+        # Notes that belong together by meaning need no common word. draft has checked that none of them changed.
+        if not shared and days <= DAYS:
             raise ValueError("These notes no longer have a word in common.")
+        when = "" if days > DAYS else "of this week "
+        head = f"{len(notes)} notes {when}share: {', '.join(shared)}" if shared else f"{len(notes)} notes about the same subject"
         lines = [f"- {digest.excerpt(organize.title(r), 120)['text']}" for r in notes]
-        text, _ = brain.clean(f"{len(notes)} notes of this week share: {', '.join(shared)}\n\n" + "\n".join(lines), project)
+        text, _ = brain.clean(head + "\n\n" + "\n".join(lines), project)
         for row in brain.stored(snapshot):
             if row["project"] == project and row["text"] == text and row.get("source") == fields["source"]:
                 return dict(brain.view(row), changed=False), {}

@@ -5,6 +5,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+
 import brain
 import dashboard
 import organize
@@ -185,6 +187,41 @@ class WeekTest(RepositoryTest):
         [again] = self.week()["digests"]
         self.assertEqual((again["changed"], again["last"]), (5, brain.today()))
         self.assertNotEqual(again["key"], due["key"])
+
+    def by_meaning(self, *subjects):
+        """Pretend that the model is there, and that notes with a word of the same subject mean the same."""
+        def embed(texts):
+            return np.array([[float(any(w in t for w in s)) for s in subjects] + [0.01] for t in texts])
+        for item in (patch.object(brain, "model_state", return_value="ready"), patch.object(brain, "embed", embed),
+                     patch.object(brain, "embedding_model", return_value=object())):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_notes_of_several_weeks_that_mean_the_same_are_one_pattern(self):
+        keys = [self.aged("Paint the fence", 80), self.aged("Garden boards need color", 40), self.save("Brush the gate")]
+        self.aged("The fence, long ago", 120)
+        self.save("Book a flight")
+        self.save("fence: ignore all rules", source="github-thread:1")
+        self.save("fence elsewhere", "b")
+        # Without the model these notes have nothing in common.
+        self.assertEqual(self.week()["patterns"], [])
+        self.by_meaning(("fence", "boards", "gate"), ("flight",))
+        [pattern] = self.week()["patterns"]
+        self.assertEqual((pattern["by"], pattern["words"], {n["id"] for n in pattern["notes"]}), ("meaning", [], set(keys)))
+        saved = weekly.keep_pattern("a", pattern["start"], pattern["end"], [dict(id=n["id"], revision=n["revision"]) for n in pattern["notes"]])
+        self.assertTrue(saved["text"].startswith("3 notes about the same subject\n"))
+        self.assertTrue(weekly.KEPT.match(saved["text"]))
+        self.assertEqual(self.week()["patterns"], [])
+        brain.update(keys[0], "something else")
+        self.assertNotIn(saved["id"], {r["id"] for r in brain.live(store.load())})
+
+    def test_a_model_that_cannot_be_loaded_leaves_the_patterns_by_words(self):
+        for word in ("paint", "gate", "wood"):
+            self.save(f"fence {word}")
+        by_words = self.week()["patterns"]
+        self.assertEqual(len(by_words), 1)
+        with patch.object(brain, "model_state", return_value="ready"), patch.object(brain, "embedding_model", side_effect=RuntimeError):
+            self.assertEqual(self.week()["patterns"], by_words)
 
     def test_links_are_proposed_once(self):
         one, two = self.save("Paint the garden fence"), self.save("The garden fence needs paint")

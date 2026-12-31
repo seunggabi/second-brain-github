@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
 - `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
 - **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts those projects.
 - **This week** in the dashboard brings back one note a week that nobody touched for 60 days.
