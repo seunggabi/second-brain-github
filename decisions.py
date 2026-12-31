@@ -97,6 +97,8 @@ def resolve(id, outcome, notes="", check=None, since=None):
         row = brain.pick(snapshot, id)
         if "decision" not in row["tags"]:
             raise ValueError("This memory is not a decision.")
+        if brain.digests.text_withheld(snapshot, row):
+            raise ValueError(brain.digests.WITHHELD)
         tags = [t for t in row["tags"] if not t.startswith("outcome:")]
         text, said = row["text"], notes.strip()
         line = f"[{brain.today()}] Outcome {outcome}: {said}"
@@ -264,6 +266,8 @@ def set_standing_instruction(id: str, action: Literal["stop", "snooze", "resume"
         row = brain.pick(snapshot, id)
         if "standing" not in row["tags"]:
             raise ValueError("This memory is not a standing instruction.")
+        if brain.digests.text_withheld(snapshot, row):
+            raise ValueError(brain.digests.WITHHELD)
         if action == "stop":
             fields = dict(status="deprecated")
         elif action == "snooze":

@@ -583,7 +583,8 @@ def rollback(apply=False):
         return dict(status="rolled back" if apply else "dry run", memories=len(snapshot.entries))
     require_complete(snapshot)
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
-    kept = [r for r in live.values() if not digest.hidden_reason(snapshot, r)]
+    # A digest with an edited source is still readable, so leaving it out would look like a lost note.
+    kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)]
     rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:

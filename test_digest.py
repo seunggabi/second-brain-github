@@ -15,6 +15,7 @@ from mcp.client.stdio import stdio_client
 import brain
 import cli
 import dashboard
+import decisions
 import digest
 import portability
 import reminders
@@ -196,6 +197,93 @@ class DigestTest(DigestCase):
         self.edit(key, links=[e for e in store.load().entries[key]["links"] if e["target"] != keys[1]])
         self.assertEqual(places(), [False] * 7)
 
+    def test_text_of_a_deleted_source_is_hidden_until_undo(self):
+        source = self.save("roof code is blue")
+        for status in ("draft", "active", "deprecated"):
+            text = f"The code is blue, {status}"
+            key = self.propose(text)
+            brain.set_status(key, "active")
+            brain.set_status(key, status)
+
+            def answers():
+                return json.dumps([
+                    brain.get(key), brain.get(key, 1), brain.history(key), brain.list_recent(), brain.recall("code"),
+                    brain.search_memories(), brain.digest("a")["saved"], brain.review_stale(), brain.connections(source)])
+            before = answers()
+            self.assertIn(text, before)
+            brain.delete_memory(source)
+            commits = self.github.commits
+            with patch.object(brain, "connections"):
+                brain.connections.return_value = []
+                self.assertNotIn(text, answers())
+            self.assertEqual(self.github.commits, commits)
+            self.assertEqual(store.load().entries[key]["text"], text)
+            self.assertIn("outdated", brain.get(key)["hidden_from_recall"])
+            # The answer to a change must not hand the text back either.
+            replies = [brain.append(key, "more"), brain.undo(key), brain.update(key, tags=["x"]), brain.undo(key),
+                       brain.move_task(key, "todo"), brain.undo(key), brain.set_status(key, status), brain.forget(key),
+                       brain.list_recent(in_trash=True), brain.history(key), brain.undo(key)]
+            self.assertNotIn(text, json.dumps(replies))
+            brain.undo(source)
+            self.assertEqual(brain.get(key)["text"], text)
+            brain.forget(key)
+
+    def refused_without_text(self, tag, change):
+        source = self.save("zebra source")
+        key = self.propose("zebra summary")
+        brain.set_status(key, "active")
+        brain.update(key, tags=[tag])
+        brain.forget(source)
+        commits = self.github.commits
+        with self.assertRaisesRegex(ValueError, "Text hidden") as caught:
+            change(key)
+        self.assertNotIn("zebra", str(caught.exception))
+        self.assertEqual(self.github.commits, commits)
+        brain.undo(source)
+        self.assertIn("zebra summary", change(key)["text"])
+
+    def test_resolving_a_decision_does_not_return_hidden_text(self):
+        self.refused_without_text("decision", lambda key: decisions.resolve_decision(key, "right"))
+
+    def test_stopping_an_instruction_does_not_return_hidden_text(self):
+        self.refused_without_text("standing", lambda key: decisions.set_standing_instruction(key, "stop"))
+
+    def test_edited_source_takes_a_digest_out_until_it_is_made_again(self):
+        source = self.save("roof is red")
+        key = self.propose("The roof is red")
+        brain.set_status(key, "active")
+        found = lambda: {r["id"] for r in brain.recall("roof")["results"]}
+        self.assertEqual(found(), {source, key})
+        brain.update(source, "roof is green")
+        self.assertEqual(found(), {source})
+        listed = next(r for r in brain.list_recent() if r["id"] == key)
+        for row in (brain.get(key), listed, brain.review_stale()["items"][0]):
+            self.assertEqual((row["text"], row["hidden_from_recall"]),
+                             ("The roof is red", "outdated digest, a source changed"))
+        again = self.propose("The roof is green")
+        brain.set_status(again, "active")
+        brain.link(again, key, "supersedes")
+        self.assertEqual(found(), {source, again})
+        self.assertTrue(brain.delete_memory(key))
+        # The user can also decide that the summary still holds.
+        brain.update(source, "roof is dark green")
+        self.assertEqual(found(), {source})
+        brain.keep(again, brain.get(again)["revision"])
+        self.assertEqual(found(), {source, again})
+
+    def test_drafts_are_no_sources(self):
+        kept = self.save("The API uses PostgreSQL for storage")
+        draft = self.save("PostgreSQL storage for the API", tags=["auto-capture"])
+        brain.set_status(draft, "draft")
+        found = brain.digest("a")
+        self.assertEqual([s["id"] for s in found["sources"]], [kept])
+        with self.assertRaisesRegex(ValueError, "is a draft"):
+            brain.save_digest("a", "sum", found["start"], found["end"], [brain.Source(id=draft, revision=2)])
+        self.assertEqual(brain.suggest_links("a")["suggestions"], [])
+        brain.set_status(draft, "active")
+        self.assertEqual(len(brain.digest("a")["sources"]), 2)
+        self.assertEqual(len(brain.suggest_links("a")["suggestions"]), 1)
+
     def test_sources_of_a_digest_cannot_be_exchanged(self):
         one, two = self.save("one"), self.save("two")
         key = self.propose(only=[one])
@@ -218,11 +306,14 @@ class DigestTest(DigestCase):
         self.propose("proposal")
         brain.set_status(self.propose("rejected"), "deprecated")
         brain.forget(gone)
+        brain.append(note, "edited")
+        self.assertIn("a source changed", brain.get(plain)["hidden_from_recall"])
         self.assertEqual(store.rollback()["digests_left_out"], 3)
         result = store.rollback(apply=True)
         self.assertEqual((result["memories"], result["deprecated_active_again"]), (2, 0))
-        self.assertEqual({r["text"] for r in brain.search_memories()}, {"fact", "confirmed"})
-        self.assertIn("proposal", self.github.files[store.ROLLBACK_BACKUP])
+        self.assertEqual({r["text"].split("\n")[0] for r in brain.search_memories()}, {"fact", "confirmed"})
+        for text in ("proposal", "about the private plan"):
+            self.assertIn(text, self.github.files[store.ROLLBACK_BACKUP])
 
     def test_ordinary_drafts_stay_in_recall(self):
         brain.set_status(self.save("roof idea"), "draft")
@@ -331,7 +422,7 @@ class HiddenEverywhereTest(DigestCase):
             self.assertNotIn("hidden_from_recall", self.output(name, *reads[name][0]))
         brain.forget(source)
         reads["connections"] = [[key]]
-        self.assertEqual(shown(), self.MARKED)
+        self.assertEqual(shown(), set())
         for name in self.MARKED:
             for argv in reads[name]:
                 self.assertIn("hidden_from_recall", self.output(name, *argv))

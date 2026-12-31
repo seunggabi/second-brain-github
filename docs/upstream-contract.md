@@ -48,7 +48,7 @@ test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token)
 | Tools | all 35 | same list and schemas | 17 with a route | REST follows upstream paths where one exists |
 | Success | MCP content and structured content | identical | the bare JSON value, lists included | REST has no MCP envelope |
 | Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, `{error, kind, request_id}`, message without the prefix | HTTP has its own error form |
-| Unknown argument | ignored | ignored | error `Unknown parameter` | FastMCP drops it; REST refuses so that a misspelled filter does not widen the answer |
+| Unknown argument | error that names it, ignored by the original four tools | identical | error `Unknown parameter` | a misspelled filter must not widen the answer; clients of the original server may send more |
 | Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | same as `/mcp` | a local port is open to other programs |
 | Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |
 

@@ -113,6 +113,33 @@ class CompatibilityTest(RepositoryTest):
                          ("The night shift desk is the emergency contact", "words as typed"))
         self.assertNotIn("snippet", brain.search_memories("emergency")[0])
 
+    def test_recall_names_drafts_and_puts_them_after_equal_matches(self):
+        import numpy as np
+
+        reviewed = brain.remember("harbor code")["id"]
+        draft = brain.remember("harbor code!", tags=["auto-capture"])["id"]
+        brain.set_status(draft, "draft")
+        path = store.entry_path(draft)
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]),
+                                              "created_at": "2099-01-01T00:00:00+00:00"})
+        self.github.commits += 1
+        for state, mode in (("missing", "keyword"), ("ready", "hybrid")):
+            with self.subTest(mode), patch.object(brain, "download_model"), \
+                    patch.object(brain, "embedding_model") as model, \
+                    patch.object(brain, "model_state", return_value=state):
+                model.return_value.encode.side_effect = lambda texts: np.array([[1.0, 0.0]] * len(texts))
+                found = brain.recall("harbor", topK=1)["results"] + brain.recall("harbor")["results"]
+                self.assertEqual([r["id"] for r in found], [reviewed, reviewed, draft])
+                self.assertEqual([r["reason"] for r in found[1:]], ["words as typed", "words as typed, unreviewed draft"])
+                rows = brain.search_memories("harbor", mode=mode)
+                self.assertEqual([r["id"] for r in rows], [draft, reviewed])
+                self.assertNotIn("reason", rows[0])
+        note = brain.remember("lighthouse")["id"]
+        brain.link(note, draft)
+        brain.link(note, reviewed)
+        self.assertEqual([(r["id"], r["reason"]) for r in brain.recall("lighthouse", hops=1)["results"][1:]],
+                         [(reviewed, "linked to a result"), (draft, "linked to a result, unreviewed draft")])
+
     def test_only_recall_leaves_out_weak_matches(self):
         import numpy as np
 
