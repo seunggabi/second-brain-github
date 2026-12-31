@@ -780,7 +780,7 @@
   ">What your AI tools changed, and how your library grows.<": ">AI 도구가 바꾼 것과 보관함이 늘어난 모습입니다.<",
   ">The overview needs the new format. See the note above.<": ">현황은 새 형식에서 쓸 수 있습니다. 위 안내를 봐 주세요.<",
   ">Changed by AI tools<": ">AI 도구가 바꾼 것<",
-  ">Writes of the last 30 days. A note keeps who changed it, so edits from your other computers are here too. It does not keep who first saved it, so a new note is listed only on the computer that saved it. A change is missing here when the note no longer keeps that version.<": ">최근 30일 동안 저장한 것입니다. 기억에는 누가 바꿨는지 남으므로 다른 컴퓨터에서 고친 것도 나옵니다. 누가 처음 저장했는지는 남지 않으므로 새 기억은 저장한 컴퓨터에서만 나옵니다. 기억이 그 버전을 더 이상 보관하지 않으면 그 변경은 나오지 않습니다.<",
+  ">Writes of the last 30 days. A note keeps who changed it, so edits from your other computers are here too. It does not keep who first saved it, so a new note is listed only on the computer that saved it, except for a captured session. A change is missing here when the note no longer keeps that version.<": ">최근 30일 동안 저장한 것입니다. 기억에는 누가 바꿨는지 남으므로 다른 컴퓨터에서 고친 것도 나옵니다. 누가 처음 저장했는지는 남지 않으므로 새 기억은 저장한 컴퓨터에서만 나옵니다. 자동으로 저장한 세션은 예외입니다. 기억이 그 버전을 더 이상 보관하지 않으면 그 변경은 나오지 않습니다.<",
   ">Statistics<": ">통계<",
   ">Most recalled<": ">가장 많이 회상한 기억<",
   ">What recall gave your AI clients most often on this computer. Search in this page does not count.<": ">이 컴퓨터에서 AI 클라이언트가 가장 자주 회상한 기억입니다. 이 페이지의 검색은 세지 않습니다.<",
@@ -991,7 +991,6 @@
   "'Nothing was changed, because the project has other notes now. Read the new preview.'": "'프로젝트의 기억이 그사이 달라져서 아무것도 바꾸지 않았습니다. 새 미리 보기를 확인하세요.'",
   "`The project is only partly moved. ${worded(made.stopped)} Delete it again to go on.`": "`프로젝트를 일부만 옮겼습니다. ${worded(made.stopped)} 다시 삭제하면 이어서 진행합니다.`",
   "`Deleted the project ${name}. Its notes are in ${target}.`": "`${name} 프로젝트를 삭제했습니다. 기억은 ${target} 에 있습니다.`",
-  "'A session in a folder with this name, or a program that saves to it, makes the project again.'": "'이 이름의 폴더에서 세션을 열거나 프로그램이 이 프로젝트에 저장하면 프로젝트가 다시 생깁니다.'",
   "`The project is only partly back. ${worded(stopped)} Undo goes on with it.`": "`프로젝트를 일부만 되돌렸습니다. ${worded(stopped)} 실행 취소를 누르면 이어서 진행합니다.`",
   "`The project ${name} is back with ${notes(count)}.`": "`${name} 프로젝트를 되돌렸습니다. ${notes(count)}가 돌아왔습니다.`",
   "` ${notes(kept)} stayed, because they moved again or are gone.`": "` ${notes(kept)}는 다시 옮겨졌거나 없어져서 그대로 두었습니다.`",
@@ -1001,7 +1000,12 @@
   "`Standing instructions that then apply to ${r.target}: ${r.standing}.`": "`이제 ${r.target} 에 적용되는 상시 지시: ${r.standing}개.`",
   "`Notes of other projects that were in ${name} too, and stay in their own: ${r.added}.`": "`${name} 에도 들어 있던 다른 프로젝트의 기억이며, 원래 프로젝트에 그대로 있습니다: ${r.added}개.`",
   "`Notes that begin like one that ${r.target} has, all kept: ${r.same_titles}.`": "`${r.target} 에 있는 기억과 첫 줄이 같으며, 모두 그대로 두는 기억: ${r.same_titles}개.`",
-  "`${r.damaged} damaged files do not move.`": "`손상된 파일 ${r.damaged}개는 옮기지 않습니다.`"
+  "`${r.damaged} damaged files do not move.`": "`손상된 파일 ${r.damaged}개는 옮기지 않습니다.`",
+  "'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'": "'옛 이름이나 다른 이름으로 저장하면 새 프로젝트가 생깁니다. 이 이름의 폴더에서 연 세션, AI 클라이언트, 직접 저장이 모두 해당합니다.'",
+  "`Notes that link to the description: ${r.linked}. The links stay, but lead nowhere until the description is back.`": "`설명에 연결된 기억: ${r.linked}개. 연결은 남지만 설명이 돌아올 때까지 열리지 않습니다.`",
+  "`Texts in this browser that are not saved yet and name the project: ${unsent}. Saving one makes a new project.`": "`이 브라우저에 있는, 아직 저장하지 않았고 이 프로젝트를 적어 둔 글: ${unsent}개. 저장하면 새 프로젝트가 생깁니다.`",
+  "` Also moved, because they were saved meanwhile: ${made.late}.`": "` 그사이 저장되어 함께 옮긴 기억: ${made.late}개.`",
+  "'Notes that stop the delete'": "'삭제를 막는 기억'"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1223,8 +1227,8 @@
   "The page named an address of another site, so nothing was taken.": "페이지가 다른 사이트의 주소를 보내서 아무것도 받지 않았습니다.",
   "The session hooks leave out notes of {} on this computer, and they would no longer do so. Choose a project that they leave out too, or change what they leave out first.": "이 컴퓨터의 세션 훅이 제외하는 {1} 프로젝트의 기억이 더 이상 제외되지 않게 됩니다. 훅이 제외하는 다른 프로젝트를 고르거나, 먼저 제외 설정을 바꿔 주세요.",
   "{} is archived and {} is not, so AI clients would find these notes without naming the project. Choose an archived project, or take this one out of the archive first.": "{1} 프로젝트는 사용 종료되었지만 {2} 프로젝트는 아니어서, AI 클라이언트가 프로젝트를 지정하지 않아도 이 기억을 찾게 됩니다. 사용 종료된 프로젝트를 고르거나, 먼저 사용 종료를 해제해 주세요.",
-  "{} has standing instructions in use, which could then come up in other projects. Choose another project than default, or stop them first.": "{1} 프로젝트에 사용 중인 상시 지시가 있어서, 옮기면 다른 프로젝트에도 나올 수 있습니다. default 가 아닌 프로젝트를 고르거나, 먼저 상시 지시를 멈춰 주세요.",
   "{} was archived, and its description did not come back from the trash, so its notes stay where they are.": "{1} 프로젝트는 사용 종료된 상태였는데 설명이 휴지통에서 돌아오지 않아서, 기억을 지금 위치에 그대로 두었습니다.",
-  "Choose another project for the notes.": "기억을 옮길 다른 프로젝트를 고르세요."
+  "Choose another project for the notes.": "기억을 옮길 다른 프로젝트를 고르세요.",
+  "{} has standing instructions in use, which could then come up in other projects. Choose another project than default, or stop each one first with: cli.py set_standing_instruction ID stop": "{1} 프로젝트에 사용 중인 상시 지시가 있어서, 옮기면 다른 프로젝트에도 나올 수 있습니다. default 가 아닌 프로젝트를 고르거나, 먼저 하나씩 멈춰 주세요: cli.py set_standing_instruction ID stop"
  }
 }

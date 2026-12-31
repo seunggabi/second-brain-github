@@ -386,7 +386,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div class="fields" data-v2><label>Project<select id="overview-project"><option value="">All projects</option></select></label></div>
 <div id="overview-old" hidden>The overview needs the new format. See the note above.</div>
 <section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
-<p class="hint">Writes of the last 30 days. A note keeps who changed it, so edits from your other computers are here too. It does not keep who first saved it, so a new note is listed only on the computer that saved it. A change is missing here when the note no longer keeps that version.</p>
+<p class="hint">Writes of the last 30 days. A note keeps who changed it, so edits from your other computers are here too. It does not keep who first saved it, so a new note is listed only on the computer that saved it, except for a captured session. A change is missing here when the note no longer keeps that version.</p>
 <div id="ai-changes"></div></section>
 <section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
 <section aria-labelledby="recalled-title" data-v2><h2 id="recalled-title">Most recalled</h2>
@@ -1633,15 +1633,18 @@ async function deleteProject(name, target, box) {
     return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
   }
   const {about, settings} = r, still = ['folders', 'rules', 'feeds', 'services', 'unreadable'].flatMap(k => settings[k] || [])
+  const unsent = [$('project').value, ...keptQueue().map(d => d.project), ...drafts().map(d => d.fields.project)].filter(p => isText(p) && [name, ...about.aliases || []].includes(p.trim())).length
   const lines = [`Moves ${notes(r.count)} to ${r.target}. Whoever reads ${r.target} finds them there.`, r.in_trash > 0 && `Notes in the trash that move too, and stay in the trash: ${r.in_trash}.`,
     r.held > 0 && `Held for review, and still held afterwards: ${r.held}.`, r.standing > 0 && `Standing instructions that then apply to ${r.target}: ${r.standing}.`,
     r.added > 0 && `Notes of other projects that were in ${name} too, and stay in their own: ${r.added}.`,
     about.id && `The description goes to the trash: ${shorten(about.description, 200)}`, about.aliases?.length > 0 && `These other names no longer lead to it: ${about.aliases.join(', ')}`,
+    r.linked > 0 && `Notes that link to the description: ${r.linked}. The links stay, but lead nowhere until the description is back.`,
     r.target_archived && `${r.target} is archived.`, r.same_titles > 0 && `Notes that begin like one that ${r.target} has, all kept: ${r.same_titles}.`,
     r.same_slots.length > 0 && `Both have a summary note for: ${r.same_slots.join(', ')}. AI clients get neither until you remove the tag from one.`,
     r.readers.length > 0 && `These programs read ${r.target} and get the notes too: ${r.readers.join(', ')}`,
     settings.excluded && 'The session hooks go on leaving out a project with this name.',
     still.length > 0 && `These settings of this computer name the project and stay as they are: ${still.join(', ')}`,
+    unsent > 0 && `Texts in this browser that are not saved yet and name the project: ${unsent}. Saving one makes a new project.`,
     r.damaged > 0 && `${r.damaged} damaged files do not move.`].filter(Boolean)
   const apply = button('Delete the project', async () => {
     apply.disabled = true
@@ -1661,7 +1664,7 @@ async function deleteProject(name, target, box) {
       delete halves[name]
       if ($('in-project').value === name) $('in-project').value = ''
       $('projectbook').open = false
-      say(`Deleted the project ${name}. Its notes are in ${target}.`, undo)
+      say(`Deleted the project ${name}. Its notes are in ${target}.` + (made.late ? ` Also moved, because they were saved meanwhile: ${made.late}.` : ''), undo)
     } catch (error) {
       apply.disabled = false
       say(failed('changed', error))
@@ -1669,8 +1672,10 @@ async function deleteProject(name, target, box) {
     await load()
     refocus()
   }, 'primary')
-  box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'A session in a folder with this name, or a program that saves to it, makes the project again.'),
-    r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply].filter(Boolean))
+  const blocking = r.blocking && el('ul', {aria:{label:'Notes that stop the delete'}})
+  if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))), 10)
+  box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'),
+    r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply, blocking].filter(Boolean))
 }
 async function undelete(name, all) {
   say('Undoing…')

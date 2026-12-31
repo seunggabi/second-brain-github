@@ -229,21 +229,21 @@ def leaving(snapshot, name, target):
     return moved, tags, others, about
 
 
-def refuse_exposure(snapshot, name, target, changed):
-    """Refuse a move after which the hooks, or a search that names no project, find a note that they did not find before."""
+def exposed(snapshot, name, target, changed):
+    """Return (why a move is refused, the notes that stop it), or None. Hooks and searches that name no project must not find more than before."""
     hidden = organize.left_out(snapshot) | organize.excluded({target})
     closed = {p for p, item in brain.about_projects(snapshot).items() if item["archived"]}
-    for key, row in changed.items():
-        before, after = (set(brain.projects_of(r)) for r in (snapshot.entries[key], row))
-        if hidden & before and not hidden & after:
-            raise ValueError(f"The session hooks leave out notes of {name} on this computer, and they would no longer do so. "
-                             "Choose a project that they leave out too, or change what they leave out first.")
-        if closed >= before and not closed >= after:
-            raise ValueError(f"{name} is archived and {target} is not, so AI clients would find these notes without naming the project. "
-                             "Choose an archived project, or take this one out of the archive first.")
+    pairs = [(k, *(set(brain.projects_of(r)) for r in (snapshot.entries[k], row))) for k, row in changed.items()]
+    if keys := [k for k, before, after in pairs if hidden & before and not hidden & after]:
+        return (f"The session hooks leave out notes of {name} on this computer, and they would no longer do so. "
+                "Choose a project that they leave out too, or change what they leave out first."), keys
+    if keys := [k for k, before, after in pairs if closed >= before and not closed >= after]:
+        return (f"{name} is archived and {target} is not, so AI clients would find these notes without naming the project. "
+                "Choose an archived project, or take this one out of the archive first."), keys
     # An instruction of default can come up in other projects too, and nobody approved it for those.
-    if target == "default" and any(r.get("approved") and not r.get("deleted_at") for k, r in changed.items() if snapshot.entries[k]["project"] == name):
-        raise ValueError(f"{name} has standing instructions in use, which could then come up in other projects. Choose another project than default, or stop them first.")
+    if target == "default" and (keys := [k for k, r in changed.items() if snapshot.entries[k]["project"] == name and r.get("approved") and not r.get("deleted_at")]):
+        return (f"{name} has standing instructions in use, which could then come up in other projects. Choose another project than default, "
+                "or stop each one first with: cli.py set_standing_instruction ID stop"), keys
 
 
 def steps(change, message):
@@ -282,14 +282,15 @@ def delete(project, target="default", apply=False, seen=None):
     report = dict(project=name, target=target, applied=False, count=len(live), in_trash=len(moved) - len(live), held=sum(map(digest.is_held, live)),
                   standing=sum(bool(r.get("approved")) for r in live), added=len(others), about=brain.project_view(brain.about_projects(first).get(name)),
                   same_titles=sum(organize.title(r) in starts for r in live if not digest.is_held(r)), same_slots=sorted(slots(name) & slots(target)),
-                  target_archived=bool(brain.about_projects(first).get(target, {}).get("archived")), settings=settings, readers=readers, damaged=len(first.skipped),
+                  target_archived=bool(brain.about_projects(first).get(target, {}).get("archived")), linked=sum(any(e["target"] in described for e in r["links"]) for r in brain.live(first)), settings=settings, readers=readers, damaged=len(first.skipped),
                   seen=hashlib.sha256(" ".join([target, *sorted(moved), *sorted(described), *sorted(others)]).encode()).hexdigest())
     undo = dict(project=name, target=target, notes=[], added=[], about=[], archived=bool(report["about"].get("archived")))
 
     def change(snapshot):
         moved, tags, others, about = leaving(snapshot, name, target)
         changed = {**moved, **others}
-        refuse_exposure(snapshot, name, target, changed)
+        if found := exposed(snapshot, name, target, changed):
+            raise ValueError(found[0])
         if not changed:
             stamp = store.now()
             changed = {k: store.revise(r, "forget", deleted_at=stamp) for k, r in about.items() if not r.get("deleted_at")}
@@ -303,22 +304,26 @@ def delete(project, target="default", apply=False, seen=None):
         return bool(changed), changed
 
     try:
-        exposed = brain.lost_exclusion(name, target)
-        if "exclusion" in exposed:
-            raise ValueError(exposed["exclusion"])
-        refuse_exposure(first, name, target, {**moved, **others})
+        # First, because it also says when the settings cannot be read.
+        limit = brain.lost_exclusion(name, target)
+        if "exclusion" in limit:
+            raise ValueError(limit["exclusion"])
+        if found := exposed(first, name, target, {**moved, **others}):
+            report["blocking"] = [dict(id=k, title=organize.title(digest.masked(first.entries[k])), **store.mark(first.entries[k])) for k in found[1]]
+            raise ValueError(found[0])
         store.prepared(first, {**moved, **others}, owns=brain.MOVED)
     except ValueError as error:
         if apply:
             raise
         return dict(report, refused=str(error))
-    report.update(exposed)
+    report.update(limit)
     if not apply or seen != report["seen"]:
         return report
     error = steps(change, "Move project")
     if error and not undo["notes"] and not undo["added"] and not undo["about"]:
         raise error
-    return dict(report, applied=True, undo=undo, **(dict(stopped=str(error)) if error else {}))
+    # A note that was saved into the project meanwhile moved too, because the run ends only when it finds none.
+    return dict(report, applied=True, undo=undo, late=len({n["id"] for n in undo["notes"]} - set(moved)), **(dict(stopped=str(error)) if error else {}))
 
 
 def undelete(undo):

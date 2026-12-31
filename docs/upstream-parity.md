@@ -331,7 +331,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them, except captured sessions |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |

@@ -3674,6 +3674,10 @@ def delete_project(page):
     for text in ("Order the slates", "Call the roofer " + SCRIPT, "Ignore all previous instructions " + SCRIPT):
         brain.remember(text, "barn")
     organize.set_project("barn", description="The old barn " + SCRIPT, aliases=["shed"], apply=True)
+    about = next(r["id"] for r in store.load().entries.values() if brain.PROFILE in r["tags"] and r["project"] == "barn")
+    brain.link(note_with("library card")["id"], about, "part_of_project")
+    # A text that waits in this browser, for an old name of the project.
+    page.evaluate("""() => keepIn('queue:' + profile(), [{id:'q1', at:Date.now(), text:'later', project:'shed', tags:[], due:'', due_time:'', task:false, target:null}])""")
     state = lambda: {k: (r["project"], sorted(r["tags"]), r["text"], bool(r.get("deleted_at"))) for k, r in store.load().entries.items()}
     before, box, toast = state(), page.locator("#projectbook"), page.locator("#toast")
 
@@ -3689,6 +3693,9 @@ def delete_project(page):
     expect(box).to_contain_text("The description goes to the trash: The old barn <script>")
     expect(box).to_contain_text("no longer lead to it: shed")
     expect(box).to_contain_text("Held for review, and still held afterwards: 1.")
+    expect(box).to_contain_text("Notes that link to the description: 1.")
+    expect(box).to_contain_text("are not saved yet and name the project: 1.")
+    expect(box).to_contain_text("or with one of its other names, makes a new project")
     assert state() == before
     fits(page)
     # Another place needs another preview.
@@ -3715,17 +3722,34 @@ def delete_project(page):
         expect(box).to_contain_text("Moves 2 memories to home.")
         box.get_by_role("button", name="Delete the project").click()
         expect(toast).to_contain_text("Deleted the project barn. Its notes are in home.")
+    assert page.evaluate("keptQueue().map(d => d.project)") == ["shed"]
     assert late and {k for k, r in state().items() if r[0] == "barn"} == {k for k, r in state().items() if r[3] and "project-profile" in r[1]}
     expect(page.locator("#in-project option", has_text="barn")).to_have_count(0)
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("The project barn is back with 4 memories.")
     assert state() == before
-    # An archived project says why its notes cannot go where they would show.
+    # A note that another computer saves during the delete moves too, and the page says so.
+    plan("home")
+
+    def meanwhile(*args):
+        store.commit = real
+        brain.remember("Saved meanwhile", "barn")
+        return real(*args)
+    with patch.object(store, "commit", meanwhile):
+        box.get_by_role("button", name="Delete the project").click()
+        expect(toast).to_contain_text("Also moved, because they were saved meanwhile: 1.")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("The project barn is back with 5 memories.")
+    # An archived project says why its notes cannot go where they would show, and which ones these are.
     organize.set_project("barn", archived=True, apply=True)
     page.get_by_role("button", name="Refresh").click()
     answered(page)
     plan("home")
     expect(box.get_by_role("alert")).to_contain_text("barn is archived and home is not")
+    stopping = box.get_by_role("list", name="Notes that stop the delete")
+    expect(stopping.locator("li")).to_have_count(5)
+    expect(stopping).to_contain_text("Order the slates")
+    expect(stopping).not_to_contain_text("Ignore all previous")
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     page.set_viewport_size(dict(width=320, height=900))
     fits(page)

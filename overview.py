@@ -2,6 +2,7 @@
 
 Everything is worked out from one snapshot, whose notes hold their history, and the local log of writes. Nothing new is stored.
 """
+import re
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
@@ -103,15 +104,23 @@ def state(note, changes):
     return before["revision"] if before else 0, None
 
 
+# Only the session hooks set the tag and this source together. Nothing else in a new note says for certain who saved it.
+CAPTURED = re.compile(r"(claude|codex|cursor|devin|opencode)-session:[0-9a-z]+")
+
+
+def captured(row):
+    return "auto-capture" in row["tags"] and bool(CAPTURED.fullmatch(str(row.get("source") or "")))
+
+
 def signed(snapshot, since):
-    """Return (time, program, client, note ID, [position]) for each change that the history of a note says an AI tool made."""
+    """Return (time, program, client, note ID, [position]) for each change that a note itself says an AI tool made. -1 is its creation."""
     # A clock that is wrong, or a file edited by hand, must not push the newest changes out of the list.
     until, found = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(), []
     for row in snapshot.entries.values():
+        made = [(-1, dict(at=row["created_at"], by="hook"))] if captured(row) else []
         # Not by updated_at, which a move of the project leaves as it was.
-        if not row["history"] or row["history"][-1]["at"] < since:
-            continue
-        for i, h in enumerate(row["history"]):
+        edits = enumerate(row["history"]) if row["history"] and row["history"][-1]["at"] >= since else ()
+        for i, h in (*made, *edits):
             if isinstance(h.get("by"), str) and h["by"] in AI_TOOLS and since <= h["at"] <= until and store.is_signature(h):
                 try:
                     if written(h).tzinfo:
@@ -126,7 +135,7 @@ def changes(snapshot, project="", waiting=(), everywhere=False):
 
     waiting: IDs of held notes that only the page of the user may name. Without them, held notes are only counted.
     everywhere: also those that the history of the notes names, whichever computer they came from. Without it, only the log
-    of this computer counts. A new note has no history yet, so only the log knows who made it.
+    of this computer counts. A new note has no history yet, so only the log knows who made it, except for a captured session.
     """
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     # Every program takes its own changes out, so that none of them is taken for one of an AI tool.

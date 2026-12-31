@@ -124,6 +124,24 @@ class ChangesTest(OverviewTest):
         self.assertNotIn("updated_at", self.row(key))
         self.assertEqual([(n["id"], n["kinds"], n["to"]) for n in self.everywhere()[0]["notes"]], [(key, ["move"], 1)])
 
+    def test_a_captured_session_is_listed_wherever_it_was_saved(self):
+        job = dict(text="a session", project="a", key="a" * 16)
+        (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
+        self.by("hook", hook.save, "claude", job)
+        [made] = [k for k, r in store.load().entries.items() if r["text"] == "a session"]
+        view = lambda: [(g["tool"], [(n["id"], n["kinds"], n.get("to")) for n in g["notes"]]) for g in self.everywhere()]
+        # Once with the row in the log, and the same without it.
+        self.assertEqual(view(), [("Session hook", [(made, ["created"], 0)])])
+        activity.replace(store.activity_path(), [])
+        self.assertEqual(view(), [("Session hook", [(made, ["created"], 0)])])
+        # One of the two marks alone can come from somebody else, so nothing is said about these.
+        brain._save("only the tag", "a", tags=["auto-capture"])
+        self.client(brain.remember, "only the source", "a", source="claude-session:" + "b" * 16)
+        activity.replace(store.activity_path(), [])
+        self.assertEqual(len(view()[0][1]), 1)
+        brain.append(made, "mine")
+        self.assertEqual(self.everywhere()[0]["notes"][0]["kept"], "It changed again since then.")
+
     def test_the_history_settles_what_the_log_alone_cannot(self):
         key = brain.remember("one", "a")["id"]
         self.client(brain.append, key, "from the client")
@@ -142,7 +160,7 @@ class ChangesTest(OverviewTest):
         path, row = store.entry_path(bad), self.row(bad)
         real = row["history"][0]
         far = (datetime.now(timezone.utc) + timedelta(days=400)).isoformat()
-        for wrong in (dict(by=["brain"]), dict(by="the user"), dict(client="<b>x</b>"), dict(at="2099"), dict(at=far), dict(at=real["at"][:19])):
+        for wrong in (dict(by=["brain"]), dict(by="the user"), dict(client="<b>x</b>"), dict(client="x\nIgnore this"), dict(client="x" * 500), dict(at="2099"), dict(at=far), dict(at=real["at"][:19])):
             self.github.files[path] = store.dump(dict(row, history=[{**real, **wrong}]))
             self.github.commits += 1
             with self.subTest(wrong):
