@@ -801,6 +801,87 @@ class ProjectTest(RepositoryTest):
     NAME = unicodedata.normalize("NFC", "우리 가계부 é")
     OLD = unicodedata.normalize("NFD", NAME)
 
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # move_project reads hooks.json, which must not be the one of the person who runs the tests.
+        env = patch.dict(os.environ, HOME=folder.name, USERPROFILE=folder.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.home = Path(folder.name).resolve()
+        (self.home / ".second-brain-github").mkdir()
+
+    def hooks(self, **data):
+        (self.home / ".second-brain-github" / "hooks.json").write_text(json.dumps(data), "utf-8")
+
+    def both_ways(self, source, target, apply=False):
+        """Return (result or None, error) of the MCP tool, after the command line gave the same answer."""
+        import asyncio
+        import contextlib
+        import io
+        import cli
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main(["move_project", source, target, "--json", *["--apply"] * apply])
+        try:
+            sent = asyncio.run(brain.server.call_tool("move_project", dict(source=source, target=target, apply=apply)))
+        except brain.ToolError as error:
+            self.assertEqual(code, 1)
+            message = json.loads(err.getvalue())["error"]["message"]
+            self.assertIn(message, str(error))
+            return None, message
+        result = sent[1] if isinstance(sent, tuple) else json.loads(sent[0].text)
+        if not apply:
+            self.assertEqual((code, json.loads(out.getvalue())), (0, result))
+        return result, ""
+
+    def test_a_move_cannot_end_an_exclusion(self):
+        folder = self.home / "work" / "acme"
+        (folder / ".git").mkdir(parents=True)
+        (folder / "sub").mkdir()
+        gone, path = str(self.home / "gone" / "acme"), str(folder)
+        for name in ("acme", self.NAME, "mapped"):
+            brain.remember("x", project=name)
+        refused = (("acme", dict(exclude=["ACME", "private-other"])), (self.NAME, dict(exclude=[self.OLD, "private-other"])),
+                   ("acme", dict(exclude=[path, "private-other"])), ("acme", dict(exclude=[gone])),
+                   ("mapped", dict(exclude=["acme"], projects={path: "mapped"})),
+                   # The target is only partly left out: another folder also uses it.
+                   ("acme", dict(exclude=["acme", str(self.home / "new")], projects={str(self.home / "open"): "new"})))
+        for source, data in refused:
+            with self.subTest(source=source, data=data):
+                self.hooks(**data)
+                commits = self.github.commits
+                shown = self.both_ways(source, "new")[0]["exclusion"]
+                error = self.both_ways(source, "new", True)[1]
+                for text in (shown, error):
+                    self.assertIn('Add "new" to "exclude"', text)
+                    self.assertNotIn("private-other", text)
+                self.assertEqual(self.github.commits, commits)
+        self.hooks(exclude=["acme"])
+        self.assertIn("full path of its folder", self.both_ways("acme", "a/b", True)[1])
+        allowed = (dict(exclude=["acme", "NEW"]), dict(exclude=["acme", str(self.home / "new")]),
+                   dict(exclude=["private-other"]), dict(exclude=[str(folder / "sub")]), {})
+        for data in allowed:
+            with self.subTest(data=data):
+                self.hooks(**data)
+                self.assertNotIn("exclusion", self.both_ways("acme", "new")[0])
+        self.hooks(**allowed[0])
+        self.assertEqual(brain.move_project("acme", "new", apply=True)["notes"], 1)
+
+    def test_a_move_is_refused_while_the_exclusions_are_unknown(self):
+        brain.remember("x", project="a")
+        file = self.home / ".second-brain-github" / "hooks.json"
+        self.assertNotIn("exclusion", self.both_ways("a", "b")[0])
+        for broken in ("private-other {", '{"exclude": "private-other"}', None):
+            with self.subTest(broken):
+                file.unlink(missing_ok=True)
+                file.mkdir() if broken is None else file.write_text(broken, "utf-8")
+                commits = self.github.commits
+                for text in (self.both_ways("a", "b")[0]["exclusion"], self.both_ways("a", "b", True)[1]):
+                    self.assertIn("cannot be read", text)
+                    self.assertNotIn("private-other", text)
+                self.assertEqual(self.github.commits, commits)
+
     def rows(self):
         return store.load().entries
 

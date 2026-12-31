@@ -152,6 +152,15 @@ def same_case(path):
     return Path(folded(path))
 
 
+def is_path(entry):
+    return bool(re.search(r"[/\\]|^\s*~", entry))
+
+
+def unusable(name):
+    # These would match nothing, although they read like "this folder" or a pattern.
+    return name in (".", "..") or bool(SPECIAL.search(name))
+
+
 def unique(pairs):
     # json keeps the last of two equal keys, which would drop the first list.
     if len(dict(pairs)) != len(pairs):
@@ -183,10 +192,9 @@ def settings():
         if set(data) - {"exclude", "projects"} or not isinstance(entries, list) or not all(
                 isinstance(v, str) and v.strip() for v in (*entries, *projects.keys(), *projects.values())):
             raise ValueError
-        paths = [e for e in entries if re.search(r"[/\\]|^\s*~", e)]
+        paths = [e for e in entries if is_path(e)]
         names = {folded(e.strip()) for e in entries if e not in paths}
-        # These would match nothing, although they read like "this folder" or a pattern.
-        if any(n in (".", "..") or SPECIAL.search(n) for n in names):
+        if any(map(unusable, names)):
             raise ValueError
         return (names, [same_case(full_path(p)) for p in paths],
                 unique([(project_key(full_path(k)), composed(v.strip())) for k, v in projects.items()]),
@@ -235,6 +243,17 @@ def describe(folder):
     root, project = locate(folder)
     mapped = settings()[2].get(project_key(root))
     return root, mapped or project, bool(mapped), identity(root)
+
+
+def project_exclusion(name):
+    """Return whether hooks.json leaves out each place that it links to a project name: {True}, {False}, both or none."""
+    names, targets, projects, _ = settings()
+    wanted = folded(name)
+    if names & {wanted, wanted.removesuffix(".git")}:
+        return {True}
+    found = [describe(folder)[:2] for folder in (*targets, *projects)]
+    # An excluded folder inside a repository does not leave out the project itself.
+    return {excluded(root) for root, project in found if folded(project) == wanted}
 
 
 def common_project(folders):
