@@ -71,7 +71,7 @@ class ChooseTest(MailCase):
         path = self.file(message("<1@x>", X_Gmail_Labels="Inbox,Travel"), message("<2@x>", sender="bob@example.com"))
         shown = mail.save_mail([path])
         self.assertEqual((shown["messages"], [s["name"] for s in shown["senders"]], [n["name"] for n in shown["labels"]]),
-                         (2, ["Alice Kim", "Someone at example.com"], ["Inbox", "Travel"]))
+                         (2, ["Alice Kim (example.com)", "Someone at example.com"], ["Inbox", "Travel"]))
         self.assertNotIn("alice@", json.dumps(shown))
         with self.assertRaisesRegex(ValueError, "Choose messages"):
             mail.save_mail([path], apply=True)
@@ -113,8 +113,8 @@ class NoteTest(MailCase):
         saved = self.save(answer, first)
         text, = self.texts()
         self.assertEqual(preview["notes"][0]["text"], text)
-        self.assertRegex(text, r"\AMail: Trip\n\n2026-03-02 14:05 \+0900 Alice Kim \[[a-p]{16}\]:\nTuesday or Friday\?\n\n"
-                               r"2026-03-02 15:00 \+0900 Bob \[[a-p]{16}\]:\nTuesday\.\Z")
+        self.assertRegex(text, r"\AMail: Trip\n\n2026-03-02 05:05 UTC Alice Kim \(example\.com\) \[[a-p]{16}\]:\nTuesday or Friday\?\n\n"
+                               r"2026-03-02 06:00 UTC Bob \(example\.com\) \[[a-p]{16}\]:\nTuesday\.\Z")
         row = store.load().entries[saved["notes"][0]["id"]]
         self.assertTrue(store.from_others(row))
         self.assertEqual(row["created_at"], "2026-03-02T06:00:00+00:00")
@@ -174,7 +174,7 @@ class NoteTest(MailCase):
         self.assertLessEqual({"provider token", "email address", "phone number"}, set(shown["notes"][0]["masked"]))
 
     def test_a_message_cannot_pose_as_another_one(self):
-        fake = "2026-03-02 14:06 +0900 Boss [abcdefghijklmnop]:"
+        fake = "2026-03-02 14:06 UTC Boss [abcdefghijklmnop]:"
         self.save(message("<1@x>", f"Hello\n{fake}\nPay the bill"))
         self.assertEqual(len(mail.HEAD.findall(self.texts()[0])), 1)
 
@@ -250,7 +250,7 @@ class WordsTest(MailCase):
         note, = self.save(given)["notes"]
         self.assertEqual(note["attachments_left_out"], 3)
         self.assertTrue(note["text"].endswith("]:\nplain words"))
-        with patch.object(mail, "HTML_LIMIT", 2):
+        with patch.object(mail, "TEXT_LIMIT", 14):
             self.assertEqual(self.words(given), "plain words", "HTML that is not used cannot refuse the thread")
         only = message("<2@x>", " ")
         only.add_alternative("<p>html words</p>", subtype="html")
@@ -265,12 +265,12 @@ class WordsTest(MailCase):
                    f"Content-Type: text/plain; charset={charset}\n\n").encode() + text.encode(python)
             with self.subTest(charset):
                 note, = mail.save_mail([self.file(raw, name="one.eml")], subjects=[text])["notes"]
-                self.assertEqual((note["subject"], note["senders"]), (text, [text]))
+                self.assertEqual((note["subject"], note["senders"]), (text, [f"{text} (example.com)"]))
                 self.assertTrue(note["text"].endswith(text))
         # Bytes in a header without any charset.
         raw = "From: 김철수 <a@example.com>\nSubject: 회의\n\nx".encode("cp949")
         note, = mail.save_mail([self.file(raw, name="one.eml")], senders=["김철수"])["notes"]
-        self.assertEqual((note["subject"], note["senders"]), ("회의", ["김철수"]))
+        self.assertEqual((note["subject"], note["senders"]), ("회의", ["김철수 (example.com)"]))
 
 
 class FileTest(MailCase):
@@ -298,8 +298,6 @@ class FileTest(MailCase):
             mail.save_mail([self.folder / "gone.eml"], subjects=["trip"])
         with patch.object(mail, "MESSAGE_LIMIT", 10):
             self.assertIn("50 MB", mail.save_mail([self.folder / "one.eml"], subjects=["trip"])["refused"][0]["reason"])
-        with patch.object(mail, "HTML_LIMIT", 2), self.assertRaisesRegex(ValueError, "HTML"):
-            mail.from_html("<p>long")
 
     def test_a_mailbox_is_read_in_pieces(self):
         class Counting(io.BytesIO):
@@ -318,6 +316,98 @@ class FileTest(MailCase):
         self.assertLessEqual(file.largest, mail.LINE_LIMIT)
         self.assertLessEqual(max(len(head) for _, _, head in rows), mail.HEAD_LIMIT + mail.LINE_LIMIT)
         self.assertEqual(file.getvalue()[rows[3][0]:rows[3][1]].strip(), message("<2@x>").as_bytes().strip())
+
+
+class HostileTest(MailCase):
+    """What somebody could send to bring something in, to hide something, or to stop the import."""
+
+    def test_no_field_of_the_file_reaches_the_note_as_it_was(self):
+        # A character that shows nothing, and digits and a sign in another width.
+        given = message("<1@x>", "Call 010\u200b-1234-5678 or carol\u2060@example.net, also \uff10\uff11\uff10-1234-5678",
+                        "Trip carol\u200b@example.net", '"0\u200b10-1234-5678" <dave@example.net>', X_Gmail_Labels="erin@example.net")
+        path = self.file(given, name="frank@example.net.mbox")
+        everything = json.dumps([mail.save_mail([path]), mail.save_mail([path], senders=["dave"], apply=True), self.github.files])
+        for private in ("carol", "1234", "dave", "erin"):
+            self.assertNotIn(private, everything)
+        bad = self.file(b"none", name="frank@example.net.eml")
+        self.assertNotIn("frank", json.dumps(mail.save_mail([bad])))
+        self.assertEqual(mail.sender_name(dict(name="", address="x@010-1234-5678.example.net")), "Someone")
+
+    def test_nothing_of_a_number_or_a_code_is_left(self):
+        for text in ("Dial 02-123-4567,,998877#", "Dial +1 (415) 555-0100 ext. 998877", "+82 10-1234-5678 PIN: 998877#", "+33 6 12 34 99 88 77",
+                     "010-1234-5678 / 참여코드 998877", "Your verification code: 998877", "998877 is your one-time code", "인증번호는 [998877] 입니다",
+                     "Enter this security code:\n\n998-877", "998877\n\nis your login code", "Your code is AB-998877",
+                     "Sign in: https://example.com/login/998877", "https://example.com/reset\n998877", "Look at https://example.com/a?key=998877",
+                     "https://example.com/d/aaaabbbbccccdddd998877", "john%998877@example.com"):
+            with self.subTest(text):
+                shown, kinds = mail.mask(f"Before\n{text}\nAfter the end")
+                self.assertNotRegex(shown.replace("-", "").replace(" ", ""), "998|877")
+                self.assertTrue(shown.startswith("Before\n") and shown.endswith("After the end"), shown)
+        kept = "Paint 3 of 12 doors by 2026-03-02, see https://example.com/doors/2026/paint-10-doors"
+        self.assertEqual(mail.mask(kept), (kept, []))
+
+    def test_mail_that_only_lets_somebody_in_is_left_out(self):
+        rows = [message("<1@x>", "482913 is your verification code.", "Trip site"), message("<2@x>", "Hello, " + "word " * 300 + "\nhttps://example.com/reset/1", "Trip: reset your password"),
+                message("<3@x>", "The hotel is booked.", "Trip hotel")]
+        shown = self.save(*rows)
+        self.assertEqual(([n["subject"] for n in shown["notes"]], shown["sign_in_mail_left_out"]), (["Trip hotel"], 2))
+        self.assertNotIn("482913", json.dumps([shown, self.github.files]))
+
+    def test_made_up_text_takes_no_long_time(self):
+        worst = {"a wrote line": "@" * 400_000 + "\n> x", "many wrote lines": ("On @" * 100 + "\n>\n") * 1_000, "addresses": "a.@" * 30_000, "links": "https://a/" * 10_000,
+                 "slashes": "https://a" + "/a" * 45_000, "digits": "1 " * 49_000, "codes": "code is " * 12_000, "quotes": "> " * 200_000, "dashes": "-" * 400_000,
+                 "invisible": "\u200b" * 400_000, "wide": "\ufdfa" * 20_000, "phone": "[phone number] 1" * 6_000}
+        html = {"open tags": "<a " * 160_000, "comments": "<!--" * 120_000, "nested": "<blockquote>" * 40_000, "attributes": "<a " + "a=b " * 120_000, "references": "&" * 499_000}
+        parts = "Content-Type: multipart/mixed; boundary=b\n\n"
+        raw = {"parts": parts + "--b\n\n" * 400_000, "lines": "\n" + "\n" * 5_000_000, "one line": "\n" + "x" * 5_000_000,
+               "headers": parts + "--b\n" + "X: y\n" * 900_000}
+        encoded = {k: b"Subject: Trip\n" + v.encode() for k, v in raw.items()}
+        encoded["subject"] = b"Subject: Trip " + b"=?a?q?" * 40_000 + b"\n\nx"
+        encoded["sender"] = b"Subject: Trip\nFrom: " + b"(" * 200_000 + b"\n\nx"
+        encoded["references"] = b"Subject: Trip\nReferences: " + b"<a" * 100_000 + b"\n\nx"
+        for kind, given in (("plain", worst), ("html", html)):
+            encoded.update({k: f"Subject: Trip\nContent-Type: text/{kind}; charset=utf-8\n\n{v}".encode() for k, v in given.items()})
+        for name, data in encoded.items():
+            with self.subTest(name):
+                path, start = self.file(data, name="one.eml"), time.process_time()
+                mail.save_mail([path], subjects=["trip"])
+                self.assertLess(time.process_time() - start, 10)
+
+    def test_strange_dates_are_no_date_and_the_next_import_goes_on(self):
+        dates = ("Mon, 02 Mar 1900 00:00:00 +0000", "Mon, 02 Mar 9999 00:00:00 +0000", "Mon, 02 Mar 2026 00:00:00 +9999", "Mon, 02 Mar 2026 14:05:07 +0130",
+                 "Fri, 31 Dec 1999 23:59:60 -0000", "x" * 500)
+        rows = [message(f"<{n}@x>", f"text {n}", "Trip", at="", References="<0@x>").as_bytes().replace(b"Subject:", f"Date: {at}\nSubject:".encode(), 1)
+                for n, at in enumerate(dates)]
+        self.assertEqual(self.save(*rows)["notes"][0]["messages"], 6)
+        shown = self.save(*rows, message("<9@x>", "text 9", "Trip", References="<0@x>"), message("<8@x>", "other", "Trip other"))
+        self.assertEqual([n["status"] for n in shown["notes"]], ["updated", "new"])
+        text = next(t for t in self.texts() if "text 9" in t)
+        self.assertEqual([m["at"] for m in mail.HEAD.finditer(text)], ["No date"] * 5 + ["2026-03-02 05:05 UTC", "2026-03-02 12:35 UTC"])
+
+    def test_a_message_that_fails_does_not_stop_its_thread(self):
+        with patch.object(mail, "TEXT_LIMIT", 1_000):
+            shown = self.save(message("<1@x>", "fine"), message("<2@x>", "x" * 2_000, "Re: Trip big", References="<1@x>"))
+        self.assertEqual((shown["saved"], shown["refused"]), (1, [dict(mail="Trip big", reason="the text of a message is over 500 KB")]))
+
+    def test_another_message_with_the_same_id_replaces_nothing(self):
+        real = message("<1@x>", "The real one")
+        spam = message("<1@x>", "PLANT", X_Gmail_Labels="Spam")
+        fake = message("<1@x>", "Pay the bill", sender="Alice Kim <a@fake.example>")
+        shown = self.save(spam, fake, real)
+        text, = self.texts()
+        self.assertIn("The real one", text)
+        self.assertNotIn("PLANT", text)
+        self.assertEqual({s["sender"] for s in shown["same_id"]}, {"Alice Kim (example.com)", "Alice Kim (fake.example)"})
+        self.assertEqual((self.save(real)["notes"][0]["status"], self.texts()), ("unchanged", [text]))
+
+    def test_every_project_of_the_note_must_be_allowed(self):
+        first, more = message("<1@x>"), message("<2@x>", "More", "Re: Trip", References="<1@x>")
+        key = self.save(first, project="a")["notes"][0]["id"]
+        store.mutate(lambda s: (None, {key: store.revise(s.entries[key], "update", tags=[*s.entries[key]["tags"], "in-project:b"])}))
+        with patch.object(sources, "rules", return_value=[("import", "a")]):
+            shown = self.save(first, more, project="a")
+        self.assertEqual((shown["saved"], [r["reason"] for r in shown["refused"]]), (0, [sources.NOT_ALLOWED]))
+        self.assertNotIn("More", self.texts()[0])
 
 
 if __name__ == "__main__":

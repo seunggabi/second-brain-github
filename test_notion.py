@@ -4,6 +4,7 @@ import io
 import json
 import stat
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -117,6 +118,42 @@ class NotionTest(RepositoryTest):
         self.assertFalse([*self.folder.rglob("outside.md"), *self.folder.rglob("escaped.md")])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["notion", str(path)]), 3)
+
+    def test_no_member_is_written_outside_whatever_its_name_is(self):
+        key, outside = f"Page {HOME}.md", self.folder / "outside"
+        outside.mkdir()
+        link = zipfile.ZipInfo(f"{TOP}{key}")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        up = "../" * 12 + str(outside).strip("/")
+        bad = {"slashes": f"{TOP}/{outside}/{key}", "parent": f"{TOP}{up}/{key}", "parent inside": f"{TOP}a/../{up}/{key}", "drive": f"{TOP}C:/{key}",
+               "drive first": f"C:/{key}", "backslash": f"{TOP}..\\..\\{key}", "absolute": f"{outside}/{key}", "link": link}
+        made = self.folder / "work"
+        made.mkdir()
+        for name, member in bad.items():
+            for nested in (False, True):
+                with self.subTest(name, nested=nested), patch.object(tempfile, "tempdir", str(made)):
+                    path = self.file({member: "PLANT", f"Good {CHILD}.md": "good"})
+                    if nested:
+                        path = self.file({"Part-1.zip": path.read_bytes()}, "outer.zip")
+                    report = notion.import_export(path)
+                    self.assertEqual((len(report["new"]), [r["reason"] for r in report["refused"]]), (1, [notion.OUTSIDE]))
+                    self.assertEqual(([*outside.iterdir()], [*made.iterdir()]), ([], []))
+
+    def test_two_members_for_one_path_and_a_file_that_is_a_folder_elsewhere(self):
+        for first, second in ((f"{TOP}Page {HOME}.md", f"Page {HOME}.md"), ("a.md", f"a.md/Page {HOME}.md"), (f"a.md/Page {HOME}.md", "a.md")):
+            for nested in (False, True):
+                with self.subTest(second, nested=nested):
+                    path = self.file({first: "first", second: "second"})
+                    if nested:
+                        path = self.file({"Part-1.zip": path.read_bytes()}, "outer.zip")
+                    report = notion.import_export(path, apply=False)
+                    self.assertEqual((len(report["new"]), len(report["refused"])), (1, 1))
+
+    def test_made_up_text_takes_no_long_time(self):
+        texts = ["https://notion.so/a-" * 9_000, "[a](" * 45_000, "(" + "a" * 190_000, "# t\n\n" + "a:" * 95_000, "# t\n\n" + "a: b\n" * 19_000, "---\n" * 24_000, "[[" * 49_000]
+        path, start = self.file({f"P{n} {n:031x}a.md": t for n, t in enumerate(texts)}), time.process_time()
+        notion.import_export(path)
+        self.assertLess(time.process_time() - start, 10)
 
     def test_limits_count_what_is_read(self):
         path = self.file(PAGES)

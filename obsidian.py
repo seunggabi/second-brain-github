@@ -29,7 +29,7 @@ CHANGED = ("A changed file differs from its note: one of them was edited, or ano
 
 # Notion ends each file name with the ID of the page, which stays when the page gets another name.
 PAGE = re.compile(r"(?:^|[ /])([0-9a-f]{32})\.md$")
-PAGE_LINK = re.compile(r"https://(?:www\.)?notion\.so/(?:[^\s()<>]*[-/])?([0-9a-f]{32})\b")
+PAGE_LINK = re.compile(r"https://(?:www\.)?notion\.so/(?:[^\s()<>]{0,300}[-/])?([0-9a-f]{32})\b")
 # The fields of a page stand between its title and the first empty line.
 PAGE_TAGS = re.compile(r"# .*\n\n(?:[^\n:]+:[^\n]*\n)*?(?:tags?|태그): ?([^\n]+)", re.IGNORECASE)
 

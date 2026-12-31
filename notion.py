@@ -80,9 +80,9 @@ class Unpacked:
             target = re.sub(r"(?:_all)?\.csv$", ".md", target, flags=re.IGNORECASE)
             text = table(text, re.sub(r" ?[0-9a-f]{32}$", "", Path(target).stem) or "Table")
         # Again, because without its first folder a name can start with a slash.
-        if not safe(target):
-            return self.refuse(name, OUTSIDE)
         path = self.folder / target
+        if not safe(target) or not path.resolve().is_relative_to(self.folder.resolve()):
+            return self.refuse(name, OUTSIDE)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "x", encoding="utf-8") as file:
             file.write(LINK.sub(r"(https://www.notion.so/\1)", text))
@@ -96,11 +96,11 @@ class Unpacked:
         for name, opened in found:
             kind = Path(name).suffix.lower()
             try:
-                # What macOS and other programs add. The import would leave hidden files out without a word.
-                if any(part.startswith((".", "__MACOSX")) for part in PurePosixPath(name).parts if part != ".."):
-                    self.others += 1
-                elif not opened:
+                if not opened:
                     self.refuse(name, OUTSIDE)
+                # What macOS and other programs add. The import would leave hidden files out without a word.
+                elif any(part.startswith((".", "__MACOSX")) for part in PurePosixPath(name).parts):
+                    self.others += 1
                 elif kind == ".zip" and nested:
                     self.part(opened)
                 # Notion writes the open view of a database, and with _all every row of it.

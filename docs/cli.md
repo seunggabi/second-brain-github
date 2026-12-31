@@ -579,11 +579,13 @@ The first command only shows what the file holds: the senders, the labels and th
 - `--from` is a part of the name or address, `--subject` holds words that must all be there, and `--label` is a label of Gmail. Each can be repeated for alternatives. `--since` and `--until` are days on this computer and count both. A message must fit every kind of filter that you give. Mail with the label Spam or Trash is left out unless you name that label.
 - `--limit` is the highest number of threads, 20 if not given and at most 200. The newest come first, and `threads_over_the_limit` counts the rest.
 - **A thread becomes one note**, because an answer without its question says little. Only the chosen messages are in it, so `--from alice` leaves out what the others wrote. `--subject` finds the whole thread.
-- Import a newer file with the same command to add new messages to the notes. A message is known by its Message-ID, so a repeated one changes nothing. If you edited the note, it is `changed here` and stays as it is. A note in the trash does not come back. Each `--project` has its own notes.
-- Quoted history and signatures are removed as far as they have a usual form, so check the preview. A forwarded message keeps its text. Attachments are not read, only counted. HTML becomes text without links, pictures and hidden parts.
-- **Mail addresses, phone numbers and likely secrets are masked**, also in names and subjects. Names of people and postal addresses stay, and so does a number in an unusual form. Receivers are not saved.
+- Import a newer file with the same command to add new messages to the notes. A message is known by its Message-ID, together with its sender, date and subject, so a repeated one changes nothing. If you edited the note, it is `changed here` and stays as it is. A note in the trash does not come back. Each `--project` has its own notes.
+- Quoted history and signatures are removed as far as they have a usual form, so check the preview. A forwarded message keeps its text. Attachments are not read, only counted. HTML becomes text without links, pictures and hidden parts. Times in a note are UTC.
+- **Mail addresses, phone numbers and likely secrets are masked**, also in names and subjects. A sender is shown with the name and the domain, because anybody can send mail under any name. Names of people and postal addresses stay, and so does a number in an unusual form. Receivers are not saved.
+- **Lines with a sign-in code or a link to sign in or reset a password are left out**, and so is a message that is mainly for that (`sign_in_mail_left_out`). Other web addresses are cut at the query and before a long part that can be a key.
+- Two messages with the same Message-ID but another sender, subject or date are both kept and listed under `same_id`. One of them can be false.
 - Others wrote the text, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review. The rule `import:PROJECT` in `sources` applies here too.
-- A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB or a thread over 100 KB is listed under `refused`.
+- A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
 - There is no command that takes back a whole import. Use `forget` with the IDs that it shows, or find the notes by the tag `sync:mail:file`.
 
 ## GitHub issues and pull requests
