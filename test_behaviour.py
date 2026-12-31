@@ -323,6 +323,8 @@ def render(same, different, unsure, broken):
         "Cloudflare's AI and Vectorize. No Cloudflare account was used, so this is not a measurement of a deployed upstream.",
         "- Upstream ran twice, once without a chat model and once with the fixed answers of its harness. A fact that differs "
         "between the two runs is not compared.",
+        "- Upstream answers a search in a library this small with nearly every note. \"Found\" on its side shows that the note is not "
+        "hidden, not that the word was matched. [Search compared with upstream](benchmark.md) measures the quality.",
         "- All replies are in `test_behaviour_upstream.json`.", "",
         "CI fails when a fact that was the same differs, and when a listed difference disappears.", "",
         *[line for title, groups in listed for line in [

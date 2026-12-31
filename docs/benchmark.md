@@ -24,11 +24,13 @@ Upstream is [Second Brain Cloudflare](https://github.com/rahilp/second-brain-clo
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
 | Probe set, English, codes and numbers (4), recall in the first 10 | 1.000 | - | 1.000 | same |
 | Probe set, question and note in different languages (8), recall in the first 10 | 0.250 | - | 0.750 | here |
-| Search among 1,000 notes, p95 | not measured | - | not measured | - |
-| Search among 10,000 notes, p95 | not measured | - | not measured | - |
-| Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, without the GitHub sign-in and the search model | - |
+| Search among 1,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Search among 10,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
 | Accounts | Cloudflare | - | GitHub | same |
 | Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
+
+Published numbers: the scores are from upstream's [LONGMEMEVAL.md](https://github.com/rahilp/second-brain-cloudflare/blob/51af78bee3e3f7c275b86684a6ae0a095857bb01/test/eval/LONGMEMEVAL.md), where they are called sample results, with the 95% interval in brackets. "About two minutes" is from its [README](https://github.com/rahilp/second-brain-cloudflare/blob/51af78bee3e3f7c275b86684a6ae0a095857bb01/README.md). This run of upstream's code gave the same scores to three decimals, overall and for each type of question.
 
 ## What the numbers do not show
 
@@ -36,10 +38,12 @@ Upstream is [Second Brain Cloudflare](https://github.com/rahilp/second-brain-clo
 - **Speed of upstream is not measured.** Network, D1 and Vectorize make up its search time, and none of them is here.
 - **50 questions are few.** The interval for this project in the first 5 is 0.782 to 0.954. A gap inside it is no proof. In the first 5, this project found more on 7 questions and upstream on 2. The other 41 are equal.
 - **All 500 questions were not run on upstream.** 50 took about 40 minutes here on a busy computer. Upstream estimates 8 to 9 hours for all.
-- **On all 500 questions, no search can score above 0.933.** A conversation that several questions share has one date in upstream's copy of the data, and its scoring hides notes that are newer than the question. That hides an answer in 46 questions, none of them in the sample.
+- **On all 500 questions, no search can score above 0.933 with upstream's method.** It searches only notes up to the date of the question. In 46 questions an answer has a later date in upstream's copy of the data, in none of the sample. The likely cause is that a conversation shared by several questions keeps one date. This was not checked in the original file.
+- **500 or 470 questions.** Upstream's text speaks of 470, without the 30 that have no answer. At this version its code drops none of them, so all 500 are scored here.
 - **The probe set is small and made up by this project.** It was committed before any search ran on it. A few questions decide a row.
-- **Upstream's default model is made for English.** Upstream also names a multilingual one, which was not measured: its download is 2 GB.
+- **Upstream's default model, bge-small-en-v1.5, is made for English.** The model is a setting, and its code also handles the multilingual bge-m3. That was not measured. It could change the rows with Korean, also the one that this project wins.
 - **Search time here** starts with the note vectors in memory. It leaves out the check of GitHub before each search, which needs the network. Notes are random words.
+- **The time to the first note is one run.** Each run downloads about 80 MB of packages again, so the network counts too.
 - **The first note** was saved through MCP with a stand-in for GitHub and found by its words. Signing in, answering setup and the download of the search model (about 530 MB) come on top.
 
 ## LongMemEval by type of question
@@ -68,10 +72,11 @@ This project: clone, run one command, then answer four questions. See [Install](
 - `quality`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
 - `first-note`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0, load average 22.3 at the start
 - `upstream`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
+- `speed`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
 
 ## Repeat it
 
-Downloads about 1.8 GB for upstream. The search model of this project must be in the cache.
+Downloads about 1.8 GB for upstream. The search model of this project must be in the cache: one search by meaning in the installed server puts it there. Speed is left out when the computer is busy.
 
 ```sh
 git clone https://github.com/rahilp/second-brain-cloudflare.git upstream
