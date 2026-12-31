@@ -227,6 +227,20 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 - `behind` means that GitHub has newer notes. The next read gets them, so this is not damage.
 - Search has no index of its own on disk. Word search reads this copy, and the vectors for search by meaning are kept in memory only.
 
+## Space on this computer
+
+```sh
+.venv/bin/python cli.py disk
+.venv/bin/python cli.py disk --clear
+.venv/bin/python cli.py disk --clear --apply
+```
+
+The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
+
+- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, and copies that a stopped run left half written.
+- Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
+- The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

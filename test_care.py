@@ -1,6 +1,8 @@
 import json
 import os
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import brain
 import care
@@ -45,6 +47,54 @@ class CacheTest(BulkCase):
         self.github.visibility = "PUBLIC"
         with self.assertRaisesRegex(ValueError, "private"):
             care.check_cache()
+
+
+class DiskTest(BulkCase):
+    def test_only_copies_that_can_be_made_again_are_cleared(self):
+        brain.remember("a", project="p")
+        copy = store.cache_path(store.repository())
+        root, old = copy.parent, 1
+        half = json.dumps(dict(version=1, repo="user/notes"))
+        others = {name: root / name for name in ("other__notes.json", "tmpaaaaaaaa", "tmpbbbbbbbb", "mine.txt",
+                                                  "user__notes.reminded", "tmpcccccccc")}
+        for name, path in others.items():
+            path.write_text("not ours" if name == "tmpbbbbbbbb" else half, "utf-8")
+            if name != "tmpcccccccc":
+                os.utime(path, (old, old))
+        (root / "obsidian").mkdir()
+        (root / "obsidian" / "undo.json").write_text("undo", "utf-8")
+        drafts = self.settings.parent / "hooks"
+        drafts.mkdir()
+        (drafts / "job.json").write_text("draft", "utf-8")
+        (root / "obsidian" / "out").symlink_to("/")
+        kept = {p for p in [*root.rglob("*"), drafts / "job.json"]} - {copy, others["tmpaaaaaaaa"]}
+        report = care.disk_use()
+        self.assertEqual((report["note_copies"]["user/notes"], report["pending_captures"], report["import_undo_files"]),
+                         (copy.stat().st_size, 5, 4))
+        size = copy.stat().st_size + len(half)
+        shown = care.disk_use(clear=True)
+        self.assertEqual((sorted(shown["cleared"]), shown["bytes"]), (["tmpaaaaaaaa", "user__notes.json"], size))
+        self.assertTrue(copy.exists() and others["tmpaaaaaaaa"].exists())
+        self.assertEqual(care.disk_use(clear=True, apply=True)["bytes"], size)
+        self.assertEqual({p for p in [*root.rglob("*"), drafts / "job.json"] if p.exists()}, kept)
+        self.assertEqual([r["text"] for r in store.load().entries.values()], ["a"])
+        self.assertTrue(copy.exists())
+
+    def test_links_and_a_lost_repository_stop_it(self):
+        brain.remember("a", project="p")
+        copy = store.cache_path(store.repository())
+        with patch.object(store, "repository_info", side_effect=store.NotFound("gone")), self.assertRaises(ValueError):
+            care.disk_use(clear=True, apply=True)
+        real = copy.with_name("real")
+        copy.rename(real)
+        copy.symlink_to(real)
+        with self.assertRaisesRegex(ValueError, "link"):
+            care.disk_use(clear=True, apply=True)
+        link = Path(os.environ["HOME"], "cache")
+        link.symlink_to(copy.parent)
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=str(link)), self.assertRaisesRegex(ValueError, "folder is a link"):
+            care.disk_use(clear=True, apply=True)
+        self.assertTrue(real.exists())
 
 
 if __name__ == "__main__":

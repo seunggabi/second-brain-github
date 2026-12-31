@@ -97,6 +97,9 @@ def build_parser(tools):
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
+    sub = command("disk", "Show the space this program uses on this computer.")
+    sub.add_argument("--clear", action="store_true", help="show what can be cleared")
+    sub.add_argument("--apply", action="store_true", help="clear it, together with --clear")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -186,7 +189,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("check_cache", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("check_cache", "disk", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -195,6 +198,8 @@ def run(name, arguments, confirmed):
         return portability.export_notes(**arguments)
     if name == "check_cache":
         return care.check_cache(**arguments)
+    if name == "disk":
+        return care.disk_use(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
     if name == "calendar":
