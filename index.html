@@ -974,10 +974,11 @@ function addition(note) {
       if (open.added?.text === sent && (result = await landed())) return
       try {
         result = await write('append', {id:note.id, text:text.value})
+        open.added = null
       } catch (error) {
         if (!lost(error)) throw error
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (open.added?.text !== sent) open.added = {text:sent, was:note.text}
+        if (open.added?.text !== sent) open.added = {text:sent, was:note.text, revision:note.revision}
         result = await landed().catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
@@ -985,7 +986,7 @@ function addition(note) {
     })
     if (!saved) return
     // Undo reverses the latest change, which is another one if something followed this update.
-    const latest = result.text.endsWith('] ' + text.value.trim())
+    const latest = !open?.added || result.revision === open.added.revision + 1
     text.value = ''
     if (open) open.added = null
     if (form.isConnected && $('detail').open) await view(note.id)
