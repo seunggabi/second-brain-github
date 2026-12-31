@@ -75,6 +75,43 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 - No job changes a note. Sorting notes into projects or tags needs a language model, so no job does it.
 - Vectors for search by meaning are kept only in the memory of each program, so there is no file of them to repair. No job downloads the search model.
 
+## While the computer is off
+
+GitHub Actions can run the same jobs in your private notes repository. It is off until you turn it on.
+
+```sh
+.venv/bin/python actions.py on
+.venv/bin/python actions.py off
+```
+
+`on` shows the workflow file with its permissions and writes it only after you type `yes`. `off` removes the file and the branch with the list of jobs. A public repository is refused at setup and again at each run. If GitHub does not accept the file, allow your sign-in to write workflows with `gh auth refresh --hostname github.com --scopes workflow`.
+
+| Job | What the workflow does |
+| --- | --- |
+| Due notes | Opens one issue for each due date of a note. It closes the issue after you resolve, move, snooze or delete the note. |
+| Weekly review | Opens one issue with counts, and the projects and periods whose digest is due. It writes no digest, because that needs a model. |
+| Daily check | Only counts. The dashboard shows the result after the next `reminders.py` run on your computer. |
+
+- **GitHub mails the text of an issue to you and shows it in its app.** The title is the notice of a local reminder, such as "1 note is due or overdue." The text holds the due date and the ID of the note, and for the weekly review the names of projects. It never holds the text of a note.
+- If you close an issue yourself, the note stays due and the issue is not opened again.
+- The log of a run shows only job names and results. An error shows only its kind.
+- The workflow may write to this repository and its issues, and to nothing else. `contents: write` is needed for the list of jobs. GitHub cannot limit it to one branch, so it would also allow writing notes. No job does that.
+- The program comes from the public repository at one fixed commit, which the file names. It does not update by itself. Run `actions.py on` again to move to the newest commit of the main branch, and look at the file before you type `yes`.
+
+### One list for both
+
+While this is on, your computer and GitHub share one list: the file `jobs.json` on the branch `second-brain-jobs`. It holds job names, times, counts and codes, never note text, and shares no history with your notes. A job that one runner did is done for the other. Due notes go to the runner that comes first in each hour, so while your computer runs them, you get a notification there and no issue. A note that was announced on the computer can still get an issue later, while the computer is off.
+
+- If the list cannot be read, the shared jobs do not run. `actions.py on` repairs a damaged list.
+- Days follow the time zone of the computer that ran `on`. Run it again after you move.
+- `index` is not shared, because it checks the copy on one computer.
+- On Windows, Python may not know the names of time zones. Then the shared jobs do not run there.
+- Each run adds small commits to that branch.
+
+### Minutes
+
+Calculated, not measured: one run each hour is 744 runs in a month of 31 days. GitHub [rounds each job up to a full minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), so that is 744 minutes if a run takes less than a minute, and 1,488 if it takes up to two. Compare that with the minutes that your plan includes for private repositories, which GitHub shows in your billing settings. GitHub can start a scheduled run late or skip one. The next run then does what was missed.
+
 ## Dates in the text of a note
 
 A note without a due date shows the dates that its text names when you open it in the dashboard, such as `by March 5`, `3월 5일`, `내일` or `next Friday`. Pick one to set the due date. **This week** lists the newest notes that name a later day.

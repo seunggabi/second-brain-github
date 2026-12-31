@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue.
 - Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
 - `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
 - `cli.py github_capture` stops with `changed here` when the copied part of a note was edited or its end cannot be found, so your own text is never replaced.

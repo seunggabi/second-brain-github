@@ -136,7 +136,7 @@ More ways to use your notes:
 - **[Obsidian import](docs/cli.md#obsidian).** Turn the Markdown files of a vault into notes. macOS and Linux only.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
-- **[Desktop reminders](docs/reminders.md)** for due notes.
+- **[Desktop reminders](docs/reminders.md)** for due notes, and [GitHub issues](docs/reminders.md#while-the-computer-is-off) while the computer is off, if you turn them on.
 
 Search has three modes. **Keyword** finds notes that contain every word. Exact matches come first, then notes that match a Korean word without its particle. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first, then combines meaning with shared letters and words, and puts weak matches last, which `recall` leaves out ([details](docs/search.md)). Semantic results are the nearest notes, even when the match is weak.
 
