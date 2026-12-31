@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import brain
 import cli
@@ -29,6 +30,7 @@ class FeedTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "Unknown cursor"):
             feed.read("tool", "0" * 32)
 
+    @patch.object(brain.digests, "BURST_NOTES", 1000)
     def test_a_consumer_that_fell_behind_gets_the_newest_state_in_batches(self):
         keys = [brain.remember(f"note {n}", "work")["id"] for n in range(feed.BATCH + 2)]
         brain.append(keys[0], "more")
