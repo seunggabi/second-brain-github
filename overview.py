@@ -101,10 +101,11 @@ def state(note, changes):
 
 def changes(snapshot, project=""):
     """Return the writes of AI tools from this computer in groups, newest first, with what an undo would need."""
-    since, visible = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat(), may_show(snapshot)
+    since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     # Every program takes its own changes out, so that none of them is taken for one of an AI tool.
     log = list(enumerate(log_of_writes()))
-    notes = {r["id"]: r for r in in_view(snapshot, filter(visible, snapshot.entries.values()), project)}
+    named = [snapshot.entries[k] for k in {k for _, row in log for k in row["ids"]} if k in snapshot.entries]
+    notes = {r["id"]: r for r in in_view(snapshot, filter(may_show(snapshot), named), project)}
     by_note = {}
     for place, row in log:
         for key in row["ids"]:

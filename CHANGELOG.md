@@ -21,7 +21,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - MCP server that keeps notes in your own private GitHub repository, with the tools `save_memory`, `search_memories`, `update_memory` and `delete_memory`.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
-- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, a map of linked notes, and backup and import as a file.
+- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, the most recalled notes, a map of linked notes, and backup and import as a file.
 - The task board filters by words, project and tag, hides done tasks and adds a task to a column.
 - After saving, the dashboard says where the note went, offers dates from the text and names a similar note. Words such as `#garden` are offered as tags.
 - The history of a note in the dashboard names the program that made each change on this computer.
