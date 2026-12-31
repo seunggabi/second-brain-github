@@ -124,6 +124,24 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.said(key, "b"), (True, False))
         self.assertNotIn("walk", operations.path().read_text())
 
+    def test_a_saved_try_is_told_from_one_whose_text_is_still_there(self):
+        there = lambda name, text="ok": self.call("landed", id=key, **{"try": name}, was="walk", text=text)["there"]
+        update = f"[{brain.today()}] ok"
+        for change, expected in (
+                (lambda: None, True), (lambda: brain.append(key, "more"), True), (lambda: brain.undo(key), False),
+                (lambda: brain.update(key, content="walk"), False), (lambda: brain.update(key, content=f"walk\n\n{update}, or not"), None)):
+            key = brain.remember("walk", "p")["id"]
+            self.call("append", id=key, text="ok", operation=key)
+            change()
+            self.assertEqual(there(key), expected)
+            brain.delete_memory(key)
+        # The same words from before do not stand for this try.
+        key = brain.remember(f"walk\n\n{update}", "p")["id"]
+        self.call("append", id=key, text="ok", operation="c")
+        self.assertIs(there("c"), True)
+        brain.undo(key)
+        self.assertIsNone(there("c"))
+
     def test_a_try_that_nobody_can_know_about_is_not_called_unsaved(self):
         key = brain.remember("walk", "p")["id"]
         self.assertEqual(self.said(key, "never arrived"), (None, False))

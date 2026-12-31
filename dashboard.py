@@ -453,6 +453,7 @@ def landed(data):
 
     None stands for a try that may still arrive, still runs, has no record, or is older than the records or the history. latest: whether the try is
     still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
+    there: whether the note still holds what a saved try added. False after an undo or an edit, None when only parts of the text say so.
     """
     operation = operations.Operation(data["try"])
     # Asked first, because a run that ends in between has written what is read next.
@@ -467,8 +468,13 @@ def landed(data):
         f"] {data['text']}" in row["text"][len(data["was"]):])
     # A running one tries again when another device was faster.
     failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or data["text"] not in row["text"])
-    return dict(saved=True if saved else False if failed else None,
-                note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
+    text = data.get("text", "")
+    update, wrote = re.compile(rf"(?:\A|\n\n)\[\d{{4}}-\d\d-\d\d\] {re.escape(text)}(?=\n\n|\Z)"), operation.wrote(row, snapshot.format)
+    times = lambda body: len(update.findall(body))
+    # Counted, because the same words can stand there from another day.
+    latest, there = found.get(row["id"], False), times(row["text"]) >= max(1, times(wrote["text"]) if wrote else times(data.get("was") or "") + 1)
+    return dict(saved=True if saved else False if failed else None, note=brain.view(row) if saved else None, latest=latest,
+                there=True if latest or there else None if text in row["text"] else False)
 
 
 def annotate(data):
