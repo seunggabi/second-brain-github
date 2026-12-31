@@ -113,7 +113,7 @@ Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
 - **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
-- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them here or through your AI client.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them there under **Change projects**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
@@ -352,6 +352,8 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
+**Overview** in the dashboard uses this log to show what AI tools changed, and takes a group back in one commit. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+
 ## Privacy scan
 
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.
@@ -466,6 +468,8 @@ The file is checked before it is saved. Notes that `import` would refuse are sti
 
 Repositories in the original format can be exported too.
 
+**Backup** under **Overview** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
+
 ## Test a backup
 
 ```sh
@@ -509,7 +513,7 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, but only for files up to about 2 MB.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
