@@ -32,6 +32,15 @@ A digest is outdated when one of its sources is no longer what it was written fr
 
 The original format cannot mark digests, so `store.rollback` leaves out unconfirmed digests and those with a source in the trash or missing. The backup file keeps them. A digest with an edited source stays.
 
+## Checking a digest in the dashboard
+
+Open a digest and **Check this summary against its sources**. It shows a line of the digest next to the version of the source that was summarized. You can add a correction or mark the line as not supported.
+
+- The note is a dated line at the end of the digest, so undo, history and export cover it, and `digest` shows it to the client that writes the next summary.
+- A new digest does not contain the old notes. The dashboard lists them below every other digest of the same project and tag.
+- The digest names sources, not lines, so you choose the source that belongs to a line yourself.
+- While a source is in the trash or missing, no note can be added.
+
 ## Stale notes
 
 | Reason | Meaning |
@@ -39,6 +48,7 @@ The original format cannot mark digests, so `store.rollback` leaves out unconfir
 | `expired` | Its `valid_until` date has passed |
 | `sources_changed` | It is a confirmed digest and a source changed |
 | `unconfirmed_draft` | A draft untouched for 30 days |
+| `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
 

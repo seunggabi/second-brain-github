@@ -166,6 +166,53 @@ def saved(snapshot, project, tag, limit=5):
     return out
 
 
+# ---- notes on what a digest says ----
+
+# Lines of the text itself, so that history, undo, export and the hiding of digests cover them too.
+KINDS = ("Correction", "Unsupported", "Checked")
+ANNOTATION = re.compile(rf"^\[(\d{{4}}-\d\d-\d\d)\] ({'|'.join(KINDS)}) “(.*)” \(source ([0-9a-f]+)\)(?:: (.*))?$", re.MULTILINE)
+CLAIM_CHARS = 300
+
+
+def annotations(row):
+    return [dict(on=on, kind=kind, claim=claim, source=source, note=note)
+            for on, kind, claim, source, note in ANNOTATION.findall(row["text"])]
+
+
+def unsupported(row):
+    """The claims whose last note says that the source does not support them."""
+    last = {(a["claim"], a["source"]): a for a in annotations(row)}
+    return [a for a in last.values() if a["kind"] == "Unsupported"]
+
+
+def annotated(row, on, kind, claim, source, note):
+    return f"{row['text']}\n\n[{on}] {kind} “{claim}” (source {source}){': ' + note if note else ''}"
+
+
+def cited(snapshot, row):
+    """Return each source of a digest as it was when it was summarized, if that version is still known."""
+    marks = MARK.fullmatch(row["source"])[4]
+    known = {marks[i:i + MARK_CHARS] for i in range(0, len(marks), MARK_CHARS)}
+    changes, out = {c["id"]: c["change"] for c in source_changes(snapshot, row)}, []
+    for key in drawn_from(row):
+        source, item = snapshot.entries.get(key), dict(id=key, change=changes.get(key))
+        if item["change"] not in ("trashed", "missing"):
+            versions = [source, *(h["before"] for h in reversed(source["history"]))]
+            found = next((v for v in versions if fingerprint(v) in known), None)
+            item.update(text=(found or source)["text"], revision=(found or source)["revision"], exact=bool(found))
+        out.append(item)
+    return out
+
+
+def earlier_notes(snapshot, row):
+    """The notes on other digests of the same project and tag, so that a new summary does not lose them."""
+    kind = MARK.fullmatch(row["source"])[1]
+    others = [r for r in snapshot.entries.values() if r["id"] != row["id"] and is_digest(r) and not r.get("deleted_at")
+              and r["project"] == row["project"] and MARK.fullmatch(r["source"])[1] == kind
+              and (not kind or set(r["tags"]) & set(row["tags"])) and not text_withheld(snapshot, r)]
+    return [dict(a, digest=r["id"]) for r in sorted(others, key=lambda r: r["created_at"], reverse=True) for a in annotations(r)]
+
+
 # ---- stale notes ----
 
 def stale_reasons(snapshot, row, on):
@@ -173,6 +220,7 @@ def stale_reasons(snapshot, row, on):
     checks = dict(
         expired=(row.get("valid_until") or "9999") <= on,
         sources_changed=is_digest(row) and bool(source_changes(snapshot, row)),
+        unsupported_evidence=is_digest(row) and bool(unsupported(row)),
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
         temporary_wording=age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
         unchanged_for_a_year=age >= STALE_DAYS["unchanged"])
@@ -198,6 +246,10 @@ def keep_fields(snapshot, row, on):
                              "or retire this digest and write a new one.")
         tagged, start, end, _ = MARK.fullmatch(row["source"]).groups()
         fields["source"] = mark([snapshot.entries[k] for k in drawn_from(row)], tagged, start, end)
+        text = row["text"]
+        for a in unsupported(row):
+            text = annotated(dict(text=text), on, "Checked", a["claim"], a["source"], "")
+        fields["text"] = text
     return fields
 
 
@@ -208,8 +260,8 @@ def words(text):
     return {w for w in found if w not in FILLER and w != "redacted"}
 
 
-def suggest(snapshot, project, limit, embed=None):
-    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words."""
+def suggest(snapshot, project, limit, embed=None, near=None):
+    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words. near: only its pairs."""
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
@@ -223,6 +275,7 @@ def suggest(snapshot, project, limit, embed=None):
         scores = [[len(a & b) / len(a | b) if len(a & b) > 1 else 0 for b in found[:i]] for i, a in enumerate(found)]
         lowest = 0.25
     pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= lowest
+             and (near is None or near in (rows[i]["id"], rows[j]["id"]))
              and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
     for score, i, j in sorted(pairs, reverse=True)[:limit]:

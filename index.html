@@ -167,6 +167,15 @@ dialog[open]{animation:enter .22s ease-out}
 #sheet section,#sheet>details{border-top:1px solid var(--line);padding-top:16px}
 #sheet section>*+*,#sheet form>*+*{margin-top:12px}
 .old{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:14px;margin:6px 0;max-height:260px;overflow:auto}
+.graph{width:100%;max-height:70vh}
+.graph .saved,.graph .suggested{fill:none;stroke:var(--muted);stroke-width:2}
+.graph .suggested{stroke-dasharray:8 6}
+.graph marker path,.graph text{fill:var(--ink)}
+.edges .item{display:inline;width:auto}
+.graph circle{fill:var(--paper);stroke:var(--ink);stroke-width:2}
+.graph .here circle{stroke-width:5}
+.graph text{font-size:18px;text-anchor:middle}
+.graph .node:not(.here){cursor:pointer}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
 .compare>*{white-space:pre-wrap;min-width:0;margin:0}
 .compare>small{grid-column:1/-1}
@@ -212,6 +221,7 @@ h1{margin-top:32px}
 <label>What would you like to remember?
 <textarea id="text" rows="2" required placeholder="A fact, a decision, something to do…"></textarea></label>
 <p class="error" id="capture-error" role="alert"></p>
+<div id="capture-later"></div>
 <div class="row">
 <details><summary>Project, tags and dates</summary><div class="fields">
 <label>Project<input id="project" list="projects" placeholder="default"></label>
@@ -226,6 +236,7 @@ h1{margin-top:32px}
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
 <div id="drafts"></div>
+<div id="queue"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <section id="library">
@@ -273,6 +284,13 @@ h1{margin-top:32px}
 <select id="decision-project" aria-label="Project of decisions"><option value="">All projects</option></select>
 </div>
 <div id="decided"></div>
+<details id="instructions"><summary>Try standing instructions</summary>
+<p class="hint">See which reminders of one project a request would bring up, also with one you have not saved. Nothing is saved or sent to an AI client.</p>
+<form><div class="fields"><label>Project<input id="try-project" required list="projects"></label>
+<label>Sample request<textarea id="try-prompt" rows="2"></textarea></label>
+<label>New instruction (optional)<textarea id="try-text" rows="2"></textarea></label>
+<label>Its trigger phrases, separated by commas<input id="try-triggers"></label></div>
+<button>Try it</button></form><div role="status"></div></details>
 </section>
 
 <section id="trash" hidden>
@@ -290,11 +308,15 @@ const STATES = {todo:'To do', in_progress:'In progress', in_review:'In review', 
 const STATUSES = {active:'Active', canonical:'Confirmed', draft:'Draft', deprecated:'Outdated'}
 const OUTCOMES = {right:'Right', wrong:'Wrong', mixed:'Mixed', unknown:'Unknown'}
 const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','Cause of'], decided:['Decided','Decided by'],
-  follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of']}
+  follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of'],
+  depends_on:['Waits for','Holds up']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
+  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
+  annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
+const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
+  unsupported_evidence:'You marked a line that its source does not support',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year'}
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
@@ -356,6 +378,10 @@ function item(note) {
   return el('button', {type:'button', className:'item', data:{id:note.id}, onclick:follow}, el('span', {}, shorten(note.text)))
 }
 
+const repeating = note => !!note.task && Object.hasOwn(REPEATS, note.repeat?.every)
+// Done ends a whole task, so a repeating one is finished for its date.
+const finishing = note => repeating(note) ? {label:'Done for ' + show(note.repeat.occurrence), said:`Done for ${show(note.repeat.occurrence)}.`,
+  action:'finish', fields:{occurrence:note.repeat.occurrence}} : {label:'Done', said:'Marked done.', action:'settle', fields:{how:'done'}}
 const isAuto = note => note.tags?.includes('auto-capture')
 
 function labels(note, project = true, on = data.today) {
@@ -364,6 +390,7 @@ function labels(note, project = true, on = data.today) {
     project && el('span', {}, note.project),
     note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : 'Due ') + show(note.due)),
     note.task && el('span', {className:'state'}, STATES[note.task]),
+    repeating(note) && el('span', {className:'state'}, REPEATS[note.repeat.every]),
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
@@ -643,6 +670,89 @@ function offerDrafts() {
     }}, 'Continue editing'), button('Discard changes', () => { unkeep(d.key); offerDrafts(); heading().focus() })))))
 }
 
+/* Drafts that the reader asked to keep while GitHub was out of reach. Each is sent after its own yes, once. */
+const keptQueue = () => profile() ? keptList(kept('queue:' + profile()), d => isText(d.id) && isText(d.text) && isText(d.project)
+  && Array.isArray(d.tags) && d.tags.every(isText) && isText(d.due) && (d.target == null || isText(d.target)) && Number.isFinite(d.at)) || [] : []
+const setQueue = list => list.length ? keepIn('queue:' + profile(), list) : (unkeep('queue:' + profile()), true)
+// Another tab may have changed the list, so each change starts from what is stored now.
+const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
+
+/* A button for a save that surely did not reach GitHub. */
+function offerQueue(place, error, fields, done) {
+  place.replaceChildren()
+  if (!profile() || !UNREAD.includes(error.kind) || lost(error) || error.hint) return
+  const {text, project, tags, due} = fields
+  place.append(button('Keep in this browser and send later', async () => {
+    try {
+      await request('check', {text, project, tags})
+    } catch (problem) { return say(sentence(problem)) }
+    if (!setQueue([...keptQueue(), {id:crypto.randomUUID(), at:Date.now(), text, project, tags, due, task:!!fields.task, target:fields.target ?? null}]))
+      return say('Not kept. This browser does not let the page store anything more.')
+    place.replaceChildren()
+    done()
+    queue()
+    say('Kept in this browser only. It is not in GitHub yet.')
+  }))
+}
+
+function queue() {
+  const box = $('queue'), all = keptQueue(), key = profile() + JSON.stringify(all)
+  // An open preview stays while the list is the same.
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  if (!all.length) return box.replaceChildren()
+  const drop = (id, message) => { requeue(id); queue(); heading().focus(); say(message) }
+  const times = (body, text) => (body + '\n\n[').split('] ' + text.trim() + '\n\n[').length
+  const review = async (draft, out) => {
+    out.replaceChildren(el('small', {}, 'Checking…'))
+    let target = null, gone = false
+    try {
+      if (draft.target) target = (await request('detail', {id:draft.target})).note
+      else await request('load', {query:'', mode:'keyword', project:'', tag:''})
+    } catch (error) {
+      gone = ['trashed', 'gone'].includes(error.kind)
+      if (!gone) return out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+    }
+    const told = el('p', {className:'error', role:'alert'}), added = draft.target && !gone
+    const send = button(added ? 'Yes, add it to this memory' : 'Yes, save it as a new memory', async () => {
+      send.disabled = true
+      told.textContent = ''
+      const now = keptQueue().find(d => d.id === draft.id)
+      // A tab that was closed while sending does not hold the draft for ever.
+      if (!now || Math.abs(Date.now() - now.sending) < 120000) { queue(); return say(now ? 'Another tab is sending this draft.' : 'This draft was already sent or discarded.') }
+      requeue(draft.id, {sending:Date.now()})
+      try {
+        if (added) {
+          const before = times((await request('detail', {id:draft.target})).note.text, now.text)
+          // An earlier try whose answer was lost.
+          if (now.tried && before > now.tried) return drop(draft.id, 'It was already added by the earlier try.')
+          requeue(draft.id, {tried:now.tried || before})
+          await write('append', {id:draft.target, text:now.text})
+        } else await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, task:now.task})
+        drop(draft.id, added ? 'Added.' : 'Saved.')
+        load()
+      } catch (error) {
+        send.disabled = false
+        requeue(draft.id, {sending:0})
+        told.textContent = failed('saved', error) + (lost(error) ? ' The draft stays here. Sending it again does not store it twice.' : '')
+        box.dataset.key = profile() + JSON.stringify(keptQueue())
+      }
+    }, 'primary')
+    out.replaceChildren(oldText(draft.text, 'Draft'),
+      el('p', {}, added ? 'It goes below the text of this memory, as it is now:'
+        : (gone ? 'The memory it belonged to was deleted since. ' : '') + `New memory in the project ${draft.project}` + (draft.tags.length ? ', with ' + draft.tags.map(t => '#' + t).join(' ') : '') + (draft.due ? `, due ${show(draft.due)}` : '') + (draft.task ? ', as a task' : '') + '.'),
+      ...added ? [oldText(target.text, 'Memory it is added to')] : [], told, send)
+    send.focus()
+  }
+  box.replaceChildren(el('section', {className:'notice'}, el('h2', {}, `Kept in this browser, not in GitHub (${all.length})`),
+    el('p', {}, `For ${profile()} only.`), el('ul', {}, all.map(d => {
+      const out = el('div')
+      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · ${moment(d.at)}`),
+        el('div', {className:'row'}, button('Review and send', () => review(d, out)),
+          button('Discard', () => confirm('Discard this draft? It is stored nowhere else.') && drop(d.id, 'Discarded.'))), out)
+    }))))
+}
+
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
@@ -829,6 +939,7 @@ function render(query, mode, message) {
 
   listNotes(message)
   offerDrafts()
+  queue()
   chips()
   bulk()
   searches()
@@ -1098,9 +1209,10 @@ function upkeep(note, place) {
   const snooze = (until, pressed) => act(note, 'settle', {how:'snooze', until}, `Snoozed until ${show(until)}.`, pressed)
   const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date'},
     oninput:() => snoozing.set(key, until.value)})
+  const done = finishing(note)
   return el('div', {className:'upkeep', data:{row:note.id}},
-    !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:'Done: ' + name},
-      onclick:event => act(note, 'settle', {how:'done'}, 'Marked done.', event.target)}, 'Done'),
+    !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:`${done.label}: ${name}`},
+      onclick:event => act(note, done.action, done.fields, done.said, event.target)}, done.label),
     el('details', {open:snoozing.has(key), ontoggle:event => event.target.open ? snoozing.set(key, until.value) : snoozing.delete(key)},
       el('summary', {data:{press:'snooze'}, aria:{label:'Snooze: ' + name}}, 'Snooze'),
       el('button', {type:'button', data:{press:'tomorrow'}, onclick:event => snooze(date(1), event.target)}, 'Tomorrow'),
@@ -1132,7 +1244,8 @@ async function act(note, action, fields, message, pressed) {
     for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)
     load()
     if (here()) await view(note.id)
-    say(message, () => undo(saved))
+    // A retry after a lost answer changes nothing, and Undo would reverse something else.
+    say(message, saved.changed !== false && (() => undo(saved)))
   } catch (error) {
     going.delete(note.id)
     controls.forEach(c => c.disabled = false)
@@ -1221,7 +1334,7 @@ function card(note) {
     ondragstart:event => event.dataTransfer.setData('text/plain', note.id)},
     item(note), labels({...note, task:null}),
     el('details', {}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
-      targets.map(s => button(STATES[s], () => move(note, s, true)))))
+      targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))))
 }
 
 async function move(note, state, focus) {
@@ -1234,11 +1347,12 @@ async function move(note, state, focus) {
     board()
     if (focus) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   }
-  place(state)
-  say(`Moving to ${STATES[state]}…`)
+  const once = state === 'done' && repeating(note) && finishing(note)
+  place(once ? 'todo' : state)
+  say(once ? 'Saving…' : `Moving to ${STATES[state]}…`)
   try {
-    const moved = await write('move', {id:note.id, state})
-    say(`Moved to ${STATES[state]}.`, () => undo(moved))
+    const moved = await (once ? write(once.action, {id:note.id, ...once.fields}) : write('move', {id:note.id, state}))
+    say(once ? once.said : `Moved to ${STATES[state]}.`, moved.changed !== false && (() => undo(moved)))
     if (!waiting) await load()
     if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   } catch (error) {
@@ -1274,6 +1388,23 @@ function decided() {
       el('h2', {}, state === 'open' ? 'No open decisions' : 'No resolved decisions yet'),
       el('p', {}, state === 'open' ? 'Ask your AI client to record a decision, with how sure you are and when to check it.'
         : 'Open a decision and record how it turned out.'))].filter(Boolean))
+}
+
+const LEFT_OUT = {stopped:'it is stopped or a draft', dates:'today is outside its dates', not_approved:'it is not approved, or it changed since',
+  no_match:'no trigger phrase is in the request', limit:'the project already brings up as much as fits', full:'the project already has 10 active instructions'}
+$('instructions').querySelector('form').onsubmit = async event => {
+  event.preventDefault()
+  const box = $('instructions').lastElementChild, sent = {project:$('try-project').value, prompt:$('try-prompt').value, text:$('try-text').value, triggers:split($('try-triggers').value)}
+  const mine = box.mine = {}
+  box.replaceChildren(el('p', {}, 'Checking…'))
+  try {
+    const rows = await request('instructions', sent)
+    if (box.mine !== mine) return
+    const line = r => el('li', {}, el('strong', {}, r.reason ? 'Left out: ' : 'Brought up: '), r.id ? shorten(r.text) : `New: ${shorten(r.text)}`,
+      el('small', {}, ' ' + [r.phrases.length ? `${r.hits.length} of ${r.phrases.length} phrases match${r.hits.length ? ': ' + r.hits.join(', ') : ''}` : 'Applies to every request',
+        r.reason && `Reason: ${r.reason === 'snoozed' ? 'it is snoozed until ' + show(r.snoozed_until) : LEFT_OUT[r.reason]}`].filter(Boolean).join('. ')))
+    box.replaceChildren(rows.length ? el('ul', {}, rows.map(line)) : el('p', {}, `No standing instructions in the project ${sent.project.trim()}. Other projects are not looked at.`))
+  } catch (error) { if (box.mine === mine) box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
 }
 
 /* The numbers come from the same function as the MCP calibration tool. */
@@ -1495,8 +1626,45 @@ function sheet() {
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
     ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
-    ...[open.decision && outcomeForm(note, open.decision), addition(note), v2 && connections(note, links),
+    ...[open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
       v2 && past(note, history)].filter(Boolean))
+}
+
+const NOTED = {Correction:'Correction', Unsupported:'Not supported by its source', Checked:'Checked, supported'}
+
+/* A line of a digest next to a source as it was when the digest was written, and a note about the two. */
+function citations(note, {sources, notes, earlier}) {
+  const isNote = line => notes.some(a => line.startsWith(`[${a.on}] ${a.kind} “${a.claim}”`))
+  const claims = [...new Set(note.text.split(/\r\n?|\n/).map(l => l.trim()).filter(l => l && !isNote(l)))]
+  const said = list => el('ul', {}, list.map(a => el('li', {}, el('strong', {}, `${NOTED[a.kind]}: `), `“${a.claim}”`, a.note && ` ${a.note}`, el('small', {}, ` · ${show(a.on)}`))))
+  const claim = el('select', {data:{draft:'claim'}}, claims.map(c => new Option(shorten(c, 90), c)))
+  const source = el('select', {data:{draft:'source'}}, sources.map((s, n) => new Option(`Source ${n + 1}: ${s.text ? shorten(s.text, 60) : 'not available'}`, s.id)))
+  const kind = el('select', {data:{draft:'kind'}}, options(NOTED)), words = el('textarea', {rows:2, data:{draft:'citation'}})
+  const pair = el('div', {className:'compare'})
+  const draw = () => {
+    const s = sources.find(x => x.id === source.value)
+    pair.replaceChildren(el('p', {}, claim.value), s.text == null ? el('p', {}, `This source is ${s.change === 'trashed' ? 'in the trash' : 'missing'}, so it cannot be compared.`)
+      : el('div', {}, el('small', {}, s.exact ? `Version ${s.revision}, as summarized${s.change ? '. The source changed since.' : ''}` : `Version ${s.revision}, now. The summarized version is not available.`),
+        oldText(s.text, 'Cited source')))
+  }
+  const form = el('form', {onchange:draw, onsubmit:async event => {
+    event.preventDefault()
+    let result
+    if (!await submit(form, async () => { result = await write('annotate', {id:note.id, claim:claim.value, source:source.value, kind:kind.value, note:words.value}) })) return load()
+    words.value = ''
+    if (form.isConnected && $('detail').open) await view(note.id)
+    say('Note added.', result.changed && (() => undo(result)))
+    load()
+  }}, el('div', {className:'fields'}, el('label', {}, 'Line of the summary', claim), el('label', {}, 'Source', source)), pair,
+    el('label', {}, 'What you found', kind), el('label', {}, 'Correction or comment', words),
+    el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add note'))
+  const box = el('details', {open:notes.length > 0}, el('summary', {}, 'Check this summary against its sources'),
+    notes.length > 0 && said(notes), earlier.length > 0 && [el('p', {}, 'Your notes on other summaries of this project:'), said(earlier)],
+    claims.length && sources.length ? form : el('p', {}, 'No sources are linked to this summary.'))
+  if (claims.length && sources.length) draw()
+  // A redraw puts the earlier choices back after this, so the pair is drawn once more.
+  queueMicrotask(() => claims.length && sources.length && draw())
+  return box
 }
 
 function editor() {
@@ -1507,8 +1675,27 @@ function editor() {
   const tags = el('input', {defaultValue:(note.tags || []).join(', ')})
   const due = el('input', {type:'date', defaultValue:note.due || ''})
   const status = el('select', {}, options(STATUSES, note.status))
-  const task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
-  const latest = el('div')
+  const once = repeating(note) && note.task !== 'done' && finishing(note), task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
+  if (once) task.querySelector('[value=done]').remove()
+  const latest = el('div'), copy = el('div')
+  // The version that the typing in the text field started from.
+  let origin = note.text
+  const merge = now => !same(text) && now.text !== origin && [mergePanel(text, origin, now.text, () => {
+    origin = text.defaultValue = now.text
+  })]
+  const offerCopy = () => copy.replaceChildren(button('Save yours as a new memory', async event => {
+    let result
+    const button = event.target
+    button.disabled = true
+    try {
+      result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, task:!!task.value && task.value !== 'done'})
+    } catch (error) { return form.querySelector('.error').textContent = failed('saved', error) }
+    finally { button.disabled = false }
+    unkeep(DRAFT + note.id)
+    if (form.isConnected && $('detail').open) await view(result.id)
+    say('Saved as a new memory. The other one was not changed.')
+    load()
+  }))
   const draw = () => { if (look.open) look.lastElementChild.replaceWith(formatted(text.value)) }
   const look = el('details', {ontoggle:draw}, el('summary', {}, 'Preview'), el('div'))
   text.oninput = draw
@@ -1550,6 +1737,7 @@ function editor() {
         }
         const now = (conflict || lost(error)) && await current().catch(() => null)
         if (now && !holds(now, sent)) error.unsaved = true
+        if (['trashed', 'gone'].includes(error.kind)) offerCopy()
         if (!now || error.unsaved) throw error
         result = now
       }
@@ -1574,13 +1762,23 @@ function editor() {
       base = now
       form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Fields you did not change now show it. Save again to keep your changes, or cancel.'),
-        oldText(now.text, 'Version saved now'), labels(now))
-    } catch (error) { form.querySelector('.error').textContent = NOTHING.saved + sentence(error) }
+        oldText(now.text, 'Version saved now'), labels(now), ...merge(now) || [])
+      if (same(text)) origin = now.text
+      offerCopy()
+    } catch (error) {
+      if (['trashed', 'gone'].includes(error.kind)) offerCopy()
+      form.querySelector('.error').textContent = NOTHING.saved + sentence(error)
+    }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text), look,
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
         el('label', {}, 'Status', status), el('label', {}, 'Task', task)]),
-    el('p', {className:'error', role:'alert'}), latest,
+    once && el('div', {className:'upkeep'}, el('span', {}, 'This task repeats.'), button(once.label, event => {
+      if (!settled()) return
+      dropDraft()
+      act(note, once.action, once.fields, once.said, event.target)
+    })),
+    el('p', {className:'error', role:'alert'}), latest, copy,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
       button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
     profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
@@ -1590,7 +1788,10 @@ function editor() {
     }}), 'Keep unsaved changes in this browser for a day'))
   const draft = drafts().find(d => d.id === note.id)
   if (draft) {
-    values(note).forEach(([field], i) => { if (NAMES[i] in draft.fields) field.value = draft.fields[NAMES[i]] })
+    values(note).forEach(([field, old], i) => {
+      if (NAMES[i] in draft.fields) field.value = draft.fields[NAMES[i]]
+      if (field.options && field.selectedIndex < 0) field.value = old
+    })
     // Nothing is left to change when the save worked and only the page went away.
     if (!Object.keys(changes()).length) unkeep(draft.key)
     else {
@@ -1598,7 +1799,8 @@ function editor() {
       const newer = draft.revision !== note.revision || !v2
       latest.append(el('p', {role:'status'}, `Your unsaved changes from ${moment(draft.at)} are back. Cancel discards them.`
         + (newer ? ' The memory may have changed since. The version saved now is below.' : '')))
-      if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note))
+      origin = open.history.find(h => h.revision === draft.revision)?.text ?? note.text
+      if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note), ...merge(note) || [])
     }
   }
   $('sheet').replaceChildren(form)
@@ -1606,7 +1808,7 @@ function editor() {
 }
 
 function addition(note) {
-  const text = el('textarea', {rows:2, required:true, data:{draft:'add'}})
+  const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
   // The saved note, if an earlier attempt added this text although its answer was lost.
   const landed = async tried => {
     const now = (await request('detail', {id:note.id})).note
@@ -1626,6 +1828,10 @@ function addition(note) {
       } catch (error) {
         error.unsure = !!tried
         if (!lost(error)) {
+          if (!tried) offerQueue(later, error, {text:sent, project:note.project, tags:[], due:'', target:note.id}, () => {
+            text.value = ''
+            form.querySelector('.error').textContent = ''
+          })
           if ([...UNREAD, 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
           throw error
         }
@@ -1640,12 +1846,13 @@ function addition(note) {
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || result.revision === tried.revision + 1
     text.value = ''
+    later.replaceChildren()
     open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
     say('Added.', upgraded() && latest && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
-    el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add update'))
+    el('p', {className:'error', role:'alert'}), later, el('button', {className:'primary'}, 'Add update'))
   return el('section', {}, form)
 }
 
@@ -1689,7 +1896,66 @@ function connections(note, links) {
       return el('li', {}, el('small', {}, name), item(l),
         button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
-    el('details', {}, el('summary', {}, 'Link to another memory'), form))
+    el('details', {}, el('summary', {}, 'Link to another memory'), form), graph(note))
+}
+
+const draw = (tag, attributes, ...children) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const name in attributes) node.setAttribute(name, attributes[name])
+  node.append(...children.flat())
+  return node
+}
+
+/* The notes around this one. The list says the same as the picture and works with the keyboard. */
+function graph(note) {
+  const depth = el('select', {}, options({1:'1 step', 2:'2 steps', 3:'3 steps'}, '2'))
+  const own = el('input', {type:'checkbox', value:'on'}), out = el('div', {role:'status'})
+  let mine
+  const load = async () => {
+    if (!box.open) return
+    const now = mine = {}
+    out.replaceChildren(el('small', {}, 'Loading…'))
+    try {
+      const found = await request('graph', {id:note.id, depth:+depth.value, project:own.checked})
+      if (mine === now) out.replaceChildren(...connected(note, found))
+    } catch (error) { if (mine === now) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', load)) }
+  }
+  const box = el('details', {ontoggle:load}, el('summary', {}, 'Graph of connections'),
+    el('div', {className:'fields'}, el('label', {}, 'How far', depth), el('label', {className:'check'}, own, 'Only this project')), out)
+  depth.onchange = own.onchange = load
+  return box
+}
+
+function connected(note, {notes, links, suggested, more}) {
+  if (notes.length < 2) return [el('p', {}, 'Nothing is connected to this memory.')]
+  const at = {}, number = {}, rings = Math.max(...notes.map(n => n.step)), size = 150 + 170 * rings, by = Object.fromEntries(notes.map(n => [n.id, n]))
+  for (let step = 0; step <= rings; step++) notes.filter(n => n.step === step).forEach((n, i, ring) => {
+    const turn = 2 * Math.PI * (i + step / 3) / ring.length
+    at[n.id] = [size + 170 * step * Math.cos(turn), size + 170 * step * Math.sin(turn)]
+  })
+  notes.forEach((n, i) => { number[n.id] = i + 1 })
+  const line = (l, kind) => {
+    const [x, y] = at[l.source], [u, v] = at[l.target], p = (x + u) / 2 + (y - v) / 4, q = (y + v) / 2 + (u - x) / 4
+    // Bent to one side, so that a link back and a link past another note stay apart.
+    const near = (a, b) => { const cut = 24 / (Math.hypot(p - a, q - b) || 1); return `${a + (p - a) * cut} ${b + (q - b) * cut}` }
+    return draw('path', {class:kind, d:`M${near(x, y)}Q${p} ${q} ${near(u, v)}`, ...(kind === 'saved' ? {'marker-end':'url(#arrow)'} : {})},
+      draw('title', {}, kind === 'saved' ? LINKS[l.type]?.[0] || l.type : 'Suggested'))
+  }
+  const picture = draw('svg', {viewBox:`0 0 ${2 * size} ${2 * size}`, class:'graph', role:'img', 'aria-label':`${notes.length} connected memories. The list below says the same.`},
+    draw('defs', {}, draw('marker', {id:'arrow', viewBox:'0 0 10 10', refX:9, refY:5, markerWidth:9, markerHeight:9, orient:'auto'}, draw('path', {d:'M0 0L10 5L0 10z'}))),
+    suggested.map(l => line(l, 'suggested')), links.map(l => line(l, 'saved')),
+    notes.map(n => {
+      const [x, y] = at[n.id], node = draw('g', {class:n.id === note.id ? 'node here' : 'node'}, draw('circle', {cx:x, cy:y, r:20}),
+        draw('text', {x, y:y + 6}, String(number[n.id])), draw('text', {class:'name', x, y:y + 42}, shorten(n.text.split('\n')[0], 18)), draw('title', {}, n.text))
+      if (n.id !== note.id) node.onclick = () => settled() && view(n.id)
+      return node
+    }))
+  const name = id => id === note.id ? el('span', {}, `${number[id]}. This memory`) : el('span', {}, `${number[id]}. `, item(by[id]), el('small', {}, ' ' + by[id].project))
+  return [picture, el('ul', {className:'edges'},
+    links.map(l => el('li', {}, name(l.source), el('strong', {}, ` ${LINKS[l.type]?.[0] || l.type}: `), name(l.target),
+      el('small', {}, l.added ? ` · linked ${show(l.added)}` : ' · no date of the link is known'))),
+    suggested.map(l => el('li', {}, name(l.source), el('strong', {}, ' Suggested, not saved: '), name(l.target), el('small', {}, ` · both have the words ${l.words.join(', ')}`)))),
+    more && el('p', {}, `Only the nearest ${notes.length} memories are shown.`)].filter(Boolean)
 }
 
 /* Compare two lists. Returns runs of [same, items of a, items of b]. */
@@ -1718,6 +1984,81 @@ function runs(a, b) {
   }
   if (end) out.push([true, a.slice(a.length - end), b.slice(b.length - end)])
   return out
+}
+
+/* Three versions of a text as parts: {same: lines} or {base, mine, theirs}, where one side may equal the base. */
+function threeWay(base, mine, theirs) {
+  const old = base.split(/\r\n?|\n/), sides = [mine, theirs].map(text => {
+    let at = 0
+    return runs(old, text.split(/\r\n?|\n/)).flatMap(([same, left, right]) => {
+      const from = at
+      at += left.length
+      return same ? [] : [{from, to:at, lines:right}]
+    })
+  })
+  const out = []
+  let at = 0
+  while (sides[0].length || sides[1].length) {
+    const from = Math.min(...sides.map(s => s[0]?.from ?? Infinity)), own = [[], []]
+    let to = from, grew = true
+    // Changes that touch each other belong to one choice.
+    while (grew) {
+      grew = false
+      sides.forEach((s, n) => { while (s.length && s[0].from <= to) { to = Math.max(to, s[0].to); own[n].push(s.shift()); grew = true } })
+    }
+    if (from > at) out.push({same:old.slice(at, from)})
+    const [left, right] = own.map(list => {
+      const lines = []
+      let next = from
+      for (const change of list) { lines.push(...old.slice(next, change.from), ...change.lines); next = change.to }
+      return [...lines, ...old.slice(next, to)]
+    })
+    out.push({base:old.slice(from, to), mine:left, theirs:right})
+    at = to
+  }
+  if (at < old.length) out.push({same:old.slice(at)})
+  return out
+}
+
+/* Choose for each changed place. The result goes into the text field, and only Save changes stores it. */
+function mergePanel(field, base, theirs, used) {
+  const mine = field.value, parts = threeWay(base, mine, theirs), places = parts.filter(p => !p.same)
+  const text = lines => lines.join('\n'), told = el('p', {className:'error', role:'alert'})
+  const box = el('div', {data:{merge:''}}, el('h3', {}, 'Combine both versions'),
+    el('p', {}, 'Choose what to keep in each place. Your choices go into the text above, and nothing is saved until you save.'))
+  const sets = places.map((p, n) => {
+    const [one, two, was] = [p.mine, p.theirs, p.base].map(text)
+    const choices = one === two ? [['mine', 'Both made this change', p.mine]] : [['mine', one === was ? 'Yours (not changed)' : 'Yours', p.mine],
+      ['theirs', two === was ? 'Saved now (not changed)' : 'Saved now', p.theirs],
+      one !== was && two !== was && ['both', 'Both, yours first', [...p.mine, ...p.theirs]], one !== was && two !== was && ['base', 'As it was before both', p.base]]
+    // A place that both changed has no default, so that nobody's words go away unseen.
+    const first = one === two || two === was ? 'mine' : one === was ? 'theirs' : ''
+    return el('fieldset', {}, el('legend', {}, `Place ${n + 1} of ${places.length}`), choices.filter(Boolean).map(([value, label, lines]) => {
+      const radio = el('input', {type:'radio', name:'place' + n, value, defaultChecked:value === first})
+      radio.lines = lines
+      return el('div', {}, el('label', {className:'check'}, radio, label), oldText(lines.length ? text(lines) || '(empty line)' : '(nothing)', label))
+    }))
+  })
+  box.append(...sets, told, button('Use these choices', () => {
+    if (field.value !== mine) {
+      const again = mergePanel(field, base, theirs, used)
+      box.replaceWith(again)
+      again.querySelector('.error').textContent = 'You changed the text since, so choose again.'
+      return
+    }
+    const picked = sets.map(s => s.querySelector(':checked')), open = picked.indexOf(null)
+    if (open >= 0) {
+      told.textContent = `Choose a version for place ${open + 1}.`
+      return sets[open].querySelector('input').focus()
+    }
+    let n = 0
+    field.value = parts.flatMap(p => p.same || picked[n++].lines).join('\n')
+    used()
+    box.replaceChildren(el('p', {role:'status'}, 'Your choices are in the text above. Read it, then save.'))
+    field.dispatchEvent(new Event('input', {bubbles:true}))
+    field.focus()
+  }))
+  return box
 }
 
 const moment = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})
@@ -1806,19 +2147,30 @@ function route() {
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
 }
 
+function emptied() {
+  for (const id of ['text', 'tags', 'due']) $(id).value = ''
+  $('task').checked = false
+  $('capture-error').textContent = ''
+  $('capture-later').replaceChildren()
+}
 $('capture').onsubmit = async event => {
   event.preventDefault()
   let result
   const saved = await submit($('capture'), async () => {
-    result = await write('save', {text:$('text').value, project:$('project').value.trim() || 'default',
-      tags:split($('tags').value), due:$('due').value, task:$('task').checked})
+    const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
+      tags:split($('tags').value), due:$('due').value, task:$('task').checked}
+    try { result = await write('save', sent) } catch (error) {
+      // An earlier try of this text may still have arrived.
+      error.unsure ||= $('capture').unsure === JSON.stringify([...$('capture').elements].map(c => c.value))
+      offerQueue($('capture-later'), error, sent, emptied)
+      throw error
+    }
   })
   // The answer may be lost after the note was stored, so the list shows what is there.
   if (!saved) return load()
   // The project stays in its field for the next note, so it no longer counts as unsaved typing.
   $('project').defaultValue = $('project').value
-  for (const id of ['text', 'tags', 'due']) $(id).value = ''
-  $('task').checked = false
+  emptied()
   clear()
   say(result.created ? 'Saved.' : 'You already saved this text in this project.')
   load()

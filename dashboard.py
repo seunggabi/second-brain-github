@@ -18,6 +18,7 @@ import brain
 import decisions
 import organize
 import store
+import tasks
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -113,6 +114,9 @@ def load(data):
 def facts(snapshot, version):
     """Everything about one version of a note but its text, with links in words."""
     found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    if tasks.is_repeat(found.get("repeat")):
+        rule = found["repeat"]
+        found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
     if version["links"]:
         texts = {n["target"]: snapshot.entries.get(n["target"], {}).get("text", "a missing note")[:60] for n in version["links"]}
         found["links"] = [f"{n['type']}: {texts[n['target']]}" for n in version["links"]]
@@ -133,11 +137,51 @@ def detail(key):
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
+    if brain.digests.is_digest(row):
+        out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
+                             earlier=brain.digests.earlier_notes(snapshot, row))
     if "decision" in row["tags"]:
         found = decisions.decision(row)
         out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"],
                                reviews=len(decisions.reviews(row)), next_interval=decisions.next_interval(row))
     return out
+
+
+GRAPH_NOTES, GRAPH_DEPTH, GRAPH_SUGGESTED = 40, 3, 5
+
+
+def graph(data):
+    """Return the notes around one note and their links, each once. Notes that recall leaves out are not followed."""
+    snapshot, start, depth = store.load(), data["id"], data["depth"]
+    if type(depth) is not int or not 1 <= depth <= GRAPH_DEPTH:
+        raise ValueError(f"Choose 1 to {GRAPH_DEPTH} steps.")
+    first = brain.pick(snapshot, start)
+    rows = {r["id"]: r for r in brain.live(snapshot) if not data["project"] or r["project"] == first["project"]} | {start: first}
+    links = {(r["id"], e["target"], e["type"]) for r in rows.values() for e in r["links"] if e["target"] in rows and e["target"] != r["id"]}
+    beside = {}
+    for source, target, _ in sorted(links):
+        beside.setdefault(source, []).append(target)
+        beside.setdefault(target, []).append(source)
+    steps, edge, more = {start: 0}, [start], False
+    for step in range(1, depth + 1):
+        found = [k for k in dict.fromkeys(t for key in edge for t in beside.get(key, [])) if k not in steps]
+        room = GRAPH_NOTES - len(steps)
+        more, edge = more or len(found) > room, found[:room]
+        steps.update((k, step) for k in edge)
+
+    def added(source, target, type):
+        """When the link was made, or None when the note always had it or its history no longer tells."""
+        past = [h["at"] for h in rows[source]["history"]
+                if not any((e["target"], e["type"]) == (target, type) for e in h["before"]["links"])]
+        return past[-1] if past else None
+    pairs = brain.digests.suggest(snapshot, first["project"], GRAPH_SUGGESTED, near=start)[0]
+    near = [p for p in pairs if p["source"]["id"] in rows and p["target"]["id"] in rows]
+    for pair in near:
+        for end in ("source", "target"):
+            steps.setdefault(pair[end]["id"], 1)
+    return dict(notes=[dict(id=k, text=rows[k]["text"][:300], project=rows[k]["project"], step=step) for k, step in steps.items()],
+                links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
+                suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
 
 
 def seen(row, expected):
@@ -152,6 +196,30 @@ def resolve(data):
     row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
                                      data.get("since", expected["text"]))
     return dict(row, changed=changed)
+
+
+def annotate(data):
+    """Add a note about one line of a digest and one of its sources to the end of its text."""
+    digests, kind, said = brain.digests, known(data["kind"], brain.digests.KINDS), " ".join(data["note"].split())
+    claim = " ".join(data["claim"].split())[:digests.CLAIM_CHARS]
+
+    def change(snapshot):
+        row = brain.pick(snapshot, data["id"])
+        if not digests.is_digest(row):
+            raise ValueError("This memory is not a digest.")
+        if digests.text_withheld(snapshot, row):
+            raise ValueError(digests.WITHHELD)
+        if data["source"] not in digests.drawn_from(row) or not claim or claim not in " ".join(row["text"].split()):
+            raise ValueError("This line or source is no longer in the digest.")
+        if kind == "Correction" and not said:
+            raise ValueError("Enter the correction.")
+        last = [a for a in digests.annotations(row) if (a["claim"], a["source"]) == (claim, data["source"])][-1:]
+        # The same note again is a retry, also on another day.
+        if last and (last[0]["kind"], last[0]["note"]) == (kind, said):
+            return dict(brain.view(row), changed=False), {}
+        row = store.revise(row, "annotate", text=digests.annotated(row, brain.today(), kind, claim, data["source"], said))
+        return dict(brain.view(row), changed=True), {row["id"]: row}
+    return store.mutate(change, "Note on a digest")
 
 
 def edit(data):
@@ -169,6 +237,8 @@ def edit(data):
             raise ValueError("This memory already exists.")
         if all(row.get(k) == v for k, v in fields.items()):
             return brain.view(row), {}
+        if fields["task"] == "done":
+            brain.refuse_repeating(row)
         row = store.revise(row, "update", **fields)
         return brain.view(row), {row["id"]: row}
     return store.mutate(change, "Update memory")
@@ -181,13 +251,18 @@ def accept(data):
 ACTIONS = dict(
     load=load,
     model=lambda d: brain.model_state(),
+    # Without a network. The browser asks before it keeps a draft, so that it never holds a secret.
+    check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
+    graph=graph,
     save=lambda d: brain.remember(d["text"], d["project"], d["tags"], when=d["due"], task=d["task"]),
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
+    finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
+    annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
@@ -195,6 +270,7 @@ ACTIONS = dict(
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
     reopen=lambda d: decisions.reopen(d["id"]),
+    instructions=lambda d: decisions.preview_instructions(d["project"], d["prompt"], d["text"], d["triggers"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
     tags=lambda d: organize.list_tags(),
