@@ -116,6 +116,14 @@ class ChangesTest(OverviewTest):
         self.assertEqual(([n["id"] for n in done["notes"]], [n["id"] for n in done["kept"]]), ([keys[1]], [keys[0]]))
         self.assertIn("mine", self.row(keys[0])["text"])
 
+    def test_a_project_that_was_moved_on_another_computer_is_listed(self):
+        # A move leaves the time of the last edit alone, and a note that nobody edited has none.
+        key = brain.remember("one", "a")["id"]
+        self.client(brain.move_project, "a", "z", apply=True)
+        activity.replace(store.activity_path(), [])
+        self.assertNotIn("updated_at", self.row(key))
+        self.assertEqual([(n["id"], n["kinds"], n["to"]) for n in self.everywhere()[0]["notes"]], [(key, ["move"], 1)])
+
     def test_the_history_settles_what_the_log_alone_cannot(self):
         key = brain.remember("one", "a")["id"]
         self.client(brain.append, key, "from the client")

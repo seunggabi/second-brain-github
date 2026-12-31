@@ -108,7 +108,8 @@ def signed(snapshot, since):
     # A clock that is wrong, or a file edited by hand, must not push the newest changes out of the list.
     until, found = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(), []
     for row in snapshot.entries.values():
-        if (row.get("updated_at") or "") < since:
+        # Not by updated_at, which a move of the project leaves as it was.
+        if not row["history"] or row["history"][-1]["at"] < since:
             continue
         for i, h in enumerate(row["history"]):
             if isinstance(h.get("by"), str) and h["by"] in AI_TOOLS and since <= h["at"] <= until and store.is_signature(h):
