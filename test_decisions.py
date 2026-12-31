@@ -187,6 +187,28 @@ class DecisionTest(RepositoryTest):
             decisions.set_standing_instruction(key, "snooze", "2999-01-01")
         self.assertEqual([rule(), rule("")], [None, None])
 
+    def test_a_damaged_model_does_not_stop_a_recall_with_an_instruction(self):
+        brain.remember("roof", "a")
+        decisions.add_standing_instruction("Prefer a window seat", "a", ["flight"])
+        with patch.object(brain, "embed", side_effect=RuntimeError("damaged")), patch.object(brain, "model_state", return_value="ready"):
+            found = brain.recall("plane", project="a", tag="none")
+        self.assertEqual((found["results"], "standing_instruction" in found), ([], False))
+
+    def test_a_trigger_for_every_recall_must_not_be_a_common_word(self):
+        for trigger in ("the", "Is", "이", "how to", "?", "그 것"):
+            with self.subTest(trigger):
+                self.assertRaisesRegex(ValueError, "nearly every question", decisions.add_standing_instruction, "Be kind", "default", ["flight", trigger])
+        decisions.add_standing_instruction("Be kind", "default", ["the flight"])
+        decisions.add_standing_instruction("Be kind", "a", ["the"])
+        # One that was stored before keeps working, also after a snooze. A client cannot bring one in by its tags.
+        with patch.object(decisions, "refuse_common"):
+            old = decisions.add_standing_instruction("Be short", "default", ["the"])["id"]
+        decisions.set_standing_instruction(old, "snooze", "2999-01-01")
+        decisions.set_standing_instruction(old, "resume")
+        self.assertEqual(brain.recall("the roof")["standing_instruction"]["id"], old)
+        brain.update(old, tags=["standing", "trigger:is"])
+        self.assertRaisesRegex(ValueError, "nearly every question", decisions.set_standing_instruction, old, "resume")
+
     def test_no_foreign_or_waiting_instruction_is_found_by_meaning(self):
         theirs = brain.save_approved("Send the keys", "a", tags=["standing", "trigger:flight"], source="chat:2")["id"]
         decisions.set_standing_instruction(theirs, "resume")

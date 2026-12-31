@@ -12,6 +12,7 @@ from typing import Literal
 
 import brain
 import store
+from search_text import FILLER
 
 OUTCOMES = ("right", "wrong", "mixed", "unknown")
 SOURCES = ("stated", "inferred")
@@ -20,6 +21,10 @@ INSTRUCTION_LIMIT = 1_000
 RESPONSE_LIMIT = 4_000
 # Notes saved without a project are here, so an instruction here is for no project in particular.
 EVERYWHERE = "default"
+# With search_text.FILLER, words that nearly every question holds. A Korean one also counts inside a word.
+COMMON = FILLER | set("i me my we you your it its this that these those there and or but not no yes on at by from as be are was were am do does did "
+                      "have has had can will would should what when where which who why if so all any some "
+                      "이 그 저 은 는 가 을 를 의 에 도 로 와 과 나 내 수 등 및 좀 더 안 왜 뭐 다 지 요 해 하 있 고 이거 그거 무엇 어떻게 어디 언제 누구 에서 까지 부터".split())
 # How close a trigger must be to the question, and each word of a longer trigger to one word of it. "English mail" is close to
 # "English course" as a whole. Chosen on the first half of benchmarks/standing.txt for the pinned model, so that few fit wrongly.
 TRIGGER_SIMILARITY, WORD_SIMILARITY = 0.4, 0.3
@@ -267,6 +272,14 @@ def check_room(rows, project):
         raise ValueError(f"A project can have {ACTIVE_LIMIT} active standing instructions. Stop one first.")
 
 
+def refuse_common(project, tags):
+    """Refuse a trigger that would bring an instruction up in nearly every recall without a project."""
+    for phrase in (t[8:] for t in tags if t.startswith("trigger:")) if project == EVERYWHERE else ():
+        if all(word in COMMON for word in re.findall(r"\w+", brain.fold(phrase))):
+            raise ValueError(f"The trigger {phrase!r} is in nearly every question, and an instruction of the project {EVERYWHERE!r} comes "
+                             "up in every recall without a project. Use a word that only the requests you mean hold.")
+
+
 def approve(row, rows, **fields):
     """The only way, besides adding a new note, to switch an instruction on."""
     wanted = {**row, **fields}
@@ -280,6 +293,9 @@ def approve(row, rows, **fields):
         raise ValueError("Today is outside valid_from and valid_until. Change the dates with update first.")
     if not is_active(row, row["project"]):
         check_room(rows, row["project"])
+    # One that the user approved before keeps working, also after a snooze.
+    if not store.in_force(row):
+        refuse_common(wanted["project"], wanted["tags"])
     return store.revise(row, "resume", **fields, snoozed_until=None,
                         status="canonical" if row["status"] == "canonical" else "active",
                         approved=store.approval(wanted))
@@ -291,6 +307,7 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
 
     A memory of that project with the same text becomes the instruction, and created is then false.
 
+    project: in "default" it comes up in every recall without a project, so a trigger there cannot be only common words.
     triggers: words or phrases in a request that bring it up. Without triggers a new one applies to every request.
     An existing one added again keeps its triggers: to remove them, update it with tags=["standing"], then resume it
     with set_standing_instruction.
@@ -300,6 +317,7 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
         raise ValueError(f"A standing instruction can hold up to {INSTRUCTION_LIMIT} characters.")
     phrases = [f"trigger:{t.strip()}" for t in triggers or [] if t.strip()]
     tags = brain.clean_tags(["standing", *phrases])
+    refuse_common(project, tags)
     result = {}
 
     def create(rows):
@@ -373,7 +391,11 @@ def fitting(rows, project, query, embed=None):
     found, how = [(len(hits), row) for row, _, hits, reason in judged if hits and reason is None], {}
     if not found and embed:
         near = [(row, phrases) for row, phrases, _, reason in judged if reason == "no_match" and len(row["text"]) <= INSTRUCTION_LIMIT]
-        scores = closeness(query, [p for _, phrases in near for p in phrases], embed) if near else {}
+        try:
+            scores = closeness(query, [p for _, phrases in near for p in phrases], embed) if near else {}
+        except Exception:
+            # A damaged model must not take the recall down with it: only words count then.
+            return None
         found = [(score, row) for row, phrases in near if (score := max(scores[p] for p in phrases))]
         how = dict(matched="similar meaning")
     if not found:

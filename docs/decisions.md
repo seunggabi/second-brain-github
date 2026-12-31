@@ -41,7 +41,8 @@ in the wrong place can allow something you never meant. Add the words you use as
 matching triggers, as `standing_instruction`. When no trigger is in the question and the local search model is ready, the
 instruction whose trigger is closest in meaning comes, if it is close enough, with `matched: "similar meaning"`: a question
 about plane tickets brings up the one for `flight`. Without a project, `recall` looks only at the instructions of the project
-`default`, where notes without a project are, so save one there if it applies everywhere. With a project, those of `default` stay out. It leaves out instructions without a trigger, because those would come with
+`default`, where notes without a project are, so save one there if it applies everywhere. It then comes up in every recall without a project that fits, so a trigger there
+cannot consist only of common words such as "the" or `이`. With a project, those of `default` stay out. It leaves out instructions without a trigger, because those would come with
 every answer, and texts that someone else wrote.
 
 The match by meaning misses more than it finds, so that few wrong ones come. On made-up questions that mean a trigger in other
