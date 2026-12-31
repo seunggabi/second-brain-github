@@ -251,6 +251,8 @@ def accept(data):
 ACTIONS = dict(
     load=load,
     model=lambda d: brain.model_state(),
+    # Without a network. The browser asks before it keeps a draft, so that it never holds a secret.
+    check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
     detail=lambda d: detail(d["id"]),
     graph=graph,
     save=lambda d: brain.remember(d["text"], d["project"], d["tags"], when=d["due"], task=d["task"]),

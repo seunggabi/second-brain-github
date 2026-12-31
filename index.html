@@ -221,6 +221,7 @@ h1{margin-top:32px}
 <label>What would you like to remember?
 <textarea id="text" rows="2" required placeholder="A fact, a decision, something to do…"></textarea></label>
 <p class="error" id="capture-error" role="alert"></p>
+<div id="capture-later"></div>
 <div class="row">
 <details><summary>Project, tags and dates</summary><div class="fields">
 <label>Project<input id="project" list="projects" placeholder="default"></label>
@@ -235,6 +236,7 @@ h1{margin-top:32px}
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
 <div id="drafts"></div>
+<div id="queue"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <section id="library">
@@ -668,6 +670,89 @@ function offerDrafts() {
     }}, 'Continue editing'), button('Discard changes', () => { unkeep(d.key); offerDrafts(); heading().focus() })))))
 }
 
+/* Drafts that the reader asked to keep while GitHub was out of reach. Each is sent after its own yes, once. */
+const keptQueue = () => profile() ? keptList(kept('queue:' + profile()), d => isText(d.id) && isText(d.text) && isText(d.project)
+  && Array.isArray(d.tags) && d.tags.every(isText) && isText(d.due) && (d.target == null || isText(d.target)) && Number.isFinite(d.at)) || [] : []
+const setQueue = list => list.length ? keepIn('queue:' + profile(), list) : (unkeep('queue:' + profile()), true)
+// Another tab may have changed the list, so each change starts from what is stored now.
+const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
+
+/* A button for a save that surely did not reach GitHub. */
+function offerQueue(place, error, fields, done) {
+  place.replaceChildren()
+  if (!profile() || !UNREAD.includes(error.kind) || lost(error) || error.hint) return
+  const {text, project, tags, due} = fields
+  place.append(button('Keep in this browser and send later', async () => {
+    try {
+      await request('check', {text, project, tags})
+    } catch (problem) { return say(sentence(problem)) }
+    if (!setQueue([...keptQueue(), {id:crypto.randomUUID(), at:Date.now(), text, project, tags, due, task:!!fields.task, target:fields.target ?? null}]))
+      return say('Not kept. This browser does not let the page store anything more.')
+    place.replaceChildren()
+    done()
+    queue()
+    say('Kept in this browser only. It is not in GitHub yet.')
+  }))
+}
+
+function queue() {
+  const box = $('queue'), all = keptQueue(), key = profile() + JSON.stringify(all)
+  // An open preview stays while the list is the same.
+  if (box.dataset.key === key) return
+  box.dataset.key = key
+  if (!all.length) return box.replaceChildren()
+  const drop = (id, message) => { requeue(id); queue(); heading().focus(); say(message) }
+  const times = (body, text) => (body + '\n\n[').split('] ' + text.trim() + '\n\n[').length
+  const review = async (draft, out) => {
+    out.replaceChildren(el('small', {}, 'Checking…'))
+    let target = null, gone = false
+    try {
+      if (draft.target) target = (await request('detail', {id:draft.target})).note
+      else await request('load', {query:'', mode:'keyword', project:'', tag:''})
+    } catch (error) {
+      gone = ['trashed', 'gone'].includes(error.kind)
+      if (!gone) return out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+    }
+    const told = el('p', {className:'error', role:'alert'}), added = draft.target && !gone
+    const send = button(added ? 'Yes, add it to this memory' : 'Yes, save it as a new memory', async () => {
+      send.disabled = true
+      told.textContent = ''
+      const now = keptQueue().find(d => d.id === draft.id)
+      // A tab that was closed while sending does not hold the draft for ever.
+      if (!now || Math.abs(Date.now() - now.sending) < 120000) { queue(); return say(now ? 'Another tab is sending this draft.' : 'This draft was already sent or discarded.') }
+      requeue(draft.id, {sending:Date.now()})
+      try {
+        if (added) {
+          const before = times((await request('detail', {id:draft.target})).note.text, now.text)
+          // An earlier try whose answer was lost.
+          if (now.tried && before > now.tried) return drop(draft.id, 'It was already added by the earlier try.')
+          requeue(draft.id, {tried:now.tried || before})
+          await write('append', {id:draft.target, text:now.text})
+        } else await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, task:now.task})
+        drop(draft.id, added ? 'Added.' : 'Saved.')
+        load()
+      } catch (error) {
+        send.disabled = false
+        requeue(draft.id, {sending:0})
+        told.textContent = failed('saved', error) + (lost(error) ? ' The draft stays here. Sending it again does not store it twice.' : '')
+        box.dataset.key = profile() + JSON.stringify(keptQueue())
+      }
+    }, 'primary')
+    out.replaceChildren(oldText(draft.text, 'Draft'),
+      el('p', {}, added ? 'It goes below the text of this memory, as it is now:'
+        : (gone ? 'The memory it belonged to was deleted since. ' : '') + `New memory in the project ${draft.project}` + (draft.tags.length ? ', with ' + draft.tags.map(t => '#' + t).join(' ') : '') + (draft.due ? `, due ${show(draft.due)}` : '') + (draft.task ? ', as a task' : '') + '.'),
+      ...added ? [oldText(target.text, 'Memory it is added to')] : [], told, send)
+    send.focus()
+  }
+  box.replaceChildren(el('section', {className:'notice'}, el('h2', {}, `Kept in this browser, not in GitHub (${all.length})`),
+    el('p', {}, `For ${profile()} only.`), el('ul', {}, all.map(d => {
+      const out = el('div')
+      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · ${moment(d.at)}`),
+        el('div', {className:'row'}, button('Review and send', () => review(d, out)),
+          button('Discard', () => confirm('Discard this draft? It is stored nowhere else.') && drop(d.id, 'Discarded.'))), out)
+    }))))
+}
+
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
@@ -854,6 +939,7 @@ function render(query, mode, message) {
 
   listNotes(message)
   offerDrafts()
+  queue()
   chips()
   bulk()
   searches()
@@ -1722,7 +1808,7 @@ function editor() {
 }
 
 function addition(note) {
-  const text = el('textarea', {rows:2, required:true, data:{draft:'add'}})
+  const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
   // The saved note, if an earlier attempt added this text although its answer was lost.
   const landed = async tried => {
     const now = (await request('detail', {id:note.id})).note
@@ -1742,6 +1828,10 @@ function addition(note) {
       } catch (error) {
         error.unsure = !!tried
         if (!lost(error)) {
+          if (!tried) offerQueue(later, error, {text:sent, project:note.project, tags:[], due:'', target:note.id}, () => {
+            text.value = ''
+            form.querySelector('.error').textContent = ''
+          })
           if ([...UNREAD, 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
           throw error
         }
@@ -1756,12 +1846,13 @@ function addition(note) {
     // Undo reverses the latest change, which is another one if something followed this update.
     const latest = !tried || result.revision === tried.revision + 1
     text.value = ''
+    later.replaceChildren()
     open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
     say('Added.', upgraded() && latest && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
-    el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add update'))
+    el('p', {className:'error', role:'alert'}), later, el('button', {className:'primary'}, 'Add update'))
   return el('section', {}, form)
 }
 
@@ -2056,19 +2147,30 @@ function route() {
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
 }
 
+function emptied() {
+  for (const id of ['text', 'tags', 'due']) $(id).value = ''
+  $('task').checked = false
+  $('capture-error').textContent = ''
+  $('capture-later').replaceChildren()
+}
 $('capture').onsubmit = async event => {
   event.preventDefault()
   let result
   const saved = await submit($('capture'), async () => {
-    result = await write('save', {text:$('text').value, project:$('project').value.trim() || 'default',
-      tags:split($('tags').value), due:$('due').value, task:$('task').checked})
+    const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
+      tags:split($('tags').value), due:$('due').value, task:$('task').checked}
+    try { result = await write('save', sent) } catch (error) {
+      // An earlier try of this text may still have arrived.
+      error.unsure ||= $('capture').unsure === JSON.stringify([...$('capture').elements].map(c => c.value))
+      offerQueue($('capture-later'), error, sent, emptied)
+      throw error
+    }
   })
   // The answer may be lost after the note was stored, so the list shows what is there.
   if (!saved) return load()
   // The project stays in its field for the next note, so it no longer counts as unsaved typing.
   $('project').defaultValue = $('project').value
-  for (const id of ['text', 'tags', 'due']) $(id).value = ''
-  $('task').checked = false
+  emptied()
   clear()
   say(result.created ? 'Saved.' : 'You already saved this text in this project.')
   load()

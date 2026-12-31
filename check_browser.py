@@ -2251,6 +2251,82 @@ def large_library(page):
     expect(page.locator("#list .item").nth(before)).to_be_focused()
 
 
+def kept_for_later(page):
+    """A draft kept while GitHub is away survives a restart, belongs to one account and repository, and is sent once."""
+    queue, later = page.locator("#queue"), page.get_by_role("button", name="Keep in this browser and send later")
+    texts = lambda: [r["text"] for r in store.load().entries.values() if not r.get("deleted_at")]
+    walks = note_with("Morning walks")["id"]
+    world.offline = True
+    save(page, "password: abcd1234")
+    later.click()
+    expect(page.locator("#toast")).to_contain_text("looks like it contains")
+    assert page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('queue:')).length") == 0
+    for text in ("Offline <b>idea</b>", "Second idea"):
+        save(page, text)
+        later.click()
+        expect(page.locator("#toast")).to_contain_text("not in GitHub yet")
+        expect(page.locator("#text")).to_have_value("")
+    expect(queue.locator("h2")).to_contain_text("(2)")
+    queue.get_by_role("button", name="Review and send").first.click()
+    expect(queue.locator(".error")).to_contain_text("GitHub could not be reached")
+    world.offline = False
+    open_note(page, "Morning walks")
+    world.offline = True
+    page.fill(UPDATE, "Offline update")
+    page.get_by_role("button", name="Add update").click()
+    later.click()
+    expect(page.locator(UPDATE)).to_have_value("")
+    page.keyboard.press("Escape")
+    world.offline = False
+    # A restart sends nothing, and another account or repository does not see the drafts.
+    page.reload()
+    expect(queue.locator("h2")).to_contain_text("(3)")
+    assert not any("ffline" in t for t in texts())
+    with patch.dict(os.environ, BRAIN_GH_USER="other"):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        expect(queue).to_be_empty()
+    page.reload()
+    rows = queue.locator("li")
+    # The answer to the first try is lost. The second try stores nothing twice.
+    update = rows.filter(has_text="Offline update")
+    update.get_by_role("button", name="Review and send").click()
+    expect(update).to_contain_text("Morning walks help me think.")
+    page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "append" else r.continue_())
+    update.get_by_role("button", name="Yes, add it").click()
+    expect(update.locator(".error")).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    update.get_by_role("button", name="Yes, add it").click()
+    expect(page.locator("#toast")).to_contain_text("already added")
+    assert store.load().entries[walks]["text"].count("Offline update") == 1
+    idea = rows.filter(has_text="Offline <b>idea</b>")
+    idea.get_by_role("button", name="Review and send").click()
+    expect(idea).to_contain_text("New memory in the project default")
+    idea.get_by_role("button", name="Yes, save it").click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    page.once("dialog", lambda d: d.accept())
+    rows.filter(has_text="Second idea").get_by_role("button", name="Discard").click()
+    expect(queue).to_be_empty()
+    page.reload()
+    expect(page.locator("#status")).to_have_text("43 memories")
+    expect(queue).to_be_empty()
+    assert texts().count("Offline <b>idea</b>") == 1 and "Second idea" not in texts()
+    # The memory of an update was deleted meanwhile.
+    open_note(page, "Morning walks")
+    world.offline = True
+    page.fill(UPDATE, "Late thought")
+    page.get_by_role("button", name="Add update").click()
+    later.click()
+    page.keyboard.press("Escape")
+    world.offline = False
+    brain.forget(walks)
+    queue.get_by_role("button", name="Review and send").click()
+    expect(queue).to_contain_text("was deleted since. New memory in the project journal")
+    queue.get_by_role("button", name="Yes, save it").click()
+    expect(queue).to_be_empty()
+    assert "Late thought" in texts() and store.load().entries[walks].get("deleted_at")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2312,7 +2388,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
