@@ -1682,6 +1682,18 @@ def taken_back(page):
         expect(toast).to_contain_text("Saved.")
         expect(page.locator("#text")).to_have_value("")
         assert [r for r in brain.live(store.load()) if r["text"] == words and r["project"] != "far"], words
+    # An edit that the server did not answer in time can still end, so the page does not say that nothing was saved.
+    page.clock.install()
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.route("**/api", lambda route: None if route.request.post_data_json["action"] == "edit" else route.continue_())
+    form = page.locator("#sheet form[data-editing]")
+    form.locator("textarea").first.fill("Morning walks, later")
+    form.locator(".primary").click()
+    expect(form.locator(".primary")).to_have_text("Saving…")
+    page.wait_for_timeout(300)
+    page.clock.fast_forward(121_000)
+    expect(form.locator(".error")).to_contain_text("It may have been saved. The dashboard does not answer.")
 
 
 def not_written(page):

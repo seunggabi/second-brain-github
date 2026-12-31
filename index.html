@@ -3112,9 +3112,11 @@ function editor() {
           remember()
         }
         const now = (conflict || lost(error)) && await current().catch(() => null)
-        if (now && !holds(now, sent)) error.unsaved = true
+        const there = now && holds(now, sent)
+        // A save that the server did not answer in time can still end.
+        if (now && !there) error.unsaved = error.kind !== 'silent'
         if (['trashed', 'gone'].includes(error.kind)) offerCopy()
-        if (!now || error.unsaved) throw error
+        if (!there) throw error
         result = now
       }
     })
