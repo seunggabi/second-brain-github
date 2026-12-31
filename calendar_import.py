@@ -7,7 +7,6 @@ import calendar
 import html
 import os
 import re
-import unicodedata
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
@@ -57,8 +56,7 @@ DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|\(\+?\d{1,4}\)[ .-]?\d{3,4}[ .-]?\d{4}"
                   r"|(?<!\d)01[016789]\d{7,8}(?!\d)|(?<!,),{2,20}\s{0,5}[*#]?\d|(?<!\d)\d{3,30}#|\*\d{3}")
 DURATION = re.compile(r"\+?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,7})M)?(?:(\d{1,8})S)?)?")
 CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|회의 ?id|암호|비밀번호)")
-# Letters that show nothing and can split a link or a code, besides those that are not printable.
-IGNORABLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+
 
 
 class Unsupported(ValueError):
@@ -442,8 +440,7 @@ def pick(master, changes, zones, low, high, today, local, steps):
 
 
 def visible(value):
-    value = unicodedata.normalize("NFKC", value).replace("\r", "")
-    return IGNORABLE.sub("", "".join(c for c in value if c.isprintable() or c in "\n\t"))
+    return "".join(c for c in guard.seen(value) if c.isprintable() or c in "\n\t")
 
 
 def filtered(value, dropped, title):

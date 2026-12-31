@@ -21,7 +21,8 @@ GUIDANCE = ("Change or revoke an exposed secret first: removing the text does no
 
 
 def kinds(text):
-    return guard.find(text) + [name for name, pattern in EXTRA.items() if pattern.search(text)]
+    found = guard.views(text)
+    return guard.find(text) + [name for name, pattern in EXTRA.items() if any(pattern.search(v) for v in found)]
 
 
 def leaves(node, where=""):

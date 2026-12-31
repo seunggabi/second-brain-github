@@ -198,28 +198,36 @@ def _visible(text, blank):
     return "".join(blank if unseen(c) else c for c in text)
 
 
+def seen(text, blank=""):
+    """Return the text as a reader sees it, for finding only: NFKC, and invisible characters as blank.
+
+    Positions in the result do not belong to the original.
+    """
+    return unicodedata.normalize("NFKC", _visible(text, blank))
+
+
 def _tidy(text):
     """Shorten blank runs, so the bounded gaps in the patterns stay fast without being a way around them."""
     return re.sub(r"\s{2,}", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
 
 
-def _views(text):
+def views(text):
     """Read the text as shown, and with invisible characters as either nothing or a gap."""
-    return list(dict.fromkeys(_tidy(t) for t in (_visible(text, ""), _visible(text, " "), text)))
+    return list(dict.fromkeys(_tidy(t) for t in (seen(text), seen(text, " "), text)))
 
 
 def find(text):
     """Return the kinds of sensitive data present. Never returns the values."""
-    views = _views(text)
-    return [name for name in KINDS if any(next(_spans(name, v), None) for v in views)]
+    found = views(text)
+    return [name for name in KINDS if any(next(_spans(name, v), None) for v in found)]
 
 
 def redact(text):
-    views = _views(text)
+    found = views(text)
     # With invisible characters a finding in one view has no known place in another, so hide everything.
-    if len(views) > 1 and find(text):
+    if len(found) > 1 and find(text):
         return "[redacted]"
-    text = views[0]
+    text = found[0]
     parts, end = [], 0
     for start, stop in sorted(span for name in KINDS for span in _spans(name, text)):
         if start >= end:
