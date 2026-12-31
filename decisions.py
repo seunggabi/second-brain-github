@@ -161,7 +161,9 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
 
     A memory of that project with the same text becomes the instruction, and created is then false.
 
-    triggers: words or phrases in a request that bring it up. Without triggers it applies to every request.
+    triggers: words or phrases in a request that bring it up. Without triggers a new one applies to every request.
+    An existing one added again keeps its triggers: to remove them, update it with tags=["standing"], then resume it
+    with set_standing_instruction.
     """
     text, project = brain.clean(instruction, project)
     if len(text) > INSTRUCTION_LIMIT:
