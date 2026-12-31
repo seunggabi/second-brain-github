@@ -112,6 +112,17 @@ class CompatibilityTest(RepositoryTest):
                          ("The night shift desk is the emergency contact", "words as typed"))
         self.assertNotIn("snippet", brain.search_memories("emergency")[0])
 
+    def test_only_recall_leaves_out_weak_matches(self):
+        import numpy as np
+
+        brain.save_memory("alpha")
+        with patch.object(brain, "embedding_model") as model, patch.object(brain, "model_state",
+                                                                          return_value="ready"):
+            model.return_value.encode.side_effect = lambda texts: np.array(
+                [[1, 0] if t == "zzz" else [0, 1] for t in texts])
+            self.assertEqual(brain.recall("zzz")["results"], [])
+            self.assertEqual(len(brain.search_memories("zzz", mode="hybrid")), 1)
+
     def test_search_limit_keeps_matches_as_typed(self):
         brain.save_memory("고양이 사료 주문")
         for i in range(12):
@@ -855,7 +866,7 @@ class RankingTest(unittest.TestCase):
                     if found:
                         self.assertEqual(first, text)
                     else:
-                        # Shared letters may still lift the note, but it does not count as a word match.
+                        self.assertEqual(first, "zzz")
                         self.assertFalse(brain.evidence(rows[1], query)["reason"].startswith("words"))
         rows = [dict(text="x", project="a", tags=["전기", "요금"])]
         self.assertEqual(brain.rank(rows, "전기요금", "", "keyword"), [])
@@ -897,10 +908,10 @@ class RankingTest(unittest.TestCase):
         texts = ["weather report", "일출을 보는 성산", "lunch menu"]
         self.assertEqual(self.hybrid("성산일출", texts, [0.5, 0.45, 0.3])[0], "일출을 보는 성산")
 
-    def test_hybrid_leaves_out_weak_matches(self):
-        self.assertEqual(self.hybrid("skiing pass", ["alpha", "beta", "a pass"], [0.21, 0.1, 0.0]),
-                         ["a pass", "alpha"])
-        self.assertEqual(self.hybrid("ski resort", ["gamma"], [0.19]), [])
+    def test_hybrid_puts_weak_matches_last(self):
+        self.assertEqual(self.hybrid("skiing pass", ["beta", "a pass", "alpha"], [0.1, 0.0, 0.21]),
+                         ["alpha", "a pass", "beta"])
+        self.assertEqual(self.hybrid("ski resort", ["gamma"], [0.19]), ["gamma"])
 
     def test_hybrid_reads_quoted_words_as_a_phrase(self):
         texts = ["notes of the release", "the release notes"]

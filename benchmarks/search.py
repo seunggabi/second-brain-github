@@ -129,6 +129,10 @@ none|양자 컴퓨터 논문|
 """
 
 
+# The only answers that the search before rank fusion does not put in its top 5.
+MISSED_BEFORE = {"새 직원 준비물": {"e17"}, '"성산일출봉"': {"k11"}, "deployment on friday": {"m2"}}
+
+
 def rows():
     notes = [line.split("|", 1) for line in NOTES.strip().splitlines()]
     return [dict(id=k, text=t.replace("\\n", "\n"), project="a", tags=[], links=[], status="active",
@@ -145,9 +149,16 @@ def queries():
 
 
 def quality(mode):
-    notes, totals = rows(), {}
+    notes, totals, lost = rows(), {}, []
+    # recall is hybrid search without the weak matches. Older checkouts have only hybrid.
+    options = {}
+    if mode == "recall" and "drop_weak" in brain.search.__code__.co_varnames:
+        options = dict(drop_weak=True)
     for half, category, query, relevant in queries():
-        found = [r["id"] for r in brain.search(notes, query, "", mode)[0][:TOP]]
+        ranked = brain.search(notes, query, "", "hybrid" if mode == "recall" else mode, **options)[0]
+        found = [r["id"] for r in ranked[:TOP]]
+        if mode == "recall":
+            lost += [f"{query}: {key}" for key in relevant - set(found) - MISSED_BEFORE.get(query, set())]
         total = totals.setdefault(half, dict(recall=0, mrr=0, answered=0, wrong=0, unanswered=0))
         total["wrong"] += len(set(found) - relevant)
         if relevant:
@@ -160,6 +171,8 @@ def quality(mode):
         t = totals[half]
         print(f"{mode:8} {half}  recall@{TOP}={t['recall'] / t['answered']:.3f}  mrr={t['mrr'] / t['answered']:.3f}  "
               f"wrong={t['wrong']}  returned_without_answer={t['unanswered']}")
+    if mode == "recall":
+        print(f"answers lost from the top {TOP}: {', '.join(lost) or 'none'}")
 
 
 def speed(count=5000):
@@ -191,5 +204,5 @@ if __name__ == "__main__":
     if "--speed" in sys.argv:
         speed()
     else:
-        for mode in ("keyword", "semantic", "hybrid"):
+        for mode in ("keyword", "semantic", "hybrid", "recall"):
             quality(mode)
