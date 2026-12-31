@@ -32,17 +32,23 @@ def is_day(value):
         return False
 
 
+def usable(state):
+    try:
+        return (is_day(state["day"]) and all(type(state[name][kind]) is int for name in ("waiting", "new") for kind in KINDS)
+                and set(state["limited"]) <= set(KINDS) and set(state["seen"]) == set(KINDS)
+                and all((first == "" or is_day(first)) and is_day(last) for found in state["seen"].values()
+                        for first, last in found.values()))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def read():
     """Return {day, waiting, new, limited, seen: {kind: {key: [first day, last day]}}}, or None without a usable file."""
     try:
         state = json.loads(state_path().read_text("utf-8"))
-        usable = (is_day(state["day"]) and all(type(state[name][kind]) is int for name in ("waiting", "new") for kind in KINDS)
-                  and set(state["limited"]) <= set(KINDS) and set(state["seen"]) == set(KINDS)
-                  and all((first == "" or is_day(first)) and is_day(last) for found in state["seen"].values()
-                          for first, last in found.values()))
-        return state if usable else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except (OSError, ValueError, RecursionError):
         return None
+    return state if usable(state) else None
 
 
 def summary():
@@ -84,7 +90,11 @@ def run():
         seen[kind] = dict(sorted((past | {k: [past.get(k, [fresh])[0], on] for k in found[kind]}).items()))
     state = dict(day=on, waiting={kind: len(found[kind]) for kind in KINDS}, limited=limited, seen=seen,
                  new={kind: sum(seen[kind][k][0] == on for k in found[kind]) for kind in KINDS})
-    path = state_path()
+    save(state_path(), state)
+    return summary()
+
+
+def save(path, state):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
@@ -94,7 +104,6 @@ def run():
             os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
-    return summary()
 
 
 def daily():

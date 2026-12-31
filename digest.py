@@ -52,7 +52,7 @@ HELD_FROM = "held-from:"
 LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
-RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:")
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:", "phone:")
 
 
 def is_held(row):
