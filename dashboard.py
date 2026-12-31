@@ -468,13 +468,12 @@ def landed(data):
         f"] {data['text']}" in row["text"][len(data["was"]):])
     # A running one tries again when another device was faster.
     failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or data["text"] not in row["text"])
-    text = data.get("text", "")
-    update, wrote = re.compile(rf"(?:\A|\n\n)\[\d{{4}}-\d\d-\d\d\] {re.escape(text)}(?=\n\n|\Z)"), operation.wrote(row, snapshot.format)
-    times = lambda body: len(update.findall(body))
-    # Counted, because the same words can stand there from another day.
-    latest, there = found.get(row["id"], False), times(row["text"]) >= max(1, times(wrote["text"]) if wrote else times(data.get("was") or "") + 1)
+    text, wrote, latest = data.get("text", ""), operation.wrote(row, snapshot.format), found.get(row["id"], False)
+    # With its date, because the same words can stand there from another day.
+    date = wrote["text"].removesuffix(f"] {text}")[-10:] if wrote else brain.today()
+    there = latest or f"\n\n[{date}] {text}\n\n" in f"\n\n{row['text']}\n\n"
     return dict(saved=True if saved else False if failed else None, note=brain.view(row) if saved else None, latest=latest,
-                there=True if latest or there else None if text in row["text"] else False)
+                there=True if there else None if text in row["text"] else False)
 
 
 def annotate(data):

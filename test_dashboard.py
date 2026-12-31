@@ -135,8 +135,8 @@ class ActionTest(RepositoryTest):
             change()
             self.assertEqual(there(key), expected)
             brain.delete_memory(key)
-        # The same words from before do not stand for this try.
-        key = brain.remember(f"walk\n\n{update}", "p")["id"]
+        # The same words from another day do not stand for this try.
+        key = brain.remember("walk\n\n[2020-01-01] ok", "p")["id"]
         self.call("append", id=key, text="ok", operation="c")
         self.assertIs(there("c"), True)
         brain.undo(key)
