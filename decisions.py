@@ -85,6 +85,7 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
     """Record how a decision turned out, on the user's word. Calling it again corrects the outcome.
 
     A retry with the same outcome and notes is safe only on the same day, in the time zone of the server's computer.
+    To retry safely at any time within a day, send an operation ID: second-brain-github/operation-id in _meta of the call.
     """
     return resolve(id, outcome, notes)[0]
 
