@@ -413,6 +413,13 @@ class ObsidianTest(RepositoryTest):
             with self.subTest(text):
                 self.assertEqual(obsidian.front_tags(text), tags)
 
+    def test_import_work_grows_with_the_number_of_files(self):
+        for i in range(60):
+            self.put(f"Many/{i}.md", f"note {i} [[Note]]")
+        with patch.object(obsidian, "secret_name", wraps=obsidian.secret_name) as looked:
+            self.run_import(apply=False)
+        self.assertLess(looked.call_count, 10 * 60)
+
     def test_folders_go_to_their_projects_without_copies(self):
         self.put("Sub/Inner/Deep.md", "deep")
         self.put("Sub/Note.md", "deep")

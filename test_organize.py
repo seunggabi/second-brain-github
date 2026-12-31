@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import decisions
+import digest
 import organize
 import store
 from test_brain import RepositoryTest
@@ -17,6 +19,8 @@ class FilterTest(RepositoryTest):
         return sorted(r["text"] for r in organize.find_memories(query)["results"])
 
     def test_filters_combine(self):
+        # The day of the notes is a local day, as in digest.
+        self.day = digest.changed_on(dict(created_at=store.now()))
         brain.remember("red car", project="my app", tags=["Ops"], source="mail")
         brain.remember("red bike", project="my app", tags=["ops", "old"])
         brain.remember("release of notes", project="b")
@@ -28,6 +32,7 @@ class FilterTest(RepositoryTest):
                 "tag:ops tag:old": ["red bike"], "source:MAIL": ["red car"], '"release notes"': ["the release notes"],
                 'release -"release notes"': ["release of notes"], "status:deprecated": ["red past"],
                 "project:집": ["5 tag:x"], '"tag:x"': ["5 tag:x"], "\\tag:x": ["5 tag:x"],
+                f"red after:{self.day}": ["red bike", "red car"], f"red before:{self.day}": [], "tag:ops": ["red bike", "red car"],
                 "red after:2999": [], "red before:2999 -source:mail": ["red bike"],
                 "-project:b -red": ["5 tag:x"], "project:b project:집 -release": ["5 tag:x"]}.items():
             with self.subTest(query):
@@ -94,6 +99,30 @@ class BulkEditTest(BulkCase):
         self.assertEqual(self.state()[c], before[c])
         with self.assertRaisesRegex(ValueError, "no such"):
             organize.undo_bulk("2026-01-01")
+
+    def test_undo_restores_every_kind_of_note(self):
+        def rows():
+            return {k: {a: b for a, b in r.items() if a not in ("history", "revision", "updated_at")}
+                    for k, r in store.load().entries.items()}
+        rule = decisions.add_standing_instruction("Always use tabs", "p")["id"]
+        capsule = brain.remember("cap", project="p", tags=["capsule:project:p"])["id"]
+        note = brain.remember("source", project="p", tags=["x"])["id"]
+        found = brain.digest("p")
+        summary = brain.save_digest("p", "sum", found["start"], found["end"], [brain.Source(id=note, revision=1)])["id"]
+        brain.set_status(summary, "active")
+        before, commits = rows(), self.github.commits
+        self.assertEqual(organize.bulk_edit([rule, summary, note], project="q")["cannot_move"], [rule, summary])
+        with self.assertRaisesRegex(ValueError, "cannot be moved"):
+            organize.bulk_edit([rule, note], project="q", apply=True)
+        self.assertEqual(self.github.commits, commits)
+        for ids, change in (([capsule, note], dict(project="q")), ([rule, capsule, note, summary], dict(add_tags=["t"]))):
+            done = organize.bulk_edit(ids, apply=True, **change)
+            self.assertNotEqual(rows(), before)
+            organize.undo_bulk(done["group"], apply=True)
+            self.assertEqual(rows(), before)
+        done = organize.rename_tag("x", "y", apply=True)
+        organize.undo_bulk(done["group"], apply=True)
+        self.assertEqual(rows(), before)
 
     def test_nothing_changes_when_one_note_cannot(self):
         a, b = brain.remember("same", project="p")["id"], brain.remember("same", project="r")["id"]
