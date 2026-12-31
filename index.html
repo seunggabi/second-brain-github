@@ -294,6 +294,9 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
 <select id="in-tag" aria-label="Tag" data-v2><option value="">All tags</option></select>
+<select id="in-kind" aria-label="Kind" data-v2>
+<option value="">All kinds</option><option value="task">Tasks</option><option value="decision">Decisions</option><option value="note">Other notes</option>
+</select>
 <select id="mode" aria-label="Search by">
 <option value="hybrid">Best match</option><option value="semantic">Meaning</option><option value="keyword">Exact words</option>
 </select>
@@ -990,7 +993,7 @@ async function proposed(given) {
   if (inside && !given) (inside.querySelector('input,button,a') || heading()).focus()
 }
 
-const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
+const FILTERS = {query:'query', project:'in-project', tag:'in-tag', kind:'in-kind', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
 function searches() {
@@ -1137,7 +1140,7 @@ async function load(message = '') {
   $('list').ariaBusy = 'true'
   try {
     const project = $('in-project').value
-    const fresh = await request('load', {query, mode, project, explain:$('explain').checked, tag:$('in-tag').value,
+    const fresh = await request('load', {query, mode, project, explain:$('explain').checked, tag:$('in-tag').value, kind:$('in-kind').value,
       decision_project:$('decision-project').value})
     // A newer request or an unfinished write would make this answer outdated.
     if (mine !== turn) return
@@ -1208,11 +1211,11 @@ function render(query, mode, message) {
 
 function listNotes(message = '') {
   const query = $('query').value.trim(), mode = $('mode').value
-  const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('sort').value])
+  const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('in-kind').value, $('sort').value])
   // A refresh after a change must not fold up what the reader already opened.
   const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown) : 30
   list.dataset.key = key
-  const filtered = query || $('in-project').value || $('in-tag').value
+  const filtered = query || $('in-project').value || $('in-tag').value || $('in-kind').value
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
   $('status').textContent = [message, filtered ? `${data.rows.length} of ${count}` : count].filter(Boolean).join(' ')
   grow($('list'), ordered(data.rows), note => el('article', {className:'note', data:{row:note.id}},
@@ -1381,7 +1384,7 @@ function chips() {
     el('button', {type:'button', data:{press:'remove'}, aria:{label:'Remove ' + p.text}, onclick:() => join(i, '')}, '×'))))
 }
 
-function clear() { for (const id of ['query', 'in-project', 'in-tag']) $(id).value = '' }
+function clear() { for (const id of ['query', 'in-project', 'in-tag', 'in-kind']) $(id).value = '' }
 
 function searchState(query, mode) {
   const box = $('search-state'), limited = query && data.mode !== mode
@@ -3152,7 +3155,7 @@ $('text').onkeydown = event => {
   if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
 $('filters').onsubmit = event => { event.preventDefault(); load() }
-$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
+$('in-project').onchange = $('in-tag').onchange = $('in-kind').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
 $('decision-state').onchange = () => data && decided()
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.

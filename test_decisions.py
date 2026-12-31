@@ -146,6 +146,22 @@ class DashboardDecisionTest(RepositoryTest):
             self.assertEqual(shown["decisions"][state], decisions.list_decisions(project, state))
         return shown
 
+    def test_recall_lists_and_the_page_filter_by_kind(self):
+        plain, task = (brain.remember(f"roof {t}", "a", task=t == "task")["id"] for t in ("note", "task"))
+        made = decisions.record_decision("roof decision", 70, "2030-03-01", "a")["id"]
+        self.call("resolve", id=made, outcome="right", notes="held",
+                  expected={k: v for k, v in brain.get(made).items() if k in ("revision", "text", "project")})
+        self.assertEqual(brain.get(made)["task"], "done", "a finished decision is still a decision")
+        brain.link(plain, task)
+        for kind, expected in (("note", {plain}), ("task", {task}), ("decision", {made}), (None, {plain, task, made})):
+            shown = self.call("load", query="", project="", tag="", mode="keyword", kind=kind or "")["rows"]
+            for found in (brain.recall("roof", kind=kind)["results"], brain.recall("roof", kind=kind, hops=1)["results"],
+                          brain.list_recent(kind=kind), shown):
+                self.assertEqual({r["id"] for r in found}, expected, kind)
+        self.call("load", 400, query="", project="", tag="", mode="keyword", kind="else")
+        brain.forget(task)
+        self.assertEqual([r["id"] for r in brain.list_recent(kind="task", in_trash=True)], [task])
+
     def test_same_numbers_edits_and_projects(self):
         key = decisions.record_decision("출시는 3월이다", 70, "2030-03-01", "a")["id"]
         decisions.record_decision("other", 10, "2030", "b")

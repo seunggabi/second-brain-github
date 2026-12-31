@@ -630,6 +630,22 @@
      "default": false,
      "type": "boolean"
     },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "task",
+        "decision",
+        "note"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "n": {
      "default": 10,
      "type": "integer"
@@ -770,6 +786,22 @@
     "hops": {
      "default": 0,
      "type": "integer"
+    },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "task",
+        "decision",
+        "note"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "project": {
      "default": "",

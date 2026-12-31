@@ -27,8 +27,8 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `update` | partial | write; author or admin | own arguments: expected_revision, project, when; behavior: missing-id |
 | `set_status` | partial | write; author or admin | status adds active |
 | `get_prompt_capsule` | partial | read | missing arguments: project_id, workspace, team; own arguments: project; behavior: capsule-two-targets; behavior: capsule-null-tags; behavior: capsule-core-project |
-| `recall` | partial | read | missing arguments: kind, workspace, team, explain; after: type integer upstream, string here; before: type integer upstream, string here |
-| `list_recent` | partial | read | missing arguments: workspace, team, actor; after: type integer upstream, string here; before: type integer upstream, string here |
+| `recall` | partial | read | missing arguments: workspace, team, explain; after: type integer upstream, string here; before: type integer upstream, string here; kind lacks episodic, semantic; adds decision, note, task |
+| `list_recent` | partial | read | missing arguments: workspace, team, actor; own arguments: kind; after: type integer upstream, string here; before: type integer upstream, string here |
 | `explore_memory` | partial | read | own arguments: id, page, project, query, tag |
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
 | `forget` | partial | destructive; author or admin | behavior: missing-id |

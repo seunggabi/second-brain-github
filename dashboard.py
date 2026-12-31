@@ -165,7 +165,10 @@ def load(data):
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, query, parts, wrong = narrow(snapshot, [r for r in notes if not tag or tag in r["tags"]], query)
+    # A page that was opened before an update sends no kind.
+    kind = known(data.get("kind") or None, (None, *get_args(brain.KINDS)))
+    wanted, query, parts, wrong = narrow(
+        snapshot, [r for r in notes if (not tag or tag in r["tags"]) and brain.of_kind(r, kind)], query)
     # As in organize.find_memories: an archived project shows only when it is named.
     shown = brain.unarchived(snapshot, notes)
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):

@@ -265,13 +265,18 @@ def kept_in_burst(snapshot):
                for r in snapshot.entries.values() if r["history"]) >= BURST_NOTES
 
 
+def kind_of(row):
+    """Return "decision", "task" or "note", from what a note already holds, so that nothing has to be stored for it."""
+    # First, because a decision with an outcome is also a finished task.
+    return "decision" if "decision" in row["tags"] else "task" if row.get("task") else "note"
+
+
 def origin(row):
     """Classify a note from what it already holds, so that nothing has to be stored for it."""
     source = row.get("source") or ""
     came = ("session capture" if "auto-capture" in row["tags"] else "Obsidian" if source.startswith("obsidian/")
             else "other" if source else "not recorded")
-    kind = "task" if row.get("task") else "decision" if "decision" in row["tags"] else "note"
-    return dict(origin=came, kind=kind, temporary=bool(TEMPORARY.search(row["text"])), **(dict(source=source) if source else {}))
+    return dict(origin=came, kind=kind_of(row), temporary=bool(TEMPORARY.search(row["text"])), **(dict(source=source) if source else {}))
 
 
 def is_digest(row):

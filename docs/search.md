@@ -15,6 +15,8 @@ Each `recall` result has a `snippet` and a `reason`. When the words are only in 
 
 A project that does not exist is an error that names the known ones, in `recall` and in the other tools that read one project. `search_memories` still returns an empty list. A project with only notes in the trash or held for review counts as one that does not exist, except where a tool lists or counts those notes.
 
+`kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. It is read from the note itself, so notes of any age have a kind. These are not the kinds of upstream, `episodic` and `semantic`, which a language model chooses.
+
 ## Benchmark
 
 ```sh
