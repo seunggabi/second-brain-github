@@ -20,7 +20,7 @@ This prints the launchd, cron or Task Scheduler setup for your system. It instal
 
 Each [profile](cli.md#profiles-for-several-accounts) has its own schedule. Run `setup` once for each, with `BRAIN_PROFILE` set.
 
-Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects have enough changes for a new digest. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
+Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects that already have a digest have enough changes for a new one. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
 
 Add `--maintain` to also run the [daily check](#daily-check). The flags can be combined, for example `reminders.py setup --weekly --maintain`.
 

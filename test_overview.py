@@ -183,6 +183,21 @@ class ChangesTest(OverviewTest):
         self.assertEqual((found["count"], self.row(key)["text"], digest.is_held(self.row(key))), (1, orders, True))
 
 
+    def test_the_history_names_the_program(self):
+        import dashboard
+        key = self.ai(brain.remember, "one", "a")["id"]
+        self.by("dashboard", brain.append, key, "two")
+        self.by("cli", brain.append, key, "three")
+        self.by("unittest", brain.append, key, "four")
+        found = dashboard.detail(key)
+        self.assertEqual(([h.get("by") for h in found["history"]], found["created_by"]), ([None, "Command line", "Dashboard"], "AI client"))
+        path, row = store.entry_path(key), self.row(key)
+        self.github.files[path] = store.dump({**row, "created_at": "last spring"})
+        self.github.commits += 1
+        self.assertEqual(overview.programs(self.row(key)), {})
+        self.assertNotIn("to", self.groups()[0]["notes"][0])
+
+
 class NumbersTest(OverviewTest):
     def dated(self, key, days):
         """Move the creation of a note back."""

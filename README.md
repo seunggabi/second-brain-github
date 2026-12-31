@@ -125,9 +125,10 @@ The **Today** view of the dashboard lists open tasks and due notes. Choose when 
 
 **Overview** in the dashboard shows:
 
-- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are.
+- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are. The history of a note names the program too.
+- which notes your AI clients [recalled most often](docs/cli.md#most-recalled-notes) on this computer
 - how many notes you save, as a chart and a table, and how they are linked, as a map and a list
-- **Backup**: download all notes as one file, and bring them back from it after a preview. The file is [not encrypted](docs/cli.md#export).
+- **Backup**: download all notes as one file, and bring them back from it after a preview. **Undo this import** takes back only what that import saved. The file is [not encrypted](docs/cli.md#export).
 
 In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
 

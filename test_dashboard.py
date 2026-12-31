@@ -379,30 +379,64 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("import", text=made["text"])["counts"]["identical"], 2)
         type(self).setUp(self)
         plan = self.call("import", text=made["text"])
-        self.assertEqual((plan["counts"]["new"], plan["imported"], self.load()["total"]), (2, 0, 0))
-        self.assertEqual(self.call("import", text=made["text"], apply=True)["imported"], 2)
+        self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, [], 0))
+        added = self.call("import", text=made["text"], apply=True)["added"]
+        self.assertEqual(set(added), {kept, gone})
         self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
         self.save("mine")
-        self.assertEqual(self.call("take_back_import", text=made["text"]), dict(removed=1, kept=0))
+        self.assertEqual(self.call("take_back_import", text=made["text"], ids=added), dict(removed=1, kept=0))
         self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
         self.assertIn("not valid JSON", self.call("import", 400, text="{")["error"])
 
-    def test_an_import_that_stops_halfway_says_so(self):
-        for key in "ab":
-            self.save(key)
+    def test_undo_of_an_import_leaves_an_earlier_import_of_the_file(self):
+        for n in range(7):
+            self.save(f"note {n}")
         text = self.call("export")["text"]
         type(self).setUp(self)
-        with patch.object(dashboard.portability, "BATCH_NOTES", 1):
-            real, calls = store.commit, []
+        first = self.call("import", text=text, apply=True)["added"]
+        self.assertEqual(len(first), 7)
+        self.call("forget", id=first[0])
+        again = self.call("import", text=text, apply=True)["added"]
+        self.assertEqual((len(again), set(again) & set(first)), (1, set()))
+        self.assertEqual(self.call("take_back_import", text=text, ids=again), dict(removed=1, kept=0))
+        self.assertEqual({r["id"] for r in self.load()["rows"]}, set(first[1:]))
+        # A note that changed since the import stays.
+        self.call("append", id=first[1], text="more")
+        self.assertEqual(self.call("take_back_import", text=text, ids=first), dict(removed=5, kept=1))
 
-            def commit(*args):
-                calls.append(args)
-                if len(calls) > 1:
-                    raise RuntimeError("GitHub request failed.")
-                return real(*args)
-            with patch.object(store, "commit", commit):
-                found = self.call("import", 400, text=text, apply=True)
-        self.assertIn("stopped after 1 notes", found["error"])
+    def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
+        for n in range(450):
+            row = store.new_entry(f"note {n}", "p")
+            self.github.files[store.entry_path(row["id"])] = store.dump(row)
+        self.github.commits += 1
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        mine, real, calls = self.save("mine"), store.commit, []
+
+        def commit(*args):
+            calls.append(args)
+            if len(calls) > 1:
+                raise RuntimeError("GitHub request failed.")
+            return real(*args)
+        with patch.object(store, "commit", commit):
+            found = self.call("import", text=text, apply=True)
+        self.assertIn("stopped after 200 notes", found["stopped"])
+        self.assertEqual(len(found["added"]), 200)
+        rest = self.call("import", text=text, apply=True)["added"]
+        self.assertEqual((len(rest), len({*found["added"], *rest})), (250, 450))
+        self.assertEqual(self.call("take_back_import", text=text, ids=[*found["added"], *rest]), dict(removed=450, kept=0))
+        self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
+
+    def test_undo_of_a_project_change_restores_a_project_without_a_description(self):
+        self.save("fence", "b")
+        before = self.load()["about"]["b"]
+        made = self.call("set_project", project="b", description="Garden", aliases=["yard"], archived=True, apply=True)
+        self.assertEqual(self.call("undo_changes", items=made["undo"], apply=True)["count"], 1)
+        self.assertEqual(self.load()["about"]["b"], before)
+        made = self.call("set_project", project="b", description="One", aliases=[], archived=False, apply=True)
+        made = self.call("set_project", project="b", description="Two", aliases=["yard"], archived=False, apply=True)
+        self.call("undo_changes", items=made["undo"], apply=True)
+        self.assertEqual({k: self.load()["about"]["b"].get(k) for k in ("description", "aliases")}, dict(description="One", aliases=[]))
 
     def test_requests_need_the_token_of_this_run(self):
         for value in ("", "wrong", dashboard.TOKEN[:-1], "\xff"):
