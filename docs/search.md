@@ -5,7 +5,8 @@
 1. Notes with the words as typed come first. Notes that match without Korean particles or spacing follow.
 2. Inside each group, two rankings are combined with reciprocal rank fusion: similarity of meaning, and the share of Korean letter pairs and words that a note holds. Shared letters count only from about a third of the query, because a few can match by accident.
 3. A note with no word match, a similarity below 0.2 and less than about a third of the query is weak. Hybrid `search_memories` and the dashboard put weak notes last. `recall` leaves them out, so it can return fewer than `topK` results, or none.
-4. `"quoted words"` must appear together on one line to count as a word match.
+4. A query with more than 64 different letter pairs and words, such as a pasted page, is ranked by word matches and meaning only, and its snippet is the first line of the note.
+5. `"quoted words"` must appear together on one line to count as a word match.
 
 Each `recall` result has a `snippet` and a `reason`. A note is one result. Scope, status and `as_of` filters apply before ranking. Keyword mode and semantic mode rank as before.
 

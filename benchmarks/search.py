@@ -198,9 +198,16 @@ def speed(count=5000):
             brain.search(notes, query, "", mode)
             times.append((time.perf_counter() - start) * 1000)
         print(f"{mode:8} warm p95 on {count} notes: {sorted(times)[int(len(times) * 0.95)]:.1f} ms")
+    pasted = " ".join(f"단어{i} word{i}" for i in range(700))
+    times = []
+    for _ in range(10):
+        start = time.perf_counter()
+        brain.search(notes, pasted, "", "hybrid")
+        times.append((time.perf_counter() - start) * 1000)
+    print(f"hybrid   slowest of 10 with a {len(pasted.encode()) // 1000} KB query: {max(times):.1f} ms")
     tracemalloc.start()
     peak = 0
-    for query in asked:
+    for query in [*asked, pasted]:
         tracemalloc.reset_peak()
         brain.search(notes, query, "", "hybrid")
         peak = max(peak, tracemalloc.get_traced_memory()[1])

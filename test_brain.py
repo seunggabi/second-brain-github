@@ -123,6 +123,19 @@ class CompatibilityTest(RepositoryTest):
             self.assertEqual(brain.recall("zzz")["results"], [])
             self.assertEqual(len(brain.search_memories("zzz", mode="hybrid")), 1)
 
+    def test_recall_of_a_long_query_claims_no_shared_letters(self):
+        import numpy as np
+
+        query = " ".join(f"word{i}" for i in range(65))
+        brain.save_memory(query[:300])
+        brain.save_memory("close in meaning")
+        with patch.object(brain, "embedding_model") as model, patch.object(brain, "model_state",
+                                                                          return_value="ready"):
+            model.return_value.encode.side_effect = lambda texts: np.array(
+                [[1, 0] if "close" in t or t == texts[0] else [0, 1] for t in texts])
+            found = brain.recall(query)["results"]
+        self.assertEqual([(r["text"], r["reason"]) for r in found], [("close in meaning", "similar meaning")])
+
     def test_search_limit_keeps_matches_as_typed(self):
         brain.save_memory("고양이 사료 주문")
         for i in range(12):
@@ -916,6 +929,12 @@ class RankingTest(unittest.TestCase):
         # Shared letters alone are enough from the limit on.
         self.assertEqual(self.hybrid("skiing pass", ["beta", "skiing trip"], [0.19, 0.0]), ["skiing trip", "beta"])
         self.assertEqual(self.hybrid("ski resort", ["gamma"], [0.19]), ["gamma"])
+
+    def test_a_long_query_ranks_without_shared_letters(self):
+        words = [f"word{i}" for i in range(65)]
+        held = " ".join(words[:60])
+        self.assertEqual(self.hybrid(" ".join(words[:64]), ["beta", held], [0.21, 0.19]), [held, "beta"])
+        self.assertEqual(self.hybrid(" ".join(words), [held, "beta"], [0.19, 0.21]), ["beta", held])
 
     def test_hybrid_reads_quoted_words_as_a_phrase(self):
         texts = ["notes of the release", "the release notes"]
