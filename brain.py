@@ -120,7 +120,7 @@ CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
 HOLDS = Literal["durable", "state", "volatile"]
-KINDS = Literal["task", "decision", "event", "note"]
+KINDS = Literal["task", "decision", "event", "fact", "note"]
 WHEN_KINDS = Literal["due", "event", "valid_until"]
 # The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
 OWED_BY, OWED_TO = "owed-by:", "owed-to:"
@@ -329,8 +329,9 @@ def in_project(row, project):
 
 
 def of_kind(row, kind):
-    # An event is a task or a note as well, so both filters find it.
-    return not kind or (is_event(row) if kind == "event" else digests.kind_of(row) == kind)
+    # An event is a task or a note as well, and a lasting fact is a note, so both filters find them.
+    more = dict(event=is_event, fact=digests.is_fact)
+    return not kind or (more[kind](row) if kind in more else digests.kind_of(row) == kind)
 
 
 def about_projects(snapshot):
@@ -1042,10 +1043,12 @@ def evidence(row, query, by_id=False):
 
 
 def in_period(row, period):
-    """Tell whether a note was made, last changed or due on these days. Any of them can be what the question means."""
+    """Tell whether a note was made, last changed or due on these days, or names the date. Any can be what the question means."""
     # A repeating event also happens on its next date, which is not stored.
-    days = digests.local_day(row["created_at"]), digests.changed_on(row), row.get("due") or "", tasks.current(row).get("due") or ""
-    return any(period["after"] <= d < period["before"] for d in days)
+    due = row.get("due") or "", tasks.current(row).get("due") or ""
+    days, within = (digests.local_day(row["created_at"]), digests.changed_on(row), *due), lambda d, p: p["after"] <= d < p["before"]
+    return (any(within(d, period) for d in days) or "coming" in period and any(within(d, period["coming"]) for d in due)
+            or "named" in period and dates.names(row["text"], period["named"]))
 
 
 def search_days(rows, query, project, period, limit):
@@ -1075,12 +1078,13 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
     are searched only by name. One that does not exist is an error that names the known ones. after and before: only memories created from after up to but not including before, as
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
-    kind: only tasks, only decisions, only notes that are neither, or only events, which can be tasks or notes. With
-    hops, linked memories too.
-    dates: words such as "yesterday", "last week" or 지난주 in the query put memories made, last changed or due then first,
+    kind: only tasks, only decisions, only notes that are neither, only events, which can be tasks or notes, or only
+    lasting facts: notes with volatility durable, or without one but with words such as "birthday is". With hops, linked memories too.
+    dates: words such as "yesterday", "last week", "June 5" or 지난주 in the query put memories made, last changed or due then first,
     unless after, before or as_of is given. It names the days. Results with outside_dates are from other days.
-    may_be_outdated: why a result may no longer be true, as in review_stale. standing_instruction: with a project, one
-    saved for it whose trigger is in the query.
+    may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
+    plan or a version. standing_instruction: one of the project, or
+    without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -1095,8 +1099,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         r["id"] in replaced and r["status"] == "deprecated" and r.get("valid_until") and holds(r, on)))]
     if not project:
         rows = unarchived(snapshot, rows)
-    # Ranking keeps this order between equal matches, so a reviewed note comes before a draft.
-    rows.sort(key=lambda r: r["status"] == "draft")
+    # Ranking keeps this order between equal matches: reviewed before draft, the user's own words before those of others and
+    # of a session, then the last change first. More weight than this found fewer answers, see docs/search.md.
+    rows.sort(key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
+    rows.sort(key=lambda r: (r["status"] == "draft", store.from_others(r), "auto-capture" in r["tags"]))
     period, asked = None if after or before or as_of else dates.asked(query, on), {}
     if period:
         ranked, used, asked = search_days(rows, query, project, period, topK)
@@ -1116,21 +1122,26 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     for row in results:
         if row["status"] == "draft":
             row["reason"] += ", unreviewed draft"
+        if "from_others" in row:
+            row["reason"] += ", written by someone else"
+        if "auto-capture" in row.get("tags", []):
+            row["reason"] += ", captured from a session"
         if row["status"] == "deprecated":
             row["reason"] += ", replaced later"
     if not as_of:
-        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results])
+        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found = dict(mode=used, semantic_model=model_state(), results=results)
     if period:
-        found["dates"] = period
+        found["dates"] = {k: v for k, v in period.items() if k != "named"}
         outside = [r for r in results if not in_period(allowed[r["id"]], period)]
         for row in outside:
             row["outside_dates"] = True
         if outside:
-            period["note"] = "Results with outside_dates are not from these days: a search without the days found them."
-    if rule := decisions.fitting(live(snapshot), project, query):
+            found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
+    known = live(snapshot) if project else unarchived(snapshot, live(snapshot))
+    if rule := decisions.fitting(known, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None):
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()

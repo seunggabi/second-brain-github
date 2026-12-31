@@ -58,6 +58,41 @@ class DatesTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertIsNone(dates.asked(text, "2026-12-30"))
 
+    def test_a_date_that_a_question_writes_out(self):
+        june = "2026-06-05", "2026-06-06"
+        for text, words, days, rest in (
+                ("what did we decide on June 5?", "on June 5", june, "what did we decide?"), ("June 5 meeting", "June 5", june, "meeting"),
+                ("the meeting of June 5", "June 5", june, "the meeting of"), ("roof, the 5th of June", "5th of June", june, "roof, the"),
+                ("who came on 5 June to dinner", "on 5 June", june, "who came to dinner"), ("last June 5 trip", "last June 5", june, "trip"),
+                ("budget around June 5", "around June 5", ("2026-06-02", "2026-06-09"), "budget"),
+                ("June 5th, 2024 roof", "June 5th, 2024", ("2024-06-05", "2024-06-06"), "roof"),
+                ("budget June 2026", "June 2026", ("2026-06-01", "2026-07-01"), "budget"),
+                ("costs in December 2026", "in December 2026", ("2026-12-01", "2027-01-01"), "costs"),
+                ("lunch on May 5 with Kim", "on May 5", ("2026-05-05", "2026-05-06"), "lunch with Kim"),
+                ("Feb 29 party", "Feb 29", ("2024-02-29", "2024-03-01"), "party"), ("Jan 1 walk", "Jan 1", ("2027-01-01", "2027-01-02"), "walk"),
+                ("6월 5일 전체 회의", "6월 5일", june, "전체 회의"), ("6월 5일에 정한 것", "6월 5일에", june, "정한 것"),
+                ("지난 6월 5일의 메모", "지난 6월 5일의", june, "메모"), ("6월 5일쯤 산 것", "6월 5일쯤", ("2026-06-02", "2026-06-09"), "산 것"),
+                ("2026년 6월 지출", "2026년 6월", ("2026-06-01", "2026-07-01"), "지출"),
+                ("2025년 6월 5일 지출", "2025년 6월 5일", ("2025-06-05", "2025-06-06"), "지출")):
+            with self.subTest(text):
+                found = dates.asked(text, "2027-01-01")
+                self.assertEqual((found["words"], (found["after"], found["before"]), found["rest"]), (words, days, rest))
+        # Without a year, what is due on the next such day belongs to it too.
+        self.assertEqual(dates.asked("6월 5일 회의", "2027-01-01")["coming"], dict(after="2027-06-05", before="2027-06-06"))
+        for text in ("June 5, 2026 roof", "last June 5 trip", "2026년 6월 지출"):
+            self.assertNotIn("coming", dates.asked(text, "2027-01-01"))
+
+    def test_what_only_looks_like_a_written_date(self):
+        for text in ("what may happen", "march on Rome", "in March on the road", "the 5 June bugs", "version 6.5 changes", "June 5.2 release",
+                     "3월의 라이온", "3월 라이온", "it may 5 times fail", "the 3rd may be late", "which 5 may fail", "march 5 miles a day",
+                     "changes before June 5", "since June 5 2026", "as of June 5 prices", "the week of June 5", "every June 5 party",
+                     "between June 5 and June 8", "June 5-7 trip", "June 5 to 7 trip", "June 5 and 6 trip", "June 5 last year party",
+                     "June 5 or later costs", "June 5% growth", "June 31 roof", "yesterday or June 5 roof", '"June 5" song', "June 5",
+                     "6월 5일부터 한 일", "6월 5일 이후 변경", "6월 5일까지 할 일", "6월 5일 전 변경", "6월 5일~7일 여행", "6월 5일생 친구",
+                     "작년 6월 5일 회의", "16월 5일 표", "2026년 13월 표", "2026년 6월호 잡지", "0000년 6월 표"):
+            with self.subTest(text):
+                self.assertIsNone(dates.asked(text, "2027-01-01"))
+
     def test_an_added_line_counts_from_its_own_day(self):
         text = "call them tomorrow\n\n[2027-01-10] call again tomorrow"
         self.assertEqual(self.found(text, on="2027-01-10"), [("tomorrow", ["2027-01-11"])])
