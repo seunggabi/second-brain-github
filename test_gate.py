@@ -227,7 +227,7 @@ class InTest(GateCase):
 
     def test_the_usual_call_of_each_tool_that_writes_does_write(self):
         """Without this, a call that fails for another reason would pass the test above."""
-        for name in test_digest.HiddenEverywhereTest.WRITES - {"settle_held", "undo_bulk"}:
+        for name in test_digest.HiddenEverywhereTest.WRITES & set(self.tools()) - {"undo_bulk"}:
             with self.subTest(name):
                 given, commits = self.arguments(self.library())[name], self.github.commits
                 result, error = self.client(name, given)

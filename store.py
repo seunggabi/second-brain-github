@@ -671,7 +671,7 @@ def is_signature(entry):
     """Tell whether the fields of SIGNED in an entry are ones that signature could have written."""
     by, client, reason = (entry.get(k) for k in SIGNED)
     return ((by is None or isinstance(by, str) and by in activity.NAMES)
-            and (client is None or by == "brain" and isinstance(client, str)
+            and (client is None or by in ("brain", "http_api") and isinstance(client, str)
                  and client == plain(client) and bool(re.fullmatch(rf"[\w .()-]{{1,{CLIENT_CHARS}}}", client)))
             and (reason is None or isinstance(reason, str) and 0 < len(reason) <= REASON_CHARS and reason == plain(reason)))
 
