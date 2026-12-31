@@ -1354,6 +1354,16 @@ def neighbors(snapshot, key, links=None):
     return [n for n in out if (r := snapshot.entries.get(n["id"])) and not r.get("deleted_at") and not digests.is_held(r)]
 
 
+def made(row, target, type):
+    """Return the change that added a link of a note, or None when the note always had it or its history no longer tells.
+
+    The link itself holds no date: older versions refuse to import one with more fields.
+    """
+    # shortcut: the history keeps 50 changes, so a link older than those has no date. Store it in the link once all versions in use accept that.
+    return next((h for h in reversed(row["history"]) if not any(
+        (e["target"], e["type"]) == (target, type) for e in h["before"]["links"])), None)
+
+
 DERIVED = ("superseded", "restored")
 
 
@@ -1458,10 +1468,21 @@ def unlink(source_id: str, target_id: str, type: LINKS | None = None) -> dict:
 
 @server.tool()
 def connections(id: str, type: LINKS | None = None) -> list[dict]:
-    """List the memories linked to a memory, optionally by one type of link."""
+    """List the memories linked to a memory, optionally by one type of link.
+
+    linked_at and linked_by: when the link was made and with which program, as history names it. Both are missing when
+    the history no longer shows it.
+    """
     snapshot = store.load()
     pick(snapshot, id)
-    return [dict(n, status=snapshot.entries[n["id"]]["status"], **glimpse(snapshot.entries[n["id"]])) for n in neighbors(snapshot, id)
+
+    def origin(n):
+        source, target = (id, n["id"]) if n["direction"] == "outgoing" else (n["id"], id)
+        change = made(snapshot.entries[source], target, n["type"])
+        found = dict(linked_at=change["at"], linked_by=store.signer(change)) if change else {}
+        return {k: v for k, v in found.items() if v}
+    return [dict(n, status=snapshot.entries[n["id"]]["status"], **origin(n), **glimpse(snapshot.entries[n["id"]]))
+            for n in neighbors(snapshot, id)
             if type in (None, n["type"]) and not digests.hidden_reason(snapshot, snapshot.entries[n["id"]])]
 
 
