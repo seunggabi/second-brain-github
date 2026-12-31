@@ -131,15 +131,13 @@ def readings(text):
     yield UNSEEN, text
     yield SUSPICIOUS, text
     hidden = [ord(c) for c in set(text) if c not in "\n\r\t" and (unicodedata.category(c) in ("Cc", "Cf") or BLANK.match(c))]
-    # Markdown marks between the words, or right at a word, change nothing for a reader.
-    clean = lambda by: MARKS.sub("", unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, by))))
-    if hidden:
-        joined = clean(None)
-        yield JOINED, joined
-        # Without the limit for long words.
-        yield SUSPICIOUS, joined
-    if hidden or not text.isascii() or MARKS.search(text):
-        yield SUSPICIOUS, clean(" ")
+    for by in (None, " ") if hidden else (" ",):
+        plain = unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, by)))
+        # Also without Markdown marks, which change nothing for a reader. Both, because some orders hold such a mark.
+        for reading in {plain, MARKS.sub("", plain)} - {text}:
+            yield SUSPICIOUS, reading
+            if by is None:
+                yield JOINED, reading
 
 
 def passages(row):
