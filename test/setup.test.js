@@ -730,7 +730,7 @@ test("rules that block commits are found without a test commit", (t) => {
   const box = sandbox(t, { clients: ["cursor"], repos });
   const refused = box.run(["--yes"]);
   assert.notEqual(refused.code, 0);
-  assert.match(refused.text, /rule pull_request; the default branch is protected[^]*Notes can be read/);
+  assert.match(refused.text, /the default branch is protected, so saving may fail[^]*rule pull_request[^]*Notes can be read/);
   assert.doesNotMatch(refused.text, /bypass|disable/i);
   assert.match(box.run(["--yes", "--repo", "octo/old"]).text, /cannot write to octo\/old/);
   assert.match(box.run(["--yes", "--repo", "octo/weak"]).text, /no repo scope/);
@@ -756,6 +756,12 @@ test("a setup profile carries choices to a second computer and nothing private",
   assert(servers(second)["second-brain"].command.startsWith(runtime(second)), "paths are those of this computer");
   assert.match(second.ok(["doctor"]), /Cursor: connected, recall on, capture off/);
 
+  const third = sandbox(t, { clients: ["cursor"], hook: true });
+  fs.writeFileSync(saved, JSON.stringify({ profile: 1, clients: ["cursor"], recall: false, capture: true }));
+  const asked = third.run(["setup", "--profile", saved], "\n");
+  assert.match(asked.text, /capture on[^]*Use these choices\? \[y\/N\][^]*Nothing was changed/);
+  assert(!fs.existsSync(third.file(".cursor", "mcp.json")) && !fs.existsSync(third.file(".cursor", "hooks.json")));
+
   for (const [data, message] of [[{ profile: 2 }, /newer version/], [{ clients: [] }, /not a setup profile/],
     [{ profile: 1, clients: ["rm"] }, /not a setup profile/]]) {
     fs.writeFileSync(saved, JSON.stringify(data));
@@ -777,6 +783,15 @@ test("disconnect shows what goes, refuses links and can export first", (t) => {
   assert.deepEqual(snapshot(box.home, /\.venv|__pycache__/), before);
   assert(fs.existsSync(path.join(elsewhere, "keep")));
   fs.unlinkSync(cache);
+  // rm follows the versions folder, which ends in a separator, so this link is the dangerous one.
+  for (const linked of [box.file(".second-brain-github", "versions"), box.file(".second-brain-github")]) {
+    fs.renameSync(linked, `${linked}.real`);
+    fs.symlinkSync(`${linked}.real`, linked);
+    assert.match(box.run(["disconnect", "--yes"]).text, /is a link. Nothing was changed/);
+    fs.unlinkSync(linked);
+    fs.renameSync(`${linked}.real`, linked);
+    assert(fs.existsSync(runtime(box)));
+  }
   fs.mkdirSync(cache);
   fs.writeFileSync(path.join(cache, "octo__second-brain-data.json"), "{}");
 
