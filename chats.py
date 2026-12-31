@@ -34,25 +34,36 @@ def load(path):
 
 
 def messages(thread):
-    """Return (role, text) of the visible path of a thread. Tool and system messages are left out."""
+    """Return (role, text) of the visible path of a thread, and how many other messages with content are on it.
+
+    Those are hidden messages, tool calls, and what tools and the system wrote. Only their number leaves this function.
+    """
+    hidden = 0
     if "chat_messages" in thread:
         found = [(m.get("sender"), m.get("text")) for m in thread["chat_messages"]]
+        hidden = sum(role not in ROLES and bool(text) for role, text in found)
     else:
         nodes, key, found, seen = thread["mapping"], thread.get("current_node"), [], set()
         # Edited and regenerated messages are other branches, which the person did not keep.
         while key in nodes and key not in seen:
             seen.add(key)
             message = nodes[key].get("message") or {}
-            parts = (message.get("content") or {}).get("parts") or []
+            content, role = message.get("content") or {}, (message.get("author") or {}).get("role")
+            parts = content.get("parts") or []
+            # Code for a tool and reasoning are in other fields than the words of the conversation.
+            elsewhere = any(v for k, v in content.items() if k not in ("content_type", "language", "parts"))
+            filled = any(parts) or elsewhere
             # Hidden messages and prompts sent to a tool were never part of the visible conversation.
             if (message.get("metadata") or {}).get("is_visually_hidden_from_conversation") \
                     or message.get("recipient") not in (None, "all"):
                 parts = []
-            found.append(((message.get("author") or {}).get("role"), "\n".join(p for p in parts if isinstance(p, str))))
+            # A message with only a picture is not hidden.
+            hidden += filled and (role not in ROLES or elsewhere or not parts)
+            found.append((role, "\n".join(p for p in parts if isinstance(p, str))))
             key = nodes[key].get("parent")
         found.reverse()
     return [(ROLES[role], text.strip()) for role, text in found
-            if role in ROLES and isinstance(text, str) and text.strip()]
+            if role in ROLES and isinstance(text, str) and text.strip()], hidden
 
 
 def threads(path):
@@ -62,9 +73,9 @@ def threads(path):
         for item in data:
             key = str(item.get("conversation_id") or item.get("uuid") or item["id"])
             # A repeated thread keeps its longest copy.
-            rows = messages(item)
+            rows, hidden = messages(item)
             if key not in found or len(rows) > len(found[key]["messages"]):
-                found[key] = dict(id=key, title=str(item.get("title") or item.get("name") or ""), messages=rows)
+                found[key] = dict(id=key, title=str(item.get("title") or item.get("name") or ""), messages=rows, hidden=hidden)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         if isinstance(error, ValueError) and type(error) is ValueError:
             raise
@@ -89,7 +100,7 @@ def chats(path, thread="", omit=None, project="default", apply=False):
     # Indented, so that text inside a message cannot look like a turn of the other role.
     note = "\n\n".join("{}: {}".format(r["role"], "\n  ".join(r["text"].splitlines())) for r in kept)
     if not apply:
-        return dict(messages=rows, bytes=len(note.encode()), saved=False, note=NOTICE)
+        return dict(messages=rows, hidden=found[thread]["hidden"], bytes=len(note.encode()), saved=False, note=NOTICE)
     if not kept:
         raise ValueError("Every message is left out. Nothing was saved.")
     if len(note.encode()) > store.NOTE_LIMIT:
@@ -100,5 +111,5 @@ def chats(path, thread="", omit=None, project="default", apply=False):
             waits = brain.tagged(row, digest.HELD) if not row.get("deleted_at") else []
             return dict(saved=False, id=row["id"], reason="this thread was imported before", **digest.held_result(", ".join(waits)))
     result = brain.save_approved(note, project, tags=["imported-chat"], source=source)
-    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept),
+    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept), hidden=found[thread]["hidden"],
                 **digest.held_result(result.get("held")))

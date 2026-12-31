@@ -129,7 +129,8 @@ def remind_weekly():
                  if r["status"] == "draft" and digest.is_proposal(r)]
     count = len(digest.stale(snapshot, "", today.isoformat())) + len(proposals)
     rows = brain.unarchived(snapshot, brain.live(snapshot))
-    due = len(weekly.digests_due(snapshot, {r["project"] for r in rows}, today.isoformat()))
+    # Only the page also lists the projects without a digest. Most of them never want one, and this would repeat every week.
+    due = sum(bool(d["last"]) for d in weekly.digests_due(snapshot, {r["project"] for r in rows}, today.isoformat()))
     if not count and not due:
         return 0
     waiting = [f"{'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard."] * bool(count)

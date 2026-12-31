@@ -596,17 +596,17 @@ def save_approved(text, project, **fields):
     return _save(text, project, screen="text", **fields)
 
 
-def update_approved(id, text, expected_revision=0):
+def update_approved(id, text, expected_revision=0, **fields):
     """Replace text by others with a version that the user approved in a preview. Orders in it send the note to review."""
     def change(snapshot):
         row = pick(snapshot, id)
         if expected_revision and row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        fields, held = dict(text=text), snapshot.format == 2 and digests.orders_by_others(dict(row, text=text), row)
+        new, held = dict(fields, text=text), snapshot.format == 2 and digests.orders_by_others(dict(row, text=text), row)
         if held:
             waits = digests.hold(row, "instructions")
-            fields.update(tags=waits["tags"], status=waits["status"])
-        new = store.revise(row, "update", **fields)
+            new.update(tags=waits["tags"], status=waits["status"])
+        new = store.revise(row, "update", **new)
         refuse_duplicate(snapshot, {}, row, new)
         return "instructions" if held else None, {id: new}
     return store.mutate(change, "Update memory")
