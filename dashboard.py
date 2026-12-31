@@ -455,7 +455,8 @@ def landed(data):
     still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
     there: whether the note still holds what a saved try added. False after an undo or an edit, None when only parts of the text say so.
     """
-    operation = operations.Operation(data["try"])
+    # As append stores it. A browser leaves some blanks that Python strips.
+    operation, text = operations.Operation(data["try"]), data.get("text", "").strip()
     # Asked first, because a run that ends in between has written what is read next.
     with LOCK:
         running = operation.key in RUNNING
@@ -465,10 +466,10 @@ def landed(data):
         return dict(saved=None, note=None, latest=False)
     found = operation.landed(snapshot)
     saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
-        f"] {data['text']}" in row["text"][len(data["was"]):])
+        f"] {text}" in row["text"][len(data["was"]):])
     # A running one tries again when another device was faster.
-    failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or data["text"] not in row["text"])
-    text, wrote, latest = data.get("text", ""), operation.wrote(row, snapshot.format), found.get(row["id"], False)
+    failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or text not in row["text"])
+    wrote, latest = operation.wrote(row, snapshot.format), found.get(row["id"], False)
     # With its date, because the same words can stand there from another day.
     date = wrote["text"].removesuffix(f"] {text}")[-10:] if wrote else brain.today()
     there = latest or f"\n\n[{date}] {text}\n\n" in f"\n\n{row['text']}\n\n"

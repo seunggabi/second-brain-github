@@ -135,6 +135,11 @@ class ActionTest(RepositoryTest):
             change()
             self.assertEqual(there(key), expected)
             brain.delete_memory(key)
+        # A blank at the end that only the server strips.
+        key = brain.remember("walk", "p")["id"]
+        self.call("append", id=key, text="ok\x85", operation="blank")
+        brain.append(key, "more")
+        self.assertIs(there("blank", "ok\x85"), True)
         # The same words from another day do not stand for this try.
         key = brain.remember("walk\n\n[2020-01-01] ok", "p")["id"]
         self.call("append", id=key, text="ok", operation="c")
