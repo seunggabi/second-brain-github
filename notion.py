@@ -53,7 +53,7 @@ def in_folder(folder):
 
 def table(data, title):
     """Return the CSV of a database as a Markdown table."""
-    rows = [[re.sub(r"(\\*)\|", r"\1\1\\|", " ".join(cell.split())) for cell in row] for row in csv.reader(io.StringIO(data)) if row]
+    rows = [[re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", " ".join(cell.split())) for cell in row] for row in csv.reader(io.StringIO(data)) if row]
     if not rows:
         return ""
     lines = ["| " + " | ".join(row) + " |" for row in rows]

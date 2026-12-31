@@ -54,6 +54,13 @@ class SyncTest(RepositoryTest):
         self.assertEqual(sync.sync("mock", provider, apply=True)["unchanged"], 2)
         self.assertEqual(len(self.notes()), 2)
 
+    def test_an_item_cannot_set_tags_and_only_a_real_day_makes_it_an_event(self):
+        counts = sync.sync("mock", Mock([item("1", "trip", day="2030-01-31", tags=["standing"], due="x"),
+                                         item("2", "bad", day="soon")]), apply=True)
+        self.assertEqual((counts["added"], counts["refused"]), (1, 1))
+        row = self.notes()["trip"]
+        self.assertEqual((row["tags"], row["due"]), (["sync:mock:work", "when:event"], "2030-01-31"))
+
     def test_updates_and_deletions_are_previewed_and_local_edits_stay(self):
         sync.sync("mock", Mock([item("1", "first"), item("2", "second")]), apply=True)
         brain.append(self.notes()["second"]["id"], "edited here")

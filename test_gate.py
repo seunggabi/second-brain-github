@@ -9,12 +9,14 @@ import io
 import json
 import os
 import tempfile
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
 import brain
+import calendar_import
 import chats
 import cli
 import dashboard
@@ -47,7 +49,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -260,6 +262,9 @@ class InTest(GateCase):
         self.library()
         brain._save(ORDER, "elsewhere")
         portability.export_notes(self.home / "export.json")
+        events = self.home / "events.ics"
+        events.write_text("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\n"
+                          f"DTSTART;VALUE=DATE:{date.today():%Y%m%d}\nSUMMARY:{ORDER}\nEND:VEVENT\nEND:VCALENDAR\n")
         (hook.home() / "hooks").mkdir(parents=True)
         sync.connect("mock", "p", ["work"])
 
@@ -280,6 +285,7 @@ class InTest(GateCase):
             "import": lambda: bring("import", str(self.home / "export.json"), "--apply"),
             "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
             "sync": lambda: sync.sync("mock", Provider(), apply=True),
+            "calendar_import": lambda: bring("calendar_import", str(events), "--apply"),
             "capture": lambda: hook.save("claude", dict(text=ORDER, project="p", key="a" * 16))}
         for name, way in ways.items():
             with self.subTest(name):
@@ -323,10 +329,17 @@ class Commands:
              "phone_form", "phone_import"}
 
     def __init__(self, case, k):
-        file = case.home / "out"
+        file, events = case.home / "out", case.home / "empty.ics"
+        events.write_text("BEGIN:VCALENDAR\nEND:VCALENDAR\n")
+        # One event that waits and one in use, which the preview of another file lists as kept.
+        before = case.home / "before.ics"
+        before.write_text("BEGIN:VCALENDAR\n" + "".join(
+            f"BEGIN:VEVENT\nUID:{n}\nDTSTART;VALUE=DATE:{date.today():%Y%m%d}\nSUMMARY:{summary}\nDESCRIPTION:{about}\nEND:VEVENT\n"
+            for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
+        calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"],
+            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
 

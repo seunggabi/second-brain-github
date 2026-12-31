@@ -171,6 +171,7 @@ class NotionTest(RepositoryTest):
         texts = ["https://notion.so/a-" * 9_000, "[a](" * 45_000, "(" + "a" * 190_000, "# t\n\n" + "a:" * 95_000, "# t\n\n" + "a: b\n" * 19_000, "---\n" * 24_000, "[[" * 49_000]
         path, start = self.file({f"P{n} {n:031x}a.md": t for n, t in enumerate(texts)}), time.process_time()
         notion.import_export(path)
+        notion.table("a\n" + "\\" * 130_000, "T")
         self.assertLess(time.process_time() - start, 10)
 
     def test_limits_count_what_is_read(self):

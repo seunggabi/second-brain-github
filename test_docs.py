@@ -202,6 +202,8 @@ class ExampleRunTest(RepositoryTest):
         with zipfile.ZipFile(Path(folder.name, "Export.zip"), "w") as archive:
             for name in ("Projects/Plan", "Private/Diary"):
                 archive.writestr(f"{name} {name.encode().hex().ljust(32, 'a')[:32]}.md", f"# {name}")
+        Path(folder.name, "events.ics").write_text(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTART;VALUE=DATE:20300131\nSUMMARY:Trip\nEND:VEVENT\nEND:VCALENDAR\n", "utf-8")
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)

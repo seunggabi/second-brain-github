@@ -74,6 +74,16 @@ def is_held(row):
     return any(t.startswith(HELD) for t in row.get("tags") or [])
 
 
+NOT_SHOWN = "[withheld]"
+
+
+def waits(text, row=None):
+    """Tell whether an import must not show this text, because an AI may read its report. row: the note as it is now."""
+    # The user can have released the text that is stored, so only new text is searched for orders.
+    stored = row and text.strip() == row["text"]
+    return bool(row and is_held(row) or not stored and passages(dict(text=text)))
+
+
 HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
 
 

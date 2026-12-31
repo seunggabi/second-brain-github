@@ -342,7 +342,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     def listed(name):
         # Others chose the names of the pages, and an AI can read the report.
-        return "[withheld]" if notion and (name in waiting or digest.passages(dict(text=name))) else name
+        return digest.NOT_SHOWN if notion and (name in waiting or digest.waits(name)) else name
 
     for name, path in files.items():
         key, target = note_id(name), project_of(name)
@@ -353,7 +353,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             page = PAGE.search(name)
             source = NOTION + (page[1] if page else name) if notion else PREFIX + name
             note = build(vault, path, key, source, target, notion)
-            if notion and (digest.is_held(entries[key]) if key in entries else digest.passages(dict(text=note["text"]))):
+            if notion and digest.waits(note["text"], entries.get(key)):
                 waiting.add(name)
             if notion:
                 near = [pages[p] for p in dict.fromkeys(PAGE_LINK.findall(note["text"])) if p in pages]
@@ -438,7 +438,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     for note in (by_id[r["id"]] for r in result["new"]):
         fields, problem = front_matter(note["text"])
         if listed(names[note["id"]]) != names[note["id"]]:
-            details.append(dict(path="[withheld]", project=note["project"]))
+            details.append(dict(path=digest.NOT_SHOWN, project=note["project"]))
             continue
         details.append(dict(path=names[note["id"]], project=note["project"], tags=note["tags"], other_fields=fields,
                             links=[dict(link, files=[*map(listed, link["files"])]) for link in wiki_links(names[note["id"]], note["text"], known)],

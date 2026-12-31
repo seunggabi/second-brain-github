@@ -144,6 +144,7 @@ More ways to use your notes:
 - **[Obsidian import](docs/cli.md#obsidian).** Turn the Markdown files of a vault into notes. macOS and Linux only.
 - **[Mail import](docs/cli.md#mail).** Save chosen threads from exported `.eml` and `.mbox` files, with addresses and phone numbers masked.
 - **[Notion import](docs/cli.md#notion).** Turn the pages and tables of a Notion export into linked notes. macOS and Linux only.
+- **[Calendar file import](docs/cli.md#events-from-a-calendar-file).** Save events of an exported `.ics` file as notes. No account needed.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
 - **[Desktop reminders](docs/reminders.md)** for due notes, and [GitHub issues](docs/reminders.md#while-the-computer-is-off) while the computer is off, if you turn them on.

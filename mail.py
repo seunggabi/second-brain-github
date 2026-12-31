@@ -35,7 +35,7 @@ LINE_LIMIT, HEAD_LIMIT, MESSAGE_LIMIT, TEXT_LIMIT, FIELD_LIMIT = 65_536, 262_144
 WORK_LIMIT = 20_000_000
 MOST, SHOWN, EXCERPT = 200, 20, 200
 SOURCE = "mail-file"
-TOO_LONG, WITHHELD = "too long to read", "[withheld]"
+TOO_LONG, WITHHELD = "too long to read", digest.NOT_SHOWN
 # Text inside a message can hold a line that starts with "From ", so the time and the year of a real one are needed too.
 SEPARATOR = re.compile(rb"From .*\d\d:\d\d.*\b\d{4}\s*$")
 # These would come back from the bin. In an export by Google the names have the language of the account.
@@ -110,8 +110,8 @@ def clean(text):
     """
     text = text.encode("utf-8", "replace").decode()
     while True:
-        new = re.sub(r"\r\n?|[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]", "\n", unicodedata.normalize("NFKC", text))
-        new = "".join(c for c in new if c in "\n\t" or not guard.unseen(c) and unicodedata.category(c) != "Cc")
+        new = re.sub(r"\r\n?|[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]", "\n", guard.seen(text))
+        new = "".join(c for c in new if c in "\n\t" or unicodedata.category(c) != "Cc")
         if new == text:
             return text
         text = new
@@ -317,7 +317,7 @@ def masked(text):
 
 def said(text):
     """Return a text for the report, which an AI can read. The gate sees only what is saved."""
-    return WITHHELD if digest.passages(dict(text=text)) else text
+    return WITHHELD if digest.waits(text) else text
 
 
 # ---- messages in files ----
@@ -639,9 +639,8 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
             changed.update(new)
             new_ones.update({k: portability.fingerprint(r) for k, r in new.items() if not row})
             status = next(k for k, n in counts.items() if n)
-            held = digest.is_held(new.get(key) or row or {})
-            # What is not saved, such as an addition to an edited note, did not pass the gate.
-            hidden = held or not (row and text == row["text"]) and bool(digest.passages(dict(text=text)))
+            after = new.get(key) or row
+            held, hidden = digest.is_held(after or {}), digest.waits(text, after)
             results.append(dict(id=key, status="in the trash" if row and row.get("deleted_at") else status, text=text, held=held, hidden=hidden))
         files = {record: store.dump(dict(added={**added, **new_ones}))} if new_ones else {}
         return (results, len(changed), new_ones), changed if apply else {}, files
@@ -675,6 +674,8 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         if item["hidden"]:
             note["about"].update(subject=WITHHELD, senders=[])
             item["text"], cut = WITHHELD, False
+        # A subject is not always in the text that the gate has seen.
+        note["about"].update(subject=said(note["about"]["subject"]), senders=[*map(said, note["about"]["senders"])])
         shown.append(dict(id=item["id"], status=dict(added="new", conflicts="changed here", echoes="unchanged").get(item["status"], item["status"]),
                           **note["about"], **(dict(held=True) if item["held"] else {}),
                           text=item["text"][:EXCERPT] if cut else item["text"], **(dict(truncated=True) if cut else {})))

@@ -46,6 +46,7 @@
     "memo.py",
     "notion.py",
     "obsidian.py",
+    "calendar_import.py",
     "operations.py",
     "organize.py",
     "proposals.py",

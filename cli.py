@@ -17,6 +17,7 @@ import feed
 import walkthrough
 import webpage
 import bundle
+import calendar_import
 import care
 import chats
 import compare
@@ -189,6 +190,13 @@ def build_parser(tools):
     sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
     sub.add_argument("path")
     sub.add_argument("--redact", action="store_true", help="write no titles or notes")
+    sub = command("calendar_import", "Save events of a calendar file (.ics) as notes. Writes only with --apply.")
+    sub.add_argument("path")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--days", type=int, default=60, help="how many coming days")
+    sub.add_argument("--past", type=int, default=7, help="how many past days")
+    sub.add_argument("--include-private", action="store_true", help="also events marked private or confidential")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
     sub = command("disk", "Show the space this program uses on this computer.")
@@ -392,7 +400,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("settle_held", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian", "notion"):
+    if name not in ("settle_held", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "calendar_import", "import", "rollback", "obsidian", "notion"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -420,6 +428,8 @@ def run(name, arguments, confirmed):
         return vault.export_vault(**arguments)
     if name == "calendar":
         return tasks.export_calendar(**arguments)
+    if name == "calendar_import":
+        return calendar_import.import_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
     run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
@@ -510,7 +520,7 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped"):
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian", "notion", "mail", "phone_import") and result.get("refused") else 0
+    return 3 if name in ("export", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import") and result.get("refused") else 0
 
 
 if __name__ == "__main__":

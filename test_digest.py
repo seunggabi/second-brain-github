@@ -1,11 +1,13 @@
 import asyncio
 import contextlib
 import io
+import tempfile
 import json
 import os
 import sys
 import time
 import unittest
+from pathlib import Path
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -400,6 +402,10 @@ class HiddenEverywhereTest(DigestCase):
         commands = set(parser._subparsers._group_actions[0].choices)
         text = "zebra summary"
         key = self.propose(text)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        events = Path(folder.name, "events.ics")
+        events.write_text("BEGIN:VCALENDAR\nEND:VCALENDAR\n")
         brain.update(key, tags=["capsule:core", "capsule-slot:identity", "decision", "standing"],
                      when=brain.today())
         reads = dict(
@@ -412,7 +418,7 @@ class HiddenEverywhereTest(DigestCase):
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
             activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
-            suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]])
+            suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]], calendar_import=[[str(events)]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():
