@@ -148,7 +148,7 @@ Some notes wait for you before any search, digest, link view, recall or session 
 - `instructions`: the text reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
 - `burst`: 30 or more notes were created in the last 10 minutes.
 
-`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. `save_memory`, edits and the original format are never held.
+`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. `save_memory`, the walkthrough, edits and the original format are never held.
 
 `settle_held` releases notes or moves them to the trash, all in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions do not know the queue and show these notes.
 

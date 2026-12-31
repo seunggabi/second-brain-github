@@ -32,7 +32,7 @@ def changes(rows, on):
         kinds.update(kind for _, kind in found)
         if found:
             at, kind = max(found)
-            recent.append(dict(id=row["id"], text=row["text"][:300], project=row["project"], at=at, kind=kind))
+            recent.append(dict(id=row["id"], text=row["text"][:300], project=row["project"], at=at, kind=kind, from_others=store.from_others(row)))
     recent.sort(key=lambda r: r["at"], reverse=True)
     return dict(days=[dict(day=d, count=by_day[d]) for d in days], kinds=dict(kinds.most_common()), recent=recent[:RECENT])
 
@@ -51,9 +51,11 @@ def patterns(snapshot, project, on):
         for word in digest.words(row["text"]):
             if not word.isdigit():
                 found.setdefault(word, []).append(row)
+    # A pattern that was saved is no proposal any more, until its summary is deleted.
+    saved = {frozenset(digest.drawn_from(r)) for r in brain.stored(snapshot) if digest.is_digest(r) and r["status"] in ("active", "canonical")}
     groups = {}
     for word, notes in found.items():
-        if len(notes) >= ENOUGH:
+        if len(notes) >= ENOUGH and {r["id"] for r in notes} not in saved:
             groups.setdefault(tuple(r["id"] for r in notes), (notes, []))[1].append(word)
     out = [dict(key=key(*ids), project=project, words=sorted(words)[:5], start=start, end=end,
                 notes=[dict(id=r["id"], revision=r["revision"], text=r["text"][:300]) for r in notes])

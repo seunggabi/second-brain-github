@@ -491,11 +491,18 @@ def save_memory(text: str, project: str = "default") -> dict:
     return _save(text, project)
 
 
-def _save(text, project, screen=False, **fields):
+def save_approved(text, project, **fields):
+    """Save text by others that the user approved in a preview. It is still checked for orders, but not for a burst."""
+    text, project = clean(text, project)
+    return _save(text, project, screen="text", **fields)
+
+
+def _save(text, project, screen="", **fields):
+    """screen: "text" holds what reads like orders to an AI, "all" also holds a burst, and nothing holds no note."""
 
     def change(snapshot):
         # The original format has no tags, so nothing can be held there.
-        reason = digests.hold_reason(text, snapshot) if screen and snapshot.format == 2 else None
+        reason = digests.hold_reason(text, snapshot if screen == "all" else None) if screen and snapshot.format == 2 else None
         for row in live(snapshot):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
                 # Saving the same text again must not turn the words of someone else into the user's own.
@@ -588,7 +595,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     start, end = day(valid_from, "valid_from"), day(valid_until, "valid_until")
     if start and end and end <= start:
         raise ValueError("valid_until must be after valid_from.")
-    return _save(text, project, screen=True, tags=clean_tags(tags), source=source.strip() or None, due=day(when, "when"),
+    return _save(text, project, screen="all", tags=clean_tags(tags), source=source.strip() or None, due=day(when, "when"),
                  task="todo" if task else None, valid_from=start, valid_until=end)
 
 
