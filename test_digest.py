@@ -404,7 +404,8 @@ class HiddenEverywhereTest(DigestCase):
             find_memories=[["zebra"], ["status:draft"]],
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
-            list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]])
+            list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
+            activity=[[]], privacy_scan=[[]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

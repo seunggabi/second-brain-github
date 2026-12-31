@@ -7,10 +7,11 @@ import brain
 import store
 from test_brain import RepositoryTest
 
-# Add the seed of every failure here. The failure message names the step, so the replay can stop there.
+# Add the seed of every failure here. The failure message prints the shortest sequence of steps.
 REGRESSION_SEEDS = ()
 SEEDS = (*REGRESSION_SEEDS, *range(20))
 STEPS = 60
+MIGRATE = "migrate"
 PROJECTS = ("alpha", "beta", "gamma")
 LINKS = ("relates_to", "follows", "caused_by")
 
@@ -34,28 +35,60 @@ class Model:
         return [k for k, note in self.notes.items() if not note["now"][2]]
 
 
+def shrink(steps, fails):
+    """Leave out ever smaller runs of steps for as long as the rest still fails."""
+    size = len(steps) // 2
+    while size:
+        start = 0
+        while start < len(steps):
+            shorter = steps[:start] + steps[start + size:]
+            if fails(shorter):
+                steps = shorter
+            else:
+                start += size
+        size //= 2
+    return steps
+
+
+class ShrinkTest(unittest.TestCase):
+    def test_only_the_steps_that_make_it_fail_remain(self):
+        self.assertEqual(shrink(list(range(60)), lambda steps: {7, 41} <= set(steps)), [7, 41])
+
+
 class LifecycleTest(RepositoryTest):
     def test_random_sequences(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
-                self.github.files = {"README.md": "x"}
-                self.github.commits += 1
-                self.run_sequence(random.Random(seed), seed)
+                sequence = list(range(STEPS))
+                sequence.insert(random.Random(seed).randrange(STEPS // 3), MIGRATE)
+                if failure := self.replay(seed, sequence):
+                    short = shrink(sequence, lambda steps: self.replay(seed, steps))
+                    self.fail(f"seed {seed}, shortest sequence {short}: {self.replay(seed, short) or failure}")
 
-    def run_sequence(self, rng, seed):
+    def replay(self, seed, sequence):
+        """Run the steps on a new repository and return the first failure, or None."""
+        self.github.files = {"README.md": "x"}
+        self.github.commits += 1
         model, log = Model(), []
         # The first notes are in the original format, so that the migration has something to keep.
-        for i, row in enumerate(self.legacy("legacy one", "legacy two")):
+        for row in self.legacy("legacy one", "legacy two"):
             model.add(row["id"], row["text"], row["project"])
-        migrate_at = rng.randrange(STEPS // 3)
-        for step in range(STEPS):
-            if step == migrate_at:
-                before = set(store.load().entries)
-                store.migrate(apply=True)
-                self.assertEqual(set(store.load().entries), before, f"seed {seed} step {step}: IDs changed")
-                log.append("migrate")
-            log.append(self.step(rng, model, step) if step >= migrate_at else self.legacy_step(rng, model, step))
-            self.compare(model, f"seed {seed} step {step}: {log[-5:]}", step >= migrate_at)
+        versioned = False
+        try:
+            for step in sequence:
+                if step == MIGRATE:
+                    before = set(store.load().entries)
+                    store.migrate(apply=True)
+                    self.assertEqual(set(store.load().entries), before, "IDs changed")
+                    versioned = True
+                    log.append(MIGRATE)
+                    continue
+                # A generator for each step: leaving one out does not change what the others draw.
+                rng = random.Random(f"{seed}:{step}")
+                log.append((self.step if versioned else self.legacy_step)(rng, model, step))
+                self.compare(model, f"step {step}: {log[-5:]}", versioned)
+        except Exception as error:
+            return f"after {log[-5:]}: {type(error).__name__}: {error}"
 
     def legacy_step(self, rng, model, step):
         """The original tools on the original format: no history or revisions, and delete removes the note."""

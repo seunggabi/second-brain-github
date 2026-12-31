@@ -11,10 +11,12 @@ import sys
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult
 
+import activity
 import brain
 import completions
 import obsidian
 import portability
+import privacy
 import store
 
 
@@ -84,6 +86,13 @@ def build_parser(tools):
     sub.add_argument("--project", default="")
     sub.add_argument("--tag", default="")
     sub.add_argument("--in_trash", action="store_true", help="list deleted notes")
+    sub = command("activity", "Show the local log of writes, without note text, names or queries.")
+    sub.add_argument("--since", default="", help="only rows from this date, for example 2026-01-31")
+    sub.add_argument("--operation", default="", choices=["", *activity.OPERATIONS])
+    sub.add_argument("--result", default="", choices=["", *activity.RESULTS])
+    sub.add_argument("--redact", action="store_true", help="leave out the note IDs, for sharing")
+    sub.add_argument("--keep_days", type=int, help=f"delete older rows. Rows are kept {activity.KEEP_DAYS} days")
+    command("privacy_scan", "Look for likely secrets and identifiers in the data repository. Reads only.")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -170,7 +179,25 @@ def render(value, pad=""):
     return pad + text.replace("\n", "\n" + pad)
 
 
+def show_activity(since, operation, result, redact, keep_days):
+    path = store.activity_path()
+    if keep_days is not None:
+        if keep_days < 0:
+            raise ValueError("keep_days cannot be negative.")
+        activity.replace(path, activity.keep(path, keep_days) if keep_days else [])
+    kept = activity.keep(path)
+    if len(kept) != len(activity.read(path)):
+        activity.replace(path, kept)
+    rows = [r for r in kept if r["at"] >= since and operation in ("", r["operation"])
+            and result in ("", r["result"])]
+    return [{k: len(v) if redact and k == "ids" else v for k, v in r.items()} for r in rows]
+
+
 def run(name, arguments, confirmed):
+    if name == "activity":
+        return show_activity(**{"keep_days": None, **arguments})
+    if name == "privacy_scan":
+        return privacy.scan()
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

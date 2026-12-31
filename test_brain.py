@@ -440,7 +440,7 @@ class StorageTest(RepositoryTest):
         for kind, message in (("STALE_DATA", "Expected branch to point to a but it did not"),
                               ("FORBIDDEN", "is at a746c4 but expected d0f01a")):
             with patch.object(store.subprocess, "run") as run:
-                run.return_value.returncode = 1
+                run.return_value.returncode, run.return_value.stderr = 1, b""
                 run.return_value.stdout = json.dumps(dict(errors=[dict(type=kind, message=message)])).encode()
                 self.assertRaises(store.Conflict, API, "graphql", {})
                 run.return_value.stdout = b'{"errors":[{"type":"FORBIDDEN","message":"No access"}]}'

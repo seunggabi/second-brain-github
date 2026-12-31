@@ -37,6 +37,11 @@ jobs:
         run: |
           version="$(node -p 'require("./package.json").version')"
           uv run --locked python .github/scripts/inventory.py "$RUNNER_TEMP/sbom.json" "$RUNNER_TEMP/second-brain-github-$version.tgz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.os }}
+          path: ${{ runner.temp }}/sbom.json
+          if-no-files-found: error
       - name: Install and start the package outside the checkout
         run: |
           version="$(node -p 'require("./package.json").version')"
