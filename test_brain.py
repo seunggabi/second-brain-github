@@ -687,6 +687,30 @@ class LifecycleTest(RepositoryTest):
         self.tagged("choice", "decision", "when:event", when=on(-1))
         self.assertEqual(sorted(agenda()[0]), ["choice", "pay"])
 
+    def test_a_decision_cannot_be_an_event(self):
+        key = self.tagged("choice", "decision", when="2030-01-02")
+        for change in (lambda: brain.update(key, when="2030-01-03", when_kind="event"),
+                       lambda: brain.append(key, "more", when="2030-01-03", when_kind="event"),
+                       lambda: brain.remember("other", tags=["decision"], when="2030-01-03", when_kind="event")):
+            self.assertRaisesRegex(ValueError, "day to review it, so it cannot be an event", change)
+        self.assertEqual((brain.get(key)["due"], self.tags(key)), ("2030-01-02", ["decision"]))
+        brain.update(key, when="2030-01-03")
+
+    def test_a_new_date_leaves_the_present_tags_as_they_are(self):
+        # Another program can write tags that this one would clean.
+        odd = ["# heading", "home ", "home "]
+        key = self.tagged("dentist", *odd)
+        brain.update(key, when="2030-01-02")
+        brain.append(key, "bring the card", when="2030-01-03")
+        self.assertEqual(self.tags(key), odd)
+        brain.update(key, when="2030-01-04", when_kind="event")
+        self.assertEqual(self.tags(key), [*odd, "when:event"])
+        brain.append(key, "x", when="2030-01-04", when_kind="due")
+        self.assertEqual(self.tags(key), odd)
+        full = self.tagged("full", *(f"t{i}" for i in range(64)))
+        brain.update(full, when="2030-01-02")
+        self.assertRaisesRegex(ValueError, "at most 64 tags", brain.update, full, when="2030-01-02", when_kind="event")
+
     def test_the_kind_of_a_date(self):
         def client(name, **arguments):
             return asyncio.run(brain.server.call_tool(name, arguments))

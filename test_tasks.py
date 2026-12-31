@@ -26,6 +26,39 @@ class TaskCase(BulkCase):
 
 
 class RepeatTest(TaskCase):
+    def test_a_repeating_event_that_passed_is_shown_on_its_next_date(self):
+        self.at("2026-01-12T09:00+00:00")
+        key = brain.remember("choir", project="p", when="2026-01-05", when_kind="event", task=True)["id"]
+        waiting = self.task("print the notes", "2026-03-01")
+        brain.link(waiting, key, "depends_on")
+        tasks.set_repeat(key, "weekly", "UTC")
+        stored = self.row(key)
+
+        def upcoming(on):
+            with patch.object(brain, "today", return_value=on):
+                found = brain.brief()
+                self.assertEqual(found["overdue"], [])
+                held = [r["waiting_for"][0]["id"] for r in tasks.blocked_tasks()]
+                return [(r["due"], r["repeat"]["occurrence"]) for r in found["upcoming"] if r["id"] == key], held
+        self.assertEqual(upcoming("2026-01-05"), ([("2026-01-05",) * 2], [key]))
+        self.assertEqual(upcoming("2026-01-06"), ([("2026-01-12",) * 2], []))
+        self.assertEqual(upcoming("2026-01-12"), ([("2026-01-12",) * 2], [key]))
+        self.assertEqual(self.row(key), stored, "reading wrote something")
+        # Both the date that brief shows and the stored one can be finished.
+        with patch.object(brain, "today", return_value="2026-01-12"):
+            edited = tasks.finish_occurrence(key, "2026-01-12", "edit", note="bring water")
+            self.assertEqual((edited["due"], edited["repeat"]["occurrence"]), ("2026-01-12",) * 2)
+            brain.undo(key)
+            self.assertEqual(tasks.finish_occurrence(key, "2026-01-05", "done")["due"], "2026-01-12")
+            brain.undo(key)
+            done = tasks.finish_occurrence(key, "2026-01-12", "done")
+        self.assertEqual((done["due"], done["repeat"]["done"]), ("2026-01-19", {"2026-01": [12]}))
+        # A task that is not an event stays late until it is done.
+        late = self.task("water", "2026-01-05")
+        tasks.set_repeat(late, "weekly", "UTC")
+        with patch.object(brain, "today", return_value="2026-01-12"):
+            self.assertEqual([(r["id"], r["due"]) for r in brain.brief()["overdue"]], [(late, "2026-01-05")])
+
     def test_the_same_rule_again_keeps_the_day_the_weekday_and_the_note(self):
         self.at("2026-01-31T09:00+00:00")
         monthly, weekly = self.task(), self.task("take out the bins", "2026-02-06")
