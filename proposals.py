@@ -365,6 +365,16 @@ def instead(snapshot, changed, files, result, message, reason):
 
 # ---- what the user decides ----
 
+def doubled(snapshot, found):
+    """Return (note, other note) for each one that gets the same text as another by a merge. GitHub compares files only."""
+    import brain
+
+    changed = {key: proposed for key, (_, proposed) in found.items()}
+    # A move of a project may do this. Its preview names the titles that both projects have.
+    return [(key, other) for key, row in changed.items() if (now := snapshot.entries.get(key)) and row["history"][-1]["action"] != "move"
+            and (other := brain.duplicate(snapshot, changed, now, row))]
+
+
 def merge(number):
     repo = store.repository()
     # The answer to an earlier try may have been lost.
@@ -380,6 +390,9 @@ def merge(number):
                          f"from the notes as they are now: cli.py proposals again {number}")
     if item["mergeable"] != "MERGEABLE":
         raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
+    if twins := doubled(store.load(), rows(repo, item)):
+        raise ValueError(f"After this merge two notes would have the same text: {', '.join(f'{k} and {other}' for k, other in twins[:5])}. "
+                         f"Nothing was merged. Make it again without them: cli.py proposals again {number}")
     with activity.recorded(store.activity_path(), "Merge proposal") as entry:
         try:
             send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")

@@ -622,6 +622,37 @@ class MergeTest(ProposalTest):
         with self.assertRaisesRegex(ValueError, "no open proposal 7"):
             proposals.merge(7)
 
+    def test_a_merge_leaves_no_two_notes_with_the_same_text(self):
+        first, second = self.notes("one", "two")
+        self.ai("bulk_edit", ids=[first, second], project="q", apply=True)
+        # Saved after the proposal, so the preview did not name it.
+        twin = brain.remember("one", "q")["id"]
+        before = dict(self.github.files)
+        with self.assertRaises(ValueError) as refused:
+            proposals.merge(1)
+        self.assertIn(f"{first} and {twin}", str(refused.exception))
+        self.assertIn("proposals again 1", str(refused.exception))
+        self.assertEqual(self.github.files, before)
+        made = proposals.again(1)
+        self.assertEqual([n["id"] for n in made["left_out"]], [first])
+        proposals.merge(made["proposal"]["number"])
+        self.assertEqual({k: brain.get(k)["project"] for k in (first, second)}, {first: "a", second: "q"})
+
+    def test_a_merge_looks_at_the_notes_as_they_are_now(self):
+        key, other = self.notes("one", "two")
+        self.ai("bulk_edit", ids=[key, other], project="q", apply=True)
+        twin = brain.remember("one", "q")["id"]
+        brain.forget(twin)
+        proposals.merge(1)
+        self.assertEqual(brain.get(key)["project"], "q")
+
+    def test_a_move_may_bring_the_same_text_as_it_does_without_a_proposal(self):
+        [key] = self.notes("one")
+        brain.remember("one", "q")
+        self.ai("move_project", source="a", target="q", apply=True)
+        proposals.merge(1)
+        self.assertEqual(brain.get(key)["project"], "q")
+
     def merge_on_github(self, number):
         pull = self.github.pulls[number - 1]
         store.graphql(proposals.MERGE, input=dict(pullRequestId=pull["id"], expectedHeadOid=self.github.refs[pull["headRefName"]]))

@@ -197,7 +197,7 @@ The pull request names the client, the reason it gave and the number of notes, a
 - A proposal that changes notes of another open one names it. After you merge one of the two, the other can have a conflict.
 - The next list, also the one in the dashboard, deletes the branch of a proposal that you merged on GitHub. A branch that got more commits after the merge stays.
 - `proposals merge` stops when somebody added commits to the branch of a proposal. Look at those on GitHub.
-- GitHub compares files only. If a note with the same text was saved after the proposal, a merge can leave two equal notes. `suggest_merges` finds them.
+- If a note with the same text was saved after the proposal, `proposals merge` refuses and names both. `again` makes the proposal without that note. The merge button on GitHub cannot check this, because GitHub compares files only, so a merge there can leave two equal notes. `suggest_merges` finds them.
 - Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.
 - The text of notes that are held, in the trash or in a project that `hooks.json` excludes is not shown in the pull request. Such notes can be in a project move.
 - Up to 500 notes, or about 950 KB, fit in one proposal. The original format cannot be reviewed like this, so convert it first.
