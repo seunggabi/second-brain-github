@@ -115,6 +115,11 @@ class ReminderTest(RepositoryTest):
         brain.today.return_value = date.today().isoformat()
         for n in range(5):
             brain.remember(f"note {n}", "secret project")
+        self.assertEqual(reminders.remind_weekly(), 0, "a project without a digest is only on the page")
+        brain._save("Summary", "secret project", source="digest:2026-06-01/2026-06-08:")
+        for row in list(store.load().entries.values()):
+            if not row.get("source"):
+                brain.update_memory(row["id"], row["text"] + ", changed", row["project"], row["text"], row["project"])
         self.assertEqual(reminders.remind_weekly(), 1)
         self.assertEqual(self.bodies(), ["Weekly review: 1 project has enough changes for a new digest."])
 

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import brain
 import chats
+import store
 from test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
@@ -78,6 +79,8 @@ class ChatTest(RepositoryTest):
             archive.writestr("conversations.json", json.dumps(data))
             archive.writestr("../escape.txt", "never written")
         self.assertEqual(chats.chats(path)[0]["messages"], 2)
+        saved = chats.chats(path, "c1", apply=True)
+        self.assertEqual((saved["hidden"], brain.get(saved["id"])["text"]), (0, "User: Seeds?\n\nAssistant: After frost."))
         self.assertFalse((self.folder.parent / "escape.txt").exists())
 
     def test_damaged_and_oversized_files_are_refused(self):
@@ -102,13 +105,37 @@ class ChatTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "100 KB"):
             chats.chats(long, "t2", apply=True)
 
+    def test_only_the_number_of_hidden_messages_is_shown(self):
+        def node(parent, role, parts, content=None, **extra):
+            return dict(parent=parent, message=dict(author=dict(role=role), content=dict(parts=parts, **content or {}), **extra))
+        thread = dict(id="t", title="Trip", current_node="picture", mapping=dict(
+            root=dict(parent=None, message=None),
+            empty=node("root", "system", [""]),
+            ask=node("empty", "user", ["Plan a trip"]),
+            replaced=node("ask", "assistant", ["PLANT replaced answer"]),
+            hidden=node("ask", "assistant", ["PLANT hidden"], metadata=dict(is_visually_hidden_from_conversation=True)),
+            call=node("hidden", "assistant", [], dict(content_type="code", language="python", text="PLANT call"), recipient="python"),
+            output=node("call", "tool", ["PLANT output"]),
+            answer=node("output", "assistant", ["Go in May"], recipient="all"),
+            picture=node("answer", "user", [dict(content_type="image_asset_pointer")])))
+        path = self.file([thread])
+        shown = chats.chats(path, "t")
+        self.assertEqual(([(m["role"], m["text"]) for m in shown["messages"]], shown["hidden"]),
+                         ([("User", "Plan a trip"), ("Assistant", "Go in May")], 3))
+        saved = chats.chats(path, "t", apply=True)
+        self.assertEqual((saved["hidden"], saved["omitted"]), (3, 0))
+        self.assertEqual(brain.get(saved["id"])["text"], "User: Plan a trip\n\nAssistant: Go in May")
+        log = store.activity_path()
+        everything = json.dumps([shown, saved, chats.chats(path), self.github.files]) + (log.read_text() if log.exists() else "")
+        self.assertNotIn("PLANT", everything)
+
     def test_hidden_messages_tool_prompts_and_broken_compression(self):
         def node(parent, role, text, **extra):
             return dict(parent=parent, message=dict(author=dict(role=role), content=dict(parts=[text]), **extra))
         thread = dict(id="t", current_node="d", mapping=dict(
             a=node(None, "user", "asked"), b=node("a", "user", "hidden", metadata=dict(is_visually_hidden_from_conversation=True)),
             c=node("b", "assistant", "tool prompt", recipient="python"), d=node("c", "assistant", "answer", recipient="all")))
-        self.assertEqual(chats.messages(thread), [("User", "asked"), ("Assistant", "answer")])
+        self.assertEqual(chats.messages(thread), ([("User", "asked"), ("Assistant", "answer")], 2))
         broken = self.folder / "broken.zip"
         with zipfile.ZipFile(broken, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("conversations.json", "[]" + " " * 100)

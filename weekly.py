@@ -23,7 +23,7 @@ DAYS, RECENT, PATTERNS, LINKS, PROJECTS = 7, 10, 5, 5, 20
 ENOUGH = 3
 OLDER_DAYS = 60
 MEANING_DAYS = 90
-# Lower than for a pair of links: three notes have to agree. Chosen on a few synthetic notes.
+# Lower than for a pair of links: three notes have to agree. Checked on only 49 synthetic notes, so a group can be wrong.
 SUBJECT = 0.5
 DATED, DATED_NOTES = 20, 500
 # How many changed notes are worth a new digest, and how far back to look in a project without one.
