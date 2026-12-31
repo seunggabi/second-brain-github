@@ -22,13 +22,13 @@ Each [profile](cli.md#profiles-for-several-accounts) has its own schedule. Run `
 
 Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects that already have a digest have enough changes for a new one. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
 
-Add `--maintain` to also run the [daily check](#daily-check). The flags can be combined, for example `reminders.py setup --weekly --maintain`.
+Add `--maintain` to also run the [daily check](#daily-check), and `--index` to check the local copy of your notes once a day. The flags can be combined, for example `reminders.py setup --weekly --maintain --index`.
 
 A scheduler does not see the variables of your terminal, such as `GH_TOKEN`. Sign in with `gh auth login` so that scheduled runs can read your notes. If `gh` has several accounts, set `BRAIN_GH_USER` to the one that reads your notes before you run `setup`. If a scheduled run shows nothing, run `reminders.py` by hand to see the error.
 
 On Windows, `setup` refuses paths and values that contain `&`, `|`, `<`, `>`, `^`, `%` or a quote.
 
-A computer that is asleep or switched off shows nothing. The next run announces what became due in the meantime.
+A computer that is asleep or switched off shows nothing. The next run announces what became due in the meantime. See [Missed jobs](#missed-jobs).
 
 | System | Needs |
 | --- | --- |
@@ -47,7 +47,33 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 - It changes no note and confirms nothing. Proposals stay out of search and recall until you say yes.
 - It keeps one small file beside the local copy of your notes, one for each profile, with codes, days and counts. The file holds no text and no names.
 - Running it again on the same day changes nothing unless your notes changed. On the first run nothing counts as new. A proposal that was gone for up to 30 days is not new again.
-- With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it. It shows no notification.
+- With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it. After 3 failures it is tried every 3 hours. It shows no notification.
+
+## Missed jobs
+
+```sh
+.venv/bin/python reminders.py --status
+.venv/bin/python reminders.py --weekly --maintain --index --dry-run
+.venv/bin/python reminders.py --retry maintain
+```
+
+`--status` shows when each job last succeeded, when it can run next, how many items it counted and how often it failed. `--dry-run` shows which jobs would run now. Both only read a file on this computer. `--retry` runs one job now, also when it is done or waits.
+
+| Job | Flag | Runs | What it does |
+| --- | --- | --- | --- |
+| `reminders` | always | on every call | Announces notes that became due |
+| `weekly` | `--weekly` | until it was announced, once a week | Announces what waits for your review |
+| `maintain` | `--maintain` | once a day | The daily check |
+| `index` | `--index` | once a day | Compares the local copy of your notes with GitHub's checksums, fetches damaged parts again and tries the search model if it is already here |
+
+- After sleep or a stopped program, each missed job runs once, not once for each missed hour or day.
+- Two runs at the same moment: one does the job and the other leaves it. This lock does not work on Windows. There, Task Scheduler does not start a task that still runs, but a run by hand can cross with it.
+- A run that was stopped holds its job for at most 30 minutes. It counts as a failure.
+- After 3 failures on one day `maintain` and `index` are tried every 3 hours for the rest of that day, or at once with `--retry`. The two notices are never held back by failures. Being offline does not count, and neither does a request limit of GitHub.
+- Days follow the time zone of the computer. After a move to an earlier time zone a job does not run a second time for the same day.
+- One small file for each notes repository, beside the local copy, holds job names, times and counts. If it is damaged, each job runs again, and what was already announced is not announced twice.
+- No job changes a note. Sorting notes into projects or tags needs a language model, so no job does it.
+- Vectors for search by meaning are kept only in the memory of each program, so there is no file of them to repair. No job downloads the search model.
 
 ## Dates in the text of a note
 

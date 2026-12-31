@@ -264,11 +264,11 @@ class ImportTest(PortabilityTest):
         self.use(FakeGitHub(), "target")
         real, calls, other = store.mutate, [], dict(store.new_entry("theirs", "p"), id=last["id"])
 
-        def mutate(change, message):
+        def mutate(change, message, **way):
             calls.append(message)
             if len(calls) == 2:
                 real(lambda _: (None, {other["id"]: other}))
-            return real(change, message)
+            return real(change, message, **way)
         with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate):
             self.assertEqual(self.load()["imported"], 2)
         found = store.load().entries
@@ -355,11 +355,11 @@ class ImportTest(PortabilityTest):
         first = json.loads(self.file.read_text("utf-8"))["notes"][0]["id"]
         real, calls = store.mutate, []
 
-        def mutate(change, message):
+        def mutate(change, message, **way):
             calls.append(message)
             if len(calls) == 2:
                 real(lambda s: (None, {first: store.revise(s.entries[first], "update", text="newer")}))
-            return real(change, message)
+            return real(change, message, **way)
         with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate):
             self.load()
         self.assertEqual(len(store.load().entries), 3)
@@ -552,11 +552,11 @@ class RollbackTest(PortabilityTest):
         a, b, c = self.prepare()
         real, calls = store.mutate, []
 
-        def mutate(change, message):
+        def mutate(change, message, **way):
             calls.append(message)
             if len(calls) == 2:
                 raise RuntimeError("Connection lost.")
-            return real(change, message)
+            return real(change, message, **way)
         with patch.object(portability, "BATCH_NOTES", 1), patch.object(store, "mutate", mutate), \
                 self.assertRaisesRegex(RuntimeError, "roll it back"):
             self.load()
@@ -662,6 +662,7 @@ class CommandLineTest(PortabilityTest):
 
     def test_model_download_can_finish(self):
         thread = Mock()
+        thread.is_alive.side_effect = lambda: not thread.join.called
         with patch.dict(brain._download, thread=thread):
             code, out, err = self.run_cli("recall", "x", "--json")
         self.assertEqual((code, json.loads(out)["results"]), (0, []))

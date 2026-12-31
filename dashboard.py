@@ -21,9 +21,11 @@ import brain
 import dates
 import decisions
 import hook
+import limits
 import organize
 import overview
 import portability
+import proposals
 import store
 import tasks
 import weekly
@@ -78,7 +80,7 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.own_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
                        task=task)
 
 
@@ -101,7 +103,7 @@ def receipt(key):
     except ValueError:  # Settings of the hooks that cannot be read do not say what to leave out.
         near = []
     if near:
-        out["similar"] = dict(id=near[0]["id"], text=near[0]["text"][:300])
+        out["similar"] = dict(id=near[0]["id"], **brain.glimpse(near[0]))
     return out
 
 
@@ -154,7 +156,7 @@ def rename_tag(data):
 def waits(snapshot, row):
     """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
     found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
-    return [dict(id=r["id"], text=r["text"][:300], open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
+    return [dict(id=r["id"], **brain.glimpse(r), open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
 
 
 def load(data):
@@ -186,7 +188,7 @@ def load(data):
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
 def facts(snapshot, version):
@@ -196,7 +198,10 @@ def facts(snapshot, version):
         rule = found["repeat"]
         found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
     if version["links"]:
-        texts = {n["target"]: snapshot.entries.get(n["target"], {}).get("text", "a missing note")[:60] for n in version["links"]}
+        def said(row):
+            start = brain.glimpse(row, 60) if row else dict(text="a missing note")
+            return start["text"] + (" (written by someone else)" if "from_others" in start else "")
+        texts = {n["target"]: said(snapshot.entries.get(n["target"])) for n in version["links"]}
         found["links"] = [f"{n['type']}: {texts[n['target']]}" for n in version["links"]]
     return found
 
@@ -206,7 +211,7 @@ def detail(key):
     row = brain.pick(snapshot, key)
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                  trashed=bool(h["before"].get("deleted_at")), facts=facts(snapshot, h["before"]),
-                 saved=h["before"].get("updated_at") or h["before"]["created_at"]) for h in reversed(row["history"])]
+                 saved=h["before"].get("updated_at") or h["before"]["created_at"], **store.mark(row)) for h in reversed(row["history"])]
     programs = overview.programs(row)
     for change, place in zip(past, reversed(range(len(past)))):
         if place in programs:
@@ -216,7 +221,7 @@ def detail(key):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
+    links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if -1 in programs:
@@ -264,7 +269,7 @@ def graph(data):
     for pair in near:
         for end in ("source", "target"):
             steps.setdefault(pair[end]["id"], 1)
-    return dict(notes=[dict(id=k, text=rows[k]["text"][:300], project=rows[k]["project"], step=step) for k, step in steps.items()],
+    return dict(notes=[dict(id=k, project=rows[k]["project"], step=step, **brain.glimpse(rows[k])) for k, step in steps.items()],
                 links=[dict(source=s, target=t, type=kind, added=added(s, t, kind)) for s, t, kind in sorted(links) if s in steps and t in steps],
                 suggested=[dict(source=p["source"]["id"], target=p["target"]["id"], words=p["shared_words"]) for p in near], more=more)
 
@@ -348,7 +353,6 @@ def edit(data):
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
-        fields["tags"] = brain.own_tags(data["tags"], row)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
             raise ValueError("This memory already exists.")
@@ -357,7 +361,7 @@ def edit(data):
         if fields["task"] == "done":
             brain.refuse_repeating(row)
         row = store.revise(row, "update", **fields)
-        return brain.view(row), {row["id"]: row}
+        return lambda rows: brain.view(rows[row["id"]]), {row["id"]: row}
     return store.mutate(change, "Update memory")
 
 
@@ -368,7 +372,7 @@ def accept(data):
 def set_project(data):
     """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes."""
     found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], data["archived"] is True,
-                                           data.get("apply") is True)
+                                           data.get("apply") is True, data.get("create") is True)
     return dict(found, undo=undo)
 
 
@@ -390,38 +394,52 @@ def export(data):
         return dict(name=f"second-brain-{brain.today()}.json", text=path.read_text("utf-8"), count=made["count"], refused=made["refused"])
 
 
-@contextlib.contextmanager
-def uploaded(text):
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder, "notes.json")
-        path.write_bytes(text.encode())
-        yield path
-
-
+# What each import wrote, for its progress and its undo. The file itself is not kept.
+RUNS = {}
 IMPORT_SHOWN = 20
+
+
+def run_of(data):
+    if data["run"] not in RUNS:
+        raise ValueError("This import is no longer known here. Choose the file again.")
+    return RUNS[data["run"]]
 
 
 def import_file(data):
     """Compare a backup with the library, or import it with apply. Both are cli.py import.
 
-    added: the notes that this run wrote, for take_back_import. A run that stopped halfway has them too.
+    run: names this import. The page sends the file again with it to import what it saw, or to go on after a stop.
+    added: how many notes this run wrote, for take_back_import.
     """
-    wrote = set()
-    with uploaded(data["text"]) as path:
-        try:
-            found = portability.import_notes(path, data.get("apply") is True, wrote=wrote)
-        except RuntimeError as error:
-            if not wrote:
-                raise
-            return dict(stopped=str(error), added=sorted(wrote))
+    key = data.get("run") or secrets.token_hex(16)
+    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0)
+    before, apply = len(run["wrote"]), "apply" in data
+    try:
+        if apply:
+            run["receipts"] |= portability.receipts_of(data["file"])
+        found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
+                                         progress=lambda written, total: run.update(written=written, total=total))
+    except RuntimeError as error:
+        if len(run["wrote"]) == before:
+            raise
+        return dict(stopped=str(error), added=len(run["wrote"]))
+    finally:
+        run.update(written=0, total=0)
+    RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
     return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
-                added=sorted(wrote))
+                added=len(run["wrote"]), run=key)
+
+
+def import_progress(data):
+    run = run_of(data)
+    return dict(written=run["written"], total=run["total"])
 
 
 def take_back_import(data):
-    with uploaded(data["text"]) as path:
-        found = finished(lambda: portability.rollback_import(path, True, set(data["ids"])))
+    run = run_of(data)
+    found = finished(lambda: portability.rollback_import(run["receipts"], True, run["wrote"]))
+    run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
 
@@ -447,6 +465,9 @@ ACTIONS = dict(
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
     settle_capture=settle_capture,
+    proposals=lambda d: proposals.page(),
+    review_proposals=lambda d: proposals.switch(d["on"] is True) and proposals.page(),
+    propose_again=lambda d: dict(proposals.again(d["number"]), **proposals.page()),
     annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
@@ -464,14 +485,13 @@ ACTIONS = dict(
     move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
     export=export,
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
-    take_back_import=take_back_import,
+    take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: overview.changes(store.load(), d["project"]),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
-    **{"import": import_file},
 )
 
 
@@ -495,24 +515,31 @@ def access_problem():
     return "github" if found.returncode == 0 else "signin"
 
 
-async def api(request):
+def stranger(request):
+    """Return the refusal for a request that did not come from this page, or None."""
     if (request.headers.get("origin") != f"http://{ADDRESS}"
             or request.headers.get("content-type") != "application/json"):
         return JSONResponse({}, 403)
     if not secrets.compare_digest(request.headers.get("x-brain-token", "").encode(), TOKEN.encode()):
         return JSONResponse(dict(error="This link is missing or old.", kind="token"), 401)
+
+
+async def api(request):
+    if refused := stranger(request):
+        return refused
     try:
-        body = bytearray()
+        body, backup = bytearray(), request.url.path == "/import"
         async for chunk in request.stream():
             body += chunk
-            if len(body) > BODY_LIMIT:
+            if not backup and len(body) > BODY_LIMIT:
                 return JSONResponse(dict(error="This is too large to send (over 2 MB). Shorten the text.",
                                          kind="too_large"), 413)
-        data = json.loads(body)
+        # A backup of any size stays in memory for this request only, so that no copy of the notes is left on the disk.
+        data = dict(request.query_params, file=bytes(body)) if backup else json.loads(body)
         # A tab that still shows one repository must not write into the one a restarted server uses.
         if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
             return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
-        return JSONResponse(await run_in_threadpool(ACTIONS[data["action"]], data))
+        return JSONResponse(await run_in_threadpool(import_file if backup else ACTIONS[data["action"]], data))
     except Exception as error:
         if type(error) is ValueError and str(error) == "Memory not found.":
             try:
@@ -534,12 +561,13 @@ def failure(error):
     # Subclasses such as JSONDecodeError carry details that were not written for the page.
     if type(error) is ValueError:
         return dict(error=str(error), kind="invalid"), 400
-    if type(error) in (RuntimeError, store.Unconfirmed):
+    # Both say that nothing was sent or changed, so the page can offer to keep the text and send it later.
+    if type(error) is RuntimeError or isinstance(error, (store.Offline, store.Unconfirmed, limits.RateLimited)):
         return dict(error=str(error), kind=access_problem()), 502
     return dict(error="Something went wrong. Try again.", kind="unknown"), 500
 
 
-app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"])])
+app = Starlette(routes=[Route("/", index), Route("/api", api, methods=["POST"]), Route("/import", api, methods=["POST"])])
 
 
 async def protect(request, call_next):

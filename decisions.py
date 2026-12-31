@@ -28,7 +28,8 @@ def tag(row, name):
     return found[0] if len(found) == 1 else None
 
 
-def add(text, project, check=None, adopt=None, **fields):
+def add(text, project, owns=(), check=None, adopt=None, **fields):
+    """Return the saved note, or the one that waits for the user, with held in it."""
     def change(snapshot):
         rows = brain.live(snapshot)
         found = next((r for r in rows
@@ -41,8 +42,8 @@ def add(text, project, check=None, adopt=None, **fields):
         if check:
             check(rows)
         row = {**store.new_entry(text, project), **fields}
-        return brain.view(row), {row["id"]: row}
-    return store.mutate(change, "Save memory")
+        return lambda saved: dict(brain.view(saved[row["id"]]), **brain.digests.held_result(brain.digests.hold_of(saved[row["id"]]))), {row["id"]: row}
+    return store.mutate(change, "Save memory", owns=owns)
 
 
 # ---- decisions ----
@@ -75,7 +76,7 @@ def record_decision(prediction: str, confidence: int, review_on: str, project: s
         raise ValueError("Enter a review date.")
     if not 0 <= confidence <= 100 or confidence_source not in SOURCES:
         raise ValueError("confidence must be 0 to 100 and confidence_source stated or inferred.")
-    return decision(add(text, project, tags=["decision", f"confidence:{confidence}"], source=confidence_source,
+    return decision(add(text, project, ("decision", "confidence:"), tags=["decision", f"confidence:{confidence}"], source=confidence_source,
                         due=due))
 
 
@@ -120,7 +121,7 @@ def resolve(id, outcome, notes="", check=None, since=None):
         # "done" takes the review date out of the agenda without losing it.
         row = store.revise(row, "resolve", tags=[*tags, f"outcome:{outcome}"], text=text, task="done")
         return (decision(row), True), {id: row}
-    return store.mutate(change, "Resolve decision")
+    return store.mutate(change, "Resolve decision", owns=("outcome:",))
 
 
 REVIEW = re.compile(r"^\[(\d{4}-\d\d-\d\d)\] Review, next in (\d+) days?(?:: (.*))?$", re.MULTILINE)
@@ -183,7 +184,7 @@ def reopen(id):
                        and tag(h["before"], "outcome") is None), {})
         row = store.revise(row, "reopen", tags=[t for t in row["tags"] if not t.startswith("outcome:")], task=before.get("task"))
         return brain.view(row), {id: row}
-    return store.mutate(change, "Reopen decision")
+    return store.mutate(change, "Reopen decision", owns=("outcome:",))
 
 
 @brain.server.tool()
@@ -285,7 +286,7 @@ def add_standing_instruction(instruction: str, project: str, triggers: list[str]
         if row.get("valid_until"):
             result["message"] = f"This existing memory keeps its end date: it stops applying on {row['valid_until']}."
         return approve(row, rows, tags=brain.clean_tags([*kept, *tags]))
-    row = add(text, project, create, adopt, tags=tags,
+    row = add(text, project, check=create, adopt=adopt, tags=tags,
               approved=store.approval(dict(project=project, text=text, tags=tags)))
     return {**row, **result}
 

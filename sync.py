@@ -135,15 +135,6 @@ def trusted(row):
         t == "standing" or t.startswith("capsule:") for t in row["tags"])
 
 
-def screened(row, counts, before=None):
-    """Send a synced note to the review queue if needed. The preview replaces the check for bursts."""
-    # A held note keeps its hold, so that new text cannot release it.
-    if digests.is_held(row) or not digests.orders_by_others(row, before):
-        return row
-    counts["held"] += 1
-    return digests.hold(row, "instructions")
-
-
 def plan(snapshot, name, state, items, earlier):
     """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed."""
     counts, changed = dict.fromkeys(
@@ -179,16 +170,16 @@ def plan(snapshot, name, state, items, earlier):
                 changed[key] = store.revise(row, "forget", deleted_at=store.now())
         elif row:
             counts["updated"] += 1
-            new = screened(dict(row, text=text), counts, row)
-            changed[key] = store.revise(row, "update", text=text, tags=new["tags"], status=new["status"],
-                                        source_checksum=checksum(text))
+            changed[key] = store.admit(store.revise(row, "update", text=text, source_checksum=checksum(text)), row, snapshot, store.OTHERS)
+            counts["held"] += digests.is_held(changed[key]) and not digests.is_held(row)
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])
                  for other in entries.values()):
             counts["echoes"] += 1
         else:
             counts["added"] += 1
-            changed[key] = screened(dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
-                                         id=key, tags=[tag(name, item["scope"])]), counts)
+            changed[key] = store.admit(dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
+                                            id=key, tags=[tag(name, item["scope"])]), None, snapshot, store.OTHERS)
+            counts["held"] += digests.is_held(changed[key])
     return counts, changed
 
 
@@ -225,7 +216,7 @@ def sync(name, provider, apply=False):
 
         # Locked from the last look at the state to the saved cursor, so that a pause cannot fall between them.
         with store.locked(state_path(name)):
-            counts, changed = store.mutate(change, "Sync notes") if apply else change(store.load())[0]
+            counts, changed = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
             for kind, number in counts.items():
                 total[kind] = total.get(kind, 0) + number
             if not apply:

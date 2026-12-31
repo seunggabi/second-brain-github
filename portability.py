@@ -152,9 +152,12 @@ def parse(text):
 
 
 def read(path, compose=True):
-    """Return the well-formed notes by ID, and why each note that cannot be imported is refused."""
+    """Return the well-formed notes by ID, and why each note that cannot be imported is refused.
+
+    path: a file, or its bytes.
+    """
     try:
-        document = parse(Path(path).read_text("utf-8-sig"))
+        document = parse((path if isinstance(path, bytes) else Path(path).read_bytes()).decode("utf-8-sig"))
     except (ValueError, RecursionError):
         raise ValueError("This file is not valid JSON.") from None
     if not isinstance(document, dict) or document.get("format") != KIND:
@@ -279,13 +282,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     originals = {copy: key for key, copy in copies.items()}
     written, receipt, given = {}, receipt_path(notes), sources.rules()
 
-    def screened(note, targets, key):
-        """Return a note as it is written. Text from a file that reads like orders to an AI waits for review."""
-        # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
-        row = dict(relink(note, targets), id=key)
-        waited, row = brain.digests.is_held(row), brain.digests.unheld(row)
-        reason = brain.digests.hold_reason(row) or waited and "burst"
-        return brain.digests.hold(row, reason) if reason else row
+    def screened(note, targets, key, snapshot):
+        """Return a note as it is written, so that the preview says which ones will wait."""
+        return store.admit(dict(relink(note, targets), id=key), None, snapshot, store.OTHERS)
 
     def plan(snapshot):
         if snapshot.format == 1:
@@ -326,7 +325,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 targets[key] = copies[key] if row else key
                 found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
                 pending.append(key)
-        rows = {key: screened(notes[key], targets, targets[key]) for key in pending}
+        rows = {key: screened(notes[key], targets, targets[key], snapshot) for key in pending}
         if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
             found["held"] = held
         # Circles come from another repository or an edited file. They harm no read, so they are named and not refused.
@@ -336,7 +335,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
         for key, row in written.items():
             # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
-            fixed = screened(notes[key], targets, row["id"])
+            fixed = screened(notes[key], targets, row["id"], snapshot)
             if fixed != row and snapshot.entries.get(row["id"]) == row:
                 rows[key] = fixed
         return found, rows
@@ -354,7 +353,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         found, batch, added = None, True, []
         try:
             while batch:
-                latest, batch = store.mutate(write, "Import memories")
+                latest, batch = store.mutate(write, "Import memories", writer=store.OTHERS)
                 found = found or latest
                 written.update(batch)
                 if wrote is not None:
@@ -378,14 +377,20 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
 
 # ---- rollback ----
 
+def receipts_of(path):
+    """Return the names of the records of importing this file."""
+    # Imports from before project names were composed have their record under the spelling in the file.
+    return {receipt_path(read(path, compose)[0]) for compose in (True, False)}
+
+
 def rollback_import(path, apply=False, only=None):
     """Move the notes that importing this file added to the trash. Writes only when apply is set.
 
     Only notes in the import's record are touched, and only if unchanged and no remaining note links to them.
     The record adds up every import of the file. only: the IDs that one of them wrote.
+    path: the file, or what receipts_of returned for it.
     """
-    # Imports from before project names were composed have their record under the spelling in the file.
-    receipts, moved = {receipt_path(read(path, compose)[0]) for compose in (True, False)}, set()
+    receipts, moved = path if isinstance(path, set) else receipts_of(path), set()
 
     def plan(snapshot):
         records = {} if snapshot.format == 1 else {

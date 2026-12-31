@@ -126,7 +126,7 @@ def older(rows, on):
     day = date.fromisoformat(on)
     monday, before = (day - timedelta(days=day.weekday())).isoformat(), (day - timedelta(days=OLDER_DAYS)).isoformat()
     rows = [r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
-            and not store.from_others(r) and brain.is_current(r, on) and digest.changed_on(r) < before]
+            and not store.from_others(r) and brain.is_current(r, on) and "" < digest.changed_on(r) < before]
     closed = {}
     for row in sorted(rows, key=lambda r: key(monday, r["id"])):
         for name in brain.projects_of(row):

@@ -86,9 +86,12 @@ Every response has an `X-Request-ID` header. REST errors look like `{"error": ".
 
 - The same key and body return the first result with `Idempotency-Replayed: true` and change nothing.
 - After 400, 503 or 409 with the kind `conflict`, nothing was saved. The key can be used again. The kind `running` means that the first request is not finished: wait, then repeat it with the same key.
-- After a lost connection, the change may have been saved. While the same server still runs, repeat the request with the same key to get its result.
-- After 500 or 502, the change may have been saved too, for example when the server stopped during the request. Read the note before you try again. If the change is missing, send it with a new key.
-- **Keys are forgotten when the server stops.** After a restart, a repeated request runs again, so read the note first.
+- After a lost connection, the change may have been saved. Repeat the request with the same key to get its result. This also works after a restart, for 24 hours and the last 200 changes, but then without the `Idempotency-Replayed` header.
+- After 500 or 502, the change may have been saved too, for example when the server stopped during the request. While the same server runs, the same key returns the same failure, so read the note before you try again. If the change is missing, send it with a new key.
+- After a restart, a change that was saved without a known result is refused with the IDs of its notes. It is not written again.
+- A stored result is returned only while your GitHub account can still read the repository. The records are in a private file next to the local copy of your notes.
+
+An MCP client can do the same with `second-brain-github/operation-id` in the `_meta` of a tool call. It is no argument, so the tools keep theirs. A field such as `actor` or `account` never chooses who writes: the account is the one that `identity` shows. The four original tools ignore such a field, and every other tool and route refuses it.
 - The server remembers 200 keys and drops the oldest finished one first.
 
 ## Not supported

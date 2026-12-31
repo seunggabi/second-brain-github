@@ -8,6 +8,10 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- A change can carry an operation ID: `Idempotency-Key` over HTTP, also after a restart, or `second-brain-github/operation-id` in the `_meta` of an MCP call. A repeated request does not write twice.
+- Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
+- `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
+- `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
 - `cli.py github_capture` stops with `changed here` when the copied part of a note was edited or its end cannot be found, so your own text is never replaced.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.
@@ -21,10 +25,12 @@ Nothing has been released yet. This is what the first version holds so far.
 - MCP server that keeps notes in your own private GitHub repository, with the tools `save_memory`, `search_memories`, `update_memory` and `delete_memory`.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
-- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, the most recalled notes, a map of linked notes, and backup and import as a file.
+- **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, the most recalled notes, and a map of linked notes that zooms and moves with the mouse, buttons or keyboard.
 - The task board filters by words, project and tag, hides done tasks and adds a task to a column.
 - After saving, the dashboard says where the note went, offers dates from the text and names a similar note. Words such as `#garden` are offered as tags.
 - The history of a note in the dashboard names the program that made each change on this computer.
+- A note with a damaged date shows "date unknown" in the dashboard, and no longer stops the statistics.
+- **Settings** in the dashboard is one place for the theme, unsaved changes, the capture of sessions, projects and backup. A backup of any size can be imported there, with progress. A project can be made before its first note.
 - **Change projects** in the dashboard describes, archives, renames and merges projects after a preview.
 - The dashboard has a **Refresh** button, reads your notes again when you come back to it, and shows three short hints until you close them.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
@@ -88,4 +94,6 @@ Intended differences from the first four tools:
 
 ### Security
 
+- One check decides for every way in whether a text may be saved, waits for you or is refused. Decisions, standing instructions and digests of an AI client wait in a burst too, and a client cannot change the text of a note that you released with an order in it. The search also reads full-width letters and words split by invisible characters.
+- The page shows no text of a held note outside the queue and the trash, and marks text by others in links, versions, titles and maps.
 - Saving rejects text that looks like a credential or an identity number.

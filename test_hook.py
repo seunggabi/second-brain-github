@@ -18,6 +18,7 @@ import hook
 import store
 from test_brain import RepositoryTest
 
+REAL_API = store.api
 HERE = Path(__file__).resolve().parent
 KEY = "sk-" + "a1B2" * 6
 ONE = "Move the nightly digest off the shared cron so that sync stops starving it."
@@ -536,13 +537,13 @@ class CaptureTest(HookTest):
         [item] = hook.waiting()
         real, tried = store.mutate, []
 
-        def discard_meanwhile(change, message):
+        def discard_meanwhile(change, message, **way):
             with patch.object(hook, "waiting", return_value=[item]), self.assertRaisesRegex(ValueError, "another window"):
                 hook.settle(item["key"])
             with self.assertRaises(ValueError):
                 hook.settle(item["key"])
             tried.append(1)
-            return real(change, message)
+            return real(change, message, **way)
         with patch.object(store, "mutate", side_effect=discard_meanwhile):
             hook.settle(item["key"], "kept")
         folder = self.home / ".second-brain-github" / "hooks"
@@ -587,6 +588,14 @@ class CaptureTest(HookTest):
         self.assertIn("claude save RuntimeError", self.log())
         self.assertNotIn(ONE, self.log())
         self.assertEqual(len(self.finish("claude", transcript_path=path)), 1)
+
+    def test_the_log_says_why_github_was_not_reached(self):
+        with patch.object(store.subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 60)):
+            try:
+                REAL_API("repos/user/notes")
+            except store.Offline as error:
+                hook.record("claude", "save", error)
+        self.assertRegex(self.log(), r"claude save Offline at store.py:\d+: GitHub did not respond in time")
 
     def test_original_format_is_reported(self):
         self.legacy("old")

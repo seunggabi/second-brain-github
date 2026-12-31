@@ -106,6 +106,11 @@ class WeekTest(RepositoryTest):
         self.assertEqual((self.week("")["kinds"], self.week("")["patterns"]), (dict(created=1), []))
         self.assertEqual((self.week("a")["kinds"], len(self.week("a")["patterns"])), (dict(created=4), 1))
 
+    def damaged(self, text):
+        key = self.aged(text, 90)
+        with patch.object(store, "now", lambda: "sometime"):
+            store.mutate(lambda snapshot: (None, {key: {**store.revise(snapshot.entries[key], "update"), "created_at": "sometime"}}), "Damage")
+
     def aged(self, text, days, project="a", **fields):
         """Save a note as if it was made some days ago."""
         key = self.save(text, project, **fields)
@@ -131,6 +136,7 @@ class WeekTest(RepositoryTest):
         self.aged("summary", 90, source="digest:2026-01-01/2026-01-08:")
         self.aged("excluded", 90, "private")
         self.aged("shared with an excluded project", 90, tags=["in-project:private"])
+        self.damaged("no readable date")
         self.assertIsNone(self.week("")["older"])
         keys = {self.aged(f"old {n}", 90 + n) for n in range(12)}
         monday = date.fromisoformat(brain.today())

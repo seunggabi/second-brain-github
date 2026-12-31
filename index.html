@@ -64,7 +64,6 @@ nav{display:flex;gap:4px}
 nav a{display:flex;align-items:center;padding:0 10px;color:var(--muted);text-decoration:none;font-weight:600;font-size:15px}
 nav a:hover{background:var(--hover)}
 nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);border-radius:8px 8px 0 0}
-#theme{width:auto;font-size:14px;border-color:var(--line)}
 
 #capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:14px 20px;margin-top:12px}
 #capture>label{font:22px/1.4 var(--serif);color:var(--ink)}
@@ -189,7 +188,10 @@ dialog[open]{animation:enter .22s ease-out}
 .map line{stroke:var(--edge);stroke-width:1.5}
 .map circle{fill:var(--green);stroke:var(--paper);stroke-width:2;cursor:pointer}
 .map circle:hover{stroke:var(--ink)}
-.map text{font:13px "Avenir Next",sans-serif;fill:var(--ink);stroke:var(--paper);stroke-width:4px;paint-order:stroke;text-anchor:middle;pointer-events:none}
+.map line,.map circle{vector-effect:non-scaling-stroke}
+#settings form button{margin-top:10px}
+.map.near{cursor:grab;touch-action:none}
+.map text{font:calc(13px/var(--zoom,1)) "Avenir Next",sans-serif;fill:var(--ink);stroke:var(--paper);stroke-width:calc(4px/var(--zoom,1));paint-order:stroke;text-anchor:middle;pointer-events:none}
 #projectbook form{margin-top:12px}#projectbook form>*+*,#backup>*+*,#backup form>*+*{margin-top:12px}
 .report>.fields,.report section .fields{max-width:340px;margin-top:14px}
 .report>section{margin-top:36px}
@@ -235,9 +237,9 @@ dialog #toast{left:auto;right:16px;transform:none}
 }
 @media(max-width:680px){
 nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;overflow-wrap:normal}
-#theme{margin-left:auto}#repo,#refresh{order:2}
+#refresh{margin-left:auto}#repo{order:2}
 h1{margin-top:32px}
-nav{display:grid;grid-template-columns:repeat(3,1fr)}
+nav{display:grid;grid-template-columns:repeat(4,1fr)}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
 }
@@ -250,11 +252,8 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#settings">Settings</a><a href="#trash">Trash</a></nav>
 <button id="refresh" type="button">Refresh</button>
-<select id="theme" aria-label="Theme">
-<option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option>
-</select>
 </header>
 <main>
 <form id="capture">
@@ -284,6 +283,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <div id="captured"></div>
+<div id="proposals"></div>
 <section id="library">
 <div id="home" hidden></div>
 <section id="held" aria-labelledby="held-title" hidden></section>
@@ -305,7 +305,6 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
-<details id="projectbook" hidden><summary>Change projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
@@ -353,7 +352,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 
 <section id="overview" class="report" hidden>
 <h1 tabindex="-1">Overview</h1>
-<p>What your AI tools changed, how your library grows, and a backup of it.</p>
+<p>What your AI tools changed, and how your library grows.</p>
 <div class="fields" data-v2><label>Project<select id="overview-project"><option value="">All projects</option></select></label></div>
 <div id="overview-old" hidden>The overview needs the new format. See the note above.</div>
 <section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
@@ -366,6 +365,20 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <section aria-labelledby="map-title" data-v2><h2 id="map-title">Map</h2>
 <p class="hint">Linked memories as dots and lines. Those that hang together stand together.</p>
 <details id="map"><summary>Show the map</summary><div id="map-body"></div></details></section>
+</section>
+
+<section id="settings" class="report" hidden>
+<h1 tabindex="-1">Settings</h1>
+<section aria-labelledby="page-title"><h2 id="page-title">This page</h2>
+<div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+<div id="draft-setting"></div>
+<p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
+<section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
+<section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
+<section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
+<form id="new-project"><div class="fields"><label>Name of a new project<input name="project" required maxlength="128"></label><label>Description (optional)<input name="description"></label></div>
+<div class="row"><button class="primary">Create the project</button></div><p class="error" role="alert"></p></form>
+<details id="projectbook" hidden><summary>Change projects</summary><div></div></details></section>
 <section aria-labelledby="backup-title"><h2 id="backup-title">Backup</h2><div id="backup"></div></section>
 </section>
 
@@ -425,8 +438,9 @@ function el(tag, props = {}, ...children) {
 const button = (text, onclick, className = '') => el('button', {type:'button', className, onclick}, text)
 const options = (items, value) => Object.entries(items).map(([k, v]) => new Option(v, k, false, k === value))
 const shorten = (text, size = 400) => text.length > size ? text.slice(0, size) + '…' : text
-const show = date => new Date(date.length === 10 ? date + 'T00:00' : date)
-  .toLocaleDateString('en-US', {year:'numeric', month:'short', day:'numeric'})
+// A file edited by hand can hold any text as a date.
+const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).toLocaleString('en-US', how)
+const show = date => dated(date.length === 10 ? date + 'T00:00' : date, {year:'numeric', month:'short', day:'numeric'})
 const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
 
@@ -461,11 +475,9 @@ const finishing = note => repeating(note) ? {label:'Done for ' + show(note.repea
   action:'finish', fields:{occurrence:note.repeat.occurrence}} : {label:'Done', said:'Marked done.', action:'settle', fields:{how:'done'}}
 const isAuto = note => note.tags?.includes('auto-capture')
 
-/* Who owes this to whom. A task has at most one such tag. */
-function owed(note) {
-  const [, way, name] = note.tags?.map(t => /^owed-(by|to):(.+)$/.exec(t)).find(Boolean) || []
-  return way && (way === 'by' ? `${name} owes you this` : `You owe this to ${name}`)
-}
+/* Who owes this to whom. The tools keep one such tag on a task, but the user can type more. */
+const owed = note => (note.tags || []).map(t => /^owed-(by|to):(.+)$/.exec(t)).filter(Boolean)
+  .map(([, way, name]) => way === 'by' ? `${name} owes you this` : `You owe this to ${name}`).join(' · ')
 
 function labels(note, project = true, on = data.today) {
   const late = note.due < on && note.task !== 'done'
@@ -479,7 +491,7 @@ function labels(note, project = true, on = data.today) {
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     owed(note) && el('span', {className:'state'}, owed(note)),
-    (note.tags || []).map(t => t.startsWith('volatility:') && LASTS[t.slice(11)] ? el('span', {className:'state'}, LASTS[t.slice(11)])
+    (note.tags || []).map(t => t.startsWith('volatility:') && Object.hasOwn(LASTS, t.slice(11)) ? el('span', {className:'state'}, LASTS[t.slice(11)])
       : !/^owed-(by|to):/.test(t) && el('span', {className:'tag'}, '#' + t)),
     note.similarity != null && el('span', {}, 'similarity ' + note.similarity.toFixed(2)))
 }
@@ -578,11 +590,13 @@ function reasons({words, meaning, letters, weak}) {
 
 // ---- talking to the dashboard server ----
 
-async function request(action, fields) {
+const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}))
+// The server keeps no copy of a backup, so each step of an import sends the file.
+const importing = (file, fields) => send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
+async function send(address, body) {
   let response, result
   try {
-    response = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token},
-      body:JSON.stringify({action, repo:data?.repo, ...fields})})
+    response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body})
     result = await response.json()
   } catch {
     throw {kind:'stopped'}
@@ -620,9 +634,10 @@ const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.st
   : lost(error) ? 'It may have been saved. ' : NOTHING[what]) + sentence(error) + (error.hint || '')
 
 /* Writes run one after another, because each one is a commit on the same branch. */
-function write(action, fields) {
+const write = (action, fields) => queued(() => request(action, fields))
+function queued(job) {
   waiting++
-  const run = writes.then(() => request(action, fields)).finally(() => waiting--)
+  const run = writes.then(job).finally(() => waiting--)
   writes = run.catch(() => {})
   return run
 }
@@ -704,12 +719,12 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#board,#decided,#bin')
+  const box = old.closest('#problem,#held,#about,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
     : old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
-    : id ? `[data-id="${id}"]` : 'button'
+    : id ? `[data-id="${CSS.escape(id)}"]` : 'button'
   redraw()
   if (!old.isConnected) (box.querySelector(same) || heading()).focus()
 }
@@ -731,6 +746,12 @@ const keepIn = (key, value) => { try { localStorage[key] = JSON.stringify(value)
 const unkeep = key => { try { localStorage.removeItem(key) } catch {} }
 const profile = () => data?.account && data.account + '@' + data.repo
 const DRAFT = 'draft:', DRAFT_LIFE = 24 * 60 * 60 * 1000
+
+const draftSetting = (then = () => {}) => profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
+  keepIn('drafts', event.target.checked)
+  drafts()
+  then()
+}}), 'Keep unsaved changes in this browser for a day')
 
 /* The unsaved edits of this account and repository. All others are deleted, and so are old ones. */
 function drafts() {
@@ -868,14 +889,21 @@ function queue() {
 
 /* Sessions that the hooks captured and that wait for a yes, and the projects that the hooks leave out. */
 async function captured(given) {
-  const box = $('captured')
+  const box = $('captured'), rules = $('capture-settings')
   // Text that is being trimmed is not replaced by a refresh.
-  const typing = () => !given && [...box.querySelectorAll('textarea,input:not([type=checkbox])')].some(f => !same(f))
+  const typing = () => !given && [...box.querySelectorAll('textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
   if (typing()) return
   let found
+  // An answer that was asked for before a change must not take the change back.
+  const turn = box.turn = (box.turn || 0) + 1
   try { found = given || await request('captures') } catch { return }
+  if (box.turn !== turn) return
   if (typing()) return
-  const {waiting, exclude, review, problem} = found, open = box.querySelector('details')?.open
+  // The answer comes after the redraw of the page, when a reader may be on a control in here.
+  const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
+  if (!given && box.key === key) return
+  box.key = key
+  const {waiting, exclude, review, problem} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
     const form = event.target.closest('li,form'), told = form?.querySelector('.error')
@@ -889,7 +917,11 @@ async function captured(given) {
       load()
     } catch (error) {
       event.target.disabled = false
-      told ? told.textContent = failed('saved', error) : say(failed('changed', error))
+      if (told) return told.textContent = failed('saved', error)
+      say(failed('changed', error))
+      // A switch shows the new value already, so the stored one is read again.
+      box.key = null
+      captured()
     }
   }
   const told = () => el('p', {className:'error', role:'alert'})
@@ -905,15 +937,57 @@ async function captured(given) {
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
-      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '',
-    el('details', {open:!!open}, el('summary', {}, 'Automatic capture'), problem ? el('p', {className:'error'}, problem) : el('div', {},
+      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
+  rules.replaceChildren(problem ? el('p', {className:'error'}, problem) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
-        el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out')))))
+        el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out'))))
+  if (inside && !given) (inside.querySelector('input,textarea,button') || heading()).focus()
+}
+
+/* Large changes by AI clients that wait on GitHub as pull requests, and the switch for them. */
+async function proposed(given) {
+  const box = $('proposals'), rules = $('proposal-settings')
+  let found
+  // An answer that was asked for before a change must not take the change back.
+  const turn = box.turn = (box.turn || 0) + 1
+  try { found = given || await request('proposals') } catch { return }
+  if (box.turn !== turn) return
+  // The answer comes after the redraw of the page, when a reader may be on a control in here.
+  const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
+  if (!given && box.key === key) return
+  box.key = key
+  const {on, items, problem} = found
+  const change = (action, fields, message) => async event => {
+    event.target.disabled = true
+    try {
+      const now = await write(action, fields)
+      await proposed(now)
+      heading().focus()
+      say(typeof message === 'function' ? message(now) : message)
+    } catch (error) {
+      say(failed('changed', error))
+      // A switch shows the new value already, so the stored one is read again.
+      box.key = null
+      proposed()
+    }
+  }
+  const remade = now => !now.closed ? 'Nothing changed: this proposal still fits your notes.' : `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
+  box.replaceChildren(items.length ? el('section', {className:'notice'}, el('h2', {}, `Waiting for your review (${items.length})`),
+      el('p', {}, 'AI clients proposed these changes. Merge one on GitHub to apply it, or close it to discard it. No search or recall uses them before that.'),
+      el('ul', {}, items.map(p => el('li', {}, el('a', {href:p.url, target:'_blank', rel:'noreferrer'}, `#${p.number} ${p.title}`),
+        p.state === 'conflict' && el('p', {}, 'A note changed after this proposal, so GitHub cannot merge it. ',
+          button('Make it again', change('propose_again', {number:p.number}, remade))),
+        p.state === 'checking' && el('p', {}, 'GitHub is still checking whether it can be merged.'))))) : '')
+  rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, problem),
+      el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
+        change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
+        'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
+  if (inside && !given) (inside.querySelector('input,button,a') || heading()).focus()
 }
 
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
@@ -1050,7 +1124,7 @@ function templates(chosen) {
 
 /* Results in the order that the reader chose. The usual order puts the best match or the newest note first. */
 function ordered(rows) {
-  const sort = $('sort').value, at = n => Date.parse(sort === 'changed' && n.updated_at || n.created_at)
+  const sort = $('sort').value, at = n => Date.parse(sort === 'changed' && n.updated_at || n.created_at) || 0
   return sort ? rows.toSorted((a, b) => (sort === 'old' ? 1 : -1) * (at(a) - at(b))) : rows
 }
 
@@ -1111,6 +1185,7 @@ function render(query, mode, message) {
   receipt()
   queue()
   captured()
+  proposed()
   chips()
   bulk()
   searches()
@@ -1124,6 +1199,10 @@ function render(query, mode, message) {
   decided()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
+  const drafting = $('draft-setting').querySelector('input')
+  // The edit form has the same switch. Without an account name nothing is kept, so there is none.
+  if (drafting) drafting.checked = kept('drafts') !== false
+  else if (profile()) $('draft-setting').replaceChildren(draftSetting())
   bin()
 }
 
@@ -1355,7 +1434,7 @@ function aboutProjects() {
   const rows = el('div')
   grow(rows, names, name => {
     const {memories, description, aliases = [], archived} = data.about[name]
-    return el('div', {data:{project:name}}, el('button', {type:'button', className:'link', onclick:() => { $('in-project').value = name; load() },
+    return el('div', {data:{project:name}}, el('button', {type:'button', className:'link', data:{id:name}, onclick:() => { $('in-project').value = name; load() },
       aria:{label:`Open project ${name}`}}, name), el('small', {}, ` ${memories === 1 ? '1 memory' : memories + ' memories'}`
         + (archived ? ' · Archived, its notes show only when you choose it' : '') + (aliases.length ? ` · Also called ${aliases.join(', ')}` : '')),
       description && el('p', {}, shorten(description, 300)))
@@ -1417,8 +1496,16 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
-  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename,
-    el('p', {className:'hint'}, 'A project begins with its first note: type a new name under “Project, tags and dates” when you save.'))
+  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename)
+}
+$('new-project').onsubmit = async event => {
+  event.preventDefault()
+  const form = event.target, {project, description} = form.elements, name = project.value.trim()
+  let made
+  if (!await submit(form, async () => { made = await write('set_project', {project:name, description:description.value, aliases:[], archived:false, create:true, apply:true}) })) return
+  form.reset()
+  say(`Created the project ${made.project}.`, () => revert(made.undo))
+  load()
 }
 $('projectbook').ontoggle = event => event.target.open ? projectbook() : event.target.lastElementChild.replaceChildren()
 
@@ -1445,8 +1532,8 @@ function heldNotes() {
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
-      el('div', {className:'row'}, button('Release', settle(note, 'release', 'Released. It can be found and recalled now.')),
-        button('Reject', settle(note, 'reject', 'Moved to trash. Git history also keeps it.'))))), 10, unfolded('held'))
+      el('div', {className:'row'}, ...[['release', 'Release', 'Released. It can be found and recalled now.'], ['reject', 'Reject', 'Moved to trash. Git history also keeps it.']]
+        .map(([how, label, said]) => el('button', {type:'button', data:{press:how}, onclick:settle(note, how, said)}, label))))), 10, unfolded('held'))
   box.replaceChildren(el('h2', {id:'held-title'}, `Held for review (${notes.length})`),
     el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them, except those marked as in use. Read everything shown first.'), rows)
 }
@@ -1550,7 +1637,7 @@ async function week() {
     ...part('Patterns', patterns, 'No three notes belong together.', p => el('article', {},
       el('p', {}, p.by ? `${p.notes.length} notes in ${p.project} are about the same subject${p.words.length ? ': ' : '.'}` : `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
       el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
-    ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, item(p.source), item(p.target),
+    ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
       el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
       el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
@@ -1854,7 +1941,7 @@ function overview(opened = true) {
 $('map').ontoggle = () => overview(false)
 $('overview-project').onchange = overview
 
-const minute = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})
+const minute = at => dated(at, {dateStyle:'medium', timeStyle:'short'})
 const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash', earlier:'goes back to its earlier version'}
 // The groups that the reader opened, by the time they began.
 const unfoldedGroups = new Set()
@@ -1938,6 +2025,8 @@ function spread(ids, links, wide, high) {
 }
 
 /* The picture, and under it the same groups as lists that work with the keyboard. */
+// The part of the map in view, so that a refresh does not move it.
+let mapView = {}
 function libraryMap({groups, links, linked, alone, alone_total}) {
   const all = groups.flat(), rows = el('div'), single = el('ul')
   if (!all.length && !alone_total) return [el('p', {}, 'No memories here yet.')]
@@ -1945,15 +2034,62 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
   if (all.length) {
     const wide = Math.max(280, $('map-body').clientWidth), high = Math.min(620, wide, 180 + all.length * 12), place = spread(all.map(n => n.id), links, wide, high)
     const at = Object.fromEntries(all.map((n, i) => [n.id, place[i]])), first = groups.slice(0, wide < 600 ? 4 : 10).map(g => g[0])
-    parts.push(draw('svg', {viewBox:`0 0 ${wide} ${high}`, class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
-      links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})),
-      all.map(n => {
-        const dot = draw('circle', {cx:at[n.id][0], cy:at[n.id][1], r:Math.min(16, 6 + 1.5 * Math.sqrt(n.links))}, draw('title', {}, n.text))
-        dot.onclick = () => view(n.id, $('map').firstElementChild)
-        return dot
-      }),
-      first.map(n => draw('text', {x:Math.min(wide - 70, Math.max(70, at[n.id][0])), y:at[n.id][1] - 18 < 12 ? at[n.id][1] + 30 : at[n.id][1] - 18}, shorten(n.text.split('\n')[0], 18)))),
-      linked > all.length && el('p', {className:'hint'}, `Only ${all.length} of ${linked} linked memories are shown, the largest groups first.`))
+    const dots = all.map(n => {
+      const dot = draw('circle', {cx:at[n.id][0], cy:at[n.id][1]}, draw('title', {}, n.text))
+      dot.onclick = () => dragged || view(n.id, $('map').firstElementChild)
+      return dot
+    }), names = draw('g', {})
+    const map = draw('svg', {class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
+      links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})), dots, names)
+    const said = el('span', {role:'status'})
+    let from, dragged
+    // Dots and names keep their size, so that a closer look pulls crowded ones apart.
+    const look = (zoom, x, y) => {
+      zoom = Math.min(8, Math.max(1, zoom))
+      const w = wide / zoom, h = high / zoom
+      x = Math.min(wide - w / 2, Math.max(w / 2, x))
+      y = Math.min(high - h / 2, Math.max(h / 2, y))
+      mapView = {project:$('overview-project').value, zoom, x:x / wide, y:y / high}
+      map.setAttribute('viewBox', `${x - w / 2} ${y - h / 2} ${w} ${h}`)
+      map.style.setProperty('--zoom', zoom)
+      map.classList.toggle('near', zoom > 1)
+      dots.forEach((dot, i) => dot.setAttribute('r', Math.min(16, 6 + 1.5 * Math.sqrt(all[i].links)) / zoom))
+      names.replaceChildren(...(zoom < 4 ? first : all).map(n => {
+        const [left, top] = at[n.id], edge = 70 / zoom
+        return draw('text', {x:zoom > 1 ? left : Math.min(wide - edge, Math.max(edge, left)), y:top - 18 / zoom < 12 / zoom ? top + 30 / zoom : top - 18 / zoom}, shorten(n.text.split('\n')[0], 18))
+      }))
+      said.textContent = `${zoom * 100}%`
+    }
+    const now = () => [mapView.zoom, mapView.x * wide, mapView.y * high]
+    const closer = by => {
+      const [zoom, x, y] = now(), next = zoom * by, away = ([left, top]) => Math.max(Math.abs(left - x) / wide, Math.abs(top - y) / high)
+      // The middle can be empty, so the look goes to the nearest dot when it would show none.
+      const near = place.reduce((a, b) => away(b) < away(a) ? b : a)
+      look(next, ...away(near) * next > .5 ? near : [x, y])
+    }
+    const move = (right, down) => { const [zoom, x, y] = now(); look(zoom, x + right * wide / zoom, y + down * high / zoom) }
+    const KEYS = {'+':() => closer(2), '=':() => closer(2), '-':() => closer(.5), 0:() => look(1, 0, 0),
+      ArrowLeft:() => move(-.2, 0), ArrowRight:() => move(.2, 0), ArrowUp:() => move(0, -.2), ArrowDown:() => move(0, .2)}
+    map.onpointerdown = event => { from = mapView.zoom > 1 && [event.clientX, event.clientY]; dragged = false }
+    map.onpointermove = event => {
+      if (!from || !event.buttons) return
+      const step = [event.clientX - from[0], event.clientY - from[1]]
+      if (!dragged && Math.hypot(...step) < 5) return
+      if (!dragged) map.setPointerCapture(event.pointerId)
+      dragged = true
+      move(-step[0] / map.clientWidth, -step[1] / map.clientHeight)
+      from = [event.clientX, event.clientY]
+    }
+    const {project, zoom, x, y} = mapView
+    if (project === $('overview-project').value) look(zoom, x * wide, y * high)
+    else look(1, 0, 0)
+    parts.push(el('div', {className:'row'}, [['Zoom in', '+'], ['Zoom out', '-'], ['Show all', 0]].map(([label, key]) => el('button', {type:'button', data:{press:key}, onclick:KEYS[key]}, label)), said),
+      el('div', {tabIndex:0, role:'group', data:{press:'map'}, aria:{label:'Map. Plus and minus zoom, the arrow keys move it, 0 shows all.'}, onkeydown:event => {
+        // At 100% the arrow keys still scroll the page.
+        if (event.ctrlKey || event.metaKey || event.altKey || !Object.hasOwn(KEYS, event.key) || mapView.zoom === 1 && event.key.startsWith('Arrow')) return
+        event.preventDefault()
+        KEYS[event.key]()
+      }}, map))
     grow(rows, groups, group => el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`),
       el('ul', {}, group.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`))))), 10)
     // The button of a longer list gives the focus to the next group.
@@ -1986,30 +2122,40 @@ function backup() {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
     out.replaceChildren(el('p', {}, 'Checking the file…'))
-    // What this run has saved so far, also when it was cut off and continued.
-    const wrote = []
-    const text = await chosen.text(), here = () => file.files[0] === chosen
-    if (new Blob([JSON.stringify(text)]).size > 1.7e6) return out.replaceChildren(el('p', {className:'error', role:'alert'}, 'This file is too large for the page (over 1.7 MB). Import it in a terminal, in your second-brain-github folder: '), el('code', {}, '.venv/bin/python cli.py import FILE'))
+    const here = () => file.files[0] === chosen
+    // What this run has saved so far, also when it was cut off and continued. The server knows which notes.
+    let wrote = 0
     try {
-      const plan = await request('import', {text})
+      const plan = await importing(chosen), run = plan.run
       if (!here()) return
       const fresh = plan.counts.new + plan.counts.conflicting
       const apply = button(`Import ${notes(fresh)}`, async () => {
         apply.disabled = file.disabled = true
         say('Importing…')
+        const bar = el('progress', {aria:{label:'Notes imported'}}), count = el('p')
+        out.append(bar, count)
+        const watch = setInterval(() => request('import_progress', {run}).then(({written, total}) => {
+          if (!total) return
+          bar.max = total
+          bar.value = written
+          count.textContent = `${written} of ${notes(total)}`
+        }, () => {}), 1000)
         try {
-          const made = await write('import', {text, apply:true}), before = wrote.length
-          wrote.push(...made.added)
-          const back = wrote.length > 0 && button(`Undo this import (${notes(wrote.length)})`, takeBack)
-          say(made.stopped ? 'The import stopped.' : `${notes(wrote.length)} imported.`)
+          const made = await queued(() => importing(chosen, {run, apply:1})), before = wrote
+          wrote = made.added
+          const back = wrote > 0 && button(`Undo this import (${notes(wrote)})`, takeBack)
+          say(made.stopped ? 'The import stopped.' : `${notes(wrote)} imported.`)
           if (!made.stopped) file.value = ''
           else apply.textContent = 'Continue the import'
           out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
-            : el('p', {}, `${notes(wrote.length)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
+            : el('p', {}, `${notes(wrote)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
             back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
           ;(made.stopped ? apply : back || file).focus()
         } catch (error) { say(sentence(error)) }
+        clearInterval(watch)
+        bar.remove()
+        count.remove()
         apply.disabled = file.disabled = false
         await load()
         refocus()
@@ -2018,8 +2164,8 @@ function backup() {
         event.target.disabled = true
         say('Undoing…')
         try {
-          const back = await write('take_back_import', {text, ids:wrote})
-          wrote.length = 0
+          const back = await write('take_back_import', {run})
+          wrote = 0
           file.value = ''
           out.replaceChildren(el('p', {}, `${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')))
           say('Import undone.')
@@ -2573,11 +2719,7 @@ function editor() {
     el('p', {className:'error', role:'alert'}), latest, copy,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
       button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
-    profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
-      keepIn('drafts', event.target.checked)
-      drafts()
-      remember()
-    }}), 'Keep unsaved changes in this browser for a day'))
+    draftSetting(remember))
   const draft = drafts().find(d => d.id === note.id)
   if (draft) {
     values(note).forEach(([field, old], i) => {
@@ -2853,7 +2995,7 @@ function mergePanel(field, base, theirs, used) {
   return box
 }
 
-const moment = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})
+const moment = at => dated(at, {dateStyle:'medium', timeStyle:'long'})
 
 /* Show two versions side by side: words inside changed lines, and long equal parts folded. */
 function compare(a, b) {
@@ -2890,7 +3032,7 @@ function past(note, history, by) {
   const missing = note.revision - 1 - history.length
   const list = el('ol')
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
-    el('time', {dateTime:h.at}, new Date(h.at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})),
+    el('time', {dateTime:h.at}, minute(h.at)),
     h.by && el('small', {}, ` · by: ${h.by}`),
     h.outcome && el('small', {}, ` · Outcome before: ${h.outcome.map(o => OUTCOMES[o] || 'Not resolved').join('. After: ')}.`),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
@@ -2948,8 +3090,8 @@ for (const box of document.querySelectorAll('[data-hint]')) {
 // ---- wiring ----
 
 function route() {
-  const name = ['today', 'tasks', 'decisions', 'overview', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'trash']) $(id).hidden = id !== name
+  const name = ['today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
@@ -3039,7 +3181,7 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field],[data-new-task]')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 drafts()
 route()

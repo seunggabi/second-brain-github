@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -43,11 +42,13 @@ class CliTest(RepositoryTest):
         brain.save_memory("car")
         with patch.dict(brain._download) as download:
             download["thread"] = thread = Mock()
-            thread.is_alive.return_value = True
+            thread.is_alive.side_effect = lambda: not thread.join.called
             code, out, err = self.run_cli("search_memories", "--query", "automobile", "--mode", "semantic")
             self.assertEqual((code, out), (1, ""))
             self.assertIn("The search model is not ready", err)
-            thread.join.assert_called_once_with()
+            thread.join.assert_called_once()
+            thread.is_alive.side_effect = None
+            thread.is_alive.return_value = True
             self.assertIn("Try other words", err)
             thread.join.side_effect = KeyboardInterrupt
             with patch.object(cli.os, "_exit") as leave:
@@ -78,12 +79,11 @@ cli.wait_for_download()
         self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.SIG_IGN))
         with subprocess.Popen([sys.executable, "-c", script], cwd=Path(__file__).parent, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            # Ends every wait below, including the one on leaving this block.
-            watchdog = threading.Timer(30, process.kill)
+            # Ends the wait for the start, which is slow when many tests start at once, and the one on leaving this block.
+            watchdog = threading.Timer(120, process.kill)
             watchdog.start()
             self.addCleanup(watchdog.cancel)
             self.assertIn("Press Ctrl+C", process.stderr.readline())
-            time.sleep(0.5)
             process.send_signal(signal.SIGINT)
             out, _ = process.communicate(timeout=30)
         self.assertEqual((process.returncode, out), (130, "saved\n"))

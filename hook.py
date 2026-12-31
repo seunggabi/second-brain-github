@@ -29,6 +29,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import guard
+import limits
 import profiles
 import sources
 import store
@@ -667,18 +668,14 @@ def save(client, job):
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
-        import digest
-
         row = {**store.new_entry(job["text"], job["project"], source=source),
                "tags": ["auto-capture"],
                "status": "draft"}
-        if reason := digest.hold_reason(row, snapshot):
-            row = digest.hold(row, reason)
         return None, {row["id"]: row}
 
     try:
         guard.check(job["text"], job["project"])
-        store.mutate(change, "Capture session")
+        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture",))
         claim.write_text("saved", "utf-8")
         claim.with_suffix(".path").unlink(missing_ok=True)
     except BaseException:
@@ -743,7 +740,8 @@ def record(client, event, error):
     """Log where a failure happened. Only messages written in this project are kept, since others may quote input."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
     where = Path(frame.filename).name
-    ours = type(error) in (RuntimeError, ValueError, store.Conflict) and where in ("hook.py", "store.py", "guard.py", "sources.py")
+    ours = (type(error) in (RuntimeError, ValueError, store.Conflict, store.Offline, limits.RateLimited)
+            and where in ("hook.py", "store.py", "limits.py", "guard.py", "sources.py"))
     detail = f": {error}" if ours else ""
     write_log(client, event, f"{type(error).__name__} at {where}:{frame.lineno}{detail}")
 

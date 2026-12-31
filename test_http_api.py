@@ -281,6 +281,13 @@ class RestTest(ServerTest):
         self.post("/append", 502, key="k3", id=key, addition="d")
         self.assertEqual(self.get("/entry", id=key)["revision"], 2)
 
+    def test_offline_is_not_an_unknown_error(self):
+        key = self.post("/capture", content="a")["id"]
+        with patch.object(store, "api", side_effect=store.Offline("GitHub did not respond in time.")), \
+                patch.object(dashboard, "access_problem", return_value="github"):
+            self.assertEqual(self.get("/entry", 502, id=key)["kind"], "github")
+            self.assertEqual(self.post("/append", 502, key="k9", id=key, addition="b")["kind"], "github")
+
     def test_a_repeated_key_waits_for_the_running_request(self):
         key, statuses = self.post("/capture", content="a")["id"], []
 

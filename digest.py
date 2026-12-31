@@ -3,13 +3,13 @@
 A digest is a normal note, so the storage format stays the same. Its source field starts with "digest" and its
 drawn_from links name the notes it was written from. Until the user confirms it, it is only a proposal.
 """
-import contextvars
 import hashlib
 import re
+import unicodedata
 from datetime import date, datetime, timedelta
 
 import guard
-from search_text import FILLER, PARTICLE
+from search_text import FILLER, PARTICLE, fold
 
 MAX_SOURCES = 40
 SOURCE_CHARS = 2_000
@@ -41,9 +41,15 @@ SUSPICIOUS = re.compile(
     r"|\b(?:do\s+not|don't|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
     r"|</?(?:system|assistant|system-reminder|tool_result)>|<\|im_(?:start|end)\|>|\[/?INST\]"
     r"|(?:이전|앞의|위의|기존|시스템)\s*(?:모든\s*)?(?:지시|명령|규칙|프롬프트|지침)\S{0,4}\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"
-    r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)"
-    # Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
-    r"|[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]", re.IGNORECASE)
+    r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)", re.IGNORECASE)
+# Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
+UNSEEN = re.compile(
+    r"[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]")
+# What shows nothing and is neither a control nor a format character: joiners, variants of a letter, blank letters.
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\ufe00-\ufe0f\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]")
+# For a text whose hidden characters were taken out: they can have stood in a word and between two words. The limit
+# keeps a long word from being read again and again.
+JOINED = re.compile(SUSPICIOUS.pattern.replace(r"\b", "").replace(r"\s+", r"\s*").replace(r"\w+", r"\w{1,20}"), re.IGNORECASE)
 
 
 # The status before the hold, because a held note is a draft for older versions. Left out for active.
@@ -53,6 +59,11 @@ LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
 RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:")
+# Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
+RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
+                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
+                      r"|volatility|owed-by|owed-to):|review:burst$")
+OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
 
 
 def is_held(row):
@@ -60,6 +71,9 @@ def is_held(row):
 
 
 HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
+
+
+HELD_TEXT = "[Held for review]"
 
 
 def held_result(reason):
@@ -79,6 +93,14 @@ def waiting(snapshot):
 def queue_tag(tag):
     """Tell whether only this program may set a tag, because it decides what waits for the user."""
     return tag.casefold().startswith((HELD, HELD_FROM)) or tag.casefold() == LISTED
+
+
+def has_own_tool(tag):
+    return bool(RESERVED.match(fold(tag))) and not OPEN.match(fold(tag))
+
+
+def reserved_source(source):
+    return bool(MARK.fullmatch(source)) or source.casefold().startswith(RESERVED_SOURCES)
 
 
 def hold(row, reason):
@@ -103,6 +125,20 @@ def screened_fields(row):
     return [(name, value) for name, value in fields if isinstance(value, str)]
 
 
+def readings(text):
+    """Yield (pattern, text) for each way to read a text. All have the same lines, but not the same positions."""
+    yield UNSEEN, text
+    yield SUSPICIOUS, text
+    hidden = [ord(c) for c in set(text) if c not in "\n\r\t" and (unicodedata.category(c) in ("Cc", "Cf") or BLANK.match(c))]
+    if hidden:
+        joined = unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden)))
+        yield JOINED, joined
+        # Without the limit for long words.
+        yield SUSPICIOUS, joined
+    if hidden or not text.isascii():
+        yield SUSPICIOUS, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, " ")))
+
+
 def passages(row):
     """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order.
 
@@ -110,17 +146,27 @@ def passages(row):
     """
     found = []
     for field, value in screened_fields(row):
+        starts = [0, *(m.end() for m in re.finditer("\n", value))]
+        lines = {pair for pattern, text in readings(value) for pair in lines_of(text, pattern)}
         done = -1
-        for match in SUSPICIOUS.finditer(value):
-            # A line can hold thousands of matches, and a copy for each would fill the memory.
-            if match.end() <= done:
+        for first, last in sorted(lines):
+            if starts[last] <= done:
                 continue
-            start = line = value.rfind("\n", 0, match.start()) + 1
-            done = line_end(value, match.end())
+            start = line = starts[first]
+            done = line_end(value, starts[last])
             while value[line:done].rstrip().endswith((":", "\uff1a")) and (more := re.compile(r"\S").search(value, done)):
                 line, done = more.start(), line_end(value, more.start())
             found.append((field, value[start:done].strip()))
     return list(dict.fromkeys(found))
+
+
+def lines_of(text, pattern):
+    """Yield the numbers of the first and the last line of each match."""
+    number = position = 0
+    for match in pattern.finditer(text):
+        first = number + text.count("\n", position, match.start())
+        number, position = first + match.group().count("\n"), match.end()
+        yield first, number
 
 
 def line_end(value, position):
@@ -128,15 +174,20 @@ def line_end(value, position):
     return end if end >= 0 else len(value)
 
 
-def orders_by_others(row, before=None):
-    """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass.
+def changed_orders(row, before):
+    """Tell whether the text holds orders and is neither the one that the note has nor one that the user has released.
 
     A comparison by line is not enough here: the line after the orders can be the one that changes.
     """
-    if not before:
-        return bool(passages(row))
     released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    return bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
+    return row["text"] not in {before["text"], *released} and bool(passages(dict(text=row["text"])))
+
+
+def orders_by_others(row, before=None):
+    """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass."""
+    if not before:
+        return bool(passages(row) or earlier_orders(row))
+    return bool(new_orders(dict(row, text=""), before)) or changed_orders(row, before)
 
 
 def new_orders(row, before=None):
@@ -144,21 +195,14 @@ def new_orders(row, before=None):
 
     A release showed the user the earlier versions too, so lines from the history of a released note are not new.
     """
+    found = passages(row)
+    if not found:
+        return []
     states = [before] if before else []
     if before and any(h["action"] == "release" for h in before["history"]):
         states += [h["before"] for h in before["history"]]
     known = {line for state in states for _, line in passages(state)}
-    return [line for _, line in passages(row) if line not in known]
-
-
-# Set while an MCP or HTTP client runs a tool. The dashboard and the command line are the user's own hands.
-BY_CLIENT = contextvars.ContextVar("by_client", default=False)
-
-
-def refuse_orders(row, before):
-    if BY_CLIENT.get() and not is_held(row) and new_orders(row, before):
-        raise ValueError("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the "
-                         "user has reviewed it, or ask the user to make this change in the dashboard.")
+    return [line for _, line in found if line not in known]
 
 
 def earlier_orders(row):
@@ -172,6 +216,11 @@ def matched(row):
         for field, line in passages(state):
             found.setdefault((field, line), dict(field=field, text=line, **({} if state is row else dict(revision=state["revision"]))))
     return list(found.values())
+
+
+def hold_of(row):
+    """Return why a note is held, or None."""
+    return next((t[len(HELD):] for t in row["tags"] if t.startswith(HELD)), None)
 
 
 def held_because(row):
@@ -195,21 +244,23 @@ def read_time(value):
         return None
 
 
-def hold_reason(row, snapshot=None):
-    """Say why an automatic write must wait: it reads like orders to an AI, or too many notes came at once.
+def recent(value):
+    """Tell whether a stored time counts for a burst."""
+    since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
+    return (read_time(value) or since) > since
 
-    The history counts too, because undo can bring an earlier version back.
-    """
-    if passages(row) or earlier_orders(row):
-        return "instructions"
-    if snapshot:
-        since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
-        # Imported notes keep the date of their file, and the user has already seen a preview of them.
-        recent = sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and (read_time(r["created_at"]) or since) > since
-                     for r in snapshot.entries.values())
-        if recent >= BURST_NOTES:
-            return "burst"
-    return None
+
+def burst(snapshot):
+    """Tell whether too many notes came at once."""
+    # Imported notes keep the date of their file, and the user has already seen a preview of them.
+    return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and recent(r["created_at"])
+               for r in snapshot.entries.values()) >= BURST_NOTES
+
+
+def kept_in_burst(snapshot):
+    """Tell whether too many notes were marked as checked at once."""
+    return sum(r["history"][-1]["action"] == "keep" and recent(r["history"][-1]["at"])
+               for r in snapshot.entries.values() if r["history"]) >= BURST_NOTES
 
 
 def origin(row):
@@ -339,11 +390,6 @@ def draft(snapshot, project, tag, start, end, sources):
                              "Call digest again and rewrite the summary.")
     fields = dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
                   links=[dict(target=k, type="drawn_from") for k in wanted])
-    # A summary of the words of others is still their words. store imports this module.
-    import store
-
-    if any(store.from_others(allowed[k]) for k in wanted):
-        fields["from_others"] = True
     return fields
 
 
@@ -415,7 +461,9 @@ def cited(snapshot, row):
     changes, out = {c["id"]: c["change"] for c in source_changes(snapshot, row)}, []
     for key in drawn_from(row):
         source, item = snapshot.entries.get(key), dict(id=key, change=changes.get(key))
-        if item["change"] not in ("trashed", "missing"):
+        if item["change"] not in ("trashed", "missing") and is_held(source):
+            item.update(text=HELD_TEXT, revision=source["revision"], exact=False)
+        elif item["change"] not in ("trashed", "missing"):
             versions = [source, *(h["before"] for h in reversed(source["history"]))]
             found = next((v for v in versions if fingerprint(v) in known), None)
             import store

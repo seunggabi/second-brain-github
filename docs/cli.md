@@ -113,7 +113,7 @@ Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
 - **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
-- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them there under **Change projects**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Make and change them there under **Settings**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
@@ -152,13 +152,56 @@ A sync with a service is checked for `instructions` only. You start it after a p
 
 `remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. What you type in the dashboard, on the command line or in the walkthrough and the original format are never held. A new version of a synced note or a GitHub thread waits whenever it reads like orders, unless you released exactly that text. `undo` checks a version that it brings back in the same way, unless you released that note.
 
-AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update` and every other tool refuse a line with orders that the note did not have, and name `remember`. Lines that were there before do not block an edit. The check compares whole lines, with the next line after a colon. Other orders that go on in the next line are not seen as changed.
+AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update`, `undo` and every other tool refuse it and name `remember`. **They also cannot change the text of a note that you released with orders in it**, not even with `append`. Two changes are possible: a text without any order, and going back to exactly a text that you released. You can change it freely, in the dashboard or on the command line. Tags, dates, links and the state of a task stay free.
+
+The search for orders also reads full-width letters, separate Korean letters and words split or joined by invisible characters. It is a filter and no proof: letters of other alphabets that look the same, orders split over several notes, fields or updates, and other wording pass.
+
+A burst also holds a new decision, standing instruction or digest of an AI client, and the result says `held`. If you release a standing instruction, it applies from then on. When a client marks 30 notes as checked with `keep` in 10 minutes, the later ones stay in use and `review_held` lists them.
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
 
 The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
 
 Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
+
+## Review large changes as pull requests
+
+```sh
+.venv/bin/python cli.py proposals on
+.venv/bin/python cli.py proposals
+.venv/bin/python cli.py proposals off
+```
+
+This is off until you turn it on, here or in the dashboard under **Settings**. Each profile has its own switch, and AI clients have no tool for it.
+
+While it is on, a large change by an AI client is not saved. It becomes one pull request in your private data repository, and the client gets its link to show you:
+
+- every change of more than one note at once, such as a bulk edit, a renamed tag, or an `undo` that also changes a linked note
+- a merge of two notes, which is a `supersedes` link. The older note stays in use until you merge the pull request
+- project moves and digests, whatever their size
+
+Saves and edits of one note stay immediate, and so does everything that you do in the dashboard or on the command line. Many single deletes in a row are not collected into a proposal. `undo` brings each note back.
+
+The pull request names the client, the reason it gave and the number of notes, and shows each note before and after. Long texts are cut, and up to 50 notes are shown. The client chooses its own name, so the name is no proof. Text by other people is marked. A change with a likely secret is refused before anything is sent.
+
+**Merge** the pull request on GitHub to apply the change, or **close** it to discard it. Until you merge it, no search, digest, prompt, hook or local copy holds it. On the command line:
+
+| Command | What it does |
+| --- | --- |
+| `proposals merge 12` | Applies proposal 12 |
+| `proposals close 12` | Discards it and deletes its branch |
+| `proposals pick 12 --ids ID` | Shows chosen notes of it. With `--apply` it saves them, and the pull request stays open for the rest |
+| `proposals again 12` | Makes a new proposal from the notes as they are now, and closes proposal 12 |
+
+- If you edit a note after the proposal, GitHub reports a conflict and your edit stays. The list and the dashboard say so and offer `again`. It puts the proposed change on your newer version. A note whose same field changed, or that is in the trash, is left out and listed under `left_out`.
+- A proposal that changes notes of another open one names it. After you merge one of the two, the other can have a conflict.
+- `proposals merge` stops when somebody added commits to the branch of a proposal. Look at those on GitHub.
+- GitHub compares files only. If a note with the same text was saved after the proposal, a merge can leave two equal notes. `suggest_merges` finds them.
+- Notes that are saved to a project after a move was proposed keep the old project name. Move again to take them along.
+- The text of notes that are held, in the trash or in a project that `hooks.json` excludes is not shown in the pull request. Such notes can be in a project move.
+- Up to 500 notes, or about 950 KB, fit in one proposal. The original format cannot be reviewed like this, so convert it first.
+- GitHub needs write access. A fine-grained token needs **Contents** and **Pull requests** set to *Read and write*.
+- A closed pull request and its commits can stay visible in your private repository on GitHub.
 
 ## Change several notes
 
@@ -310,7 +353,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 
 The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
 
-- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, and copies that a stopped run left half written.
+- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, the stored answers of repeated requests, and copies that a stopped run left half written.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
 - Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
@@ -520,7 +563,7 @@ The file is checked before it is saved. Notes that `import` would refuse are sti
 
 Repositories in the original format can be exported too.
 
-**Backup** under **Overview** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
+**Backup** under **Settings** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
 
 ## Test a backup
 
@@ -565,7 +608,7 @@ The first command only shows what would happen. The second one writes.
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, but only for files up to about 1.7 MB. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
