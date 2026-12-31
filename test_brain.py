@@ -18,7 +18,6 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import brain
-import dashboard
 import guard
 import store
 from search_text import snippet
@@ -155,6 +154,8 @@ class CompatibilityTest(RepositoryTest):
 
     def everywhere(self, query, **filters):
         """Return the result IDs of every search a person or client can run."""
+        # Not at the top: check_browser.py imports this file and must choose the port first.
+        import dashboard
         page = dict(query=query, project=filters.get("project", ""), tag="")
         found = [brain.search_memories(query, mode=mode, **filters) for mode in dashboard.MODES]
         found += [dashboard.load(dict(page, mode=mode))["rows"] for mode in dashboard.MODES]
