@@ -1912,8 +1912,16 @@ def formatted(page):
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("nothing to change")
     assert store.load().entries[note]["text"] == text
+    # Above the limits the source is shown.
+    wide = "|a" * 1500 + "|\n" + "|-" * 1500 + "|\n" + "|b|\n" * 10
+    count = page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('td,th').length, d.textContent] }", wide)
+    assert count == [0, wide.strip()], count[0]
+    many = (("|a" * 50 + "|\n" + "|-" * 50 + "|\n" + "|b|\n" * 50) + "\n") * 9
+    assert 0 < page.evaluate("t => formatted(t).querySelectorAll('td,th').length", many) <= 5000
+    run = "x " + "`" * 40 + "a" + "`" * 40
+    assert page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('code').length, d.textContent] }", run) == [0, run]
     # Hostile text must not hold up the page.
-    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
+    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
         assert page.evaluate("t => (formatted(t), true)", bad)
     page.get_by_role("button", name="Show as written").click()
     assert page.locator("#sheet p.text").inner_text() == raw
@@ -2013,6 +2021,48 @@ def review_queue(page):
     expect(page.locator("#sheet")).to_contain_text("Not resolved yet.")
 
 
+def review_sent_again(page):
+    """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
+    import decisions
+    key = open_decision(page, "The launch slips")
+    row = lambda: store.load().entries[key]
+    words, days, save = page.get_by_label("What you know so far"), page.get_by_label("Look at it again"), page.get_by_role("button", name="Save review")
+    undo = page.locator("#toast").get_by_role("button", name="Undo")
+    page.get_by_text("Not known yet?").click()
+    for number, said in enumerate(("Other device", "Redrawn"), 1):
+        first = days.input_value()
+        words.fill(said)
+        page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "review" else r.continue_())
+        save.click()
+        expect(page.locator("#sheet")).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        answered(page)
+        if said == "Other device":
+            brain.append(key, "Theirs.")
+        else:
+            page.fill(UPDATE, "In between")
+            page.get_by_role("button", name="Add update").click()
+            expect(page.locator("#toast")).to_contain_text("Added.")
+            answered(page)
+        expect(words).to_be_visible()
+        expect(words).to_have_value(said)
+        expect(days).to_have_value(first)
+        with patch.object(brain, "today", return_value="2999-01-01"):
+            save.click()
+            expect(page.locator("#toast")).to_contain_text("Review saved.")
+            answered(page)
+        assert len(decisions.reviews(row())) == number, row()["text"]
+        expect(undo).to_have_count(0)
+        page.get_by_text("Not known yet?").click()
+        expect(words).to_have_value("")
+    # The same words again after an answer are a new review.
+    days.select_option("30")
+    words.fill("Other device")
+    save.click()
+    expect(undo).to_have_count(1)
+    assert len(decisions.reviews(row())) == 3
+
+
 def damaged_storage(page):
     # Any program that used this address before may have left other values.
     for value in ("{}", "5", "[null]", '"x"', "{", '[{"name":5}]', '[{"name":"x","text":{},"tags":5,"query":[]}]',
@@ -2032,7 +2082,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

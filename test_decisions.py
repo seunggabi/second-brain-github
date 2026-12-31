@@ -60,6 +60,22 @@ class DecisionTest(RepositoryTest):
             with self.subTest(days), self.assertRaises(ValueError):
                 decisions.review(item, days)
 
+    def test_a_review_sent_again_is_stored_once(self):
+        item = decisions.record_decision("Ships in March", 70, "2020-03-01", "a")["id"]
+        row = lambda: store.load().entries[item]
+        seen = row()["text"]
+        self.assertTrue(decisions.review(item, 30, "no news", seen)["changed"])
+        brain.append(item, "from another device")
+        self.assertFalse(decisions.review(item, 30, "no news", seen)["changed"])
+        with patch.object(brain, "today", lambda: "2999-01-01"):
+            self.assertFalse(decisions.review(item, 30, "no news", seen)["changed"])
+            # Someone who saw the first review and writes the same again means a second one.
+            self.assertTrue(decisions.review(item, 30, "no news", row()["text"])["changed"])
+            self.assertTrue(decisions.review(item, 30, "", row()["text"])["changed"])
+        self.assertEqual([r["notes"] for r in decisions.reviews(row())], ["no news", "no news", ""])
+        decisions.resolve_decision(item, "right")
+        self.assertFalse(decisions.review(item, 30, "no news", seen)["changed"])
+
     def test_calibration(self):
         for i, outcome in enumerate(("right", "mixed", "unknown")):
             item = decisions.record_decision(f"p{i}", 80, "2030", "a")

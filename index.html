@@ -375,12 +375,14 @@ function labels(note, project = true, on = data.today) {
 // ---- Markdown ----
 
 // Longer notes stay as written, because reading their marks would hold up the page.
-const MARKDOWN_LIMIT = 100000
+const MARKDOWN_LIMIT = 100000, CELL_LIMIT = 5000
+let cellsLeft = 0
 const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?([^\s<>()]{1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<?(https?:\/\/[^\s<>()\]]{1,2000})>?/g
 
 /* Text with marks as nodes. It makes elements itself and never reads HTML, so tags in a note stay text. */
 function inline(text, depth = 0) {
-  if (depth > 5) return [text]
+  // Matching a long run of backticks takes the square of its length.
+  if (depth > 5 || /`{31}/.test(text)) return [text]
   const out = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {
@@ -435,10 +437,14 @@ function markdown(lines, depth = 0) {
       if (numbered) list.start = parseInt(first[2])
       out.push(list)
     } else if (isTable(line, lines[i + 1])) {
-      const width = cells(line).length, row = (l, tag) => el('tr', {}, Array.from({length:width}, (_, n) => el(tag, {}, inline(cells(l)[n] || ''))))
-      const table = el('table', {}, row(line, 'th'))
-      for (i += 2; i < lines.length && lines[i].includes('|'); i++) table.append(row(lines[i], 'td'))
-      out.push(table)
+      const from = i, width = cells(line).length
+      for (i += 2; i < lines.length && lines[i].includes('|');) i++
+      const rows = lines.slice(from + 2, i), size = width * (rows.length + 1)
+      // Short rows below a wide header would make far more cells than the note has letters.
+      if (size > cellsLeft) { out.push(el('pre', {tabIndex:0}, lines.slice(from, i).join('\n'))); continue }
+      cellsLeft -= size
+      const row = (l, tag) => { const own = cells(l); return el('tr', {}, Array.from({length:width}, (_, n) => el(tag, {}, inline(own[n] || '')))) }
+      out.push(el('table', {}, row(line, 'th'), rows.map(l => row(l, 'td'))))
     } else {
       const from = i++
       while (i < lines.length && lines[i].trim() && !starts(i)) i++
@@ -447,7 +453,7 @@ function markdown(lines, depth = 0) {
   }
   return out
 }
-const formatted = text => el('div', {className:'text md'}, text.length > MARKDOWN_LIMIT
+const formatted = text => el('div', {className:'text md'}, (cellsLeft = CELL_LIMIT, text.length > MARKDOWN_LIMIT)
   ? [el('p', {className:'hint'}, 'This note is too long to format, so it is shown as written.'), el('p', {className:'plain'}, text)]
   : markdown(text.replace(/\t/g, '    ').split(/\r\n?|\n/)))
 
@@ -1332,16 +1338,32 @@ function outcomeForm(note, decision) {
 
 /* For a decision whose outcome is not known yet: note that, and choose when to look again. */
 function reviewForm(note, decision) {
-  const days = el('select', {}, [...new Set([decision.next_interval, 3, 7, 14, 30, 90])].sort((a, b) => a - b)
-    .map(n => new Option(n === 1 ? 'Tomorrow' : `In ${n} days`, n, false, n === decision.next_interval)))
+  // The suggestion gets shorter with each review, so a try that may be saved keeps its own days.
+  const first = open.reviewed?.days || decision.next_interval
+  const days = el('select', {data:{draft:'days', was:first}}, [...new Set([first, decision.next_interval, 3, 7, 14, 30, 90])].sort((a, b) => a - b)
+    .map(n => new Option(n === 1 ? 'Tomorrow' : `In ${n} days`, n, false, n === first)))
   const words = el('textarea', {rows:2, data:{draft:'review'}})
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
+    const sent = {days:+days.value, notes:words.value}
+    // The same save again after a lost answer. The note may have been redrawn since, so its first text decides.
+    const tried = open.reviewed?.days === sent.days && open.reviewed.notes === sent.notes && open.reviewed
     let result
-    if (!await submit(form, async () => { result = await write('review', {id:note.id, days:+days.value, notes:words.value}) })) return load()
+    if (!await submit(form, async () => {
+      try {
+        result = await write('review', {id:note.id, ...sent, since:tried ? tried.text : note.text})
+      } catch (error) {
+        error.unsure = !!tried
+        if (open && lost(error) && !tried) open.reviewed = {...sent, text:note.text}
+        throw error
+      }
+    })) return load()
     words.value = ''
+    days.value = days.dataset.was
+    if (open) open.reviewed = null
     if (form.isConnected && $('detail').open) await view(note.id)
-    say(`Review saved. The next one is on ${show(result.due)}.`, () => undo(result))
+    // Undo reverses the latest change, so it is offered only when this save made it.
+    say(`Review saved. The next one is on ${show(result.due)}.`, result.changed && (() => undo(result)))
     load()
   }}, el('label', {}, 'Look at it again', days), el('label', {}, 'What you know so far (optional)', words),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Save review'))
@@ -1384,12 +1406,14 @@ async function view(id, from = document.activeElement) {
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
-    open = {...fresh, tried:again && open.tried, added}
+    open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
     sheet()
     for (const [name, value, told] of drafts) {
       const field = $('sheet').querySelector(`[data-draft="${name}"]`)
-      if (field && value) field.value = value
-      if (field && told) field.form.querySelector('.error').textContent = told
+      if (!field) continue
+      if (value && (!field.options || [...field.options].some(o => o.value === value))) field.value = value
+      if (told) field.form.querySelector('.error').textContent = told
+      if ((value || told) && field.closest('details')) field.closest('details').open = true
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
