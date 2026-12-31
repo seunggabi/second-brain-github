@@ -47,6 +47,7 @@ ROUTES = (
     ("GET", "/projects", "list_projects", {}),
     ("GET", "/connections", "connections", {}),
     ("GET", "/brief", "brief", {}),
+    ("GET", "/digest", "digest", {}),
     ("GET", "/prompt-capsules/core", "get_prompt_capsule", dict(kind="core")),
     ("GET", "/prompt-capsules/project", "get_prompt_capsule", dict(kind="project")),
     ("POST", "/capture", "remember", {}),

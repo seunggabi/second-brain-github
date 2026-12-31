@@ -264,12 +264,12 @@ def first_batch(rows, most=None):
     return batch
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import"):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
     Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
-    it during this import.
+    it during this import. wrote: a set that gets the ID of each note after its commit, also when the import stops.
     """
     notes, refusals = read(path)
     # A copy's ID depends only on the note, so a repeated or resumed import finds the copy it already made.
@@ -357,6 +357,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 latest, batch = store.mutate(write, "Import memories")
                 found = found or latest
                 written.update(batch)
+                if wrote is not None:
+                    wrote.update(row["id"] for row in batch.values())
                 added += [item for item in latest["new"] if item["id"] in batch]
                 if progress and batch:
                     progress(len(written), len(found["new"]) + len(found["conflicting"]))
@@ -376,10 +378,11 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
 
 # ---- rollback ----
 
-def rollback_import(path, apply=False):
+def rollback_import(path, apply=False, only=None):
     """Move the notes that importing this file added to the trash. Writes only when apply is set.
 
     Only notes in the import's record are touched, and only if unchanged and no remaining note links to them.
+    The record adds up every import of the file. only: the IDs that one of them wrote.
     """
     # Imports from before project names were composed have their record under the spelling in the file.
     receipts, moved = {receipt_path(read(path, compose)[0]) for compose in (True, False)}, set()
@@ -392,7 +395,7 @@ def rollback_import(path, apply=False):
         doomed, kept = {}, {}
         for key, mark in (item for added in records.values() for item in added.items()):
             row = snapshot.entries.get(key)
-            if not row or row.get("deleted_at"):
+            if not row or row.get("deleted_at") or only is not None and key not in only:
                 continue
             # The stored file can still have the old spelling that the record was made from.
             if mark in (fingerprint(row), fingerprint(json.loads(snapshot.files[store.entry_path(key)]))):

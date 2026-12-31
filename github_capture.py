@@ -11,7 +11,7 @@ LIMIT = 100
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
 # The lines that end a copy. The user may quote other threads below it.
-END = r"\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/%s\nRevision: \S+"
+END = r"\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+\nRevision: \S+"
 CHANGED_HERE = ("The copied part of note {} was changed here, or its end cannot be found, so an update could remove your own text. "
                 "Nothing is written. Go back to the version with the copy with undo, update it, and add your text again with "
                 "append. Or edit the note yourself with the text of the preview.")
@@ -32,19 +32,15 @@ def fetch(repo, number, comments):
     return item, replies
 
 
-def border(row, number):
+def border(row):
     """Return where the copied part of a note ends, or None when that part was edited or nobody can tell."""
     text = row["text"]
     if known := row.get("source_checksum"):
-        return next((m.end() for m in re.finditer(END % r"\d+", text) if sync.checksum(text[:m.end()]) == known), None)
-    # A note of an earlier version has no checksum. A transferred thread has a new number, so its line may name another one.
-    ends = list(re.finditer(END % number, text)) or list(re.finditer(END % r"\d+", text))
-    if len(ends) != 1:
-        return None
-    # The first version with this end shows whether the text above it was edited later.
-    versions = [*(h["before"]["text"] for h in row["history"]), text]
-    first = next(v for v in versions if ends[0].group() in v)
-    return ends[0].end() if first.startswith(text[:ends[0].end()]) else None
+        return next((m.end() for m in re.finditer(END, text) if sync.checksum(text[:m.end()]) == known), None)
+    # A note of an earlier version has no checksum. Only its first version is surely the copy alone, and a long history loses it.
+    first = row["history"][0]["before"]["text"] if row["history"] else text
+    whole = row.get("revision") == len(row["history"]) + 1 and re.search(END + r"\Z", first)
+    return len(first) if whole and text.startswith(first) and not text[len(first):][:1].strip() else None
 
 
 def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False):
@@ -60,7 +56,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
              (item.get("body") or "").strip() if "body" in chosen else "",
              # Without the login: other people's account names do not belong in the notes.
              *(f"Comment: {(r.get('body') or '').strip()}" for r in replies)]
-    content = "\n\n".join(p for p in parts if p)
+    # GitHub sends CRLF, and an edit in a browser turns it into LF, which would look like a change of the copy.
+    content = "\n\n".join(p for p in parts if p).replace("\r\n", "\n")
     redacted = guard.find(content)
     if redacted:
         content = guard.redact(content)
@@ -75,7 +72,7 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     checksum = sync.checksum(text)
     snapshot = store.load()
     found = next((r for r in snapshot.entries.values() if r.get("source") == source), None)
-    end = border(found, number) if found else None
+    end = border(found) if found else None
     if end:
         # What the user added below the copy stays.
         text += found["text"][end:]

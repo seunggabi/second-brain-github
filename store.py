@@ -126,15 +126,19 @@ def dump(data):
 
 
 @contextlib.contextmanager
-def locked(path):
-    """Let one process at a time read and rewrite a small local state file."""
+def locked(path, wait=True):
+    """Let one process at a time read and rewrite a small local state file. Without wait, yield False if it is taken."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(path.with_suffix(".lock"), "a") as file:
         # Windows has no fcntl. There two commands at the same moment can still cross.
         with contextlib.suppress(ImportError):
             import fcntl
-            fcntl.flock(file, fcntl.LOCK_EX)
-        yield
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+        yield True
 
 
 @lru_cache(maxsize=4)

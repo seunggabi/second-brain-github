@@ -32,8 +32,7 @@ DIGEST_NOTES, DIGEST_DAYS = 5, 30
 KEPT = re.compile(r"\d+ notes (?:of this week )?(?:share: |about the same subject\n)")
 
 
-def local_day(at):
-    return datetime.fromisoformat(at).astimezone().date().isoformat()
+local_day = digest.local_day
 
 
 def changes(rows, on):
