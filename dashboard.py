@@ -115,6 +115,15 @@ def settle_held(data):
     return dict(id=data["id"], revision=data["revision"] + 1)
 
 
+def due_text(data):
+    """Return the due date of a form with its time, checked. A page that was opened before an update sends no time."""
+    if data.get("due_time") and not data["due"]:
+        raise ValueError("A time needs a due date.")
+    text = f"{data['due']}T{data['due_time']}" if data.get("due_time") else data["due"]
+    tasks.due_of(text, dict(due_time="00:00 UTC"), "Due date")
+    return text
+
+
 def save(data):
     """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember.
 
@@ -122,8 +131,7 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
-                       task=task)
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), when=due_text(data), task=task)
 
 
 def named_dates(snapshot, row):
@@ -302,7 +310,7 @@ def newest(data):
 
 def facts(snapshot, version):
     """Everything about one version of a note but its text, with links in words."""
-    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at", "due_at")}
     if tasks.is_repeat(found.get("repeat")):
         rule = found["repeat"]
         found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
@@ -499,12 +507,16 @@ def edit(data):
     """Save the whole edit form in one commit, so one undo reverses it."""
     text, project = brain.clean(data["text"], data["project"])
     fields = dict(text=text, project=project, tags=brain.clean_tags(data["tags"]),
-                  due=brain.day(data["due"], "Due date"), status=known(data["status"], STATUSES),
+                  status=known(data["status"], STATUSES),
                   task=known(data["task"], (None, *brain.TASKS)))
+
+    when = due_text(data)
 
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
+        # The form shows the time, so an empty one was removed there.
+        fields.update({"due_time": None} if data.get("due_time") == "" else {}, **tasks.due_of(when, row, "Due date"))
         fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):

@@ -279,6 +279,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <label>Project<input id="project" list="projects" placeholder="default"></label>
 <label data-v2>Tags, separated by commas<input id="tags"></label>
 <label data-v2>Due date<input id="due" type="date"></label>
+<label data-v2>Due time<input id="due-time" type="time"></label>
 <label data-v2 class="check"><input id="task" type="checkbox">Track as a task</label>
 </div></details>
 <button class="primary">Save memory</button>
@@ -481,10 +482,11 @@ function el(tag, props = {}, ...children) {
 /* Safari refuses to send a form after a script empties a date in it, until the type is set again. */
 function put(field, value) {
   field.value = value
-  if (value || field.type !== 'date') return
+  const {type} = field
+  if (value || type !== 'date' && type !== 'time') return
   const focused = field === document.activeElement
   field.type = 'text'
-  field.type = 'date'
+  field.type = type
   if (focused) field.focus()
 }
 const button = (text, onclick, className = '') => el('button', {type:'button', className, onclick}, text)
@@ -493,6 +495,14 @@ const shorten = (text, size = 400) => text.length > size ? text.slice(0, size) +
 // A file edited by hand can hold any text as a date.
 const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).toLocaleString('en-US', how)
 const show = date => dated(date.length === 10 ? date + 'T00:00' : date, {year:'numeric', month:'short', day:'numeric'})
+/* The time of a due date is kept with its zone, such as "14:00 Asia/Seoul". The zone shows only when it is not the one here. */
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone
+const timeOf = note => /^\d\d:\d\d(?= \S+$)/.exec(note.due_time)?.[0] || ''
+const zoneOf = note => timeOf(note) && note.due_time.slice(6)
+const showDue = note => show(note.due) + (timeOf(note) && `, ${timeOf(note)}` + (zoneOf(note) === HERE ? '' : ` (${zoneOf(note)})`))
+const clock = (time, note = {}) => time && `${time} ${zoneOf(note) || note.repeat?.timezone || HERE}`
+// The day here, which can be another one than in the zone of the note.
+const dueDay = note => note.due_at ? new Date(note.due_at).toLocaleDateString('sv-SE') : note.due
 const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
 // Fixed sentences of the server in the language of the page. A text that is not listed stays as it is.
@@ -540,10 +550,10 @@ const owed = note => (note.tags || []).map(t => /^owed-(by|to):(.+)$/.exec(t)).f
 const isEvent = note => !!note.due && !!note.tags?.includes('when:event') && !note.tags.includes('decision')
 
 function labels(note, project = true, on = data.today) {
-  const late = note.due < on && note.task !== 'done' && !isEvent(note)
+  const late = (note.due_at ? Date.parse(note.due_at) < Date.now() : note.due < on) && note.task !== 'done' && !isEvent(note)
   return el('div', {className:'meta'},
     project && el('span', {}, note.project),
-    note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : isEvent(note) ? 'Event ' : 'Due ') + show(note.due)),
+    note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : isEvent(note) ? 'Event ' : 'Due ') + showDue(note)),
     note.task && el('span', {className:'state'}, STATES[note.task]),
     repeating(note) && el('span', {className:'state'}, REPEATS[note.repeat.every]),
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
@@ -844,7 +854,7 @@ function offerDrafts() {
 
 /* Drafts that the reader asked to keep while GitHub was out of reach. Each is sent after its own yes, once. */
 const keptQueue = () => profile() ? keptList(kept('queue:' + profile()), d => isText(d.id) && isText(d.text) && isText(d.project)
-  && Array.isArray(d.tags) && d.tags.every(isText) && isText(d.due) && (d.target == null || isText(d.target)) && Number.isFinite(d.at)) || [] : []
+  && Array.isArray(d.tags) && d.tags.every(isText) && isText(d.due) && (d.due_time == null || isText(d.due_time)) && (d.target == null || isText(d.target)) && Number.isFinite(d.at)) || [] : []
 const setQueue = list => list.length ? keepIn('queue:' + profile(), list) : (unkeep('queue:' + profile()), true)
 // Another tab may have changed the list, so each change starts from what is stored now.
 const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? change ? [{...d, ...change}] : [] : [d]))
@@ -853,12 +863,12 @@ const requeue = (id, change) => setQueue(keptQueue().flatMap(d => d.id === id ? 
 function offerQueue(place, error, fields, done) {
   place.replaceChildren()
   if (!profile() || !UNREAD.includes(error.kind) || lost(error) || error.hint) return
-  const {text, project, tags, due} = fields
+  const {text, project, tags, due, due_time} = fields
   place.append(button('Keep in this browser and send later', async () => {
     try {
       await request('check', {text, project, tags})
     } catch (problem) { return say(sentence(problem)) }
-    if (!setQueue([...keptQueue(), {id:crypto.randomUUID(), at:Date.now(), text, project, tags, due, task:!!fields.task, target:fields.target ?? null}]))
+    if (!setQueue([...keptQueue(), {id:crypto.randomUUID(), at:Date.now(), text, project, tags, due, due_time, task:!!fields.task, target:fields.target ?? null}]))
       return say('Not kept. This browser does not let the page store anything more.')
     place.replaceChildren()
     done()
@@ -874,7 +884,7 @@ function refused(draft, action, message) {
     onsubmit:async event => {
       event.preventDefault()
       if (!await submit(form, () => write(action, action === 'append' ? {id:draft.target, text:text.value}
-        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, task:draft.task}))) return
+        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task}))) return
       form.remove()
       heading().focus()
       say('Saved.')
@@ -923,7 +933,7 @@ function queue() {
           if (now.tried && before > now.tried) return drop(draft.id, 'It was already added by the earlier try.')
           requeue(draft.id, {tried:now.tried || before})
           await write('append', {id:draft.target, text:now.text})
-        } else await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, task:now.task})
+        } else await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task})
         drop(draft.id, added ? 'Added.' : 'Saved.')
         load()
       } catch (error) {
@@ -940,7 +950,7 @@ function queue() {
     }, 'primary')
     out.replaceChildren(oldText(draft.text, 'Draft'),
       el('p', {}, added ? 'It goes below the text of this memory, as it is now:'
-        : (gone ? 'The memory it belonged to was deleted since. ' : '') + `New memory in the project ${draft.project}` + (draft.tags.length ? ', with ' + draft.tags.map(t => '#' + t).join(' ') : '') + (draft.due ? `, due ${show(draft.due)}` : '') + (draft.task ? ', as a task' : '') + '.'),
+        : (gone ? 'The memory it belonged to was deleted since. ' : '') + `New memory in the project ${draft.project}` + (draft.tags.length ? ', with ' + draft.tags.map(t => '#' + t).join(' ') : '') + (draft.due ? `, due ${showDue(draft)}` : '') + (draft.task ? ', as a task' : '') + '.'),
       ...added ? [oldText(target.text, 'Memory it is added to')] : [], told, send)
     send.focus()
   }
@@ -1158,9 +1168,10 @@ function templates(chosen) {
     draw()
     parts.push(el('form', {oninput:draw, onsubmit:event => {
       event.preventDefault()
-      if (['text', 'tags', 'due'].some(id => $(id).value) && !confirm('Replace what you typed in the box?')) return
+      if (['text', 'tags', 'due', 'due-time'].some(id => $(id).value) && !confirm('Replace what you typed in the box?')) return
       $('text').value = fillIn(one.text, values())
       $('tags').value = one.tags.join(', ')
+      put($('due-time'), '')
       put($('due'), inputs.find(f => f.type === 'due')?.node.value || '')
       $('task').checked = one.task
       $('capture').querySelector('details').open = true
@@ -1492,7 +1503,7 @@ function home() {
   $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late'], ['Next 7 days', upcoming, 'Nothing is due soon'],
     ['Open, no date', open_tasks, 'No open tasks']].map(([title, all, none]) => {
       const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
-      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), (note.due || owed(note)) && el('small', {}, [note.due && (isEvent(note) ? 'Event ' : '') + show(note.due), owed(note)].filter(Boolean).join(' · ')),
+      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), (note.due || owed(note)) && el('small', {}, [note.due && (isEvent(note) ? 'Event ' : '') + showDue(note), owed(note)].filter(Boolean).join(' · ')),
         upkeep(note, 'home')), 3, unfolded(title))
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
         el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
@@ -1805,8 +1816,8 @@ function plan() {
   const open = [...earlier, ...[...overdue, ...upcoming, ...open_tasks].filter(n => !earlier.some(e => e.id === n.id))].filter(n => !(n.snoozed_until > day))
   // A pick that is done, snoozed or filtered out is only not shown, so that it comes back to its place.
   const shown = picks.map(p => ({...p, note:open.find(n => n.id === p.id)})).filter(p => p.note)
-  const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day && !isEvent(n)),
-    events = rest.filter(n => isEvent(n) && n.due === day)
+  const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => dueDay(n) <= day && !isEvent(n)),
+    events = rest.filter(n => isEvent(n) && dueDay(n) === day)
   const change = (next, id, press) => {
     if (!keepIn(key, {...saved, ...next})) return say('Not saved. This browser does not let the page store anything more.')
     plan()
@@ -1815,7 +1826,7 @@ function plan() {
   const press = (name, text, note, onclick) => el('button', {type:'button', data:{press:name}, aria:{label:`${text}: ${shorten(note.text, 60)}`}, onclick}, text)
   const swap = (a, b) => picks.map(p => p.id === a ? picks.find(x => x.id === b) : p.id === b ? picks.find(x => x.id === a) : p)
   const row = (note, ...controls) => el('article', {className:'note', data:{row:note.id}},
-    el('div', {}, note.due && el('time', {dateTime:note.due}, show(note.due))),
+    el('div', {}, note.due && el('time', {dateTime:note.due_at || note.due}, showDue(note))),
     el('div', {}, item(note), labels(note, true, day), el('div', {className:'row'}, controls), upkeep(note, 'plan')))
   const add = n => press('add', 'Add to today', n, () => change({picks:[...picks, {id:n.id, day}]}, n.id, 'remove'))
   const part = (title, notes, render) => {
@@ -1843,7 +1854,7 @@ function owing() {
   $('owed').replaceChildren(...[['Owed to you', 'owed_to_you'], ['You owe', 'you_owe']].flatMap(([title, key]) => {
     const all = upgraded() ? data.agenda[key] : [], list = el('div')
     grow(list, all, n => el('div', {data:{row:n.id}}, item({id:n.id, text:n.title}),
-      el('small', {}, [n.person, n.due && 'Due ' + show(n.due), n.project, n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))), 10)
+      el('small', {}, [n.person, n.due && 'Due ' + showDue(n), n.project, n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))), 10)
     return all.length ? [el('h2', {}, `${title} (${all.length})`), list] : []
   }))
 }
@@ -2827,7 +2838,7 @@ async function receipt() {
   box.key = key
   box.hidden = false
   box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
-      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + show(note.due), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
+      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
       similar && el('p', {}, 'You have a similar note:')),
     similar && item(similar), dates.length > 0 && proposedDates(note, dates),
@@ -2908,7 +2919,7 @@ function editor() {
   const project = el('input', {required:true, defaultValue:note.project})
   project.setAttribute('list', 'projects')
   const tags = el('input', {defaultValue:(note.tags || []).join(', ')})
-  const due = el('input', {type:'date', defaultValue:note.due || ''})
+  const due = el('input', {type:'date', defaultValue:note.due || ''}), dueTime = el('input', {type:'time', defaultValue:timeOf(note)})
   const status = el('select', {}, options(STATUSES, note.status))
   const once = repeating(note) && note.task !== 'done' && finishing(note), task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
   if (once) task.querySelector('[value=done]').remove()
@@ -2923,7 +2934,7 @@ function editor() {
     const button = event.target
     button.disabled = true
     try {
-      result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, task:!!task.value && task.value !== 'done'})
+      result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, due_time:due.value && clock(dueTime.value, base), task:!!task.value && task.value !== 'done'})
     } catch (error) { return form.querySelector('.error').textContent = failed('saved', error) }
     finally { button.disabled = false }
     unkeep(DRAFT + note.id)
@@ -2936,8 +2947,8 @@ function editor() {
   text.oninput = draw
   let expected = {revision:note.revision, text:note.text, project:note.project}, base = note
   const values = n => [[text, n.text], [project, n.project], [tags, (n.tags || []).join(', ')], [due, n.due || ''],
-    [status, n.status], [task, n.task || '']]
-  const NAMES = ['text', 'project', 'tags', 'due', 'status', 'task']
+    [status, n.status], [task, n.task || ''], [dueTime, timeOf(n)]]
+  const NAMES = ['text', 'project', 'tags', 'due', 'status', 'task', 'due_time']
   // Only changed fields are kept, so a draft never holds more of the note than needed.
   const changes = () => Object.fromEntries(values(base).flatMap(([field, old], i) =>
     (field === text || field === project ? same(field) : field.value === old) ? [] : [[NAMES[i], field.value]]))
@@ -2954,13 +2965,15 @@ function editor() {
   // True when the saved note already holds what was sent, so the save worked and only its answer was lost.
   const holds = (saved, sent) => saved.text === sent.text.trim() && saved.project === sent.project.trim()
     && (saved.tags || []).join() === [...new Set(sent.tags.map(t => t.replace(/^#+/, '')).filter(Boolean))].join()
-    && (saved.due || '') === sent.due && saved.status === sent.status && (saved.task || null) === sent.task
+    && (saved.due || '') === sent.due && timeOf(saved) === sent.due_time.slice(0, 5) && saved.status === sent.status && (saved.task || null) === sent.task
   const form = el('form', {data:{editing:''}, oninput:remember, onsubmit:async event => {
     event.preventDefault()
     let conflict, result
     const saved = await submit(form, async () => {
       const sent = {id:note.id, text:same(text) ? base.text : text.value,
         project:same(project) ? base.project : project.value, tags:split(tags.value), due:due.value,
+        // Without its date the time goes too. A new time without a date is refused.
+        due_time:due.value || !base.due ? clock(dueTime.value, base) : '',
         status:status.value, task:task.value || null, expected}
       try {
         result = await write('edit', sent)
@@ -3006,7 +3019,7 @@ function editor() {
     }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text), look,
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
-      v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
+      v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due), el('label', {}, 'Due time', dueTime),
         el('label', {}, 'Status', status), el('label', {}, 'Task', task)]),
     once && el('div', {className:'upkeep'}, el('span', {}, 'This task repeats.'), button(once.label, event => {
       if (!settled()) return
@@ -3425,7 +3438,7 @@ function route() {
 }
 
 function emptied() {
-  for (const id of ['text', 'tags', 'due']) put($(id), '')
+  for (const id of ['text', 'tags', 'due', 'due-time']) put($(id), '')
   $('task').checked = false
   $('capture-error').textContent = ''
   $('capture-later').replaceChildren()
@@ -3453,7 +3466,7 @@ $('capture').onsubmit = async event => {
   let result
   const saved = await submit($('capture'), async () => {
     const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
-      tags:split($('tags').value), due:$('due').value, task:$('task').checked}
+      tags:split($('tags').value), due:$('due').value, due_time:clock($('due-time').value), task:$('task').checked}
     try { result = await write('save', sent) } catch (error) {
       // An earlier try of this text may still have arrived.
       error.unsure ||= $('capture').unsure === JSON.stringify([...$('capture').elements].map(c => c.value))
@@ -3514,7 +3527,7 @@ addEventListener('hashchange', event => {
   if (linked) load()
 })
 addEventListener('online', load)
-addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
+addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
   if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 drafts()

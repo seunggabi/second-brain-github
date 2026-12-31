@@ -290,13 +290,22 @@ class RestTest(ServerTest):
         self.post("/append", 502, key="k3", id=key, addition="d")
         self.assertEqual(self.get("/entry", id=key)["revision"], 2)
 
-    def test_a_date_with_a_time_is_refused_with_the_reason(self):
+    def test_a_date_with_a_time_and_the_kind_wake(self):
+        key = self.post("/capture", content="pay the rent", when="2027-01-05T09:00 Asia/Seoul", when_kind="wake")["id"]
+        self.post("/append", id=key, addition="call", when="2027-01-06 01:00:00Z", when_kind="wake")
+        [row] = self.get("/list")["entries"]
+        self.assertEqual({k: row.get(k) for k in ("due", "due_time", "due_at", "tags")}, dict(
+            due="2027-01-06", due_time="10:00 Asia/Seoul", due_at="2027-01-06T10:00:00+09:00", tags=None))
+
+    def test_a_wrong_time_is_refused_with_the_reason(self):
         key = self.post("/capture", content="pay the rent", when="2027-01-05")["id"]
         for path, data in (("/capture", dict(content="call")), ("/append", dict(id=key, addition="call"))):
-            for when in ("2027-01-06T09:00", "2027-01-06 09:00", "2027-01-06T09:00:00+09:00"):
+            for when, reason in (("2027-01-06T25:00", "a real date and time"), ("2027-01-06T9", "with a time such as"),
+                                 ("2027-01-06T09:00 Mars/Base", "Unknown time zone"), ("2027-01-06T09:00 asia/seoul", "Unknown time zone")):
                 with self.subTest(path, when=when):
-                    self.assertIn("when must be a date without a time", self.post(path, 400, when=when, **data)["error"])
-            self.assertIn("'due', 'event' or 'valid_until'", self.post(path, 400, when="2027-01-06", when_kind="wake", **data)["error"])
+                    self.assertIn(reason, self.post(path, 400, when=when, **data)["error"])
+            self.assertIn("without a time", self.post(path, 400, when="2027-01-06T09:00", when_kind="valid_until", **data)["error"])
+            self.assertIn("'wake' or 'valid_until'", self.post(path, 400, when="2027-01-06", when_kind="someday", **data)["error"])
         [row] = self.get("/list")["entries"]
         self.assertEqual((row["due"], row["revision"]), ("2027-01-05", 1))
 

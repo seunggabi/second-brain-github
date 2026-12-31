@@ -67,6 +67,22 @@ class ReminderTest(RepositoryTest):
         brain.today.return_value = day(1)
         self.assertEqual((reminders.remind(), len(self.bodies())), (0, 2))
 
+    def test_a_task_with_a_time_reminds_on_its_day_and_once_more_at_its_time(self):
+        clock = patch.object(brain.tasks, "now")
+        clock.start()
+        self.addCleanup(clock.stop)
+        key = brain.remember("call", when="2026-06-15T14:00 UTC")["id"]
+        brain.remember("concert", when="2026-06-15T14:00 UTC", when_kind="event")
+        said = []
+        for hour in (8, 9, 13, 14, 15):
+            brain.tasks.now.return_value = datetime(2026, 6, 15, hour, 17, tzinfo=ZoneInfo("UTC"))
+            said.append(reminders.remind())
+        self.assertEqual(said, [2, 0, 0, 2, 0])
+        brain.update(key, when="2026-06-15T18:00")
+        self.assertEqual((reminders.remind(), reminders.remind()), (2, 0))
+        brain.resolve(key, "clear_date")
+        self.assertEqual(reminders.remind(), 0)
+
     def test_one_date_per_run(self):
         brain.remember("pay", when=day(0))
         reminders.remind()

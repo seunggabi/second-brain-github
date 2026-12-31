@@ -50,12 +50,14 @@ def due_notes():
     on = brain.today()
     snapshot = store.load()
     agenda = brain.agenda(brain.unarchived(snapshot, [r for r in brain.live(snapshot) if brain.is_current(r, on)]), on)
-    return agenda["overdue"] + [r for r in agenda["upcoming"] if r["due"] == on]
+    return agenda["overdue"] + [r for r in agenda["upcoming"] if r["due"] <= brain.tasks.day_there(r, on)]
 
 
 def revision(row):
-    """Name one due date of a note, without its text."""
-    return f"{row['id']} {row['due']} {row.get('snoozed_until') or ''}"
+    """Name one due date of a note, without its text. It changes at the time of a note that has one, which reminds once more."""
+    at = brain.tasks.due_at(row)
+    passed = at and at < brain.tasks.now() and not brain.is_event(row)
+    return f"{row['id']} {row['due']}{'T' + row['due_time'][:5] if passed else ''} {row.get('snoozed_until') or ''}"
 
 
 def message(rows, show_text):
@@ -102,7 +104,7 @@ def remind(show_text=False):
     # A new due date or a finished snooze makes a new key. The file holds no note text.
     keys = set(map(revision, rows))
     # Keys dated after today mean the clock moved to an earlier time zone. Keep them to avoid a repeat.
-    keys |= {k for k in seen if k.split()[1] > brain.today()}
+    keys |= {k for k in seen if k.split()[1][:10] > brain.today()}
     if keys == seen:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

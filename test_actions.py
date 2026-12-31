@@ -208,6 +208,19 @@ class ActionsTest(RepositoryTest):
         self.cloud()
         self.assertEqual(len([i for i in self.github.issues if others[0] in i["body"]]), 2, "a new due date is a new issue")
 
+    def test_a_time_is_in_the_issue_and_opens_one_more_when_it_comes(self):
+        self.on()
+        self.at = datetime.fromisoformat("2030-06-15T08:17:00+02:00")
+        with patch.object(brain.tasks, "now", lambda: self.at):
+            key = brain.remember("secret call", when="2030-06-15T14:00 Europe/Berlin")["id"]
+            for hours, states in ((0, ["OPEN"]), (5, ["OPEN"]), (1, ["CLOSED", "OPEN"]), (1, ["CLOSED", "OPEN"])):
+                self.at += timedelta(hours=hours)
+                self.cloud()
+                found = [i for i in self.github.issues if key in i["body"]]
+                self.assertEqual([i["state"] for i in found], states)
+        self.assertIn("Due: 2030-06-15 14:00 Europe/Berlin\n", found[0]["body"])
+        self.assertNotIn("secret", json.dumps(self.github.issues))
+
     def test_the_issue_of_an_event_closes_after_its_day(self):
         self.on()
         brain.remember("secret concert", when=brain.today(), when_kind="event")

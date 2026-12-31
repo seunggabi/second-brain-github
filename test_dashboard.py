@@ -437,6 +437,25 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
 
+    def test_the_time_of_a_due_date(self):
+        send = lambda expect=200, **more: self.call("save", expect, **{**dict(text="call", project="a", tags=[], due="2030-06-15", task=False), **more})
+        self.assertIn("needs a due date", send(400, due="", due_time="14:00 Asia/Seoul")["error"])
+        key = send(due_time="14:00 America/New_York")["id"]
+        times = lambda: {k: v for k, v in self.call("detail", id=key)["note"].items() if k.startswith("due")}
+        self.assertEqual(times(), dict(due="2030-06-15", due_time="14:00 America/New_York", due_at="2030-06-15T14:00:00-04:00"))
+        # A page that was opened before an update knows no time.
+        note = self.edit(self.call("detail", id=key)["note"], due="2030-12-15")
+        self.assertEqual(times(), dict(due="2030-12-15", due_time="14:00 America/New_York", due_at="2030-12-15T14:00:00-05:00"))
+        same = self.edit(note, due_time=note["due_time"])
+        self.assertEqual(same["revision"], note["revision"])
+        note = self.edit(note, due_time="")
+        self.assertEqual(times(), dict(due="2030-12-15"))
+        self.assertEqual(self.call("detail", id=key)["history"][0]["facts"]["due_time"], "14:00 America/New_York")
+        self.assertNotIn("due_at", self.call("detail", id=key)["history"][0]["facts"])
+        note = self.edit(note, due_time="09:00 Asia/Seoul")
+        self.edit(note, due="", due_time="")
+        self.assertEqual(times(), {})
+
     def test_the_edit_form_does_not_end_a_repeating_task(self):
         key = self.save("water", due="2026-01-01", task=True)
         tasks.set_repeat(key, "daily", "UTC")
@@ -557,7 +576,7 @@ class ActionTest(RepositoryTest):
         self.assertEqual([k for k in words["page"] if k not in source], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
-        dated = {"valid from", "valid until", "snoozed until", "deleted at"}
+        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
         self.assertEqual([k for k in words["server"] if k not in dated and k not in python], [])
         # Without its words the page is English, so that Settings can still be opened.
         self.client.cookies.set("brain_lang", "ko")

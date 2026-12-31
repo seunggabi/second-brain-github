@@ -70,6 +70,7 @@
        "enum": [
         "due",
         "event",
+        "wake",
         "valid_until"
        ],
        "type": "string"
@@ -964,6 +965,7 @@
        "enum": [
         "due",
         "event",
+        "wake",
         "valid_until"
        ],
        "type": "string"
@@ -1566,6 +1568,7 @@
        "enum": [
         "due",
         "event",
+        "wake",
         "valid_until"
        ],
        "type": "string"

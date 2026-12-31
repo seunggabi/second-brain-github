@@ -4,9 +4,12 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import brain
 import dashboard
+import hook
+import jobs
 import obsidian
 import portability
 import reminders
@@ -331,6 +334,116 @@ class DueTimeTest(TaskCase):
         brain.append(key, "more")
         self.assertNotIn("due_time", self.row(key))
 
+    def clock(self, moment, here="Asia/Seoul"):
+        """Set the time, and where this computer is."""
+        self.at(moment)
+        for name, item, value in ((brain, "today", tasks.now().astimezone(ZoneInfo(here)).date().isoformat()), (jobs, "zone_name", here)):
+            patched = patch.object(name, item, return_value=value)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def due(self, key):
+        return tuple(self.row(key).get(k) for k in ("due", "due_time"))
+
+    def test_when_takes_a_time_in_the_zone_of_the_note_or_of_this_computer(self):
+        self.clock("2026-01-01T00:00:00+00:00")
+        for when, stored in (("2026-06-15T09:05", ("2026-06-15", "09:05 Asia/Seoul")), ("2026-06-15 09:05:59.5", ("2026-06-15", "09:05 Asia/Seoul")),
+                             ("2026-06-15T20:00Z", ("2026-06-16", "05:00 Asia/Seoul")), ("2026-06-15T01:00-04:00", ("2026-06-15", "14:00 Asia/Seoul")),
+                             ("2026-06-15T09:05 America/New_York", ("2026-06-15", "09:05 America/New_York")),
+                             ("2026-06-15T09:05-04:00[Europe/Berlin]", ("2026-06-15", "15:05 Europe/Berlin")), ("2026-06", ("2026-06-01", None))):
+            with self.subTest(when):
+                self.assertEqual(self.due(brain.remember(f"call at {when}", when=when)["id"]), stored)
+        key = brain.remember("call", when="2026-06-15T09:05 America/New_York")["id"]
+        brain.update(key, when="2026-06-16T10:00")
+        self.assertEqual(self.due(key), ("2026-06-16", "10:00 America/New_York"))
+        brain.append(key, "more", when="2026-06-17T14:00Z")
+        self.assertEqual(self.due(key), ("2026-06-17", "10:00 America/New_York"))
+        self.assertFalse(brain.remember("bell", when="2026-06-15T09:05 Europe/Berlin")["id"] == key)
+        self.assertEqual(self.due(brain.remember("bell", when="2026-06-15T10:05")["id"]), ("2026-06-15", "10:05 Europe/Berlin"))
+        task = self.task("plants", "2026-06-15")
+        tasks.set_repeat(task, "weekly", "Europe/Berlin")
+        brain.update(task, when="2026-06-15T08:00")
+        self.assertEqual(self.due(task), ("2026-06-15", "08:00 Europe/Berlin"))
+        # Windows does not tell the name.
+        jobs.zone_name.return_value = "+0900"
+        with self.assertRaisesRegex(ValueError, "Write it after the time"):
+            brain.remember("other", when="2026-06-15T09:05")
+        self.assertEqual(brain.update(key, when="2026-06-18T09:00")["due_time"], "09:00 America/New_York")
+        for wrong in ("2026-06-31T09:00", "9999-12-31T23:00-05:00", "0001-01-01T00:00+14:00"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "real date and time"):
+                brain.update(key, when=wrong)
+
+    def test_a_date_alone_keeps_the_time(self):
+        self.clock("2026-01-01T00:00:00+00:00")
+        key = self.task("call", "2026-06-15T09:05")
+        for change in (lambda: brain.update(key, when="2026-06-15T09:05"), lambda: brain.append(key, "x", when="2026-06-16"),
+                       lambda: brain.update(key, when="2026-06-17"), lambda: brain.remember(self.row(key)["text"], "p", when="2026-06-18")):
+            change()
+            self.assertEqual(self.due(key)[1], "09:05 Asia/Seoul")
+        self.assertEqual(self.due(key)[0], "2026-06-18")
+        for call in (lambda: brain.resolve(key, "snooze", "2026-07-01T09:00"), lambda: brain.update(key, valid_until="2027-01-01T09:00"),
+                     lambda: tasks.finish_occurrence(key, "2026-06-18", "edit", when="2026-06-19T09:00")):
+            with self.assertRaisesRegex(ValueError, "without a time"):
+                call()
+
+    def test_overdue_only_after_the_moment_also_when_clocks_change(self):
+        # 02:30 does not exist on 8 March there, and 01:30 comes twice on 1 November. The first one counts.
+        for due, before, after in (("2026-03-08T02:30", "07:29", "07:31"), ("2026-11-01T01:30", "05:29", "05:31"), ("2026-06-15T23:00", None, None)):
+            key = self.task(f"call {due}", f"{due} America/New_York")
+            day = due[:10]
+            for moment, bucket in ((f"{day}T{before}+00:00", "upcoming"), (f"{day}T{after}+00:00", "overdue")) if before else (
+                    # There it is still the 15th, here the 16th since long.
+                    ("2026-06-16T02:59:00+00:00", "upcoming"), ("2026-06-16T03:01:00+00:00", "overdue")):
+                with self.subTest(moment):
+                    self.clock(moment)
+                    found = brain.brief()
+                    self.assertEqual([k for k in ("overdue", "upcoming", "open_tasks") if key in [r["id"] for r in found[k]]], [bucket])
+            brain.resolve(key, "done")
+        # Without a time the whole day is left.
+        plain = self.task("plain", "2026-06-16")
+        self.assertEqual([r["id"] for r in brain.brief()["upcoming"]], [plain])
+
+    def test_an_event_passes_with_its_day_where_it_happens(self):
+        self.clock("2026-01-05T00:00:00+00:00")
+        once = brain.remember("concert", "p", when="2026-01-05T20:00 America/New_York", when_kind="event")["id"]
+        weekly = brain.remember("choir", "p", when="2026-03-02T20:00 America/New_York", when_kind="event", task=True)["id"]
+        tasks.set_repeat(weekly, "weekly", "America/New_York")
+        # Here it is the next day already, and the concert has not begun.
+        self.clock("2026-01-05T23:00:00+00:00")
+        [row] = brain.brief()["upcoming"]
+        self.assertEqual((row["id"], row["due"], row["due_at"]), (once, "2026-01-05", "2026-01-05T20:00:00-05:00"))
+        self.assertEqual([r["id"] for r in reminders.due_notes()], [once])
+        self.clock("2026-01-06T05:01:00+00:00")
+        self.assertEqual((brain.brief()["upcoming"], brain.brief()["overdue"], reminders.due_notes()), ([], [], []))
+        for moment, day, offset in (("2026-03-03T04:59:00+00:00", "2026-03-02", "-05:00"), ("2026-03-03T05:01:00+00:00", "2026-03-09", "-04:00")):
+            self.clock(moment)
+            [row] = brain.brief()["upcoming"]
+            self.assertEqual((row["due"], row["due_time"], row["due_at"]), (day, "20:00 America/New_York", f"{day}T20:00:00{offset}"))
+        done = tasks.finish_occurrence(weekly, "2026-03-09", "done")
+        self.assertEqual((done["due"], done["due_time"]), ("2026-03-16", "20:00 America/New_York"))
+
+    def test_a_damaged_time_or_day_stops_no_list(self):
+        self.clock("2026-02-10T00:00:00+00:00")
+        keys = {self.timed(clock=clock, text=f"note {n}") for n, clock in enumerate(("soon", 14, ["x"], "14:00 Mars/Base"))}
+        # The end of the calendar in UTC.
+        keys |= {self.timed(due=due, clock=clock, text=due) for due, clock in (("0001-01-01", "00:00 Asia/Seoul"),)}
+        self.assertEqual({r["id"] for r in brain.brief()["overdue"]}, keys)
+        self.assertFalse([r for r in brain.brief()["overdue"] if "due_at" in r])
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(tasks.export_calendar(Path(folder, "a.ics"))["count"], 5)
+
+    def test_lists_and_the_session_start_name_the_time(self):
+        self.clock("2026-02-10T00:00:00+00:00")
+        a = brain.remember("Send it", "p", when="2026-02-10T18:00", owed_to="Kim")["id"]
+        b = self.task("Print it", "2026-02-10T07:00")
+        brain.link(a, b, "depends_on")
+        self.assertEqual(brain.brief()["you_owe"][0]["due_time"], "18:00 Asia/Seoul")
+        self.assertEqual(tasks.blocked_tasks()[0]["waiting_for"][0]["due_time"], "07:00 Asia/Seoul")
+        with patch.object(hook, "project_for", return_value="p"), patch.object(hook, "project_exclusion", return_value=False):
+            block = json.dumps(hook.start("claude", {}, ["/x"]))
+        self.assertIn("overdue 2026-02-10 07:00 Asia/Seoul", block)
+        self.assertIn("due 2026-02-10 18:00 Asia/Seoul", block)
+
 
 class DependencyTest(TaskCase):
     def waiting(self, **options):
@@ -438,6 +551,19 @@ class CalendarTest(TaskCase):
         moved = self.export(redact=True)[key][0]
         self.assertEqual((moved["DTSTART"], moved["SUMMARY"]), ("20260205", "Task"))
         self.assertGreater(int(moved["SEQUENCE"]), int(first[key][0]["SEQUENCE"]))
+
+    def test_a_time_of_day(self):
+        self.at("2026-01-01T00:00:00+00:00")
+        once, weekly = self.task("call", "2026-03-02T09:00 America/New_York"), self.task("choir", "2026-03-02T20:00 America/New_York")
+        tasks.set_repeat(weekly, "weekly", "America/New_York")
+        tasks.finish_occurrence(weekly, "2026-03-02", "edit", when="2026-03-03")
+        found, text = self.export(), self.path.read_text("utf-8")
+        self.assertEqual(found[once][0]["DTSTART"], "20260302T140000Z")
+        self.assertEqual([(e["DTSTART"], e.get("RECURRENCE-ID"), e.get("RRULE")) for e in found[weekly]], [
+            ("20260302T200000", None, "FREQ=WEEKLY"), ("20260303T200000", "20260302T200000", None)])
+        for name in ("DTSTART", "RECURRENCE-ID"):
+            self.assertIn(f"\n{name};TZID=America/New_York:", text)
+        self.assertNotIn("VALUE=DATE", text)
 
     def test_repeating_tasks(self):
         self.at("2026-01-01T00:00:00+00:00")
