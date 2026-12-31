@@ -45,7 +45,7 @@ MCP tools were compared by argument names and some routes by their request field
 | --- | --- | --- |
 | Setup launcher | partial | `lib/cli.js` checks tools, account, repository and permissions, with `doctor`, `--dry-run` and `uninstall`. Missing: npm release, repair command, measured install times |
 | Client detection | partial | `lib/clients.js` for Claude Code, Codex, Cursor and, on macOS, Claude Desktop. Missing: Claude Desktop on other systems |
-| Session hooks | partial | `hook.py`. Missing: preview before a draft is saved |
+| Session hooks | implemented | `hook.py`. With `review` on, a draft waits for your decision before it is saved |
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |
 | Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache. Missing: SQLite, full-text index, offline changes, diff for stale edits |
@@ -58,11 +58,11 @@ MCP tools were compared by argument names and some routes by their request field
 | Recall | partial | `brain.rank` combines exact words, Korean particles and local vectors, `memo.embed` caches vectors in memory. Missing: full-text index, chunks, rank fusion, match reasons, stored index |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
-| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Missing: insights, changes since the last review, date detection |
+| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Dashboard: changes of the week and dates in the text. Missing: insights |
 | Task board | partial | `brain.move_task` and the dashboard board. Missing: board filters, agent log exclusion |
 | Decision ledger | implemented | `decisions.record_decision`, `decisions.resolve_decision`, `decisions.list_decisions`, `decisions.calibration`. Tools only, no dashboard view |
 | Standing instructions | partial | `decisions.standing_instructions` matches words and phrases, with stop and snooze. Missing: similarity threshold, resurfacing |
-| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. Missing: scheduler, automatic runs, patterns |
+| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. `weekly.week` proposes patterns in the dashboard. `reminders.py --weekly` announces the review. Missing: automatic runs |
 | Reminders | partial | `reminders.remind` shows local notifications. The user schedules it. Missing: push notifications |
 | Dashboard | partial | `index.html`: library, tasks, trash, history, links, undo, theme. Missing: decisions, digests, review, graph, chat, statistics, settings, localization |
 | explore_memory | partial | `explorer.register` with panel, filters, pages and text fallback. Missing: workspace filter |
@@ -70,7 +70,7 @@ MCP tools were compared by argument names and some routes by their request field
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |
-| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. Missing: provider contract, sync, Notion, calendars, mail |
+| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
 | Browser, phone and other client capture | partial | `hook.py` for three clients. Missing: extension, bookmarklet, shortcuts, other clients |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
@@ -383,11 +383,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | missing | - |
-| `gemini-cli-hooks` | missing | - |
+| `devin-hooks` | partial | `hook.py`, recall only |
+| `gemini-cli-hooks` | partial | `hook.py`, recall only |
 | `ios-shortcuts` | missing | - |
 | `opencode-plugin` | missing | - |
-| `vscode-copilot-hooks` | missing | - |
+| `vscode-copilot-hooks` | partial | `hook.py`, recall only |
 
 ### src
 

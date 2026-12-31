@@ -39,6 +39,22 @@ class FilterTest(RepositoryTest):
             with self.subTest(query):
                 self.assertEqual(self.found(query), expected)
 
+    def test_a_project_left_out_by_a_filter_shows_nowhere(self):
+        for text in ("zebra budget", "zebra plan", "zeppelin"):
+            brain.remember(text, project="closed", tags=["private"])
+        brain.remember("PR = zebra", project="closed", tags=["search-dictionary"])
+        brain.remember("zebra garden", project="open")
+        for query, expected in {
+                "zebra -project:closed": 1, "-project:closed": 1, "zebra project:open": 1, "zebra -budget -project:closed": 1,
+                "-garden -project:closed": 0, "-garden project:open": 0, "tag:private -project:closed": 0,
+                "-tag:other -project:closed": 1, "zepelin -project:closed": 0, "PR -project:closed": 0,
+                "project:closed -project:closed": 0}.items():
+            with self.subTest(query):
+                result = organize.find_memories(query, expand=True)
+                self.assertEqual((result["total"], [r["project"] for r in result["results"]]), (expected, ["open"] * expected))
+                self.assertEqual((result["expansions"], result["suggestions"]), ([], []))
+                self.assertNotIn("closed", str({k: v for k, v in result.items() if k != "filters"}))
+
     def test_dictionaries_belong_to_their_project(self):
         for project, text in (("dev", "PR = pull request, merge request\nk8s = cluster\ncluster = kubernetes\nloop = loop, k8s"),
                               ("press", "pr = public relations")):

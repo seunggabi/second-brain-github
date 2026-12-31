@@ -1,6 +1,6 @@
 # Digests, stale notes and link suggestions
 
-These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule.
+These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule. [Reminders](reminders.md#run-it-every-hour) can tell you once a week that notes wait for a review.
 
 | Tool | Result |
 | --- | --- |
@@ -21,6 +21,8 @@ A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `o
 
 `saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that an import left out. `review_stale` lists confirmed digests with such changes.
 
+A confirmed digest with a changed source is listed under **Needs a look** in the dashboard. **Keep** says that it still holds.
+
 A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted.
 
 | Source | Text of the digest | To use it again |
@@ -32,6 +34,15 @@ A digest is outdated when one of its sources is no longer what it was written fr
 
 The original format cannot mark digests, so `store.rollback` leaves out unconfirmed digests and those with a source in the trash or missing. The backup file keeps them. A digest with an edited source stays.
 
+## Checking a digest in the dashboard
+
+Open a digest and **Check this summary against its sources**. It shows a line of the digest next to the version of the source that was summarized. You can add a correction or mark the line as not supported.
+
+- The note is a dated line at the end of the digest, so undo, history and export cover it, and `digest` shows it to the client that writes the next summary.
+- A new digest does not contain the old notes. The dashboard lists them below every other digest of the same project and tag.
+- The digest names sources, not lines, so you choose the source that belongs to a line yourself.
+- While a source is in the trash or missing, no note can be added.
+
 ## Stale notes
 
 | Reason | Meaning |
@@ -39,6 +50,7 @@ The original format cannot mark digests, so `store.rollback` leaves out unconfir
 | `expired` | Its `valid_until` date has passed |
 | `sources_changed` | It is a confirmed digest and a source changed |
 | `unconfirmed_draft` | A draft untouched for 30 days |
+| `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
 
@@ -46,4 +58,16 @@ These are hints, not findings. For each note the user can `keep` it, `update` it
 
 ## Link suggestions
 
-`suggest_links` compares the newest 500 notes of a project, without drafts, and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Dismissed pairs are not remembered.
+`suggest_links` compares the newest 500 notes of a project, without drafts, and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Pairs that you dismiss in the dashboard stay away only there.
+
+## This week in the dashboard
+
+Open **This week** below the task lists. It follows the project filter.
+
+- **Changes** of the last 7 days by day and by kind, and the notes that changed last.
+- **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
+- **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. Notes by other people are left out. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
+- **Links to consider**: the pairs of `suggest_links`, compared by words.
+- **Maintenance**: the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
+
+Dismissed proposals are remembered in the browser by a code, without their text. A pattern comes back when its notes are others.

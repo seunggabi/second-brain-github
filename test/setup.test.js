@@ -474,11 +474,11 @@ test("migrate is a dry run by default", (t) => {
   fs.writeFileSync(path.join(runtime(box), "store.py"),
     "def migrate(apply): return dict(status=f'apply={apply}', memories=3)\n"
     + "def rollback(apply=False):\n    if apply: raise ValueError('no room')\n"
-    + "    return dict(status='dry run', memories=3, trashed_left_out=2, deprecated_active_again=1)\n");
+    + "    return dict(status='dry run', memories=3, trashed_left_out=2, digests_left_out=4, from_others_left_out=5, deprecated_active_again=1)\n");
   assert.match(box.ok(["migrate"]), /apply=False: 3/);
   assert.match(box.ok(["migrate", "--apply"]), /apply=True: 3/);
   assert.match(box.ok(["migrate", "--apply", "--dry-run"]), /apply=False: 3/);
-  assert.match(box.ok(["migrate", "--rollback", "--yes"]), /dry run: 3[^]*2 in the trash[^]*1 deprecated[^]*--apply/);
+  assert.match(box.ok(["migrate", "--rollback", "--yes"]), /dry run: 3[^]*2 in the trash[^]*4 digests[^]*5 written by someone else[^]*1 deprecated[^]*--apply/);
   assert.match(box.ok(["migrate", "--rollback", "--apply", "--dry-run"]), /dry run: 3/);
   const result = box.run(["migrate", "--rollback", "--apply"]);
   assert.equal(result.code, 1);
@@ -915,4 +915,79 @@ test("disconnect shows what goes, refuses links and can export first", (t) => {
   assert(fs.existsSync(notes), "the copy is written before anything is removed");
   assert(!fs.existsSync(cache) && !fs.existsSync(box.file(".second-brain-github")));
   assert.equal(JSON.stringify(box.github().repos), repos);
+});
+
+test("hooks.log as a folder does not stop diagnostics", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  fs.mkdirSync(box.file(".second-brain-github", "hooks.log"));
+  assert.match(box.ok(["diagnostics"]), /"hookErrors": \{\}/);
+});
+
+test("uninstall works when ~/.cache is a link and never follows a link inside", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const disk = path.join(box.base, "disk"), outside = path.join(box.base, "outside");
+  fs.mkdirSync(disk);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "keep"), "x");
+  fs.symlinkSync(disk, box.file(".cache"));
+  box.ok(["--yes"]);
+  const cache = box.file(".cache", "second-brain-github");
+  fs.mkdirSync(cache, { recursive: true });
+  fs.symlinkSync(outside, path.join(cache, "inner"));
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(cache));
+  assert(fs.lstatSync(box.file(".cache")).isSymbolicLink() && fs.existsSync(disk));
+  assert(fs.existsSync(path.join(outside, "keep")));
+});
+
+test("repair rebuilds the server without a new client or a new choice", (t) => {
+  const box = sandbox(t, { hook: true, accounts: [LOGIN, "other"] });
+  assert.match(box.run(["repair"]).text, /nothing to repair/);
+  box.ok(["setup", "--yes", "--account", LOGIN, "--clients", "cursor", "--recall"]);
+  const before = snapshot(box.home);
+  fs.rmSync(path.join(runtime(box), "brain.py"));
+  box.ok(["repair"]);
+  assert.deepEqual(snapshot(box.home), before);
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ accounts: [LOGIN], repos: {} }));
+  const gone = box.run(["repair"]);
+  assert.equal(gone.code, 1);
+  assert.match(gone.text, /Repair does not create it/);
+  assert.deepEqual(box.github().repos, {});
+});
+
+test("an older version can be set up again over a newer one", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const release = (version) => {
+    const file = path.join(box.app, "package.json");
+    fs.writeFileSync(file, JSON.stringify({ ...json(file), version }));
+    box.ok(["setup", "--yes", "--recall"]);
+    return box.file(".second-brain-github", "versions", version);
+  };
+  const newer = release("9.0.0"), older = release("8.0.0");
+  assert(JSON.stringify(servers(box)).includes(older));
+  assert(!read(box.file(".cursor", "hooks.json")).includes(newer));
+  assert(fs.existsSync(path.join(newer, "brain.py")));
+});
+
+test("recall-only clients get their hook on request, keep it and lose it at uninstall", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  fs.mkdirSync(box.file(".gemini"));
+  fs.writeFileSync(box.file(".gemini", "settings.json"), '{"theme":"x"}');
+  const copilot = box.file(".copilot", "hooks", "second-brain.json"), devin = box.file(".config", "devin", "config.json");
+  assert.match(box.run(["setup", "--yes", "--recall-in", "other"]).text, /--recall-in takes/);
+  box.ok(["setup", "--yes", "--clients", "", "--recall-in", "gemini,copilot,devin"]);
+  const gemini = json(box.file(".gemini", "settings.json"));
+  assert.equal(gemini.theme, "x");
+  assert.equal(gemini.hooks.SessionStart[0].hooks[0].timeout, 30000);
+  assert.match(json(copilot).hooks.sessionStart[0].command, /--client copilot --event start$/);
+  assert.equal(json(copilot).hooks.sessionStart[0].type, "command");
+  assert.equal(json(devin).hooks.SessionStart[0].hooks[0].timeout, 30);
+  assert(!fs.existsSync(box.file(".cursor", "mcp.json")));
+  const before = snapshot(box.home);
+  box.ok(["setup", "--yes", "--clients", ""]);
+  assert.deepEqual(snapshot(box.home), before);
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(copilot) && !fs.existsSync(devin));
+  assert.deepEqual(json(box.file(".gemini", "settings.json")), { theme: "x" });
 });

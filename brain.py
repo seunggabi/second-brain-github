@@ -26,6 +26,7 @@ import store
 from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
+import walkthrough
 
 
 # Clients of the original server may send more than these tools know, so they keep ignoring it.
@@ -42,7 +43,11 @@ class Server(FastMCP):
                 raise ToolError(f"Invalid arguments for {name}. Unknown: {unknown[:100]}. "
                                 f"Use: {', '.join(known) or 'none'}.")
         try:
-            return await super().call_tool(name, arguments)
+            result = await super().call_tool(name, arguments)
+            # Only a client of the MCP server reports a name. The command line calls without one.
+            with contextlib.suppress(LookupError, ValueError, AttributeError):
+                walkthrough.record(self.get_context().session.client_params.clientInfo.name, name, result)
+            return result
         except ToolError as error:
             if isinstance(error.__cause__, ValidationError):
                 # The default message repeats the rejected value, which may be a secret.
@@ -203,8 +208,13 @@ def unarchived(snapshot, rows):
     return [r for r in rows if not closed.issuperset(projects_of(r))] if closed else rows
 
 
+FROM_OTHERS = store.FROM_OTHERS
+
+
 def view(row):
     out = {k: v for k, v in row.items() if k != "history" and v not in ([], None)}
+    if store.from_others(row):
+        out["from_others"] = FROM_OTHERS
     return out
 
 
@@ -488,7 +498,9 @@ def _save(text, project, screen=False, **fields):
         reason = digests.hold_reason(text, snapshot) if screen and snapshot.format == 2 else None
         for row in live(snapshot):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
-                added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v}
+                # Saving the same text again must not turn the words of someone else into the user's own.
+                added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
+                         and not (k == "source" and store.from_others(row))}
                 if "valid_from" in added or "valid_until" in added:
                     check_period({**row, **added})
                 tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
@@ -780,7 +792,8 @@ def history(id: str) -> list[dict]:
     """List recorded changes to a memory with the text before each one, newest first."""
     snapshot = store.load()
     row = pick(snapshot, id, trashed=True, held=True)
-    return [shown(snapshot, row, dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"]))
+    return [shown(snapshot, row, dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
+                                      **store.mark(row)))
             for h in reversed(row["history"])]
 
 
@@ -804,7 +817,7 @@ def project_view(item):
     # A merged project leaves its ID as an alias, so that it still leads here.
     aliases = [a for a in item["aliases"] if not re.fullmatch("[0-9a-f]{32}", a)]
     profile = item["profile"]
-    return dict(**(dict(id=profile["id"], description=profile["text"]) if profile else {}),
+    return dict(**(dict(id=profile["id"], description=profile["text"], **store.mark(profile)) if profile else {}),
                 aliases=aliases, archived=item["archived"])
 
 
@@ -1078,7 +1091,8 @@ def connections(id: str) -> list[dict]:
     """List the memories linked to a memory."""
     snapshot = store.load()
     pick(snapshot, id)
-    return [dict(n, text=snapshot.entries[n["id"]]["text"][:300], status=snapshot.entries[n["id"]]["status"]) for n in neighbors(snapshot, id)
+    return [dict(n, text=snapshot.entries[n["id"]]["text"][:300], status=snapshot.entries[n["id"]]["status"],
+                 **store.mark(snapshot.entries[n["id"]])) for n in neighbors(snapshot, id)
             if not digests.hidden_reason(snapshot, snapshot.entries[n["id"]])]
 
 
@@ -1137,13 +1151,14 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """Return stable prompt context from canonical memories tagged capsule:<target> and capsule-slot:<slot>."""
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    snapshot, on, slots = store.load(), today(), {}
+    snapshot, on, slots, others = store.load(), today(), {}, {}
     target = "capsule:core" if kind == "core" else f"capsule:project:{named_project(snapshot, project)}"
     for row in live(snapshot):
         named = [t[13:] for t in row["tags"] if t.startswith("capsule-slot:")]
         if target in map(store.composed, row["tags"]) and row["status"] == "canonical" and is_current(row, on) and len(named) == 1:
             slots.setdefault(named[0], []).append(row["text"])
-    text, omitted = "", []
+            others.update({named[0]: store.mark(row)} if store.from_others(row) else {})
+    text, omitted, mark = "", [], {}
     for slot in CAPSULE_SLOTS[kind]:
         found = slots.get(slot, [])
         block = f"## {slot}\n{found[0]}\n\n" if len(found) == 1 else ""
@@ -1151,8 +1166,9 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
             omitted.append(slot)
         else:
             text += block
+            mark.update(others.get(slot, {}))
     text = text.strip()
-    return dict(text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest())
+    return dict(mark, text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest())
 
 
 # ---- digests and review ----
@@ -1222,7 +1238,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
                     date=digests.changed_on(row), reasons=reasons, **hidden_mark(snapshot, row),
-                    **digests.excerpt(shown(snapshot, row)["text"], 500))
+                    **digests.excerpt(shown(snapshot, row)["text"], 500), **store.mark(row))
         if "sources_changed" in reasons:
             item["source_changes"] = digests.source_changes(snapshot, row)
         items.append(item)
@@ -1275,13 +1291,13 @@ def suggest_merges(project: str, limit: int = 10) -> dict:
         raise ValueError("Limit must be between 1 and 50.")
     ready, snapshot = model_state() == "ready", store.load()
     pairs, compared = digests.suggest(snapshot, named_project(snapshot, project.strip()), limit, embed if ready else None,
-                                      near=(0.85, 0.6))
+                                      lowest=(0.85, 0.6))
     out = []
     for pair in pairs:
         rows = sorted((snapshot.entries[pair[side]["id"]] for side in ("source", "target")),
                       key=lambda r: (r["status"] != "canonical", r["created_at"]))
         keep, other = (dict(id=r["id"], revision=r["revision"], status=r["status"], created_at=r["created_at"],
-                            **digests.origin(r), **digests.excerpt(r["text"], 1000)) for r in rows)
+                            **digests.origin(r), **digests.excerpt(r["text"], 1000), **store.mark(r)) for r in rows)
         out.append(dict(keep=keep, other=other, score=pair["score"]))
     return dict(mode="semantic" if ready else "keyword", compared=compared, pairs=out)
 
@@ -1298,7 +1314,8 @@ def review_held(project: str = "", limit: int = 20) -> dict:
     project = named_project(snapshot, project)
     rows = [r for r in snapshot.entries.values() if digests.is_held(r) and not r.get("deleted_at") and in_project(r, project)]
     items = [dict(id=r["id"], revision=r["revision"], project=r["project"], created_at=r["created_at"],
-                  held=tagged(r, digests.HELD), **digests.origin(r), **digests.excerpt(r["text"], 1000)) for r in rows[:limit]]
+                  held=tagged(r, digests.HELD), **digests.origin(r), **digests.excerpt(r["text"], 1000),
+                  **store.mark(r)) for r in rows[:limit]]
     return dict(items=items, omitted=len(rows) - len(items))
 
 

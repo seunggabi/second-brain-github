@@ -113,6 +113,7 @@ Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
 - **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them here or through your AI client.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
@@ -140,10 +141,14 @@ The new note then answers for today and the old one for days before June 2023. W
 .venv/bin/python cli.py review_held
 ```
 
+The dashboard lists them under **Held for review**, each with its whole text, **Release** and **Reject**. Notes that you type in the dashboard are never held.
+
 Some notes wait for you before any search, digest, link view, recall or session hook can use them:
 
 - `instructions`: the text reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
 - `burst`: 30 or more notes were created in the last 10 minutes.
+
+A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
 
 `remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. `save_memory`, edits and the original format are never held.
 
@@ -356,6 +361,94 @@ Look through the current files of your data repository for likely secrets, card 
 ```
 
 Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
+
+## Model without a network
+
+The search model is about 530 MB. To use it on a computer without a network connection, make a bundle where the model already is, carry the folder over and import it there.
+
+```sh
+.venv/bin/python cli.py model_export model-bundle
+.venv/bin/python cli.py model_check model-bundle
+.venv/bin/python cli.py model_import model-bundle
+```
+
+`model-bundle/manifest.json` names the model, its revision and the SHA-256 of each file. Check and import compare the files with the hashes of this version and say what is wrong. The Python packages must already be installed.
+
+## Compare search models
+
+Before you think about another model, run it beside the active one. A model is a folder with `config.json`, `tokenizer.json` and `model.safetensors` that [Model2Vec](https://github.com/MinishLab/model2vec) can load. Nothing is downloaded.
+
+```sh
+.venv/bin/python cli.py compare_models active OTHER_MODEL_FOLDER
+```
+
+It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
+
+## Search feedback
+
+Say whether a result helped. The vote stays on this computer with the note ID and a salted fingerprint of the query, without any note or query text.
+
+```sh
+.venv/bin/python cli.py vote ID useful --query "holiday plans"
+.venv/bin/python cli.py votes --json
+.venv/bin/python cli.py vote_preview "holiday plans"
+.venv/bin/python cli.py votes --reset
+```
+
+`vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. **Search does not use the votes.** `uninstall` removes them.
+
+## Chat archives
+
+Save chosen threads of a ChatGPT or Claude data export. The file is read on this computer and nothing is saved on its own.
+
+```sh
+.venv/bin/python cli.py chats conversations.json
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
+```
+
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+
+## GitHub issues and pull requests
+
+Save a thread that you choose as one note, with its address and the date of the revision that was read. Account names of authors are left out, but @names and email addresses written in the text stay. It is read with the same GitHub account as your notes.
+
+```sh
+.venv/bin/python cli.py github_capture OWNER/NAME 123
+.venv/bin/python cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
+```
+
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+
+## First memory
+
+A short walkthrough: save one note yourself, then ask a second AI client for it.
+
+```sh
+.venv/bin/python cli.py walkthrough
+.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home
+.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home --apply
+.venv/bin/python cli.py walkthrough
+.venv/bin/python cli.py walkthrough --finish
+```
+
+Nothing is saved without `--apply`. Run it without options to see where you are; it never saves a second copy. **While it is open**, a read of that one note by an AI client is recorded on this computer with the time and the name **reported by the client**. No other read is logged and nothing is sent anywhere. `--finish` or `--skip` removes the record.
+
+## Change notifications
+
+A program on this computer can ask which notes changed. Register it with the projects it may see, then let it read on its own schedule. Nothing is sent anywhere and no background process runs.
+
+```sh
+python cli.py feed add my-tool --project default
+python cli.py feed read my-tool
+```
+
+Each event has an `id`, the note ID, the revision and `created`, `changed` or `removed`. It never holds note text or project names. `removed` means that the program can no longer see the note: it is in the trash, gone, hidden or in another project.
+
+- **Confirm a batch** with `read my-tool --after CURSOR`. Until then the same changes come again, with the same event IDs, so handle an ID only once. Do this after a crash or a lost reply too.
+- **A batch holds at most 100 events.** `more` tells that more are waiting.
+- **Nothing expires.** A program that was away for long gets the newest revision of each note, not every step in between.
+- **Projects** can be changed with `add` again. A dropped project sends no further events. `remove` forgets the program.
 
 ## Export
 

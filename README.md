@@ -16,6 +16,8 @@ cd second-brain-github
 node bin/second-brain-github.js
 ```
 
+To look around first, without a GitHub account, run `uv run --locked --no-dev python demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
+
 <!-- Before the npm release: remove this note and replace the commands in this file. -->
 > **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
 
@@ -45,6 +47,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
+| `node bin/second-brain-github.js repair` | Install the server again and point the clients that already use it at it. Automatic memory stays as it is. |
 | `node bin/second-brain-github.js uninstall` | Show what goes, then remove the server, its client settings and the local note cache. Your data repository stays. `disconnect` does the same, and `--export FILE` saves your notes first. |
 
 | Option | Meaning |
@@ -59,7 +62,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 ## What setup changes
 
-- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
+- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there. To go back, run `setup` of the older version: it points your clients at that version again and keeps the newer files.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
 - A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
@@ -137,8 +140,9 @@ A repository in the original format accepts plain notes only and has no trash, s
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
 - The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form. Do not leave it on in a browser that others use.
+- When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, and the page shows how old it is. A draft that is refused as a secret when you send it is removed from the browser. Drafts are only for that account and repository. A draft is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
-- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
+- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, dismissed proposals, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ### When GitHub limits requests
@@ -174,7 +178,7 @@ npm test
 
 The tests use temporary home directories and a fake GitHub CLI. They use Claude Code and Codex if installed, and small stand-ins otherwise. Set `FAKE_CLIENTS=1` to always use the stand-ins.
 
-The browser test uses an in-memory repository and made-up notes. It needs no GitHub account.
+The browser test uses an in-memory repository and made-up notes. It needs no GitHub account. [Dashboard with many notes](docs/performance.md) has the size limits and a baseline.
 
 ```sh
 uv run playwright install chromium

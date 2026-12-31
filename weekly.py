@@ -1,0 +1,101 @@
+"""The week in review for the dashboard: what changed, and proposals that only the user can turn into notes.
+
+Everything is worked out from one snapshot when the page asks. Nothing here is stored until the user says yes.
+"""
+import hashlib
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+
+import activity
+import brain
+import digest
+import organize
+import store
+
+DAYS, RECENT, PATTERNS, LINKS, PROJECTS = 7, 10, 5, 5, 20
+# A word in two notes is usually chance.
+ENOUGH = 3
+
+
+def local_day(at):
+    return datetime.fromisoformat(at).astimezone().date().isoformat()
+
+
+def changes(rows, on):
+    """Count the changes of the last days by day and by kind, and list the notes that changed last."""
+    days = [(date.fromisoformat(on) - timedelta(days=n)).isoformat() for n in reversed(range(DAYS))]
+    by_day, kinds, recent = Counter(), Counter(), []
+    for row in rows:
+        found = [(at, kind) for at, kind in [(row["created_at"], "created"), *((h["at"], h["action"]) for h in row["history"])]
+                 if days[0] <= local_day(at) <= on]
+        by_day.update(local_day(at) for at, _ in found)
+        kinds.update(kind for _, kind in found)
+        if found:
+            at, kind = max(found)
+            recent.append(dict(id=row["id"], text=row["text"][:300], project=row["project"], at=at, kind=kind, **store.mark(row)))
+    recent.sort(key=lambda r: r["at"], reverse=True)
+    return dict(days=[dict(day=d, count=by_day[d]) for d in days], kinds=dict(kinds.most_common()), recent=recent[:RECENT])
+
+
+def key(*ids):
+    return hashlib.sha256(" ".join(sorted(ids)).encode()).hexdigest()[:24]
+
+
+def patterns(snapshot, project, on):
+    """Return words that several notes of one project from this week share. The same notes are proposed once."""
+    start, end = digest.period("", "", on)
+    # A kept pattern copies first lines, and automatic recall must not get those of other people without their mark.
+    rows = [r for r in digest.eligible(snapshot, project, "", start, end) if not store.from_others(r)][:digest.MAX_SOURCES]
+    found = {}
+    for row in rows:
+        for word in digest.words(row["text"]):
+            if not word.isdigit():
+                found.setdefault(word, []).append(row)
+    groups = {}
+    for word, notes in found.items():
+        if len(notes) >= ENOUGH:
+            groups.setdefault(tuple(r["id"] for r in notes), (notes, []))[1].append(word)
+    out = [dict(key=key(*ids), project=project, words=sorted(words)[:5], start=start, end=end,
+                notes=[dict(id=r["id"], revision=r["revision"], text=r["text"][:300], **store.mark(r)) for r in notes])
+           for ids, (notes, words) in groups.items()]
+    return sorted(out, key=lambda p: (-len(p["notes"]), p["words"]))[:PATTERNS]
+
+
+def week(snapshot, project):
+    """Return the review of one project, or of all of them. Notes that recall leaves out count nowhere."""
+    on = brain.today()
+    rows = [r for r in brain.live(snapshot) if brain.in_project(r, project)]
+    rows = rows if project else brain.unarchived(snapshot, rows)
+    seen = changes(rows, on)
+    names = [project] if project else list(dict.fromkeys(r["project"] for r in sorted(rows, key=digest.changed_on, reverse=True)))[:PROJECTS]
+    links = [dict(p, key=key(p["source"]["id"], p["target"]["id"]), project=name)
+             for name in names for p in digest.suggest(snapshot, name, LINKS)[0]]
+    summaries = [r for r in brain.stored(snapshot) if r["status"] == "draft"
+                 and digest.is_proposal(r) and brain.in_project(r, project)]
+    since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
+    log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
+    return dict(seen, patterns=[p for name in names for p in patterns(snapshot, name, on)],
+                links=sorted(links, key=lambda p: -p["score"]),
+                summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
+                model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))
+
+
+def keep_pattern(project, start, end, sources):
+    """Save a pattern that the user approved as a confirmed digest, so that it goes out of recall with its sources."""
+    def change(snapshot):
+        fields = digest.draft(snapshot, project, "", start, end, sources)
+        notes = [snapshot.entries[s["id"]] for s in sources]
+        if any(map(store.from_others, notes)):
+            raise ValueError("A pattern cannot use text that other people wrote.")
+        shared = sorted(set.intersection(*(digest.words(r["text"]) for r in notes)) - {""})
+        shared = [w for w in shared if not w.isdigit()][:5]
+        if not shared:
+            raise ValueError("These notes no longer have a word in common.")
+        lines = [f"- {digest.excerpt(organize.title(r), 120)['text']}" for r in notes]
+        text, _ = brain.clean(f"{len(notes)} notes of this week share: {', '.join(shared)}\n\n" + "\n".join(lines), project)
+        for row in brain.stored(snapshot):
+            if row["project"] == project and row["text"] == text and row.get("source") == fields["source"]:
+                return dict(brain.view(row), changed=False), {}
+        row = {**store.new_entry(text, project), **fields, "status": "active"}
+        return dict(brain.view(row), changed=True), {row["id"]: row}
+    return store.mutate(change, "Propose digest")

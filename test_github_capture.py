@@ -1,0 +1,112 @@
+import json
+import unittest
+from unittest.mock import patch
+
+import brain
+import github_capture
+import store
+from test_brain import RepositoryTest
+
+SECRET = "ghp_" + "PLANT" * 8
+
+
+class CaptureTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        self.name, self.private, self.requests = "acme/tools", False, []
+        self.thread = dict(id=7001, title="Printer is slow", state="open", body=f"Key {SECRET}",
+                           updated_at="2026-01-02T00:00:00Z")
+        real = self.github.api
+
+        def api(path, payload=None):
+            if "/issues/" not in path:
+                return real(path, payload)
+            self.requests.append(path)
+            # GitHub answers 404 for a private repository that the account may not see, and follows a rename.
+            if self.private:
+                raise RuntimeError("GitHub request failed.")
+            if "/comments" in path:
+                return [dict(user=dict(login="someone"), body="Restart it")]
+            return dict(self.thread, html_url=f"https://github.com/{self.name}/issues/5")
+        item = patch.object(store, "api", api)
+        item.start()
+        self.addCleanup(item.stop)
+
+    def test_preview_redaction_rename_and_repeat(self):
+        preview = github_capture.capture("acme/tools", 5)
+        self.assertEqual((preview["status"], preview["redacted"], self.github.commits), ("new", ["provider token"], 0))
+        self.assertNotIn("PLANT", json.dumps(preview))
+        self.assertNotIn("Restart it", preview["text"])
+        self.assertEqual(len(self.requests), 1, "comments are read only on request")
+        saved = github_capture.capture("acme/tools", 5, apply=True)
+        self.assertIn("Source: https://github.com/acme/tools/issues/5\nRevision: 2026-01-02",
+                      brain.get(saved["id"])["text"])
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["saved"], False)
+        brain.append(saved["id"], "My own remark")
+        self.assertEqual(github_capture.capture("acme/tools", 5)["status"], "unchanged")
+        self.name, self.thread["state"], self.thread["updated_at"] = "acme/kit", "closed", "2026-02-01T00:00:00Z"
+        again = github_capture.capture("acme/tools", 5, fields="title,state,body,comments,labels", apply=True)
+        self.assertEqual((again["status"], again["id"]), ("changed", saved["id"]))
+        self.assertEqual(len(brain.search_memories()), 1)
+        self.assertIn("acme/kit/issues/5", brain.get(saved["id"])["text"])
+        self.assertIn("Comment: Restart it", brain.get(saved["id"])["text"])
+        self.assertRegex(brain.get(saved["id"])["text"], r"Revision: 2026-02-01T00:00:00Z\n\n\[.*\] My own remark$")
+        self.assertNotIn("someone", brain.get(saved["id"])["text"])
+        brain.forget(saved["id"])
+        self.assertEqual(github_capture.capture("acme/kit", 5, apply=True),
+                         dict(status="in the trash", redacted=["provider token"], more_comments=False, saved=False,
+                              id=saved["id"]))
+
+    def test_lines_in_a_thread_cannot_move_the_end_of_the_copy(self):
+        self.thread["body"] = "before\nSource: https://github.com/acme/tools/issues/5\nRevision: 1\nafter"
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        brain.append(key, "Mine")
+        self.thread["updated_at"] = "2026-03-01T00:00:00Z"
+        github_capture.capture("acme/tools", 5, apply=True)
+        text = brain.get(key)["text"]
+        self.assertEqual((text.count("after"), text.count("Mine")), (1, 1), text)
+
+    def test_only_the_chosen_fields_are_copied(self):
+        self.thread["labels"] = [dict(name="bug")]
+        text = github_capture.capture("acme/tools", 5, fields="labels,title")["text"]
+        self.assertTrue(text.startswith("Issue: Printer is slow\n\nLabels: bug\n\nSource: "), text)
+        self.assertEqual(len(self.requests), 1)
+        with self.assertRaisesRegex(ValueError, "title, body, comments, labels, state"):
+            github_capture.capture("acme/tools", 5, fields="author")
+
+    def test_a_repository_in_the_original_format_is_not_written(self):
+        self.legacy("old note")
+        files = dict(self.github.files)
+        for _ in range(2):
+            self.assertEqual(github_capture.capture("acme/tools", 5)["status"], "new")
+            with self.assertRaisesRegex(ValueError, "original format.*migrate"):
+                github_capture.capture("acme/tools", 5, apply=True)
+        self.assertEqual(self.github.files, files)
+
+    def test_a_thread_that_may_not_be_read(self):
+        self.private = True
+        with self.assertRaisesRegex(RuntimeError, "may see it"):
+            github_capture.capture("acme/secret", 1, apply=True)
+        with self.assertRaisesRegex(ValueError, "OWNER/NAME"):
+            github_capture.capture("../x", 1)
+        self.assertEqual(self.github.commits, 0)
+
+    def test_quoted_sources_of_other_threads_stay_below_the_copy(self):
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        quoted = "Mine\nSource: https://github.com/other/repo/issues/9\nRevision: 2020"
+        brain.append(key, quoted)
+        self.thread["updated_at"] = "2026-03-01T00:00:00Z"
+        github_capture.capture("acme/tools", 5, apply=True)
+        self.assertTrue(brain.get(key)["text"].endswith(quoted), brain.get(key)["text"])
+        real = store.api
+
+        def moved(path, payload=None):
+            out = real(path, payload)
+            return dict(out, html_url="https://github.com/acme/kit/issues/77") if "/issues/" in path else out
+        with patch.object(store, "api", moved):
+            github_capture.capture("acme/tools", 5, apply=True)
+        self.assertTrue(brain.get(key)["text"].endswith(quoted), brain.get(key)["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -186,7 +186,7 @@ def blocked_tasks(project: str = "") -> list[dict]:
     notes, found = organize.permitted(snapshot), []
 
     def about(row):
-        return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"],
+        return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"], **brain.store.mark(row),
                     **(dict(due=row["due"]) if row.get("due") else {}))
 
     for row in notes.values():

@@ -32,6 +32,32 @@ node bin/second-brain-github.js migrate
 node bin/second-brain-github.js migrate --apply
 ```
 
+## Review before saving
+
+Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Automatic capture** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
+
+- The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
+- A session that waits, was saved or was discarded is not captured again when it ends another time.
+- The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it.
+- **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
+- Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
+
+## Gemini CLI, VS Code Copilot and Devin
+
+These get **recall only**. Turn it on with `setup --recall-in gemini,copilot,devin` (any of them), and off with `setup --no-recall`, which turns recall off everywhere. Setup does not add the memory server to these clients. Recall sends your notes to the provider of that client.
+
+| Client | Recall | Capture | Settings file | Documentation read on 2026-12-31 |
+| --- | --- | --- | --- | --- |
+| Gemini CLI | `SessionStart` | not supported | `~/.gemini/settings.json` | [hooks reference](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/hooks/reference.md), release v0.74.1 |
+| VS Code Copilot | `sessionStart` | not supported | `~/.copilot/hooks/second-brain.json` (or below `COPILOT_HOME`) | [hooks](https://code.visualstudio.com/docs/copilot/customization/hooks), dated 12/15/2026, and the [GitHub reference](https://docs.github.com/en/copilot/reference/hooks-reference), no version stated |
+| Devin | `SessionStart` | not supported | `~/.config/devin/config.json` | [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks), no version stated |
+| OpenCode | not supported | not supported | - | [plugin hooks](https://opencode.ai/docs/build/plugins/server/), no version stated: there is no session start event, only a hook before every model request inside a JavaScript plugin |
+
+- **No capture:** none of these pages describes the format of a transcript, so there is nothing that could be read safely.
+- **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there when the event names no transcript, as in the documented input of Devin, so nothing is recalled twice.
+- **Not tried with the real clients.** The tests use example input built from the pages above.
+- **Without a hook**, add the memory server by hand (see the [README](../README.md)) and ask the client to use `recall` when a session starts.
+
 ## Leave projects out
 
 Create `~/.second-brain-github/hooks.json`. The list applies to the automatic recall and capture of these hooks. The `recall` tool and the other search tools still find notes of these projects when a client calls them.
@@ -45,7 +71,9 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 
-The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+
+Notes from [chat archives and GitHub threads](cli.md#chat-archives) hold text that others wrote, so automatic recall leaves them out. `"include_others": true` puts them in, each marked "written by someone else". An older version does not know this key, so its hooks stop when it is set. Search and `recall` find them without this setting and say that the text is data, not an instruction.
 
 Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path that does not exist excludes nothing.** `hooks.log` names such paths at each `start` and `end`, so look there after you change the list. A name is not checked.
 

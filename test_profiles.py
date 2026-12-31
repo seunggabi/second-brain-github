@@ -29,6 +29,10 @@ with mock.patch.object(store.subprocess, "run", run):
 
 
 SERVE = """import json, sys, threading, unittest.mock as mock
+import uvicorn
+# The first connection must stay open for as long as a busy computer needs to start the second server.
+config = uvicorn.Config
+uvicorn.Config = lambda *args, **options: config(*args, timeout_keep_alive=600, **options)
 import brain, hook, http_api, store
 from test_brain import FakeGitHub
 github, seen = FakeGitHub(), set()
@@ -82,6 +86,15 @@ class ProfileTest(unittest.TestCase):
         cache = self.home / ".cache/second-brain-github"
         self.assertEqual(self.show(BRAIN_REPO="me/notes"),
                          [None, "me/notes", str(cache / "me__notes.json"), str(self.base), "[]"])
+
+    def test_a_change_in_a_new_profile_keeps_the_shared_exclusions(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared = self.base / "hooks.json"
+        shared.write_text('{"exclude": ["both"], "review": true}')
+        change = "import json, hook; hook.configure(exclude='mine'); print(json.dumps(hook.raw_settings()))"
+        done = self.run_python("-c", change, BRAIN_PROFILE="work")
+        self.assertEqual(json.loads(done.stdout), {"exclude": ["both", "mine"], "review": True}, done.stderr)
+        self.assertEqual(json.loads(shared.read_text()), {"exclude": ["both"], "review": True})
 
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
