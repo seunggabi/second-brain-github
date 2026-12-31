@@ -16,6 +16,7 @@ from starlette.routing import Route
 
 import brain
 import decisions
+import hook
 import organize
 import store
 import tasks
@@ -222,6 +223,35 @@ def annotate(data):
     return store.mutate(change, "Note on a digest")
 
 
+def captures(data=None):
+    """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
+    try:
+        settings = hook.raw_settings()
+        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="")
+    except RuntimeError as error:
+        return dict(waiting=[], exclude=[], review=False, problem=str(error))
+
+
+def configure(data):
+    """Change hooks.json. Excluding a project also discards what waits from it."""
+    if captures()["problem"]:
+        raise ValueError(captures()["problem"])
+    try:
+        hook.configure(**{k: v for k, v in data.items() if k in ("exclude", "include", "review")})
+    except RuntimeError:
+        raise ValueError("Enter a project name, or the full path of a folder that starts with / or ~.") from None
+    if data.get("exclude"):
+        for item in hook.waiting():
+            if item["excluded"]:
+                hook.settle(item["key"])
+    return captures()
+
+
+def settle_capture(data):
+    hook.settle(data["key"], data.get("text"))
+    return captures()
+
+
 def edit(data):
     """Save the whole edit form in one commit, so one undo reverses it."""
     text, project = brain.clean(data["text"], data["project"])
@@ -262,6 +292,9 @@ ACTIONS = dict(
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
+    captures=captures,
+    configure_hooks=configure,
+    settle_capture=settle_capture,
     annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),

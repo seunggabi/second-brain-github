@@ -53,6 +53,15 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(self.show(BRAIN_REPO="me/notes"),
                          [None, "me/notes", str(cache / "me__notes.json"), str(self.base), "[]"])
 
+    def test_a_change_in_a_new_profile_keeps_the_shared_exclusions(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared = self.base / "hooks.json"
+        shared.write_text('{"exclude": ["both"], "review": true}')
+        change = "import json, hook; hook.configure(exclude='mine'); print(json.dumps(hook.raw_settings()))"
+        done = self.run_python("-c", change, BRAIN_PROFILE="work")
+        self.assertEqual(json.loads(done.stdout), {"exclude": ["both", "mine"], "review": True}, done.stderr)
+        self.assertEqual(json.loads(shared.read_text()), {"exclude": ["both"], "review": True})
+
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
             self.assertEqual(self.cli("profile_add", name, repo, account)[0], 0)

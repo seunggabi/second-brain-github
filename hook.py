@@ -184,9 +184,7 @@ def project_key(path):
 
 def include_others():
     """Return True when the user asked for notes written by others in automatic recall."""
-    settings()
-    file = home() / "hooks.json"
-    return present(file) and json.loads(file.read_text("utf-8")).get("include_others") is True
+    return raw_settings().get("include_others") is True
 
 
 def settings():
@@ -194,19 +192,29 @@ def settings():
     return all_settings()[:4]
 
 
+def settings_file():
+    file = home() / "hooks.json"
+    # A new profile without its own list must not open projects that are left out everywhere else.
+    return file if present(file) else profiles.base() / "hooks.json"
+
+
 def all_settings():
     """Return settings and the excluded folders as they are spelled on disk."""
-    file = home() / "hooks.json"
-    if not present(file):
-        # A new profile without its own list must not open projects that are left out everywhere else.
-        file = profiles.base() / "hooks.json"
+    file = settings_file()
     if not present(file):
         return set(), [], {}, [], []
     try:
-        data = json.loads(file.read_text("utf-8"), object_pairs_hook=unique)
+        return parsed(file.read_text("utf-8"))
+    except (OSError, UnicodeError):
+        return parsed("")
+
+
+def parsed(text):
+    try:
+        data = json.loads(text, object_pairs_hook=unique)
         entries, projects = data.get("exclude", []), data.get("projects", {})
-        if (set(data) - {"exclude", "projects", "include_others"} or not isinstance(entries, list)
-                or not isinstance(data.get("include_others", False), bool)) or not all(
+        if (set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list)
+                or any(type(data.get(k, False)) is not bool for k in ("review", "include_others"))) or not all(
                 isinstance(v, str) and v.strip() for v in (*entries, *projects.keys(), *projects.values())):
             raise ValueError
         paths = [e for e in entries if is_path(e)]
@@ -221,8 +229,43 @@ def all_settings():
         # A setting that cannot be used must not turn into "nothing is excluded".
         raise RuntimeError(
             'hooks.json is not valid, so nothing was recalled or saved. It must look like {"exclude": ["project-name", '
-            '"/path/to/folder"], "projects": {"/path/to/folder": "project-name"}}. Other keys, relative paths and '
+            '"/path/to/folder"], "projects": {"/path/to/folder": "project-name"}, "review": true}. Other keys, relative paths and '
             'patterns are not allowed. Start a path with / or ~.') from None
+
+
+def raw_settings():
+    """Return the content of a valid hooks.json."""
+    all_settings()
+    file = settings_file()
+    return json.loads(file.read_text("utf-8")) if present(file) else {}
+
+
+def configure(exclude=None, include=None, review=None):
+    """Add or remove one excluded project, or turn the review of captures on or off."""
+    data = raw_settings()
+    if exclude is not None and exclude not in data.get("exclude", []):
+        data["exclude"] = [*data.get("exclude", []), exclude]
+    if include is not None:
+        data["exclude"] = [e for e in data.get("exclude", []) if e != include]
+    if review is not None:
+        data["review"] = review
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    # The missing paths come fourth. One that is already in the file does not stop another change.
+    if exclude is not None and exclude in parsed(text)[3]:
+        raise ValueError("This folder does not exist, so it would exclude nothing.")
+    replace(home() / "hooks.json", text)
+
+
+def replace(file, text):
+    """Write a private file at once, so that no other process reads half of it."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=file.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(text)
+        os.replace(temporary, file.resolve())
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def excluded(folder):
@@ -421,12 +464,12 @@ def typed(client, row):
     return texts
 
 
-def extract(client, path, project):
+def extract(client, path, project, secrets=None):
     """Return the last messages typed in the project, shortened, oldest first. Messages with a secret are left out.
 
     A session can move between folders and the hook input names only the last one. Messages from another project or an
     unknown folder are left out. Nothing is returned when the search meets an excluded folder. Cursor transcripts have
-    no folders, so the caller checks the workspace.
+    no folders, so the caller checks the workspace. secrets: a list that gets one item for each message with a secret.
     """
     with open(path, "rb") as file:
         size = file.seek(0, os.SEEK_END)
@@ -482,6 +525,8 @@ def extract(client, path, project):
         # Redacting could keep a part of the secret, and a secret that is cut or folded may not be recognized.
         if texts and (len(whole) > INSPECT or guard.find(whole) or guard.find(" ".join(whole.split()))):
             texts = []
+            if secrets is not None:
+                secrets.append(True)
         if client == "codex":
             waiting += texts
         else:
@@ -564,7 +609,8 @@ def end(client, payload, folders):
     if not path:
         return
     real = transcript(client, path)
-    messages = extract(client, real, project)
+    secrets = []
+    messages = extract(client, real, project, secrets)
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
         return block(client, payload)
@@ -579,6 +625,13 @@ def end(client, payload, folders):
     except FileExistsError:
         return
     try:
+        if raw_settings().get("review"):
+            # Only the checked extract is written, never the transcript or a message with a secret.
+            replace(claim.with_suffix(".review"), json.dumps(dict(
+                text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
+                at=datetime.now().astimezone().isoformat(timespec="seconds"))))
+            claim.write_text("waiting", "utf-8")
+            return
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -611,6 +664,43 @@ def save(client, job):
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
+
+
+# ---- review before saving ----
+
+def waiting():
+    """Return the captured sessions that wait for the user, oldest first."""
+    found = []
+    for file in (home() / "hooks").glob("*.review"):
+        try:
+            item = json.loads(file.read_text("utf-8"))
+            found.append(dict({k: item[k] for k in ("text", "project", "client", "folder", "secrets", "at")}, key=file.stem,
+                              excluded=excluded(item["folder"]) or name_excluded(item["project"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(found, key=lambda i: i["at"])
+
+
+def settle(key, text=None):
+    """Save the text that the user approved, or discard the capture when there is none. Later end events do nothing."""
+    item = next((i for i in waiting() if i["key"] == key), None)
+    if not item:
+        raise ValueError("This capture was already saved or discarded.")
+    claim = home() / "hooks" / f"{key}.saved"
+    if text is not None:
+        if item["excluded"]:
+            raise ValueError("This project is excluded, so the capture can only be discarded.")
+        if not text.strip():
+            raise ValueError("Enter the text to save, or discard the capture.")
+        try:
+            save(item["client"], dict(text=text.strip(), project=item["project"], key=key))
+        except BaseException:
+            # save() gives the session free for another end event, but here the user decides.
+            claim.write_text("waiting", "utf-8")
+            raise
+    else:
+        claim.write_text("discarded", "utf-8")
+    claim.with_suffix(".review").unlink(missing_ok=True)
 
 
 # ---- entry point ----
