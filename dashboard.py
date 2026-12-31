@@ -13,6 +13,7 @@ import tomllib
 import urllib.error
 import urllib.request
 from collections import Counter
+from datetime import date, timedelta
 from pathlib import Path
 from typing import get_args
 
@@ -223,6 +224,11 @@ def load(data):
     rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
     deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
+    current = [r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)]
+    # A day that starts after midnight still shows the events of the date before.
+    before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
+    earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
+               if brain.is_event(e) and e["due"] == before]
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
@@ -232,7 +238,7 @@ def load(data):
         filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query) if i < QUOTED else {})) for i, r in enumerate(rows)],
         tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
-        agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
+        agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
         trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
         trash_days=trash.days())
 

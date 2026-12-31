@@ -2101,6 +2101,7 @@ def explained_order(page):
 
 def day_plan(page):
     import dashboard
+    import tasks
 
     today = date.today()
     at = lambda hour, days=0, page=page: page.clock.set_fixed_time(datetime(today.year, today.month, today.day, hour, 30) + timedelta(days=days))
@@ -2113,6 +2114,15 @@ def day_plan(page):
     expect(page.get_by_label("My day starts at")).to_be_focused()
     # At 02:30 it is still yesterday, so the call is not due yet.
     assert titles("Due, not planned") == ["Renew the library card"]
+    # The choir of yesterday has its next date in a week, and is still an event of the day.
+    choir = brain.remember("Choir practice", "home", when=(today - timedelta(days=1)).isoformat(), when_kind="event", task=True)["id"]
+    tasks.set_repeat(choir, "weekly", "UTC")
+    page.reload()
+    expect(page.locator("#plan h2:has-text('Events')")).to_have_text("Events (1)")
+    assert titles("Events") == ["Choir practice"]
+    brain.delete_memory(choir)
+    page.reload()
+    expect(page.locator("#plan h2:has-text('Events')")).to_have_count(0)
     at(5)
     page.reload()
     expect(page.locator("#plan h2").first).to_have_text("Due, not planned (2)")

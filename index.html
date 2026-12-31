@@ -1795,7 +1795,8 @@ function plan() {
   const saved = keptPlan(), {start, picks} = saved
   const day = planned_for = planDay(start), {overdue, upcoming, open_tasks} = data.agenda
   // A snooze ends when the planned day starts, not at midnight.
-  const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
+  const earlier = day < data.today ? data.earlier_events : []
+  const open = [...earlier, ...[...overdue, ...upcoming, ...open_tasks].filter(n => !earlier.some(e => e.id === n.id))].filter(n => !(n.snoozed_until > day))
   // A pick that is done, snoozed or filtered out is only not shown, so that it comes back to its place.
   const shown = picks.map(p => ({...p, note:open.find(n => n.id === p.id)})).filter(p => p.note)
   const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day && !isEvent(n)),
