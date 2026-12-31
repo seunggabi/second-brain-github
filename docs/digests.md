@@ -56,7 +56,7 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
 | `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home or a job (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
 
-`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit or a rule is left out. A note that you `keep` is not listed for this reason again until its text changes.
+`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit, a rule, a fine or a licence is left out, and so is a note about a novel, a film, a game or an exercise. A note that you `keep` is not listed for this reason again until its text changes.
 
 Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state`.
 
