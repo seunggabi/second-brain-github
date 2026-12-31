@@ -400,5 +400,13 @@ class RecordTest(StoreTest):
                         call(path, True)
 
 
+class ChildInputTest(unittest.TestCase):
+    def test_gh_never_reads_the_protocol_on_stdin(self):
+        done = subprocess.CompletedProcess([], 0, b"HTTP/2.0 200 OK\r\n\r\n{}", b"")
+        with tempfile.TemporaryDirectory() as cache, patch.dict(os.environ, BRAIN_CACHE_DIR=cache, BRAIN_GH_USER=""), \
+                patch.object(subprocess, "run", return_value=done) as run:
+            store.api("repos/a/b")
+        self.assertEqual(run.call_args.kwargs.get("stdin"), subprocess.DEVNULL)
+
 if __name__ == "__main__":
     unittest.main()

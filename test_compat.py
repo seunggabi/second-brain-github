@@ -37,6 +37,7 @@ class CompatibilityTest(unittest.TestCase):
         async def run():
             async with serve(self.server) as server:
                 saved = await server.call("save_memory", text="path test 기억", project="a")
+                self.assertIsInstance(saved, dict, saved)
                 self.assertIs(saved["created"], True)
                 found = await server.call("search_memories", query="path test", project="a")
                 self.assertEqual([r["id"] for r in found], [saved["id"]])

@@ -188,7 +188,7 @@ cli.wait_for_download()
             run = [program, "-f", "-c", script + "\ncompadd() { shift; print -l -- $@ }; _files() { print FILES }\n"
                    f"words=({given}); CURRENT={len(words) + 1}; _my_brain_complete"]
         elif shell == "fish":
-            run = [program, "--no-config", "-c", script + f"\ncomplete -C 'my-brain {' '.join(words)}' | string split -f1 \\t"]
+            run = [program, "--no-config", "-c", script + f"\ncomplete -C 'my-brain {' '.join(words)}' | string split -f1 \\t; true"]
         else:
             line = "my-brain " + " ".join(words)
             run = [program, "-NoProfile", "-Command", script + f"\n(TabExpansion2 '{line}' {len(line)}).CompletionMatches"
