@@ -61,7 +61,7 @@ class RemovedTest(unittest.TestCase):
     def install(self, target):
         target.mkdir(parents=True)
         for name in json.loads((HERE / "package.json").read_text("utf-8"))["files"]:
-            if name.endswith((".py", ".html")):
+            if name.endswith((".py", ".html", ".toml", ".json")):
                 shutil.copy(HERE / name, target)
 
     def start(self, folder):

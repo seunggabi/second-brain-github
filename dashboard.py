@@ -1,12 +1,17 @@
 import html
 import contextlib
+import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import tempfile
 import threading
+import tomllib
+import urllib.error
+import urllib.request
 from collections import Counter
 from pathlib import Path
 from typing import get_args
@@ -46,10 +51,28 @@ TOKEN = secrets.token_urlsafe(32)
 BODY_LIMIT = 2 * 1024 * 1024
 # The keys of changes that are being written now.
 RUNNING, LOCK = set(), threading.Lock()
+VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["project"]["version"]
+RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
+
+
+def in_korean(page):
+    """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
+    try:
+        words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
+        said = "const SAID = " + json.dumps(dict(words["server"]), ensure_ascii=False)
+        # Longest first, so that a sentence wins over a word at its start.
+        listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
+        return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        # Without its words the page still has to open, or nobody could change the language back.
+        return page
 
 
 async def index(request):
-    page = PAGE.read_text("utf-8").replace("__MIGRATE__", html.escape(store.MIGRATE))
+    page = PAGE.read_text("utf-8")
+    if request.cookies.get("brain_lang") == "ko":
+        page = in_korean(page)
+    page = page.replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
@@ -165,6 +188,15 @@ def waits(snapshot, row):
     return [dict(id=r["id"], **brain.glimpse(r), open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
 
 
+def searched(rows, query, project, mode, **more):
+    """Return the notes, the mode that was used, and whether the model is broken."""
+    try:
+        return *brain.search(rows, query, project, mode, **more), False
+    except Exception:
+        # A damaged or unloadable model must not take exact word search down with it.
+        return *brain.search(rows, query, project, "keyword", **more), True
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
@@ -178,13 +210,7 @@ def load(data):
     shown = brain.unarchived(snapshot, notes)
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
         wanted = brain.unarchived(snapshot, wanted)
-    broken = False
-    try:
-        rows, used = brain.search(wanted, query, data["project"], mode, explain=data.get("explain") is True)
-    except Exception:
-        # A damaged or unloadable model must not take exact word search down with it.
-        rows, used = brain.search(wanted, query, data["project"], "keyword", explain=data.get("explain") is True)
-        broken = True
+    rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
     deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
@@ -199,6 +225,50 @@ def load(data):
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
         trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
         trash_days=trash.days())
+
+
+EVIDENCE = 10
+
+
+def ask(data):
+    """Return the notes of one project that may answer a question: those that recall finds, but not counted as a recall.
+
+    No model writes an answer, so neither the question nor a note leaves this computer.
+    """
+    question, project = data["question"].strip(), data["project"].strip()
+    if not question or not project:
+        raise ValueError("Choose a project and enter a question.")
+    snapshot, on = store.load(), brain.today()
+    rows = [r for r in brain.live(snapshot) if brain.is_current(r, on) and brain.in_project(r, project)]
+    # As in recall: between equal matches a reviewed note comes first.
+    rows.sort(key=lambda r: r["status"] == "draft")
+    found, used, _ = searched(rows, question, project, "hybrid", drop_weak=True)
+    by_id = brain.named(rows, question) is not None
+    return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), evidence=[
+        dict({k: brain.view(r).get(k) for k in ("id", "status", "created_at")}, title=organize.title(r),
+             **brain.evidence(r, question, by_id and i == 0), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
+
+
+def newest(data):
+    """Return the number of the newest release, or "" before the first one. The page asks only while the user wants it.
+
+    This does not go through store.api, which would send the account of the user.
+    """
+    request = urllib.request.Request(RELEASE, headers={"User-Agent": "second-brain-github", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            # Only a number reaches the page, whatever the answer holds.
+            found = re.fullmatch(r"v?(\d{1,6}\.\d{1,6}\.\d{1,6})", json.loads(answer.read(2_000_000))["tag_name"])
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return dict(version="")
+        found = None
+    except (OSError, http.client.HTTPException, RuntimeError, ValueError, KeyError, TypeError):
+        # The demo refuses every connection with a RuntimeError.
+        found = None
+    if not found:
+        raise ValueError("GitHub did not say which release is the newest. Nothing else is affected.")
+    return dict(version=found[1])
 
 
 def facts(snapshot, version):
@@ -234,7 +304,7 @@ def detail(key):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
+    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
@@ -426,8 +496,9 @@ def accept(data):
 
 
 def set_project(data):
-    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes."""
-    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], data["archived"] is True,
+    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes. None changes nothing."""
+    archived = None if data["archived"] is None else data["archived"] is True
+    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], archived,
                                            data.get("apply") is True, data.get("create") is True)
     return dict(found, undo=undo)
 
@@ -501,6 +572,7 @@ def take_back_import(data):
 
 ACTIONS = dict(
     load=load,
+    ask=ask, newest=newest,
     model=lambda d: brain.model_state(),
     # Without a network. The browser asks before it keeps a draft, so that it never holds a secret.
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},

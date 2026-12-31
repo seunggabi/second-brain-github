@@ -369,6 +369,15 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 - `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
 - A file whose text, fields or links differ from the note is listed under `changed` and is not written back. Copy the edit with `update`.
 
+## Link to a person or a project
+
+```sh
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type about_person
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type part_of_project
+```
+
+The target is a note. For a person, it is one about them, and the name alone is enough. For a project, it is the `id` in `list_projects`, which a project has once it is [described](#describe-share-and-archive-projects). In the dashboard, open a note and choose **Link to a memory, a person or a project**: it finds the note or makes it. Older versions show these links, but refuse the note when they import an export file.
+
 ## Check links
 
 ```sh

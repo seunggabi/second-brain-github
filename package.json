@@ -62,6 +62,7 @@
     "vault.py",
     "webpage.py",
     "index.html",
+    "korean.json",
     "pyproject.toml",
     "uv.lock"
   ],

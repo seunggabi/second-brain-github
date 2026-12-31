@@ -66,7 +66,7 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Standing instructions | partial | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. Missing: match by meaning, and `recall` does not bring one up |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
-| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, one view for the settings. Missing: written answers, localization |
+| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, one view for the settings. Missing: written answers |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
@@ -156,9 +156,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
 | `forget` | implemented | `brain.forget` |
 | `undo` | partial | `brain.undo` for one note, or with `group` for a bulk change or the latest changes by AI clients. `to_revision` instead of `to_version` |
-| `link` | partial | `brain.link`. No person or project links |
-| `unlink` | partial | `brain.unlink`. No person or project links |
-| `connections` | partial | `brain.connections` with a filter by type. No person or project links, no date or origin of a link |
+| `link` | partial | `brain.link`, also to a person or a project |
+| `unlink` | partial | `brain.unlink`, also of a person or a project |
+| `connections` | partial | `brain.connections` with a filter by type. No date or origin of a link |
 
 ### src/routes/admin.ts
 
@@ -314,7 +314,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/chat` | missing | The AI client writes answers from `recall`. The dashboard does not |
+| `/chat` | partial | `dashboard.ask` shows the evidence of one project with IDs, or says that there is none. No model writes an answer |
 | `/digest` | partial | `GET /digest` returns sources and saved digests. No summary written by the program |
 | `/list` | implemented | `GET /list` with pages, `after` and `before` |
 | `/recall` | partial | `GET /recall`. Same limits as `recall` |
@@ -333,7 +333,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `activity.js` | missing | - |
 | `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client in the list, no release of a held note there, and only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
-| `app.js` | partial | Views and start. No localization |
+| `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
 | `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics and the most recalled notes. No panels for the capsule, top tags or connected sources |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
@@ -347,12 +347,12 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 150 notes, and `graph` one note. No zoom |
 | `history-view.js` | partial | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | missing | - |
-| `install-guide.js` | missing | - |
+| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean. Server messages with a value in them stay English |
+| `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
 | `ledger.js` | implemented | `decided`, `calibration` and `outcomeForm` in `index.html` |
-| `loops.js` | partial | Open tasks, each with who owes it to whom. No separate lists for what you owe and what others owe you |
+| `loops.js` | implemented | Open tasks, each with who owes it to whom. **Today** lists what others owe you and what you owe |
 | `memory-crud.js` | implemented | Add, edit, append, delete, compare after a conflict, held notes |
 | `nav.js` | implemented | Project and tag filters, `tagbook` renames and merges tags |
 | `notifications.js` | missing | - |
@@ -371,9 +371,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `theme.js` | implemented | Theme choice (`index.html:2447`) |
 | `toast.js` | implemented | `say` in `index.html`, short messages with undo |
 | `trash.js` | implemented | List, restore, delete for good after a question, and a retention period that is off by default |
-| `ui-chat.js` | partial | `markdown` and `inline` in `index.html` show a formatted note. No written answers to show |
+| `ui-chat.js` | partial | `markdown` and `inline` in `index.html` show a formatted note. `evidence` shows the notes behind a question. No written answers to show |
 | `undo.js` | implemented | `undo` and `takeBack` in `index.html` |
-| `update-banner.js` | missing | - |
+| `update-banner.js` | implemented | `dashboard.newest` and `updates` in `index.html`, off until the user turns it on |
 | `whats-new.js` | missing | - |
 
 ### integrations
@@ -436,7 +436,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | --- | --- | --- |
 | `connection-role.ts` | missing | - |
 | `details.ts` | missing | - |
-| `i18n` | missing | - |
+| `i18n` | partial | As `i18n.js` |
 | `icons.ts` | missing | - |
 | `main.ts` | missing | - |
 | `ridge-logic.ts` | missing | - |

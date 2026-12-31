@@ -32,6 +32,8 @@ small,time,.meta,summary,.hint{font:13px/1.6 ui-monospace,monospace;color:var(--
 code{font:.92em ui-monospace,monospace;background:var(--tint);color:var(--tint-ink);padding:2px 6px;border-radius:4px}
 
 input,textarea,select,button,summary,nav a{min-height:44px;font:inherit;color:inherit;border-radius:8px}
+button{min-width:44px}
+:lang(ko){word-break:keep-all}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
 textarea{resize:vertical;display:block}
 ::placeholder{color:var(--muted);opacity:1}
@@ -82,6 +84,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
+#update a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
 #home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -132,7 +135,12 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .empty button{margin-top:14px}
 .more{display:block;margin:14px auto}
 
-#plan h2{margin:24px 0 8px}
+#question button{margin-top:12px}
+#ask .primary+*,#ask-state{margin-top:16px}
+#ask form{margin-top:16px}
+#evidence li>*+*{margin-top:4px}
+#evidence button{font:14px/1.5 ui-monospace,monospace;padding-left:0;text-align:left}
+#plan h2,#owed h2{margin:24px 0 8px}
 #plan .fields{max-width:320px}
 #decisions .fields{margin:16px 0;max-width:520px}
 #decided h2{margin:24px 0 8px}
@@ -254,7 +262,7 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#settings">Settings</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#ask">Ask</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#settings">Settings</a><a href="#trash">Trash</a></nav>
 <button id="refresh" type="button">Refresh</button>
 </header>
 <main>
@@ -279,6 +287,7 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <details id="templates" hidden><summary>Start from a template</summary><div></div></details>
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
+<div id="update"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
 <div id="refused"></div>
@@ -319,9 +328,20 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <div id="list"></div>
 </section>
 
+<section id="ask" hidden>
+<h1 tabindex="-1">Ask</h1>
+<p>Ask one project. You see the notes that may answer, each with its ID. No model writes an answer, and your question stays on this computer.</p>
+<form id="question"><div class="fields"><label>Project<select id="ask-project" required><option value="">Choose a project</option></select></label>
+<label>Question<input id="ask-words" type="search" required></label></div>
+<button class="primary">Find evidence</button></form>
+<p id="ask-state" role="status"></p>
+<div id="evidence"></div>
+</section>
+
 <section id="today" hidden>
 <h1 tabindex="-1">Today</h1>
 <div id="plan"></div>
+<div id="owed"></div>
 </section>
 
 <section id="tasks" hidden>
@@ -375,7 +395,8 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <section id="settings" class="report" hidden>
 <h1 tabindex="-1">Settings</h1>
 <section aria-labelledby="page-title"><h2 id="page-title">This page</h2>
-<div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+<div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option></select></label></div>
 <div id="draft-setting"></div>
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
@@ -384,6 +405,17 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <form id="new-project"><div class="fields"><label>Name of a new project<input name="project" required maxlength="128"></label><label>Description (optional)<input name="description"></label></div>
 <div class="row"><button class="primary">Create the project</button></div><p class="error" role="alert"></p></form>
 <details id="projectbook" hidden><summary>Change projects</summary><div></div></details></section>
+<section aria-labelledby="install-title"><h2 id="install-title">Install and update</h2>
+<p>You use version __VERSION__. Run these commands in your second-brain-github folder.</p>
+<ul>
+<li>Connect an AI client, or change your choices: <code>node bin/second-brain-github.js</code><p class="hint">It finds Claude Code, Codex, Cursor and Claude Desktop, and asks before it connects one. Restart the client afterwards.</p></li>
+<li>Try it. Tell your AI client: <code>Remember that I prefer short answers.</code></li>
+<li>Find out why something does not work: <code>node bin/second-brain-github.js doctor</code></li>
+<li>Update: <code>git pull</code> and then <code>node bin/second-brain-github.js</code><p class="hint">Then restart your AI clients and this page.</p></li>
+</ul>
+<label class="check"><input id="updates" type="checkbox">Tell me about newer versions</label>
+<p class="hint">Off: nobody is asked. On: this computer asks GitHub once a day for the newest release. It sends no account, no version and no note, but GitHub sees your network address, as with every request.</p>
+<p id="update-state" role="status"></p></section>
 <section aria-labelledby="backup-title"><h2 id="backup-title">Backup</h2><div id="backup"></div></section>
 </section>
 
@@ -404,7 +436,7 @@ const STATUSES = {active:'Active', canonical:'Confirmed', draft:'Draft', depreca
 const OUTCOMES = {right:'Right', wrong:'Wrong', mixed:'Mixed', unknown:'Unknown'}
 const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','Cause of'], decided:['Decided','Decided by'],
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of'],
-  depends_on:['Waits for','Holds up']}
+  depends_on:['Waits for','Holds up'], about_person:['About the person','Person in'], part_of_project:['Part of the project','Project of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
@@ -455,6 +487,11 @@ const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).t
 const show = date => dated(date.length === 10 ? date + 'T00:00' : date, {year:'numeric', month:'short', day:'numeric'})
 const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
+// Fixed sentences of the server in the language of the page. A text that is not listed stays as it is.
+const SAID = {}
+const worded = text => Object.hasOwn(SAID, text) ? SAID[text] : text
+// A program, with the name that an AI client gave itself in quotes.
+const who = by => by.replace(/^[^"]*[^" ]/, worded)
 
 /* Show long lists one batch at a time. */
 function grow(box, items, render, size, first = size) {
@@ -503,7 +540,7 @@ function labels(note, project = true, on = data.today) {
     repeating(note) && el('span', {className:'state'}, REPEATS[note.repeat.every]),
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
-    note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
+    note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall.split(', ').map(worded).join(', ')),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     owed(note) && el('span', {className:'state'}, owed(note)),
     (note.tags || []).map(t => t.startsWith('volatility:') && Object.hasOwn(LASTS, t.slice(11)) ? el('span', {className:'state'}, LASTS[t.slice(11)])
@@ -533,8 +570,8 @@ function inline(text, depth = 0) {
     else if (code) out.push(el('code', {}, code))
     else if (mark) out.push(el({'**':'strong', '~~':'s', '*':'em'}[mark], {}, inline(inner, depth + 1)))
     else if (bare) out.push(link(bare, bare))
-    // Only links that open a page or a mail. A picture is named and not loaded, because loading it tells its server.
-    else if (!/^(https?:\/\/|mailto:)/i.test(target)) out.push(all)
+    // Only links that open a page. A picture is named and not loaded, because loading it tells its server.
+    else if (!/^https?:\/\//i.test(target)) out.push(all)
     else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1)))
   }
   out.push(text.slice(at))
@@ -634,7 +671,7 @@ function explain(error) {
     signin:['You are not signed in to GitHub.', 'Run gh auth login in a terminal, then try again.'],
     github:['GitHub could not be reached, or it refused the request.', 'Check your connection first. If it works, run gh auth status and check that your account can use this repository.'],
     conflict:['This memory changed somewhere else.', 'Try again.'],
-  }[error.kind] || [error.error || 'Something went wrong.', '']
+  }[error.kind] || [worded(error.error) || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
 // These failures come before the write, so after them only an earlier try of the same save can be in GitHub.
@@ -734,7 +771,7 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#held,#about,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#board,#decided,#bin')
+  const box = old.closest('#problem,#held,#about,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#owed,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
@@ -1210,8 +1247,11 @@ function render(query, mode, message) {
   needs()
   week()
   plan()
+  owing()
   board()
   decided()
+  fill($('ask-project'), 'Choose a project', data.projects)
+  evidence()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
   const drafting = $('draft-setting').querySelector('input')
@@ -1243,7 +1283,7 @@ function listNotes(message = '') {
   const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
     .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
   if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
-    el('p', {}, data.query_error)))
+    el('p', {}, worded(data.query_error))))
   else if (!data.rows.length) $('list').append(filtered && data.total
     ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, ...gone, 'Try fewer words, or look in every project.'),
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
@@ -1261,7 +1301,7 @@ const groupList = report => el('ul', {className:'old', tabIndex:0, aria:{label:'
   report.omitted > 0 && el('li', {}, `And ${report.omitted} more.`))
 
 /* A refused change names notes by ID. */
-const named = text => text.replace(/\b[0-9a-f]{32}\b/g, id => { const n = data.rows.find(r => r.id === id); return n ? `"${shorten(n.text, 40)}"` : id })
+const named = text => worded(text).replace(/\b[0-9a-f]{32}\b/g, id => { const n = data.rows.find(r => r.id === id); return n ? `"${shorten(n.text, 40)}"` : id })
 const notes = n => n === 1 ? '1 memory' : n + ' memories'
 
 /* Show the plan of a change, and write it only after a click. */
@@ -1543,7 +1583,7 @@ function heldNotes() {
     load()
   }
   grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
-    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || note.origin} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
+    el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || worded(note.origin)} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
@@ -1778,6 +1818,16 @@ function plan() {
     ...part('Later or without a date', rest.filter(n => !due.includes(n) && !events.includes(n)), n => row(n, profile() && add(n))),
     ...(open.length ? [] : [el('div', {className:'empty'}, el('h2', {}, 'Nothing to do'), el('p', {}, 'Notes with a due date and open tasks appear here.'))]))
 }
+
+/* Open tasks by who owes them, as in brief. Outside the plan, because the same task can stand there too. */
+function owing() {
+  $('owed').replaceChildren(...[['Owed to you', 'owed_to_you'], ['You owe', 'you_owe']].flatMap(([title, key]) => {
+    const all = upgraded() ? data.agenda[key] : [], list = el('div')
+    grow(list, all, n => el('div', {data:{row:n.id}}, item({id:n.id, text:n.title}),
+      el('small', {}, [n.person, n.due && 'Due ' + show(n.due), n.project, n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))), 10)
+    return all.length ? [el('h2', {}, `${title} (${all.length})`), list] : []
+  }))
+}
 // AI tools write while the page is out of sight, and it can stay open over the start of a day.
 const STALE = 15000
 addEventListener('visibilitychange', () => {
@@ -1923,6 +1973,84 @@ async function move(note, state, focus) {
   }
 }
 
+// ---- ask ----
+
+let asked = null
+
+/* The notes that may answer the question. Read again after each change, so that no old text stays. */
+async function evidence() {
+  if (!asked) return
+  const box = $('evidence'), told = $('ask-state'), {question, project} = asked
+  // An answer that was asked for before a change or before a newer question must not come back.
+  const turn = box.turn = (box.turn || 0) + 1
+  let found
+  try { found = await request('ask', {question, project}) } catch (error) {
+    if (box.turn !== turn) return
+    box.key = null
+    told.textContent = sentence(error)
+    return box.replaceChildren(button('Try again', evidence))
+  }
+  const key = JSON.stringify(found)
+  if (box.turn !== turn || box.key === key) return
+  box.key = key
+  const inside = box.contains(document.activeElement) && (document.activeElement.dataset.id || '-'), count = found.evidence.length
+  const words = found.mode === 'keyword' && el('p', {className:'hint'}, 'Search by meaning is not ready, so only notes that hold every word count. Fewer words can find more.')
+  told.textContent = count ? `${notes(count)} in ${project} may answer “${question}”.` : `No evidence. No memory in ${project} answers “${question}”. Other projects were not searched.`
+  box.replaceChildren(...[words, count > 0 && el('ul', {}, found.evidence.map(n => el('li', {},
+    el('button', {type:'button', className:'link', data:{id:n.id}, aria:{label:`Open ${n.id}: ${shorten(n.title, 60)}`}, onclick:event => view(n.id, event.currentTarget)}, n.id),
+    el('p', {}, n.snippet || n.title),
+    el('small', {}, [show(n.created_at), n.reason.split(', ').map(worded).join(', '), n.status === 'draft' && 'draft that nobody checked', n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))))),
+    found.more > 0 && el('p', {className:'hint'}, `${found.more} more match less well. Ask more precisely to see them.`)].filter(Boolean))
+  if (inside) (box.querySelector(`[data-id="${inside}"]`) || heading()).focus()
+}
+$('question').onsubmit = event => {
+  event.preventDefault()
+  asked = {question:$('ask-words').value.trim(), project:$('ask-project').value}
+  // Also for an empty question, so that the answer to the one before does not come back.
+  $('evidence').turn = ($('evidence').turn || 0) + 1
+  $('evidence').key = null
+  $('evidence').replaceChildren()
+  $('ask-state').textContent = asked.question ? 'Looking for evidence…' : 'Enter a question.'
+  asked.question ? evidence() : asked = null
+}
+
+// ---- newer versions ----
+
+const VERSION = '__VERSION__', RELEASES = 'https://github.com/seunggabi/second-brain-github/releases/tag/v'
+const later = (a, b) => a.localeCompare(b, 'en', {numeric:true}) > 0
+
+/* Asks for the newest release only while the switch is on, and once a day. */
+async function updates(again) {
+  const box = $('update'), told = $('update-state'), on = kept('updates') === true, last = kept('newest'), known = isObject(last) ? last : {}
+  // An answer that comes after the switch went off is dropped.
+  const turn = box.turn = (box.turn || 0) + 1
+  $('updates').checked = on
+  if (!on) { box.replaceChildren(); told.textContent = ''; return }
+  if (again || !(Math.abs(Date.now() - known.at) < DRAFT_LIFE)) {
+    // Also a request that fails counts for this day.
+    known.at = Date.now()
+    keepIn('newest', known)
+    told.textContent = 'Asking GitHub…'
+    let found
+    try { found = await request('newest') } catch (error) {
+      if (box.turn === turn) told.textContent = sentence(error)
+      return
+    }
+    if (box.turn !== turn) return
+    known.version = found.version
+    keepIn('newest', known)
+  }
+  const {version, hidden} = known, newer = /^\d+\.\d+\.\d+$/.test(version) && later(version, VERSION)
+  told.textContent = newer ? `Version ${version} is available.` : version ? 'You have the newest version.' : version === '' ? 'There is no release yet.' : 'GitHub did not answer today. The next try is tomorrow.'
+  box.replaceChildren(newer && hidden !== version ? el('div', {className:'notice', role:'status'}, el('p', {}, `Version ${version} is available. You use ${VERSION}.`), el('div', {className:'row'},
+    el('a', {href:RELEASES + version, target:'_blank', rel:'noopener noreferrer'}, 'What is new'), el('a', {href:'#settings'}, 'How to update'),
+    button('Hide until the next version', () => { keepIn('newest', {...known, hidden:version}); box.replaceChildren(); heading().focus() }))) : '')
+}
+$('updates').onchange = event => {
+  if (!keepIn('updates', event.target.checked)) say('Not saved. This browser does not let the page store anything more.')
+  updates(true)
+}
+
 // ---- overview ----
 
 /* Read one part of the overview and draw it only when it is new, so that a refresh does not fold or move anything. */
@@ -2010,7 +2138,7 @@ function aiChanges({groups, more}) {
       n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
     // The button of a longer list needs something to focus.
     return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
-      el('summary', {data:{press:'group' + group.start}}, `${group.tool}: ${notes(count)}, ${minute(group.end)}`), rows,
+      el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}: ${notes(count)}, ${minute(group.end)}`), rows,
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
       group.not_shown > 0 && el('p', {className:'hint'}, `${notes(group.not_shown)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
       open.length > 1 && preview, plan)
@@ -2111,7 +2239,7 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
       el('ul', {}, group.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`))))), 10)
     // The button of a longer list gives the focus to the next group.
     parts.push(rows)
-  } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to another memory”.'))
+  } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to a memory, a person or a project”.'))
   grow(single, alone, n => el('li', {}, item(n), el('small', {}, n.project)), 20)
   if (alone_total) parts.push(el('details', {}, el('summary', {}, `${notes(alone_total)} without a link`), single, alone_total > alone.length && el('p', {className:'hint'}, `The first ${alone.length} are listed.`)))
   return parts
@@ -2214,6 +2342,7 @@ let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
 function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
+  sources = sources.map(worded)
   const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
   const day = b => period === 'months' ? new Date(b.start + 'T00:00').toLocaleDateString('en-US', {year:'numeric', month:'short'}) : (period === 'weeks' ? 'Week of ' : '') + show(b.start)
@@ -2279,7 +2408,7 @@ function decided() {
     el('div', {}, item(note), labels(note),
       waits(note) && el('small', {className:days(note) >= 7 ? 'error' : ''}, days(note) ? `Review is ${days(note)} ${days(note) === 1 ? 'day' : 'days'} late. ` : 'Review is due today. '),
       el('small', {},
-      [confidence(note) + (note.source ? ` (${note.source})` : ''), note.outcome && `Outcome: ${OUTCOMES[note.outcome]}`]
+      [confidence(note) + (note.source ? ` (${worded(note.source)})` : ''), note.outcome && `Outcome: ${OUTCOMES[note.outcome]}`]
         .filter(Boolean).join(' · '))))
   grow(list, rows, row, 30)
   grow(queue, late, row, 30)
@@ -2313,7 +2442,7 @@ $('instructions').querySelector('form').onsubmit = async event => {
 function calibration() {
   const {left_out, ...sources} = data.calibration
   const line = b => el('li', {}, b.count ? `${b.confidence}%: ${b.count} ${b.count === 1 ? 'decision' : 'decisions'}. `
-    + Object.keys(OUTCOMES).map(k => `${b[k]} ${k}`).join(', ') + '. '
+    + Object.entries(OUTCOMES).map(([k, name]) => `${b[k]} ${name.toLowerCase()}`).join(', ') + '. '
     + (b.accuracy == null ? 'No accuracy.' : `Accuracy ${Math.round(b.accuracy * 100)}%.`) : `${b.confidence}%: no decisions.`)
   return el('section', {aria:{label:'Calibration'}}, el('h2', {}, 'Calibration'),
     el('p', {className:'hint'}, 'Accuracy counts a mixed result as half right. Unknown results are counted but not scored.'),
@@ -2453,7 +2582,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#plan,#board,#decided,#overview')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -2542,7 +2671,7 @@ function oldText(text, label) {
 function sheet() {
   const {note, history, links} = open, v2 = upgraded()
   const facts = [`Saved ${show(note.created_at)}`, note.updated_at && `changed ${show(note.updated_at)}`,
-    note.source && `source: ${note.source}`, note.valid_from && `true from ${show(note.valid_from)}`,
+    note.source && `source: ${open.decision ? worded(note.source) : note.source}`, note.valid_from && `true from ${show(note.valid_from)}`,
     note.valid_until && `true until ${show(note.valid_until)}`].filter(Boolean).join(' · ')
   const written = () => kept('markdown') ? formatted(note.text) : el('p', {className:'text'}, note.text)
   const other = () => kept('markdown') ? 'Show as written' : 'Show formatted'
@@ -2842,28 +2971,55 @@ function addition(note) {
 }
 
 function connections(note, links) {
+  // The note that was saved so that this link has something to point to.
+  let made = ''
   const change = (action, fields, message) => async pressed => {
     if (!settled()) return
     pressed.disabled = true
+    made = ''
     const here = () => pressed.isConnected && $('detail').open
     try {
-      await write(action, {id:note.id, ...fields})
+      await write(action, {id:note.id, ...typeof fields === 'function' ? await fields() : fields})
       if (here()) await view(note.id)
       say(message)
       load()
     } catch (error) {
       pressed.disabled = false
-      say(failed('changed', error))
-      if (!lost(error)) return
-      if (here()) await view(note.id)
-      load()
+      say(made ? `The note “${made}” is saved, but ${lost(error) ? 'the link may be missing' : 'the link is not'}. Link it again. That makes no second note. ${sentence(error)}` : failed('changed', error))
+      if (lost(error) && here()) await view(note.id)
+      if (lost(error) || made) load()
     }
   }
   const type = el('select', {}, Object.entries(LINKS).map(([k, [name]]) =>
     new Option(k === 'supersedes' ? 'Replaces (marks the other one outdated)' : name, k)))
   const words = el('input', {type:'search', required:true}), found = el('ul'), state = el('small', {role:'status'})
+  const project = el('select', {}, data.projects.map(p => new Option(p, p))), find = el('button', {}, 'Find')
+  const search = el('label', {}, 'Find the other memory by its words', words), whole = el('label', {hidden:true}, 'Project', project)
+  type.onchange = () => {
+    const chosen = type.value === 'part_of_project'
+    whole.hidden = !chosen
+    search.hidden = words.disabled = chosen
+    find.textContent = chosen ? 'Link to this project' : 'Find'
+    found.replaceChildren()
+    state.textContent = ''
+  }
+  // The note that describes a project stands for it. A project without one gets it now.
+  const about = async () => {
+    const name = project.value, known = data.about[name]?.id
+    if (known) return {type:'part_of_project', target:known}
+    const {after} = await write('set_project', {project:name, description:'', aliases:null, archived:null, apply:true})
+    made = name
+    return {type:'part_of_project', target:after.id}
+  }
+  // The server finds a note with the same text again, so another try makes no second one.
+  const person = name => async () => {
+    const {id} = await write('save', {text:name, project:note.project, tags:['person'], due:'', task:false})
+    made = shorten(name, 60)
+    return {type:'about_person', target:id}
+  }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
+    if (type.value === 'part_of_project') return change('link', about, 'Linked.')(find)
     found.replaceChildren()
     state.textContent = 'Searching…'
     try {
@@ -2872,16 +3028,17 @@ function connections(note, links) {
       state.textContent = others.length ? '' : 'No other memory has these words.'
       grow(found, others, r => el('li', {}, el('p', {}, shorten(r.text, 160)),
         button('Link to this', event => change('link', {target:r.id, type:type.value}, 'Linked.')(event.target))), 5)
+      const name = words.value.trim()
+      if (type.value === 'about_person') found.append(el('li', {}, button(`Save “${shorten(name, 60)}” as a person and link`, event => change('link', person(name), 'Linked.')(event.target))))
     } catch (error) { state.textContent = sentence(error) }
-  }}, el('div', {className:'fields'}, el('label', {}, 'This memory', type), el('label', {}, 'Find the other memory by its words', words)),
-    el('button', {}, 'Find'), state, found)
+  }}, el('div', {className:'fields'}, el('label', {}, 'This memory', type), search, whole), find, state, found)
   return el('section', {}, el('h3', {}, 'Links'),
     links.length ? el('ul', {}, links.map(l => {
       const name = LINKS[l.type]?.[l.direction === 'outgoing' ? 0 : 1] || l.type
-      return el('li', {}, el('small', {}, name), item(l),
+      return el('li', {}, el('small', {}, l.type === 'part_of_project' ? `${name}: ${l.project}` : name), item(l),
         button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
-    el('details', {}, el('summary', {}, 'Link to another memory'), form), graph(note))
+    el('details', {}, el('summary', {}, 'Link to a memory, a person or a project'), form), graph(note))
 }
 
 const draw = (tag, attributes, ...children) => {
@@ -3064,7 +3221,7 @@ function compare(a, b) {
     const pair = list => list.length ? [el('p', {}, list.join('\n')), el('p', {}, list.join('\n'))] : []
     return hidden < 2 ? pair(left) : [...pair(left.slice(0, head)), el('small', {}, `${hidden} equal lines`), ...pair(left.slice(left.length - tail))]
   })
-  return [el('ul', {}, changed.map(k => el('li', {}, `${k.replaceAll('_', ' ')}: `, el('del', {}, told(a.facts[k])), ' → ', el('ins', {}, told(b.facts[k]))))),
+  return [el('ul', {}, changed.map(k => el('li', {}, `${worded(k.replaceAll('_', ' '))}: `, el('del', {}, told(a.facts[k])), ' → ', el('ins', {}, told(b.facts[k]))))),
     a.text === b.text ? el('p', {}, 'The text is the same.') : el('div', {className:'compare'}, cells)]
 }
 
@@ -3084,7 +3241,7 @@ function past(note, history, by) {
   const list = el('ol')
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, minute(h.at)),
-    h.by && el('small', {}, ` · by: ${h.by}`),
+    h.by && el('small', {}, ` · by: ${who(h.by)}`),
     h.reason && el('small', {}, ` · reason: ${h.reason}`),
     h.outcome && el('small', {}, ` · Outcome before: ${h.outcome.map(o => OUTCOMES[o] || 'Not resolved').join('. After: ')}.`),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
@@ -3097,7 +3254,7 @@ function past(note, history, by) {
       : button('Restore this version', event => undo(note, event.target, h.revision), 'link')), 10)
   return el('details', {}, el('summary', {}, `History (${history.length})`), history.length ? [comparison(note, history), list]
     : missing > 0 ? null : el('small', {}, 'No changes yet.'),
-    by && el('small', {}, `First saved by: ${by}.`),
+    by && el('small', {}, `First saved by: ${who(by)}.`),
     missing > 0 && el('small', {}, `${missing} earlier ${missing === 1 ? 'version is' : 'versions are'} not available here. The Git history of the repository that held the note then may have more.`))
 }
 
@@ -3142,8 +3299,8 @@ for (const box of document.querySelectorAll('[data-hint]')) {
 // ---- wiring ----
 
 function route() {
-  const name = ['today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
+  const name = ['ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
@@ -3216,6 +3373,14 @@ addEventListener('keydown', event => {
   if (event.key === 'Escape' && !composing(event) && !$('detail').open && $('toast').firstElementChild.textContent) dismiss()
 })
 $('detail').oncancel = event => { event.preventDefault(); close(event) }
+// The server puts the words of the chosen language into the page. A cookie reaches it, and holds for each port of the dashboard.
+$('language').value = document.documentElement.lang
+$('language').onchange = event => {
+  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Strict`
+  location.reload()
+  // The reader can still choose to stay on the page as it is.
+  event.target.value = document.documentElement.lang
+}
 $('theme').value = document.documentElement.dataset.theme || 'system'
 $('theme').onchange = () => {
   document.documentElement.dataset.theme = $('theme').value
@@ -3238,5 +3403,6 @@ takeToken()
 drafts()
 route()
 load()
+updates()
 </script>
 </html>
