@@ -1,6 +1,6 @@
 """The Overview of the dashboard: what AI tools changed, with one undo for a group, and numbers about the library.
 
-Everything is worked out from one snapshot and the local log of writes. Nothing new is stored.
+Everything is worked out from one snapshot, whose notes hold their history, and the local log of writes. Nothing new is stored.
 """
 from collections import Counter
 from dataclasses import replace
@@ -103,38 +103,69 @@ def state(note, changes):
     return before["revision"] if before else 0, None
 
 
-def changes(snapshot, project="", waiting=()):
-    """Return the writes of AI tools from this computer in groups, newest first, with what an undo would need.
+def signed(snapshot, since):
+    """Return (time, program, client, note ID, [position]) for each change that the history of a note says an AI tool made."""
+    # A clock that is wrong, or a file edited by hand, must not push the newest changes out of the list.
+    until, found = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(), []
+    for row in snapshot.entries.values():
+        if (row.get("updated_at") or "") < since:
+            continue
+        for i, h in enumerate(row["history"]):
+            if isinstance(h.get("by"), str) and h["by"] in AI_TOOLS and since <= h["at"] <= until and store.is_signature(h):
+                try:
+                    if written(h).tzinfo:
+                        found.append((h, h["by"], h.get("client"), row["id"], [i]))
+                except ValueError:
+                    pass
+    return found
+
+
+def changes(snapshot, project="", waiting=(), everywhere=False):
+    """Return the writes of AI tools in groups, newest first, with what an undo would need.
 
     waiting: IDs of held notes that only the page of the user may name. Without them, held notes are only counted.
+    everywhere: also those that the history of the notes names, whichever computer they came from. Without it, only the log
+    of this computer counts. A new note has no history yet, so only the log knows who made it.
     """
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     # Every program takes its own changes out, so that none of them is taken for one of an AI tool.
     log = list(enumerate(log_of_writes()))
-    named = [snapshot.entries[k] for k in {k for _, row in log for k in row["ids"]} if k in snapshot.entries]
+    told = signed(snapshot, since) if everywhere else []
+    named = [snapshot.entries[k] for k in {*(k for _, row in log for k in row["ids"]), *(e[3] for e in told)} if k in snapshot.entries]
     notes = {r["id"]: r for r in in_view(snapshot, filter(may_show(snapshot), named), project)}
-    by_note = {}
+    by_note, sure = {}, {}
     for place, row in log:
         for key in row["ids"]:
             if key in notes:
                 by_note.setdefault(key, []).append((place, row))
+    for at, actor, _, key, (position,) in told:
+        sure.setdefault(key, {})[position] = (actor, written(at))
     found = {key: matched(notes[key], rows) for key, rows in by_note.items()}
-    groups, open_ones = [], {}
+    events = [*told]
     for place, row in log:
         if row["actor"] not in AI_TOOLS or row["at"] < since:
             continue
-        group = open_ones.get(row["actor"])
+        for key in row["ids"]:
+            own, known, end = found.get(key, {}).get(place, []), sure.get(key, {}), written(row)
+            left = [i for i in own if i not in known]
+            # What the history says is not taken from the log again, also when the log alone could not tell which change it was.
+            if left or not own and not any(actor == row["actor"] and end - COMMIT <= at <= end for actor, at in known.values()):
+                events.append((row, row["actor"], row.get("client"), key, left))
+    events.sort(key=lambda e: written(e[0]))
+    groups, open_ones = [], {}
+    for row, actor, client, key, own in events:
+        group = open_ones.get(actor)
         if not group or written(row) - written(group["last"]) > PAUSE:
-            group = open_ones[row["actor"]] = dict(tool=AI_TOOLS[row["actor"]], first=row, last=row, notes={}, other=set(), clients={})
+            group = open_ones[actor] = dict(tool=AI_TOOLS[actor], first=row, last=row, notes={}, other=set(), clients={})
             groups.append(group)
         group["last"] = row
-        if row.get("client"):
-            group["clients"][row["client"]] = True
-        for key in row["ids"]:
-            if key in notes:
-                group["notes"].setdefault(key, []).append(found[key].get(place, []))
-            else:
-                group["other"].add(key)
+        if client:
+            group["clients"][client] = True
+        if key in notes:
+            group["notes"].setdefault(key, []).append(own)
+        else:
+            group["other"].add(key)
+    groups.sort(key=lambda g: written(g["first"]))
     out = []
     for group in reversed(groups):
         rows = []

@@ -331,11 +331,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Only writes from this computer in 30 days |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The capsule of a project is under **Settings**, not on the board |
+| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot. The capsule of a project is under **Settings** |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
 | `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`) |

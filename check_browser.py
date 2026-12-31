@@ -3706,6 +3706,27 @@ def core_capsule(page):
         fits(page)
 
 
+def ai_changes_elsewhere(page):
+    """An edit by an AI client on another computer is listed from the history of the note, and goes back alone."""
+    import activity
+    import proposals
+    key = note_with("library card")["id"]
+    with patch.object(proposals, "client_name", return_value="garden-client"):
+        writer = store.WRITER.set(store.CLIENT)
+        as_ai(brain.append, key, "from the laptop " + SCRIPT)
+        store.WRITER.reset(writer)
+    activity.replace(store.activity_path(), [])
+    page.click("nav a[href='#overview']")
+    group = page.locator("#ai-changes details")
+    expect(group).to_have_count(1)
+    expect(group.locator("summary")).to_contain_text("AI client (garden-client): 1 memory")
+    expect(group.locator(".changed li")).to_contain_text("Text added")
+    group.get_by_role("button", name=re.compile("^Undo: ")).click()
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
+    assert "laptop" not in store.load().entries[key]["text"]
+    expect(group).to_contain_text("It is already as it was before.")
+
+
 def ai_changes(page):
     """The changes of AI tools are listed, a group goes back after a preview, and one note alone too."""
     first, second = note_with("library card")["id"], note_with("tires")["id"]
@@ -4586,7 +4607,7 @@ def what_is_new(page):
 CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,

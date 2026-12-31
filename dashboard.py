@@ -122,7 +122,7 @@ def accept_links(pairs):
 
 def ai_changes(snapshot, project):
     """Add the held notes to the changes of AI tools, because the user can release them there."""
-    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)])
+    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)], True)
 
 
 def settle_held(data):

@@ -410,6 +410,11 @@ class OutTest(GateCase):
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))
+        for name in ("theirs", "held"):
+            row, on = store.load().entries[k[name]], store.now()
+            self.edit(k[name], updated_at=on, history=[*row["history"], dict(action="append", at=on, by="brain", before={a: b for a, b in row.items() if a not in ("id", "history")})])
+        found = dashboard.ACTIONS["ai_changes"](dict(project=""))
+        self.assertEqual((found["groups"][0]["waiting"], self.judge("ai_changes", found)), ([k["held"]], True))
         self.assertEqual({w["text"] for w in dashboard.waits(store.load(), store.load().entries[k["job"]])},
                          {digest.HELD_TEXT, f"{OTHERS} garden thread about the roof"})
 

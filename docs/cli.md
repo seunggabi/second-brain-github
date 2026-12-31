@@ -543,7 +543,16 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
-**Overview** in the dashboard uses this log to show what AI tools changed and which client it was, and takes a group back in one commit. A note of the group that is held for review is shown there with its text, and you can release or reject it. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+**Overview** in the dashboard shows what AI tools changed and which client it was, and takes a group back in one commit. It reads the history of the notes, so edits from your other computers are listed too. A note of the group that is held for review is shown there with its text, and you can release or reject it. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+
+The history does not know everything:
+
+- **Who first saved a note.** A new note has no history. This log knows it, so a new note is listed only on the computer that saved it.
+- **Older versions that a note no longer keeps**, see `versions_kept`. Their changes are not listed.
+- **Changes made before the history named a program.** This log is used for them, if it still has the row.
+- **The original format.** It has no history, so the Overview is empty until you migrate.
+
+`undo --group latest` and the undo of an AI client still take back only what this computer changed.
 
 ## Most recalled notes
 

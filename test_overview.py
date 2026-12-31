@@ -78,6 +78,80 @@ class ChangesTest(OverviewTest):
         group, = dashboard.ai_changes(store.load(), "b")["groups"]
         self.assertEqual((group["waiting"], group["notes"]), ([elsewhere], []))
 
+    def client(self, action, *args, **more):
+        """Run a write as a tool of an AI client, whose changes sign the history."""
+        import proposals
+        store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.set, store.USER)
+        try:
+            with patch.object(proposals, "client_name", return_value="garden-client"):
+                return self.ai(action, *args, **more)
+        finally:
+            store.WRITER.set(store.USER)
+
+    def everywhere(self, project=""):
+        return overview.changes(store.load(), project, everywhere=True)["groups"]
+
+    def test_a_change_from_another_computer_is_read_from_the_history(self):
+        keys = [brain.remember(t, "a")["id"] for t in ("one", "two", "three")]
+        self.client(brain.append, keys[0], "there")
+        self.client(brain.append, keys[0], "there again")
+        self.client(brain.forget, keys[1])
+        self.by("dashboard", brain.append, keys[2], "by hand")
+        new = self.client(brain.remember, "new", "a")["id"]
+        here = self.everywhere()
+        # Listed once, although the log and the history both name them.
+        self.assertEqual([(n["id"], n["kinds"], n["to"]) for n in here[0]["notes"]], [(keys[0], ["append"], 1), (keys[1], ["forget"], 1), (new, ["created"], 0)])
+        # Another computer has its own log. Only that one knows who made a new note.
+        activity.replace(store.activity_path(), [])
+        [group] = self.everywhere()
+        self.assertEqual((group["tool"], group["clients"], [(n["id"], n.get("to")) for n in group["notes"]]), ("AI client", ["garden-client"], [(keys[0], 1), (keys[1], 1)]))
+        # An AI client takes back the last changes of its own computer, never those of another one.
+        self.assertEqual(self.groups(), [])
+        with self.assertRaisesRegex(ValueError, "on this computer"):
+            overview.undo_group(overview.LATEST)
+        items = self.items(group)
+        brain.append(keys[0], "mine")
+        done = overview.undo_changes(items, True)
+        self.assertEqual(([n["id"] for n in done["notes"]], [n["id"] for n in done["kept"]]), ([keys[1]], [keys[0]]))
+        self.assertIn("mine", self.row(keys[0])["text"])
+
+    def test_the_history_settles_what_the_log_alone_cannot(self):
+        key = brain.remember("one", "a")["id"]
+        self.client(brain.append, key, "from the client")
+        row = activity.read(store.activity_path())[-1]
+        brain.append(key, "from there")
+        activity.replace(store.activity_path(), [dict(row, at=(datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat())])
+        self.assertIn("about the same time", self.groups()[0]["notes"][0]["kept"])
+        [note] = self.everywhere()[0]["notes"]
+        self.assertEqual((note["kinds"], note["kept"]), (["append"], "It changed again since then."))
+
+    def test_a_signature_that_no_program_wrote_is_left_out(self):
+        good, bad = brain.remember("good", "a")["id"], brain.remember("bad", "a")["id"]
+        for key in (good, bad):
+            self.client(brain.append, key, "more")
+        activity.replace(store.activity_path(), [])
+        path, row = store.entry_path(bad), self.row(bad)
+        real = row["history"][0]
+        far = (datetime.now(timezone.utc) + timedelta(days=400)).isoformat()
+        for wrong in (dict(by=["brain"]), dict(by="the user"), dict(client="<b>x</b>"), dict(at="2099"), dict(at=far), dict(at=real["at"][:19])):
+            self.github.files[path] = store.dump(dict(row, history=[{**real, **wrong}]))
+            self.github.commits += 1
+            with self.subTest(wrong):
+                self.assertEqual([n["id"] for g in self.everywhere() for n in g["notes"]], [good])
+
+    def test_the_history_opens_no_note_that_must_stay_out(self):
+        found = self.one_of_each()
+        for key in found.values():
+            row = self.row(key)
+            before = {k: v for k, v in row.items() if k not in ("id", "history")}
+            now = store.now()
+            self.github.files[store.entry_path(key)] = store.dump(dict(row, updated_at=now, history=[*row["history"], dict(action="append", at=now, by="brain", before=before)]))
+        self.github.commits += 1
+        groups = self.everywhere()
+        self.assertEqual(({n["id"] for g in groups for n in g["notes"]}, groups[0]["not_shown"]), ({found["trash"]}, 4))
+        self.assertNotIn("private", json.dumps(groups))
+
     def test_only_ai_tools_are_listed_with_what_they_did(self):
         mine, theirs = brain.remember("typed", "a")["id"], self.ai(brain.remember, "saved by a client", "a")["id"]
         self.ai(brain.append, mine, "more")
