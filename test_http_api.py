@@ -254,6 +254,14 @@ class RestTest(ServerTest):
         self.assertEqual([len(self.get("/connections", id=first, type=t)) for t in ("relates_to", "follows")], [1, 0])
         self.get("/connections", 400, id=first, type="other")
 
+    def test_the_digest_route_returns_the_sources(self):
+        key = self.post("/capture", content="plan a", project="p", tags=["x"])["id"]
+        self.post("/capture", content="plan b", project="p")
+        self.assertEqual([r["id"] for r in self.get("/digest", project="p", tag="x")["sources"]], [key])
+        self.assertEqual(self.get("/digest", project="p", start="2020", end="2021")["sources"], [])
+        for bad in ({}, dict(project="p", start="soon"), dict(project="p", start="2021", end="2020")):
+            self.get("/digest", 400, **bad)
+
     def test_idempotent_changes(self):
         key = self.post("/capture", content="a")["id"]
         first = self.post("/append", key="k1", id=key, addition="b")

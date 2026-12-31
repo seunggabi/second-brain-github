@@ -35,7 +35,9 @@ its own. Review what `standing_instructions` returns, and use your client's tool
 confirmation.
 
 **Triggers** match when their words are in the request. Once the search model is on your computer, an instruction whose
-trigger only means nearly the same comes after those, with `match` set to `similar meaning`. This finds some cases, not
+trigger only means nearly the same comes after those, with `match` set to `similar meaning`,
+the phrases that came close in `triggers` and a `hint` that asks the client to check with you before anything risky.
+So do not save a permission such as "delete without asking" behind a trigger. The match by meaning finds some cases, not
 all: on the made-up set of `benchmarks/search.py --triggers` it found 8 of 33 requests without the trigger words, and
 brought up 9 of 528 instructions that did not fit. Add the words you use as triggers if an instruction must not be missed.
 

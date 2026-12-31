@@ -183,7 +183,11 @@ class DashboardDecisionTest(RepositoryTest):
         self.assertEqual(matched("ship it to production"), ({}, 0))
         with patch.object(brain, "model_state", return_value="ready"), patch.object(brain, "embed", side_effect=embed) as used:
             self.assertEqual(matched("ship it to production"), ({"Check the runbook": "similar meaning"}, 0))
+            found = decisions.standing_instructions("a", "ship it to production")["instructions"][0]
+            self.assertEqual((found["triggers"], found["hint"]), (["deploy"], decisions.HINT))
+            self.assertIn("ask the user first", found["hint"])
             self.assertEqual(matched("deploy now"), ({"Check the runbook": None}, 0))
+            self.assertEqual(set(decisions.standing_instructions("a", "deploy now")["instructions"][0]), {"id", "text"})
             rows = decisions.preview_instructions("a", "ship it to production")
             self.assertEqual([(r["hits"], r["reason"], r["by_meaning"]) for r in rows], [(["deploy"], None, True), ([], "no_match", False)])
             # A word match keeps its place, even if it is newer than one by meaning.
