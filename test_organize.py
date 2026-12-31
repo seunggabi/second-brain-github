@@ -201,6 +201,12 @@ class BulkEditTest(BulkCase):
         before, commits = rows(), self.github.commits
         self.assertEqual(organize.bulk_edit([rule, summary, note], project="q")["cannot_move"], [rule, summary])
         self.assertEqual(organize.bulk_edit([capsule, note], project="q")["capsule_tag_stays"], [capsule])
+        self.assertEqual([organize.bulk_edit([note], **change)["digests_hidden"]
+                          for change in (dict(project="q"), dict(add_tags=["t"]))], [1, 0])
+        self.exclude("p")
+        with self.assertRaisesRegex(ValueError, "not found"):
+            organize.bulk_edit([note], project="q")
+        self.exclude()
         self.assertNotIn("capsule_tag_stays", organize.bulk_edit([capsule, note], ["t"]))
         with self.assertRaisesRegex(ValueError, "cannot be moved"):
             organize.bulk_edit([rule, note], project="q", apply=True)

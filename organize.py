@@ -1,5 +1,6 @@
 """Find notes with filters, and change many notes at once after a preview."""
 import re
+from dataclasses import replace
 from difflib import get_close_matches
 
 import brain
@@ -149,6 +150,7 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
     Unquoted words also find their meanings in the dictionary of a memory's project: a memory tagged search-dictionary
     with lines such as k8s = kubernetes. expansions lists the meanings that were used. Turn this off with expand.
     suggestions offers a spelling for a word that no memory holds. Ask the user before searching for it.
+    The projects that the session hooks leave out are searched too, as with recall.
     """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
@@ -216,7 +218,8 @@ def bulk(plan, apply, message):
     def build(snapshot):
         if snapshot.format == 1:
             raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
-        report, fields = plan(snapshot, permitted(snapshot))
+        visible = permitted(snapshot)
+        report, fields = plan(snapshot, visible)
         # The time in the history marks the group. The storage format needs no new field for it.
         stamp, changed, notes, conflicts, bound, left = store.now(), {}, [], [], [], []
         for key, new in fields.items():
@@ -236,6 +239,9 @@ def bulk(plan, apply, message):
                               added=[t for t in row["tags"] if t not in before["tags"]],
                               removed=[t for t in before["tags"] if t not in row["tags"]]))
         shown = dict(report, applied=False, count=len(changed), notes=notes[:SHOWN], omitted=max(0, len(notes) - SHOWN))
+        after = replace(snapshot, entries={**snapshot.entries, **changed})
+        shown["digests_hidden"] = sum(r["id"] in visible and bool(digests.hidden_reason(after, after.entries[r["id"]]))
+                                      for r in snapshot.entries.values() if digests.is_digest(r))
         if left:
             shown["capsule_tag_stays"] = left
         problem = None
