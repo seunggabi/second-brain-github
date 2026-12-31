@@ -68,7 +68,8 @@ def show(allow=None, apply=False):
     flows = [dict(source=provider, project=project, now=now, then=then) for provider in PROVIDERS for project in projects
              if (now := allowed(provider, project, given)) != (then := allowed(provider, project, wanted)) or allow is None and not now]
     if apply:
-        write(wanted)
+        with store.locked(profiles.home() / "sources.json"):
+            write(wanted)
 
     def listed(pairs):
         return "none, every source is allowed" if pairs is None else [f"{p}:{name}" for p, name in pairs if name not in hidden]

@@ -43,14 +43,45 @@ jobs:
             uname -sm
             uv run --locked python --version
             echo "Node.js $(node --version)"
+            bash --version | head -1
+            if command -v zsh >/dev/null; then zsh --version; fi
+            if command -v pwsh >/dev/null; then pwsh --version; fi
             uv --version
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      # test_care then also runs a drill with the real program.
+      # test_care then also runs a drill with the real program, and test_cli tries completion in fish.
       - if: matrix.os == 'ubuntu-latest' && matrix.python == ''
-        run: sudo apt-get update && sudo apt-get install -y restic
+        run: sudo apt-get update && sudo apt-get install -y restic fish && fish --version | tee -a "$GITHUB_STEP_SUMMARY"
       - run: uv run --locked python -m unittest -v
       - if: hashFiles('package.json') != ''
         run: npm test
+  # Windows is not supported yet. This job reports what works there and does not block a merge.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --no-build
+      - name: Record the tested versions
+        shell: bash
+        run: |
+          {
+            uname -sm
+            uv run --locked python --version
+            pwsh --version
+            uv --version
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Installed folder, stdio start and core operations
+        run: uv run --locked python -m unittest -v test_compat
   accessibility:
     runs-on: ubuntu-latest
     timeout-minutes: 15

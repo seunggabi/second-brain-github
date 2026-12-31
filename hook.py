@@ -246,8 +246,23 @@ def raw_settings():
     return json.loads(file.read_text("utf-8")) if present(file) else {}
 
 
-def configure(exclude=None, include=None, review=None):
-    """Add or remove one excluded project, or turn the review of captures on or off."""
+def configure(exclude=None, include=None, review=None, include_others=None, excluded=None):
+    """Add or remove one excluded project, replace them all, or turn a switch on or off."""
+    # Two programs that change different keys at once must keep both.
+    with store.locked(home() / "hooks.json"):
+        write_settings(exclude, include, review, include_others, excluded)
+
+
+def discard_excluded():
+    """Discard what waits for review from a place that is left out now."""
+    for item in waiting():
+        if item["excluded"]:
+            # One that is being saved right now was approved before.
+            with contextlib.suppress(ValueError):
+                settle(item["key"])
+
+
+def write_settings(exclude, include, review, others, excluded):
     data = raw_settings()
     if exclude is not None and exclude not in data.get("exclude", []):
         data["exclude"] = [*data.get("exclude", []), exclude]
@@ -255,9 +270,14 @@ def configure(exclude=None, include=None, review=None):
         data["exclude"] = [e for e in data.get("exclude", []) if e != include]
     if review is not None:
         data["review"] = review
+    if others is not None:
+        data["include_others"] = others
+    added = [e for e in excluded or () if e not in data.get("exclude", [])] + ([exclude] if exclude is not None else [])
+    if excluded is not None:
+        data["exclude"] = list(dict.fromkeys(excluded))
     text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     # The missing paths come fourth. One that is already in the file does not stop another change.
-    if exclude is not None and exclude in parsed(text)[3]:
+    if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
     replace(home() / "hooks.json", text)
 

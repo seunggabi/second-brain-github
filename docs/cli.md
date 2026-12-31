@@ -133,7 +133,7 @@ All of this is stored as tags, so older versions keep it, but they show it as or
 .venv/bin/python cli.py recall "holiday" --as_of 2023-05-01
 ```
 
-The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. `update TARGET_ID --valid_until none` removes the end date. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
+The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. `update TARGET_ID --valid_until none` removes the end date, and `--valid_from none` the start date. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
 
 ## Review held notes
 
@@ -241,6 +241,22 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - An AI client can take back only what AI clients changed. Your own bulk changes are yours to undo, here or in the dashboard. Changes from before the history named the program are not told apart.
 - `not_shown` counts notes that may not be named, such as held ones and those of projects that `hooks.json` excludes.
 
+## Settings
+
+```bash
+.venv/bin/python cli.py settings
+.venv/bin/python cli.py settings versions_kept 20
+.venv/bin/python cli.py settings versions_kept 20 --apply
+.venv/bin/python cli.py settings versions_kept --reset --apply
+```
+
+The first command shows every setting of this computer with its range and default. **Settings** in the dashboard has the same. AI clients cannot change them.
+
+- A setting that can delete notes or versions, or open what is left out, only shows the change without `--apply`.
+- `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
+- Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
+- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
+
 ## Empty the trash
 
 ```sh
@@ -251,7 +267,7 @@ Without `--apply` you see each note with its added and removed tags and its new 
 .venv/bin/python cli.py retention 0 --apply
 ```
 
-Notes stay in the trash until you delete them for good. `purge` deletes the notes you name, and `retention` all that have been there for a number of days. Both only show the notes without `--apply`. The Trash view of the dashboard has the same.
+Notes stay in the trash until you delete them for good. `purge` deletes the notes you name, and `retention` all that have been there for a number of days. Both only show the notes without `--apply`. The Trash view of the dashboard has the same, and says who deleted each note and, with a retention period, how many days it has left.
 
 **This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow GitHub's guide on [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
 
@@ -300,7 +316,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
 
-- Due dates are days without a time. The time zone decides when a day ends, also when clocks change.
+- Due dates are days without a time. The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer.
 - A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
 - The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
 - `edit` changes one occurrence. The dates after it stay as they were.

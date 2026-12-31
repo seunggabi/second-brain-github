@@ -663,7 +663,7 @@ test("the package holds every product file and nothing else", () => {
   const result = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: REPO, encoding: "utf8" });
   const output = JSON.parse(result.stdout), [{ files }] = Array.isArray(output) ? output : Object.values(output);
   const packed = files.map((file) => file.path).filter((file) => !/^(bin|lib)\//.test(file)).sort();
-  assert.deepEqual(packed, [...product, "LICENSE", "README.md", "korean.json", "package.json", "pyproject.toml", "uv.lock"].sort());
+  assert.deepEqual(packed, [...product, "CHANGELOG.md", "LICENSE", "README.md", "korean.json", "package.json", "pyproject.toml", "uv.lock"].sort());
 });
 
 test("setup from the unpacked package starts the server", (t) => {
@@ -874,6 +874,8 @@ test("a setup profile carries choices to a second computer and nothing private",
 
 test("disconnect shows what goes, refuses links and can export first", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
+  // The export runs the real cli.py, which needs the real hook.py of the package.
+  fs.copyFileSync(path.join(REPO, "hook.py"), path.join(box.app, "hook.py"));
   box.ok(["--yes"]);
   const cache = box.file(".cache", "second-brain-github"), elsewhere = path.join(box.base, "elsewhere");
   fs.mkdirSync(elsewhere);
@@ -1071,4 +1073,15 @@ test("the bookmark of the command line guide copies the selection and asks when 
   assert.deepEqual(JSON.parse(copied), wanted);
   const [[kind, text]] = await page({});
   assert.deepEqual([kind, JSON.parse(text)], ["prompt", wanted]);
+});
+
+test("setup asks every question as a line of text that the keyboard answers", (t) => {
+  const box = sandbox(t, { accounts: ["other", LOGIN], clients: ["cursor"], hook: true });
+  // A typed line for each question: wrong answers ask again, and an empty line takes the shown default.
+  const text = box.ok([], "0\n2\nmaybe\n\n\n\ny\n");
+  for (const question of ["Account [1-2]: Account [1-2]:", "Create it? [Y/n] Create it? [Y/n]", "Connect Cursor? [Y/n]",
+    "Recall: give your client related memories when a session starts? [y/N]",
+    "Capture: let your client save memories from your sessions? [y/N]"]) assert(text.includes(question), question);
+  // Setup itself adds no colour, cursor movement or redrawn line. In a terminal, readline draws the typed line.
+  assert.doesNotMatch(text, /[\x1b\r]/);
 });

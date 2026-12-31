@@ -31,7 +31,9 @@ import brain
 import dashboard
 import operations
 import overview
+import preferences
 import store
+import trash
 from cli import Parser
 
 HOST = "127.0.0.1"
@@ -154,9 +156,16 @@ def list_entries(in_trash, project="", tag="", limit="50", cursor="", after="", 
         json.dumps(position(page[-1])).encode()).decode() if more else None)
 
 
+def trashed(**given):
+    """List the trash and say after how many days a note there is deleted for good, or None for never."""
+    return dict(list_entries(True, **given), delete_after_days=trash.days())
+
+
 def config():
     return dict(repo=store.repository(), semantic_model=brain.model_state(), mcp_path="/mcp",
-                note_limit_bytes=store.NOTE_LIMIT, body_limit_bytes=BODY_LIMIT, page_limit=100)
+                note_limit_bytes=store.NOTE_LIMIT, body_limit_bytes=BODY_LIMIT, page_limit=100, settings=preferences.listed(),
+                settings_change="Change a setting in the dashboard or with cli.py settings. This server only reads them, because "
+                                "every program that calls it counts as an AI client, which must not change what is kept or hidden.")
 
 
 def quota():
@@ -174,6 +183,11 @@ def most_recalled(limit="10", project=""):
 def stats(project="", period="days"):
     snapshot = store.load()
     return overview.statistics(snapshot, brain.named_project(snapshot, project), period)
+
+
+def graph(project=""):
+    snapshot = store.load()
+    return overview.library_map(snapshot, brain.named_project(snapshot, project))
 
 
 def conditional(request, body):
@@ -331,9 +345,10 @@ def create_app(token, address, on_stop=lambda: None):
         plain_route("/config", config),
         plain_route("/quota", quota),
         plain_route("/stats", stats, "project", "period"),
+        plain_route("/graph", graph, "project"),
         plain_route("/stats/recalled", most_recalled, "limit", "project"),
         plain_route("/list", lambda **given: list_entries(False, **given), *paging),
-        plain_route("/trash", lambda **given: list_entries(True, **given), *paging),
+        plain_route("/trash", trashed, *paging),
         *(tool_route(*route) for route in ROUTES)])
     app.state.keys = {}
     return Gate(app, token, address)

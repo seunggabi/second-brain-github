@@ -15,6 +15,7 @@ import unicodedata
 import unittest
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from mcp import ClientSession, StdioServerParameters
@@ -22,6 +23,7 @@ from mcp.client.stdio import stdio_client
 
 import activity
 import brain
+import dates
 import guard
 import organize
 import store
@@ -264,6 +266,50 @@ class CompatibilityTest(RepositoryTest):
         found = [brain.search_memories(query, mode=mode, **filters) for mode in dashboard.MODES]
         found += [dashboard.load(dict(page, mode=mode))["rows"] for mode in dashboard.MODES]
         return [[r["id"] for r in rows] for rows in [*found, brain.recall(query, **filters)["results"]]]
+
+    def test_a_note_about_last_week_stays_findable(self):
+        def dated(text):
+            key = brain.save_memory(text)["id"]
+            store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": "2020-01-01T00:00:00+00:00"}}))
+            return key
+        about = dated("How to write the last week report")
+        without = brain.recall("last week report")
+        self.assertEqual([(r["id"], r["outside_dates"]) for r in without["results"]], [(about, True)])
+        self.assertIn("without the days", without["dates"]["note"])
+        # The words for the days find a note of these days too.
+        turn = brain.save_memory("my turn this week")["id"]
+        self.ready()
+        self.assertEqual(brain.recall("whose turn is it this week")["results"][0]["id"], turn)
+
+    def test_words_for_days_never_hide_the_best_match(self):
+        on = brain.today()
+        self.ready(lambda text: 0.5)
+        def dated(text, when, project):
+            key = brain.save_memory(text, project)["id"]
+            store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": f"{when}T12:00:00+00:00"}}))
+            return key
+        for query, old, new in (("지난주 회의록 양식", "지난주 회의록 양식", "회의록 양식 초안"),
+                                ("last week report", "How to write the last week report", "report draft"),
+                                ("오늘의 할 일 정리 방법", "오늘의 할 일 정리 방법", "할 일")):
+            with self.subTest(query):
+                about, near = dated(old, "2020-01-01", old), dated(new, dates.asked(query, on)["after"], old)
+                found = brain.recall(query, project=old)
+                self.assertEqual([(r["id"], r.get("outside_dates")) for r in found["results"]], [(near, None), (about, True)])
+                self.assertIn("outside_dates", found["dates"]["note"])
+        # More notes of these days match a part of the question than there are places.
+        first = dates.asked("x last week", on)["after"]
+        for i in range(6):
+            dated(f"report draft {i}", first, "How to write the last week report")
+        about = "How to write the last week report"
+        second = dated("last week report of the garden club", "2020-01-02", about)
+        best = [r["id"] for r in brain.recall('"last week" report', topK=2, project=about)["results"]]
+        self.assertIn(second, best)
+        for places, others in ((1, 1), (2, 1), (3, 1), (4, 2), (5, 2), (7, 2)):
+            with self.subTest(places=places):
+                found = brain.recall("last week report", topK=places, project=about)["results"]
+                self.assertEqual(len(found), places)
+                self.assertEqual([r["id"] for r in found if r.get("outside_dates")], best[:others])
+                self.assertFalse([r for r in found[:-others] if "outside_dates" in r])
 
     def test_a_memory_id_finds_its_note_first(self):
         key = brain.save_memory("rent is due", "a")["id"]
@@ -601,6 +647,17 @@ class LifecycleTest(RepositoryTest):
         # With an end date before it, the new start would be refused.
         row = brain.update(key, valid_from="2021", valid_until="none")
         self.assertEqual((row["valid_from"], "valid_until" in row), ("2021-01-01", False))
+        # There is nothing left to remove, so no version is made.
+        self.assertEqual(brain.update(key, valid_until="none")["revision"], row["revision"])
+
+    def test_update_removes_the_start_date(self):
+        key = brain.remember("lives in Boston", valid_from="2018", valid_until="2020-06")["id"]
+        row = brain.update(key, valid_from="None")
+        self.assertEqual((row.get("valid_from"), row["valid_until"], row["revision"]), (None, "2020-06-01", 2))
+        self.assertEqual(brain.undo(key)["valid_from"], "2018-01-01")
+        row = brain.update(key, valid_from="none", valid_until="none")
+        self.assertEqual(("valid_from" in row, "valid_until" in row), (False, False))
+        self.assertEqual(brain.update(key, valid_from="none")["revision"], row["revision"])
 
     def test_a_date_range_limits_recall_and_lists(self):
         made = {}
@@ -634,6 +691,51 @@ class LifecycleTest(RepositoryTest):
         with patch.object(brain, "incoming", wraps=brain.incoming) as reads:
             self.assertEqual(len(brain.recall(keys[5], hops=3)["results"]), 7)
             self.assertEqual(reads.call_count, 1)
+
+    def test_recall_warns_about_an_old_note(self):
+        old, new, kept = (brain.save_memory(f"roof {t}")["id"] for t in ("old", "new", "kept"))
+        for key in (old, kept):
+            store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": "2020-01-01T00:00:00+00:00",
+                                                 "tags": ["volatility:durable"] if key == kept else []}}))
+        brain.link(new, old)
+        warned = lambda **more: {r["id"]: r.get("may_be_outdated") for r in brain.recall("roof", **more)["results"]}
+        self.assertEqual(warned(), {old: ["unchanged_for_a_year"], new: None, kept: None})
+        self.assertEqual({r["id"]: r.get("may_be_outdated") for r in brain.recall("new", hops=1)["results"]},
+                         {new: None, old: ["unchanged_for_a_year"]})
+        # An answer for a past day is about that day.
+        self.assertEqual(set(warned(as_of="2021-01-01").values()), {None})
+
+    def test_dates_in_a_question_limit_recall(self):
+        day = lambda n: (date.fromisoformat(brain.today()) + timedelta(days=n)).isoformat()
+        def dated(text, days, **fields):
+            key = brain.save_memory(text)["id"]
+            store.mutate(lambda s: (None, {key: {**{k: v for k, v in s.entries[key].items() if k != "updated_at"},
+                                                 "created_at": f"{day(days)}T12:00:00+00:00", **fields}}))
+            return key
+        old, new = dated("roof repair started", -300), dated("roof repair ended", -1)
+        found = lambda query, **more: [r["id"] for r in brain.recall(query, **more)["results"]]
+        for query, words in (("roof repair yesterday", "yesterday"), ("어제 roof repair", "어제")):
+            self.assertEqual(found(query), [new])
+            self.assertEqual(brain.recall(query)["dates"], dict(words=words, after=day(-1), before=day(0)))
+        self.assertNotIn("dates", brain.recall("roof repair"))
+        self.assertEqual(set(found("roof repair")), {old, new})
+        # Also what changed or is due then.
+        due = dated("roof invoice", -300, due=day(-1))
+        changed = dated("roof colour", -300, updated_at=f"{day(-1)}T12:00:00+00:00")
+        self.assertEqual((found("roof invoice yesterday")[0], found("roof colour yesterday")[0]), (due, changed))
+        weekly = dated("roof check", -300, due=day(-7), task="todo", tags=["when:event"],
+                       repeat=dict(every="weekly", timezone="Asia/Seoul", occurrence=day(-7), done={}))
+        self.assertEqual(found("roof check today")[0], weekly)
+        self.assertNotIn("outside_dates", brain.recall("roof check today")["results"][0])
+        # A linked note from another day has the mark too, and without one there is nothing to say.
+        brain.link(new, old)
+        [_, linked] = brain.recall("ended yesterday", hops=1)["results"]
+        self.assertEqual((linked["id"], linked["linked"], linked["outside_dates"]), (old, True, True))
+        self.assertNotIn("note", brain.recall("ended yesterday")["dates"])
+        # Dates that the client gives come first, and the original tools read none from the words.
+        self.assertNotIn("dates", brain.recall("roof repair yesterday", after="2020"))
+        self.assertNotIn("dates", brain.recall("roof repair yesterday", as_of=day(-2)))
+        self.assertEqual(brain.search_memories("roof repair yesterday", mode="keyword"), [])
 
     def test_connections_of_one_type(self):
         new, old, other = (brain.save_memory(t)["id"] for t in ("new", "old", "other"))
@@ -685,6 +787,9 @@ class LifecycleTest(RepositoryTest):
         self.assertEqual(agenda(), [["pay"], ["dentist"], ["talk"]])
         # A decision has a review date, whatever its tags say.
         self.tagged("choice", "decision", "when:event", when=on(-1))
+        texts = lambda kind: {r["text"] for r in brain.list_recent(kind=kind)}
+        self.assertEqual((texts("event"), texts("task"), texts("note")),
+                         ({"concert", "talk", "dentist"}, {"talk"}, {"pay", "concert", "dentist"}))
         self.assertEqual(sorted(agenda()[0]), ["choice", "pay"])
 
     def test_a_decision_cannot_be_an_event(self):
@@ -1868,6 +1973,13 @@ class RankingTest(unittest.TestCase):
             with self.subTest(query):
                 hits = brain.rank(rows, query, "", "semantic")
                 self.assertEqual({r["text"] for r in hits[:len(expected)]}, expected)
+
+    def test_a_korean_word_unknown_to_the_model_still_counts(self):
+        # The model splits 백업 into single syllables and knows 사진 as a word.
+        tokenizer = SimpleNamespace(encode=lambda word, **_: SimpleNamespace(tokens=list(word) if word == "백업" else [word]))
+        self.assertEqual(brain.prepare("사진을 백업", tokenizer), "사진 백업 사진")
+        self.assertEqual(brain.prepare("백업", tokenizer), "백업")
+        self.assertEqual(brain.prepare("사진을 photos", tokenizer), "사진 photos")
 
 
 

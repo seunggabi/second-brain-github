@@ -85,7 +85,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
-#update a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
+#update a,#whats-new a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
 #home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -255,7 +255,7 @@ nav{flex-wrap:wrap}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
 }
 /* Scrolling to a focused control stops above the message instead of under it. */
-@media(max-width:680px),(max-height:500px){html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}}
+html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation:none!important;transition:none!important}}
 </style>
 <header>
@@ -289,6 +289,7 @@ nav{flex-wrap:wrap}
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
 <div id="update"></div>
+<div id="whats-new" data-new="__NEW__"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
 <div id="refused"></div>
@@ -307,7 +308,7 @@ nav{flex-wrap:wrap}
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
 <select id="in-tag" aria-label="Tag" data-v2><option value="">All tags</option></select>
 <select id="in-kind" aria-label="Kind" data-v2>
-<option value="">All kinds</option><option value="task">Tasks</option><option value="decision">Decisions</option><option value="note">Other notes</option>
+<option value="">All kinds</option><option value="task">Tasks</option><option value="decision">Decisions</option><option value="event">Events</option><option value="note">Other notes</option>
 </select>
 <select id="mode" aria-label="Search by">
 <option value="hybrid">Best match</option><option value="semantic">Meaning</option><option value="keyword">Exact words</option>
@@ -400,6 +401,8 @@ nav{flex-wrap:wrap}
 <label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option></select></label></div>
 <div id="draft-setting"></div>
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
+<section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
+<p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -966,6 +969,7 @@ async function captured(given) {
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
+  if (given) preferred()
   const {waiting, exclude, review, problem} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
@@ -1024,6 +1028,7 @@ async function proposed(given) {
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
+  if (given) preferred()
   const {on, items, problem} = found
   const change = (action, fields, message) => async event => {
     event.target.disabled = true
@@ -1234,6 +1239,7 @@ function fill(select, first, names, label = n => n) {
 }
 
 function render(query, mode, message) {
+  preferred()
   $('repo').textContent = 'Private / ' + data.repo
   $('upgrade').hidden = upgraded()
   document.querySelectorAll('[data-v2]').forEach(n => n.hidden = !upgraded())
@@ -1795,7 +1801,8 @@ function plan() {
   const saved = keptPlan(), {start, picks} = saved
   const day = planned_for = planDay(start), {overdue, upcoming, open_tasks} = data.agenda
   // A snooze ends when the planned day starts, not at midnight.
-  const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
+  const earlier = day < data.today ? data.earlier_events : []
+  const open = [...earlier, ...[...overdue, ...upcoming, ...open_tasks].filter(n => !earlier.some(e => e.id === n.id))].filter(n => !(n.snoozed_until > day))
   // A pick that is done, snoozed or filtered out is only not shown, so that it comes back to its place.
   const shown = picks.map(p => ({...p, note:open.find(n => n.id === p.id)})).filter(p => p.note)
   const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day && !isEvent(n)),
@@ -2058,6 +2065,82 @@ async function updates(again) {
     el('a', {href:RELEASES + version, target:'_blank', rel:'noopener noreferrer'}, 'What is new'), el('a', {href:'#settings'}, 'How to update'),
     button('Hide until the next version', () => { keepIn('newest', {...known, hidden:version}); box.replaceChildren(); heading().focus() }))) : '')
 }
+/* One line after the version changed, shown once. Nothing is asked of the network. */
+function whatsNew() {
+  const box = $('whats-new'), seen = kept('seen')
+  if (seen === VERSION || !keepIn('seen', VERSION) || !seen) return
+  box.replaceChildren(el('div', {className:'notice', role:'status'}, el('p', {}, `You now use version ${VERSION}. ${box.dataset.new}`),
+    el('a', {href:RELEASES + VERSION, target:'_blank', rel:'noopener noreferrer'}, 'All changes'),
+    button('Close', () => { box.replaceChildren(); heading().focus() })))
+}
+
+// ---- all settings ----
+
+const SETTING_NAMES = {trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
+  review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
+  include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
+  phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
+  source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
+const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
+const SETTING_WARNINGS = {
+  review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
+  review_captures:() => 'Save captured sessions from now on without asking you first?',
+  include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
+  phone_import_at_start:() => 'Import issues at every start? Issues of the allowed logins then become notes without a question.',
+  phone_allowed_logins:(logins, now, done) => `Change whose issues are imported? ${entriesOf(done)}`,
+  trash_days:(days, now, done) => days ? purgeQuestion(days, done.count + done.left) : '',
+  versions_kept:(wanted, now) => wanted < now ? `Keep ${wanted} earlier versions of each note? A smaller number removes older versions with the next change of a note. The Git history keeps them.` : '',
+  excluded:(entries, now, done) => `Change what the session hooks leave out? A project that is no longer left out is recalled and saved again, and captures that wait from a newly left out one are discarded. ${entriesOf(done)}`,
+  source_rules:(rules, now, done) => !rules ? `Let every source add notes again? ${done.note ? worded(done.note) : ''}`
+    : rules.length ? `Change which sources may add notes? ${entriesOf(done)}`
+      : `Allow no source to add notes? Captures and imports then save nothing. ${entriesOf(done)}`}
+
+async function preferred(given) {
+  const box = $('all-settings')
+  let found
+  // Text that is being typed is not replaced by a refresh.
+  if (!given && box.contains(document.activeElement)) return
+  try { found = given || await request('settings') } catch { return }
+  const key = JSON.stringify(found)
+  if (box.key === key) return
+  box.key = key
+  box.replaceChildren(...found.map(setting => {
+    const {name, value, problem} = setting, on = typeof setting.default === 'boolean'
+    const input = el('input', {type:on ? 'checkbox' : 'text', name, id:'set-' + name})
+    if (on) input.checked = input.defaultChecked = value === true
+    else input.value = input.defaultValue = Array.isArray(value) ? value.join(', ') : value ?? ''
+    // An empty list of rules allows nothing, so no rules at all must not look like it.
+    if (name === 'source_rules' && value === null && !problem) input.placeholder = 'No rules: every source is allowed'
+    // A comma separates the entries here, so a list with one inside would come back cut apart.
+    const whole = Array.isArray(value) && value.some(entry => entry.includes(','))
+    input.readOnly = whole
+    const told = el('p', {className:'error', role:'alert'}, problem || '')
+    const save = async (fields, event) => {
+      event.target.disabled = true
+      told.textContent = ''
+      try {
+        let done = await write('set_setting', {name, seen:value, ...fields})
+        if (!done.applied) {
+          const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
+          if (warning && !confirm(warning)) return
+          done = await write('set_setting', {name, seen:value, ...fields, apply:true})
+        }
+        document.activeElement.blur()
+        await load()
+        box.key = ''
+        await preferred()
+        $('set-' + name).focus()
+        say(done.note ? worded(done.note) : 'Saved.')
+      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
+    }
+    return el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
+      el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
+      name === 'versions_kept' ? el('p', {className:'hint'}, 'A smaller number removes older versions with the next change of a note. The Git history keeps them.') : '',
+      whole ? el('p', {className:'hint'}, 'An entry holds a comma, so change this list on the command line:', el('code', {}, ` cli.py settings ${name} --add ENTRY --remove ENTRY`))
+        : el('div', {className:'row'}, el('button', {}, 'Save'), button('Set back to default', event => save({reset:true}, event))), told)
+  }))
+}
+
 $('updates').onchange = event => {
   if (!keepIn('updates', event.target.checked)) say('Not saved. This browser does not let the page store anything more.')
   updates(true)
@@ -2160,22 +2243,31 @@ function aiChanges({groups, more}) {
 
 /* Notes that repel each other and links that pull, from fixed places, so that the same library always looks the same. */
 function spread(ids, links, wide, high) {
-  const at = ids.map((_, i) => { const r = 12 * Math.sqrt(i + 1), turn = i * 2.4; return [r * Math.cos(turn), r * Math.sin(turn)] })
-  const number = new Map(ids.map((id, i) => [id, i])), pairs = links.map(l => [number.get(l.source), number.get(l.target)])
+  const count = ids.length, number = new Map(ids.map((id, i) => [id, i])), pairs = links.map(l => [number.get(l.source), number.get(l.target)])
+  // Typed arrays, because each round looks at every pair: with 1,500 notes plain ones took four times as long.
+  const X = new Float64Array(count), Y = new Float64Array(count), right = new Float64Array(count), down = new Float64Array(count)
+  for (let i = 0; i < count; i++) { const r = 12 * Math.sqrt(i + 1), turn = i * 2.4; X[i] = r * Math.cos(turn); Y[i] = r * Math.sin(turn) }
   for (let round = 0; round < 250; round++) {
-    const push = at.map(([x, y]) => [-x * .02, -y * .02]), most = 12 * (1 - round / 250) + .5
-    for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) {
-      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1], force = 500 / (dx * dx + dy * dy + 1)
-      push[i][0] += dx * force / 10; push[i][1] += dy * force / 10
-      push[j][0] -= dx * force / 10; push[j][1] -= dy * force / 10
+    const most = 12 * (1 - round / 250) + .5
+    for (let i = 0; i < count; i++) { right[i] = -X[i] * .02; down[i] = -Y[i] * .02 }
+    for (let i = 0; i < count; i++) {
+      const x = X[i], y = Y[i]
+      let r = 0, d = 0
+      for (let j = 0; j < i; j++) {
+        const dx = x - X[j], dy = y - Y[j], force = 50 / (dx * dx + dy * dy + 1), a = dx * force, b = dy * force
+        r += a; d += b
+        right[j] -= a; down[j] -= b
+      }
+      right[i] += r; down[i] += d
     }
     for (const [i, j] of pairs) {
-      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1]
-      push[i][0] -= dx * .08; push[i][1] -= dy * .08
-      push[j][0] += dx * .08; push[j][1] += dy * .08
+      const dx = X[i] - X[j], dy = Y[i] - Y[j]
+      right[i] -= dx * .08; down[i] -= dy * .08
+      right[j] += dx * .08; down[j] += dy * .08
     }
-    push.forEach(([x, y], i) => { const size = Math.hypot(x, y) || 1, step = Math.min(size, most) / size; at[i][0] += x * step; at[i][1] += y * step })
+    for (let i = 0; i < count; i++) { const size = Math.hypot(right[i], down[i]) || 1, step = Math.min(size, most) / size; X[i] += right[i] * step; Y[i] += down[i] * step }
   }
+  const at = ids.map((_, i) => [X[i], Y[i]])
   const side = (n, size, edge) => { const all = at.map(p => p[n]), low = Math.min(...all), span = Math.max(...all) - low || 1; const scale = Math.min(4, (size - 2 * edge) / span); return p => size / 2 + (p[n] - low - span / 2) * scale }
   const x = side(0, wide, 60), y = side(1, high, 30)
   return at.map(p => [x(p), y(p)])
@@ -2199,7 +2291,7 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
     const map = draw('svg', {class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
       links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})), dots, names)
     const said = el('span', {role:'status'})
-    let from, dragged
+    let from, dragged, drawn
     // Dots and names keep their size, so that a closer look pulls crowded ones apart.
     const look = (zoom, x, y) => {
       zoom = Math.min(8, Math.max(1, zoom))
@@ -2210,8 +2302,13 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
       map.setAttribute('viewBox', `${x - w / 2} ${y - h / 2} ${w} ${h}`)
       map.style.setProperty('--zoom', zoom)
       map.classList.toggle('near', zoom > 1)
-      dots.forEach((dot, i) => dot.setAttribute('r', Math.min(16, 6 + 1.5 * Math.sqrt(all[i].links)) / zoom))
-      names.replaceChildren(...(zoom < 4 ? first : all).map(n => {
+      // Many dots would cover each other, so they get their full size only in a closer look.
+      const share = Math.min(1, zoom * Math.sqrt(300 / all.length))
+      if (zoom !== drawn) dots.forEach((dot, i) => dot.setAttribute('r', share * Math.min(16, 6 + 1.5 * Math.sqrt(all[i].links)) / zoom))
+      drawn = zoom
+      // Only the names in sight, because hundreds of others made moving the map slow in Safari.
+      const inSight = ([left, top]) => Math.abs(left - x) < w / 2 + 70 / zoom && Math.abs(top - y) < h / 2 + 40 / zoom
+      names.replaceChildren(...(zoom < 4 ? first : all.filter((_, i) => inSight(place[i]))).map(n => {
         const [left, top] = at[n.id], edge = 70 / zoom
         return draw('text', {x:zoom > 1 ? left : Math.min(wide - edge, Math.max(edge, left)), y:top - 18 / zoom < 12 / zoom ? top + 30 / zoom : top - 18 / zoom}, shorten(n.text.split('\n')[0], 18))
       }))
@@ -2247,10 +2344,13 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
         event.preventDefault()
         KEYS[event.key]()
       }}, map))
-    grow(rows, groups, group => el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`),
-      el('ul', {}, group.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`))))), 10)
+    grow(rows, groups, group => {
+      const list = el('ul')
+      grow(list, group, n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)), 50)
+      return el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`), list)
+    }, 10)
     // The button of a longer list gives the focus to the next group.
-    parts.push(rows)
+    parts.push(linked > all.length && el('p', {className:'hint'}, `${all.length} of ${linked} linked memories are on the map, the largest groups first.`), rows)
   } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to a memory, a person or a project”.'))
   grow(single, alone, n => el('li', {}, item(n), el('small', {}, n.project)), 20)
   if (alone_total) parts.push(el('details', {}, el('summary', {}, `${notes(alone_total)} without a link`), single, alone_total > alone.length && el('p', {className:'hint'}, `The first ${alone.length} are listed.`)))
@@ -2547,7 +2647,9 @@ function reviewForm(note, decision) {
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   grow($('bin'), data.trash, note => el('article', {className:'note'},
-    el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
+    el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
+      note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),
+      note.days_left != null && el('p', {}, note.days_left ? `${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left` : 'Deleted for good at the next start')),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
@@ -2573,6 +2675,8 @@ async function empty(action, fields, message, pressed) {
   refocus()
 }
 
+const purgeQuestion = (days, count) => `Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`
+
 async function retain(days, before, pick) {
   if (days) {
     let due
@@ -2581,7 +2685,7 @@ async function retain(days, before, pick) {
     catch (error) { say(failed('changed', error)) }
     pick.disabled = false
     const count = due && due.count + due.left
-    if (!due || !confirm(`Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`)) return pick.value = before
+    if (!due || !confirm(purgeQuestion(days, count))) return pick.value = before
   }
   await empty('retention', {days, apply:true}, done => !days ? 'Notes stay in the trash until you delete them.'
     : `Saved. Deleted for good: ${done.count}.` + (done.left ? ` ${done.left} more go at the next start.` : ''), pick)
@@ -3417,5 +3521,6 @@ drafts()
 route()
 load()
 updates()
+whatsNew()
 </script>
 </html>

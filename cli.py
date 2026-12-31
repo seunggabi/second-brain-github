@@ -26,6 +26,7 @@ import github_capture
 import obsidian
 import phone
 import portability
+import preferences
 import privacy
 import profiles
 import proposals
@@ -199,6 +200,13 @@ def build_parser(tools):
     sub = command("retention", "Show or set after how many days notes in the trash are deleted for good. Off until you set it.")
     sub.add_argument("days", nargs="?", type=int, help="1 or more, or 0 to turn it off")
     sub.add_argument("--apply", action="store_true", help="save it, and delete the notes that are older now")
+    sub = command("settings", "Show the settings, change one, or set it back to its default. Only you can, not an AI client.")
+    sub.add_argument("setting", nargs="?", help="the name, as the list shows it")
+    sub.add_argument("value", nargs="?", help="the new value of a switch or a number")
+    sub.add_argument("--add", action="append", default=[], metavar="ENTRY", help="add one entry to a list; repeat it")
+    sub.add_argument("--remove", action="append", default=[], metavar="ENTRY", help="take one entry off a list; repeat it")
+    sub.add_argument("--reset", action="store_true", help="set it back to its default")
+    sub.add_argument("--apply", action="store_true", help="save a change that can delete or open something")
     sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
     sub.add_argument("action", nargs="?", default="list", choices=("list", "on", "off", "merge", "close", "again", "pick"))
     sub.add_argument("number", nargs="?", type=int, help="the pull request, for merge, close, again and pick")
@@ -357,6 +365,8 @@ def run(name, arguments, confirmed):
         return list_page(**arguments)
     if name == "proposals":
         return proposals.command(**arguments)
+    if name == "settings":
+        return settings_command(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
@@ -392,6 +402,23 @@ def run(name, arguments, confirmed):
         return portability.rollback_import(**arguments)
     run_import = obsidian.import_vault if name == "obsidian" else portability.import_notes
     return run_import(**arguments, progress=report_progress if watching else None)
+
+
+def settings_command(setting, value, reset, apply, add, remove):
+    given = (value is not None) + reset + bool(add or remove)
+    if not given:
+        if apply:
+            raise ValueError("Give a value, --add, --remove or --reset.")
+        if setting is None:
+            return preferences.listed()
+        if setting not in preferences.TABLE:
+            raise ValueError(f"Unknown setting. Use: {', '.join(preferences.TABLE)}.")
+        return preferences.shown(setting)
+    if given > 1:
+        raise ValueError("Give one of a value, --reset, or --add and --remove.")
+    if value is not None and setting in preferences.TABLE and preferences.is_list(setting):
+        raise ValueError(f"{setting} is a list. Change single entries with --add and --remove. Nothing was changed.")
+    return preferences.change(setting, value, apply, reset, add=add, remove=remove)
 
 
 def wait_for_download():

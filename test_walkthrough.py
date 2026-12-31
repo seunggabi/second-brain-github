@@ -7,6 +7,7 @@ from mcp.types import Implementation
 
 import brain
 import walkthrough
+from test_feedback import waits_for_the_lock
 from test_brain import RepositoryTest
 
 
@@ -39,6 +40,13 @@ class WalkthroughTest(RepositoryTest):
         self.assertFalse(walkthrough.path().exists())
         self.client_calls(("get", dict(id=started["id"])))
         self.assertFalse(walkthrough.path().exists(), "nothing is recorded after the walkthrough")
+
+    def test_a_counted_read_and_the_end_wait_for_another_writer(self):
+        started = walkthrough.walkthrough("my first memory", "home", apply=True)
+        waits_for_the_lock(self, walkthrough.path(), lambda: walkthrough.record("c", "get", started["id"]))
+        self.assertEqual(len(walkthrough.state()["reads"]), 1)
+        waits_for_the_lock(self, walkthrough.path(), lambda: walkthrough.walkthrough(finish=True))
+        self.assertIsNone(walkthrough.state())
 
     def test_the_text_of_the_user_is_never_held(self):
         with patch.object(brain.digests, "BURST_NOTES", 0):

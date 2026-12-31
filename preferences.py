@@ -1,0 +1,197 @@
+"""The settings that only the user can change, in one table for the page and cli.py. Each one stays where it was stored.
+
+HTTP programs may read them, without the lists that name projects or people.
+"""
+import contextlib
+import json
+from typing import NamedTuple
+
+import hook
+import phone
+import profiles
+import proposals
+import sources
+import store
+import trash
+
+
+class Setting(NamedTuple):
+    default: object
+    range: str
+    read: object
+    write: object
+    # Whether a change from old to new can delete something or open what is closed, so that nothing changes without apply.
+    asks: object
+    # Refuses a value that write would refuse, and returns what the question should say. Runs without apply too.
+    check: object = lambda value: {}
+    # The file that the other writers of this setting lock, for the lists that are replaced as a whole.
+    lock: object = None
+    # Names projects or people, so an AI client does not get it.
+    private: bool = False
+
+
+ALWAYS = lambda old, new: True
+TURNED_ON = lambda old, new: new is True
+TURNED_OFF = lambda old, new: new is False
+FALLS_BACK = "This profile has no rules of its own after this, so the rules of the base profile apply again."
+CHANGED = "This setting changed since it was read. Load the page again. Nothing was written."
+UNREADABLE = "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings."
+UNSEEN = object()
+
+
+def keep_versions(value):
+    hook.replace(store.versions_file(), json.dumps(dict(kept=value)) + "\n")
+
+
+def source_rules():
+    found = sources.rules()
+    return None if found is None else [f"{provider}:{project}" for provider, project in found]
+
+
+def check_sources(value):
+    if value is not None:
+        sources.parsed(value)
+        return {}
+    base = profiles.base() / "sources.json"
+    return dict(note=FALLS_BACK) if profiles.home() != profiles.base() and base.is_file() else {}
+
+
+def allow_sources(value):
+    if value is None:
+        (profiles.home() / "sources.json").unlink(missing_ok=True)
+    else:
+        sources.write(sources.parsed(value))
+
+
+def configure(key):
+    return lambda value: hook.configure(**{key: value})
+
+
+def check_excluded(value):
+    try:
+        missing = hook.parsed(json.dumps(dict(exclude=value)))[3]
+    except RuntimeError:
+        raise ValueError("excluded takes project names, or full paths that start with / or ~, without patterns. Nothing was changed.") from None
+    if set(missing) - set(hook.raw_settings().get("exclude", [])):
+        raise ValueError("This folder does not exist, so it would exclude nothing. Nothing was changed.")
+    return {}
+
+
+def leave_out(value):
+    hook.write_settings(None, None, None, None, value)
+    hook.discard_excluded()
+
+
+def check_logins(value):
+    phone.logins(value)
+    return {}
+
+
+def counted(found):
+    return dict(count=found["count"], left=found["left"])
+
+
+ON_OFF = "on or off"
+TABLE = dict(
+    trash_days=Setting(0, f"0 to {trash.LONGEST} days, and 0 keeps notes in the trash", lambda: trash.days() or 0,
+                       lambda value: counted(trash.retention(value, True)), ALWAYS, lambda value: counted(trash.retention(value))),
+    versions_kept=Setting(store.VERSIONS_KEPT, f"{store.FEWEST_VERSIONS} to {store.VERSIONS_KEPT}", store.versions_kept, keep_versions, ALWAYS),
+    review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
+    review_captures=Setting(False, ON_OFF, lambda: hook.raw_settings().get("review", False), configure("review"), TURNED_OFF),
+    include_others=Setting(False, ON_OFF, hook.include_others, configure("include_others"), TURNED_ON),
+    phone_import_at_start=Setting(False, ON_OFF, lambda: phone.settings()["at_start"],
+                                  lambda value: phone.command(on=value, off=not value), TURNED_ON),
+    phone_allowed_logins=Setting([], "GitHub logins", lambda: phone.settings()["allow"], lambda value: phone.change(False, False, value),
+                                 ALWAYS, check_logins, lambda: phone.settings_path().with_name("phone-settings"), private=True),
+    excluded=Setting([], "project names, or full paths of folders", lambda: hook.raw_settings().get("exclude", []), leave_out,
+                     ALWAYS, check_excluded, lambda: hook.home() / "hooks.json", private=True),
+    source_rules=Setting(None, f"SOURCE:PROJECT rules, where the sources are {', '.join(sources.PROVIDERS)} and * means every project",
+                         source_rules, allow_sources, ALWAYS, check_sources, lambda: profiles.home() / "sources.json", private=True),
+)
+
+
+def is_list(name):
+    return TABLE[name].lock is not None
+
+
+def shown(name):
+    setting = TABLE[name]
+    out = dict(name=name, default=setting.default, range=setting.range)
+    try:
+        return dict(out, value=setting.read())
+    except (ValueError, RuntimeError, OSError) as error:
+        # One damaged file must not hide the other settings. The message can hold a path with the account name.
+        return dict(out, value=None, problem=UNREADABLE if store.WRITER.get() == store.CLIENT else str(error))
+
+
+def listed():
+    client = store.WRITER.get() == store.CLIENT
+    return [shown(name) for name, setting in TABLE.items() if not (client and setting.private)]
+
+
+def typed(setting, value):
+    """Return the value in the type of the default, or None when it is not one. Text is what the command line gives."""
+    if isinstance(setting.default, bool):
+        return value if type(value) is bool else dict(on=True, true=True, off=False, false=False).get(str(value).lower())
+    if isinstance(setting.default, int):
+        if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) < 6:
+            return int(value)
+        return value if type(value) is int else None
+    if isinstance(value, str):
+        value = value.split(",")
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return [v.strip() for v in value if v.strip()]
+
+
+def edited(name, old, add, remove):
+    """Return the list with single entries added and removed. An entry is taken whole, also with a comma."""
+    add, remove = ([e.strip().removeprefix("@") if name == "phone_allowed_logins" else e.strip() for e in entries]
+                   for entries in (add, remove))
+    if not is_list(name):
+        raise ValueError(f"{name} is not a list. Nothing was changed.")
+    if not all((*add, *remove)) or set(remove) - set(old or []):
+        raise ValueError(f"Give entries to add, and entries of {name} to remove. Nothing was changed.")
+    return list(dict.fromkeys([*(e for e in old or [] if e not in remove), *add]))
+
+
+def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remove=()):
+    """Set one setting, or set it back with reset. One that can delete or open something only shows the change without apply.
+
+    seen: the value that the caller read. A stored one that differs is not replaced. add, remove: single entries of a list.
+    """
+    if store.WRITER.get() == store.CLIENT:
+        raise ValueError("Only the user can change settings, in the dashboard or on the command line.")
+    if name not in TABLE:
+        raise ValueError(f"Unknown setting. Use: {', '.join(TABLE)}.")
+    setting = TABLE[name]
+    with store.locked(setting.lock()) if setting.lock else contextlib.nullcontext():
+        try:
+            old = setting.read()
+        except (ValueError, RuntimeError, OSError):
+            if add or remove:
+                raise
+            # A damaged file can be repaired by setting the value again.
+            old = None
+        if seen is not UNSEEN and seen != old:
+            raise ValueError(CHANGED)
+        if add or remove:
+            wanted = edited(name, old, add, remove)
+        else:
+            wanted = setting.default if reset else typed(setting, value)
+        invalid = f"{name} takes {setting.range}. Nothing was changed."
+        if wanted is None and not reset:
+            raise ValueError(invalid)
+        if name == "versions_kept" and not store.FEWEST_VERSIONS <= wanted <= store.VERSIONS_KEPT or (
+                name == "trash_days" and not 0 <= wanted <= trash.LONGEST):
+            raise ValueError(invalid)
+        found = setting.check(wanted)
+        if is_list(name):
+            found = dict(found, added=[e for e in wanted or () if e not in (old or ())],
+                         removed=[e for e in old or () if e not in (wanted or ())])
+        done = apply or wanted == old or not setting.asks(old, wanted)
+        if done:
+            written = setting.write(wanted)
+            # Only the trash says what it did.
+            if name == "trash_days":
+                found = written
+    return dict(shown(name), applied=done, **({} if done else dict(new=wanted)), **found)

@@ -46,6 +46,32 @@ class HistoryCase(ProposalTest):
 
 
 class HistoryTest(HistoryCase):
+    def test_a_link_has_a_date_and_an_origin(self):
+        a, b, c = self.notes("one", "two", "three")
+        origin = lambda key: [(n["id"], n.get("linked_at"), n.get("linked_by")) for n in brain.connections(key)]
+        with self.named("Cursor"):
+            self.ai("link", source_id=a, target_id=b)
+        self.user(brain.link, c, a, "follows")
+        first, second = (self.last(k)["at"] for k in (a, c))
+        # Later changes of either note, or another link between them, do not count.
+        self.user(brain.append, a, "more")
+        self.user(brain.link, a, b, "caused_by")
+        self.assertEqual(origin(a), [(b, first, 'AI client "Cursor"'), (b, self.last(a)["at"], "Dashboard"), (c, second, "Dashboard")])
+        self.assertEqual(origin(b)[0], (a, first, 'AI client "Cursor"'))
+        # An older version reads and imports only links with these two fields.
+        self.assertEqual(self.row(a)["links"][0], dict(target=b, type="relates_to"))
+        self.assertIsNone(portability.note_problem(self.row(a)))
+        # A link made again has the new date.
+        self.user(brain.unlink, a, b)
+        self.user(brain.link, a, b)
+        self.assertEqual(origin(a)[0], (b, self.last(a)["at"], "Dashboard"))
+        # A link from before the names of programs, and one that no change shows.
+        store.mutate(lambda s: (None, {a: {**s.entries[a], "history": [
+            {k: v for k, v in h.items() if k != "by"} for h in s.entries[a]["history"]]}}))
+        self.assertEqual(origin(a)[0], (b, self.last(a)["at"], None))
+        store.mutate(lambda s: (None, {a: {**s.entries[a], "history": []}}))
+        self.assertEqual(origin(a)[0], (b, None, None))
+
     def test_each_program_is_named_and_the_reason_is_kept(self):
         [key] = self.notes("one")
         with self.named("Cursor"):

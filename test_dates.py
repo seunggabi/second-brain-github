@@ -33,6 +33,31 @@ class DatesTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.found(text), [])
 
+    def test_the_past_days_that_a_question_names(self):
+        # 2026-12-30 is a Wednesday.
+        week, month = ("2026-12-21", "2026-12-28"), ("2026-11-01", "2026-12-01")
+        either = "2026-12-21", "2026-12-31"
+        for text, days, rest in (
+                ("what did we decide yesterday?", ("2026-12-29", "2026-12-30"), "what did we decide?"),
+                ("weather today", ("2026-12-30", "2026-12-31"), "weather"), ("last week's meeting", either, "meeting"),
+                ("notes of this week", ("2026-12-28", "2027-01-04"), "notes of"), ("Last Month budget", month, "budget"),
+                ("this month: costs", ("2026-12-01", "2027-01-01"), ": costs"),
+                ("costs in the last 3 days", ("2026-12-27", "2026-12-31"), "costs in the"),
+                ("어제 회의", ("2026-12-29", "2026-12-30"), "회의"), ("오늘은 뭐 했지", ("2026-12-30", "2026-12-31"), "뭐 했지"),
+                ("지난주에 정한 것", week, "정한 것"), ("지난 주 회의", week, "회의"), ("저번달 지출", month, "지출"),
+                ("이번 달 지출", ("2026-12-01", "2027-01-01"), "지출"), ("최근 2주간 메모", ("2026-12-16", "2026-12-31"), "메모")):
+            with self.subTest(text):
+                found = dates.asked(text, "2026-12-30")
+                self.assertEqual(((found["after"], found["before"]), found["rest"]), (days, rest))
+        self.assertEqual(dates.asked("last month costs", "2027-01-31")["after"], "2026-12-01")
+
+    def test_what_a_question_does_not_clearly_say(self):
+        for text in ("the day before yesterday", "changes since last week", "the last week of March", "costs vs last month",
+                     '"last week" song', "last week and this week", "yesterday", "last-week plan", "the last month at school",
+                     "오늘의집 쿠폰", "지난주부터 한 일", "지난주 이후 변경", "이번 주말 계획", "지지난주 회의", "지난 3일 회의"):
+            with self.subTest(text):
+                self.assertIsNone(dates.asked(text, "2026-12-30"))
+
     def test_an_added_line_counts_from_its_own_day(self):
         text = "call them tomorrow\n\n[2027-01-10] call again tomorrow"
         self.assertEqual(self.found(text, on="2027-01-10"), [("tomorrow", ["2027-01-11"])])

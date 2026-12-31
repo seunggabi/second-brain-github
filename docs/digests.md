@@ -57,6 +57,8 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 
 Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state` and is never guessed.
 
+`recall` names the same reasons in `may_be_outdated` of a result.
+
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 
 ## Link suggestions
