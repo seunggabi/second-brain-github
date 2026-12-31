@@ -20,12 +20,10 @@ ALWAYS = ("Move project", "Propose digest")
 # What brain.py and organize.py call a change, and the title of its pull request.
 TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "Undo a bulk change", "Rename tag": "Rename a tag",
           "Link memories": "Merge notes", "Unlink memories": "Unlink notes", "Undo memory change": "Undo a change",
-          "Set up project": "Set up a project", "Move project": "Move a project", "Propose digest": "Add a digest"}
-SHOWN, TEXT_CHARS, BODY_CHARS, REASON_CHARS = 50, 1500, 50_000, 500
+          "Set up project": "Set up a project", "Undo a group of changes": "Undo a group of changes", "Move project": "Move a project", "Propose digest": "Add a digest"}
+SHOWN, TEXT_CHARS, BODY_CHARS = 50, 1500, 50_000
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
-# Control characters, and characters that hide text or change its order.
-UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
 
 OPEN = """query($owner:String!,$name:String!,$ref:String!,$state:PullRequestState!){repository(owner:$owner,name:$name){
 id visibility viewerPermission ref(qualifiedName:$ref){id}
@@ -156,7 +154,7 @@ def rows(repo, item):
 
 def block(text):
     """Put untrusted text where Markdown, mentions and references do nothing. The fence is longer than any in the text."""
-    text = UNSEEN.sub("\ufffd", text)
+    text = store.UNSEEN.sub("\ufffd", text)
     fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", text))])
     return f"{fence}text\n{text}\n{fence}"
 
@@ -224,15 +222,21 @@ def described(snapshot, changed, who, reason, overlaps, replaces):
     return "\n\n".join(parts)
 
 
-def client():
-    """Name the client in a sentence. It chose the name itself, so only plain characters of it are used."""
+def client_name():
+    """Return the name that the client gave itself, or "". Only plain characters of it are used, and no orders or secrets."""
     import brain
 
     name = ""
     with contextlib.suppress(LookupError, ValueError, AttributeError):
         name = brain.server.get_context().session.client_params.clientInfo.name
-    name = " ".join(re.sub(r"[^\w .()-]", " ", name).split())[:60]
-    guard.check(name)
+    given = str(name)[:1000]
+    name = " ".join(re.sub(r"[^\w .()-]", " ", given).split())[:store.CLIENT_CHARS].strip()
+    # Without its punctuation a secret may no longer look like one.
+    return "" if any(guard.find(t) or digest.passages(dict(text=t)) for t in (given, name)) else name
+
+
+def client():
+    name = client_name()
     return f"Proposed by the AI client `{name}`." if name else "Proposed by an AI client that gave no name."
 
 
@@ -276,12 +280,8 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     if snapshot.format == 1:
         raise ValueError("The original format keeps all notes in one file, so its changes cannot be reviewed as pull "
                          f"requests. {store.MIGRATE_HINT}")
-    reason = reason.strip()
-    if len(reason) > REASON_CHARS:
-        raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
-    # Everything that can refuse comes before the first thing that is sent.
-    repo = snapshot.repo
-    guard.check(reason)
+    # Everything that can refuse comes before the first thing that is sent. store.signature checked the reason.
+    reason, repo = reason.strip(), snapshot.repo
     if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
         raise ValueError("These are too many notes for one pull request. Change fewer at a time, or do this yourself in "
                          "the dashboard. Nothing was changed.")
@@ -409,7 +409,7 @@ def replay(before, proposed, now):
     last = proposed["history"][-1]
     row = store.revise(now, last["action"], **fields)
     # undo_bulk finds the notes of one change by this time.
-    row["history"][-1]["at"] = last["at"]
+    row["history"][-1] = {**row["history"][-1], "at": last["at"], **{k: last[k] for k in store.SIGNED if k in last}}
     if last["action"] == "move":
         # As in brain.moved: a move is no edit, and an instruction that was approved stays approved.
         row = {k: v for k, v in dict(row, updated_at=now.get("updated_at")).items() if v is not None}

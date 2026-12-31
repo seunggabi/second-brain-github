@@ -106,7 +106,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `bulk_edit`, `rename_tag`, `move_project`, `link`, `save_digest` | With [review](docs/cli.md#review-large-changes-as-pull-requests) on, their large changes wait for you as a pull request. |
 | `identity` | Name the repository, GitHub account and profile that saves go to. |
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
-| `forget`, `undo` | Move a memory to the trash, or restore it. |
+| `forget`, `undo` | Move a memory to the trash, or restore it. `undo` also [takes back a group of changes](docs/cli.md#take-back-a-group-of-changes) by AI clients after a preview. |
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates, tasks and [who owes what](docs/cli.md#who-owes-what-to-whom). `brief` also counts what waits for your decision. |
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |

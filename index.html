@@ -3034,6 +3034,7 @@ function past(note, history, by) {
   grow(list, history, h => el('li', {}, el('strong', {}, CHANGES[h.action] || h.action), ' ',
     el('time', {dateTime:h.at}, minute(h.at)),
     h.by && el('small', {}, ` · by: ${h.by}`),
+    h.reason && el('small', {}, ` · reason: ${h.reason}`),
     h.outcome && el('small', {}, ` · Outcome before: ${h.outcome.map(o => OUTCOMES[o] || 'Not resolved').join('. After: ')}.`),
     el('small', {}, h.trashed ? ' · it was in the trash before this' : ' · text before this change:'),
     oldText(h.text, `Text of version ${h.revision}`),

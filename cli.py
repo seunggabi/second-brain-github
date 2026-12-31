@@ -87,7 +87,9 @@ def build_parser(tools):
         sub, required = command(tool.name, tool.description or ""), tool.inputSchema.get("required", [])
         for name, schema in tool.inputSchema["properties"].items():
             settings = options(schema)
-            if name in required and "action" not in settings:
+            if (tool.name, name) == ("undo", "id"):
+                sub.add_argument(name, nargs="?", default="", **settings)
+            elif name in required and "action" not in settings:
                 sub.add_argument(name, **settings)
             else:
                 sub.add_argument(f"--{name}", dest=name, required=name in required, default=argparse.SUPPRESS,

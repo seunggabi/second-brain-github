@@ -96,7 +96,8 @@ def is_links(value):
 
 def is_history(value):
     return isinstance(value, list) and len(value) <= 50 and all(
-        isinstance(h, dict) and set(h) == {"action", "at", "before"} and isinstance(h["before"], dict)
+        isinstance(h, dict) and {"action", "at", "before"} <= set(h) <= {"action", "at", "before", *store.SIGNED}
+        and store.is_signature(h) and isinstance(h["before"], dict)
         and isinstance(h["action"], str) and re.fullmatch(r"[a-z_]{1,40}", h["action"]) and is_stamp(h["at"])
         for h in value)
 
@@ -202,7 +203,7 @@ def refusal(note):
             or len(store.dump(note).encode()) > store.NOTE_LIMIT * 5):
         return "too large"
     texts = {text for state in states(note) for text in store.written_text(state, {})}
-    texts.update(h["action"] for h in note["history"])
+    texts.update(h[k] for h in note["history"] for k in ("action", "client", "reason") if k in h)
     kinds = sorted({kind for text in texts for kind in guard.find(text)})
     return f"looks like it contains a {', '.join(kinds)}" if kinds else None
 

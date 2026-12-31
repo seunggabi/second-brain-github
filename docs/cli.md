@@ -222,6 +222,32 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
 - Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
 
+## Take back a group of changes
+
+```sh
+.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags later --apply
+.venv/bin/python cli.py undo --group GROUP
+.venv/bin/python cli.py undo --group GROUP --apply
+```
+
+`undo` with a note ID takes back one change. With `--group` it takes back several in one commit, and only shows them without `--apply`. AI clients have the same with the `undo` tool.
+
+- `GROUP` is the `group` that `bulk_edit`, `rename_tag`, `undo_bulk` or an earlier group undo returned. `--group latest` means everything that AI clients on this computer changed without a pause of 30 minutes, also new notes, which go to the trash.
+- Each note returns to exactly how it was before the group, not only its tags and project as with `undo_bulk`. An approval of a standing instruction does not come back.
+- A note that changed again since then, or that you moved to the trash, stays as it is. `kept` names it and says why. If no note can go back, the command fails and says so.
+- An earlier text that looks like a secret or like orders to an AI does not come back either.
+- An AI client can take back only what AI clients changed. Your own bulk changes are yours to undo, here or in the dashboard. Changes from before the history named the program are not told apart.
+- `not_shown` counts notes that may not be named, such as held ones and those of projects that `hooks.json` excludes.
+
+## Who changed a note, and why
+
+`history` and the dashboard name the program that made each change: an AI client, a program over HTTP, a session hook, the dashboard, the command line or the phone import.
+
+- An AI client also gives its own name, for example `AI client "Cursor"`. The program does not check that name. It is cut to 60 plain characters and always follows the words `AI client`, so no client can pass for you.
+- `reason` is one sentence of up to 500 characters. `append`, `update`, `set_status`, `forget`, `undo`, `bulk_edit`, `rename_tag`, `move_project` and `link` take it. A reason that looks like a secret is refused, and one from an AI client that reads like orders to an AI too.
+- Both are stored in the note file, so they stay in your repository and in exports. Older changes have neither. The dashboard then uses the [log of this computer](#activity-log), if it still has the change.
+- The first save of a note is no change, so `history` does not list it. The dashboard shows the program if this computer made the note.
+
 ## Rename or merge a tag
 
 ```sh

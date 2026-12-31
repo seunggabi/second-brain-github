@@ -123,7 +123,7 @@ def screened_fields(row):
     """Return (field, text) for all text of a note that a reader can pass to an AI."""
     repeat = row.get("repeat")
     fields = [("text", row["text"]), ("project", row.get("project")), ("source", row.get("source")),
-              *(("tag", t) for t in row.get("tags", [])), ("repeat note", repeat.get("note") if isinstance(repeat, dict) else None)]
+              ("client", row.get("client")), ("reason", row.get("reason")), *(("tag", t) for t in row.get("tags", [])), ("repeat note", repeat.get("note") if isinstance(repeat, dict) else None)]
     return [(name, value) for name, value in fields if isinstance(value, str)]
 
 
@@ -208,7 +208,9 @@ def new_orders(row, before=None):
 
 
 def earlier_orders(row):
-    return [h["before"] for h in row.get("history", []) if passages(h["before"])]
+    # The name of a client and the reason of a change are text too, and a file can bring any.
+    states = ({**h["before"], **{k: h[k] for k in ("client", "reason") if k in h}} for h in row.get("history", []))
+    return [state for state in states if passages(state)]
 
 
 def matched(row):

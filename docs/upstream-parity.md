@@ -53,8 +53,8 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache. Missing: SQLite, full-text index, offline changes, diff for stale edits |
 | Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. Missing: estimate, replay of later changes before a rollback |
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
-| Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. The dashboard names the kind of program for changes from this computer. Missing: who made a change in `history`, and why |
-| Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools. Missing: a retention period, permanent delete, a group in the `undo` tool |
+| Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. `history` names the program, the AI client and the reason of a change |
+| Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. Missing: a retention period, permanent delete |
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
 | Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Missing: chunks, stored index, filter by kind |
@@ -155,7 +155,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `explore_memory` | implemented | `explorer.register` |
 | `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
 | `forget` | implemented | `brain.forget` |
-| `undo` | partial | `brain.undo`, `organize.undo_bulk` for one bulk change. A group that an AI tool changed is undone in the dashboard only. `to_revision` instead of `to_version` |
+| `undo` | partial | `brain.undo` for one note, or with `group` for a bulk change or the latest changes by AI clients. `to_revision` instead of `to_version` |
 | `link` | partial | `brain.link`. No person or project links |
 | `unlink` | partial | `brain.unlink`. No person or project links |
 | `connections` | partial | `brain.connections` with a filter by type. No person or project links, no date or origin of a link |
@@ -237,7 +237,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/tags` | replaced | `organize.list_tags`, and the tag filter of the dashboard |
 | `/trash` | partial | `GET /trash` with pages. No retention period |
 | `/undo` | implemented | `POST /undo`. The argument is `to_revision`, not `to_version` |
-| `/undo/group` | replaced | `overview.undo_changes`, **Preview undo** in the Overview for one group of changes by AI tools, and `organize.undo_bulk` |
+| `/undo/group` | replaced | `overview.undo_changes`, **Preview undo** in the Overview, `group` in `POST /undo`, and `organize.undo_bulk` |
 
 ### src/routes/graph.ts
 
@@ -331,7 +331,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client, no release of a held note there, and only writes from this computer in 30 days |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client in the list, no release of a held note there, and only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start. No localization |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
@@ -345,7 +345,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `download-app.js` | missing | - |
 | `due.js` | implemented | The Today view (`plan`) with done, snooze and edit |
 | `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 150 notes, and `graph` one note. No zoom |
-| `history-view.js` | partial | Earlier versions with a comparison, the kind of change, and the kind of program for changes from this computer. No name of the AI client |
+| `history-view.js` | partial | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
 | `i18n.js` | missing | - |
 | `install-guide.js` | missing | - |

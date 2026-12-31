@@ -215,8 +215,11 @@ def detail(key):
                  saved=h["before"].get("updated_at") or h["before"]["created_at"], **store.mark(row)) for h in reversed(row["history"])]
     programs = overview.programs(row)
     for change, place in zip(past, reversed(range(len(past)))):
-        if place in programs:
-            change["by"] = programs[place]
+        # An older change does not say who made it, but the log of this computer may.
+        if by := store.signer(row["history"][place]) or programs.get(place):
+            change["by"] = by
+        if reason := row["history"][place].get("reason"):
+            change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
@@ -225,8 +228,8 @@ def detail(key):
     links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
-    if -1 in programs:
-        out["created_by"] = programs[-1]
+    if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
+        out["created_by"] = by
     out["dates"] = named_dates(snapshot, row)
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
