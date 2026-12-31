@@ -11,7 +11,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | Tool | Upstream permission |
 |---|---|
 | `list_teams` | read |
-| `share` | write; author or admin |
+| `share` | write; author to share, author or admin to un-share |
 
 ## Present tools (19, 18 partial)
 
@@ -19,7 +19,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 |---|---|---|---|
 | `list_projects` | partial | read | missing arguments: workspace, team, include_archived |
 | `brief` | partial | read | missing arguments: workspace, team |
-| `resolve` | partial | write | missing arguments: result, note; action lacks confirm_insight, dismiss_insight, outcome, received, still_true, stop_standing; adds reopen |
+| `resolve` | partial | write; author or admin for shared entries | missing arguments: result, note; action lacks confirm_insight, dismiss_insight, outcome, received, still_true, stop_standing; adds reopen |
 | `digest` | partial | read | missing arguments: workspace, team; own arguments: end, start; project: required differs |
 | `history` | same arguments | read | - |
 | `remember` | partial | write | missing arguments: volatility, workspace, team, when_kind, standing, decision, confidence, confidence_source, review_by, owed_by, owed_to; own arguments: task; project: default None upstream, default here |
@@ -32,7 +32,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `explore_memory` | partial | read | own arguments: id, page, project, query, tag |
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
 | `forget` | partial | destructive; author or admin | behavior: missing-id |
-| `undo` | partial | write | missing arguments: to_version, group; own arguments: expected_revision, to_revision; id: required differs |
+| `undo` | partial | write; author or admin for shared entries | missing arguments: to_version, group; own arguments: expected_revision, to_revision; id: required differs |
 | `link` | partial | write | type lacks about_person, part_of_project; behavior: missing-id |
 | `unlink` | partial | write | type lacks about_person, part_of_project |
 | `connections` | partial | read | missing arguments: type |
@@ -41,7 +41,7 @@ Value types and defaults are compared. Limits such as lengths and ranges are not
 
 ## Behavior
 
-Each row is exercised over stdio and the local REST API.
+Each row is exercised over stdio and the local REST API. The Streamable HTTP `/mcp` endpoint serves the same tools but these cases are not run over it, and results of the other tools are not compared over REST.
 
 | Case | Tool | Condition | Upstream | Here | Same |
 |---|---|---|---|---|---|
@@ -49,7 +49,7 @@ Each row is exercised over stdio and the local REST API.
 | capsule-conflict | get_prompt_capsule | Two canonical notes in one slot | Slot left out and listed in duplicate_slots with entry IDs | Slot only listed in omitted; the conflict is not named | no |
 | capsule-two-slots | get_prompt_capsule | One note with two slot tags | Reported in invalid_entries (invalid-slot) | Ignored without a report | no |
 | capsule-unknown-slot | get_prompt_capsule | Unknown or empty slot tag | Reported in invalid_entries (invalid-slot) | Ignored without a report | no |
-| capsule-two-targets | get_prompt_capsule | One note tagged for two capsules | Rejected (base-tag-mismatch) | Used in both capsules | no |
+| capsule-two-targets | get_prompt_capsule | One note tagged for two capsules | Rejected (base-tag-mismatch) | Core and project tags: used only in the capsule that has its slot. Two project tags: used in both | no |
 | capsule-null-tags | get_prompt_capsule | A stored note whose tags are not a list | Reported in invalid_entries (malformed-tags); other notes still returned | Left out without a report; other notes still returned | no |
 | capsule-core-project | get_prompt_capsule | A project given for the core capsule | Error | Project ignored | no |
 | capsule-no-project | get_prompt_capsule | Project capsule without a project | Error | Error | yes |
@@ -58,42 +58,42 @@ Each row is exercised over stdio and the local REST API.
 
 ## Upstream errors
 
-Summaries. Only the cases above are exercised.
+Summaries from reading the upstream source. Only the cases above are exercised, on this server.
 
 | Tool | Errors |
 |---|---|
 | `list_teams` | An authenticated identity is required |
-| `list_projects` | An authenticated identity is required |
-| `brief` | An authenticated identity is required |
-| `resolve` | An authenticated identity is required; No memory found with ID |
-| `digest` | An authenticated identity is required |
-| `history` | An authenticated identity is required; No memory found with ID |
-| `remember` | when_kind requires when |
-| `append` | No memory found with ID; when_kind requires when; Addition cannot be empty; Only an author or team admin may change a shared entry |
-| `update` | No memory found with ID; Content cannot be empty; Only an author or team admin may change a shared entry |
-| `set_status` | No memory found with ID; Only an author or team admin may change a shared entry |
-| `share` | An authenticated identity is required; No memory found with ID; Only an author or team admin may change a shared entry |
-| `get_prompt_capsule` | An authenticated identity is required; project_id is required for a project capsule; project_id is valid only for a project capsule |
-| `recall` | - |
-| `list_recent` | An authenticated identity is required for in_trash |
+| `list_projects` | An authenticated identity is required; Unknown or ambiguous team |
+| `brief` | An authenticated identity is required; Unknown or ambiguous team |
+| `resolve` | An authenticated identity is required; id is required; No memory found with ID; Action does not fit the entry (not a task, decision, standing instruction, derived insight or out of date); outcome needs result; snooze needs a future until; Only an author or team admin may change a shared entry |
+| `digest` | An authenticated identity is required; Pass exactly one of project or tag; Unknown or ambiguous team; No digest yet (text reply) |
+| `history` | An authenticated identity is required; id is required; No memory found with ID |
+| `remember` | Invalid decision, standing or commitment fields; Invalid when or validity date; when_kind requires when; Unknown or ambiguous team; Near-duplicate is not stored (text reply) |
+| `append` | No memory found with ID; Only an author or team admin may change a shared entry; Invalid when; when_kind requires when; Addition cannot be empty; The entry changed while saving; try again; Retired digest or deleted entry; Append failed |
+| `update` | Nothing to update; Tags and volatility need content; Invalid validity date; No memory found with ID; Only an author or team admin may change a shared entry; Content cannot be empty; The entry changed while saving; try again; Search index update failed |
+| `set_status` | No memory found with ID; Only an author or team admin may change a shared entry; Re-indexing failed; Invalid validity change |
+| `share` | An authenticated identity is required; Unknown or ambiguous team; No memory found with ID; Only an author or team admin may un-share; The entry changed while saving; try again |
+| `get_prompt_capsule` | An authenticated identity is required; project_id is required for a project capsule; project_id is valid only for a project capsule; Unknown or ambiguous team; Too many candidate notes; A note exceeds the size budget; Retrieval failed |
+| `recall` | Unknown or ambiguous team; Pass as_of, or after/before, not both; Invalid as_of date; Unknown project |
+| `list_recent` | in_trash works with n and workspace only; An authenticated identity is required for in_trash; Unknown or ambiguous team; Unknown project |
 | `explore_memory` | - |
-| `get` | No memory found with ID; An authenticated identity is required for version |
+| `get` | An authenticated identity is required for version; No memory found with ID |
 | `forget` | No memory found with ID; Only an author or team admin may change a shared entry |
-| `undo` | - |
-| `link` | No memory found with ID |
-| `unlink` | No memory found with ID |
-| `connections` | - |
+| `undo` | Pass either id or group, not both; id is required unless group is given; Stale group; An authenticated identity is required for group; No memory found with ID; Only an author or team admin may change a shared entry; Nothing recorded to undo; Entry changed after you looked; Version no longer kept or unreadable; Search index update failed |
+| `link` | No memory found with ID; An entry cannot link to itself |
+| `unlink` | No memory found with ID; No link found |
+| `connections` | No connections found (text reply) |
 
 ## Original aliases
 
 Not part of upstream. Pinned against commit c82e33c.
 
-| Tool | Arguments |
-|---|---|
-| `save_memory` | project, text |
-| `search_memories` | limit, mode, project, query |
-| `update_memory` | expected_project, expected_text, memory_id, project, text |
-| `delete_memory` | memory_id |
+| Tool | Arguments and defaults | Errors at c82e33c |
+|---|---|---|
+| `save_memory` | project="default", text | Enter both text and project; Storage limit exceeded (950 KB); Repository is not set, not private or unreachable |
+| `search_memories` | limit=10, mode="keyword", project="", query="" | Limit must be between 1 and 100; Unknown search mode; Repository is not set, not private or unreachable |
+| `update_memory` | expected_project, expected_text, memory_id, project, text | Enter both text and project; This memory already exists; This memory changed elsewhere; Memory not found; Repository is not set, not private or unreachable |
+| `delete_memory` | memory_id | Repository is not set, not private or unreachable; an unknown ID returns false, not an error |
 
 ## Tools only here
 

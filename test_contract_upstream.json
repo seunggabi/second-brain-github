@@ -30,7 +30,8 @@
     }
    },
    "errors": [
-    "An authenticated identity is required"
+    "An authenticated identity is required",
+    "Unknown or ambiguous team"
    ]
   },
   "brief": {
@@ -54,11 +55,12 @@
     }
    },
    "errors": [
-    "An authenticated identity is required"
+    "An authenticated identity is required",
+    "Unknown or ambiguous team"
    ]
   },
   "resolve": {
-   "permission": "write",
+   "permission": "write; author or admin for shared entries",
    "arguments": {
     "id": {
      "type": "string",
@@ -101,7 +103,12 @@
    },
    "errors": [
     "An authenticated identity is required",
-    "No memory found with ID"
+    "id is required",
+    "No memory found with ID",
+    "Action does not fit the entry (not a task, decision, standing instruction, derived insight or out of date)",
+    "outcome needs result",
+    "snooze needs a future until",
+    "Only an author or team admin may change a shared entry"
    ]
   },
   "digest": {
@@ -129,7 +136,10 @@
     }
    },
    "errors": [
-    "An authenticated identity is required"
+    "An authenticated identity is required",
+    "Pass exactly one of project or tag",
+    "Unknown or ambiguous team",
+    "No digest yet (text reply)"
    ]
   },
   "history": {
@@ -142,6 +152,7 @@
    },
    "errors": [
     "An authenticated identity is required",
+    "id is required",
     "No memory found with ID"
    ]
   },
@@ -166,7 +177,12 @@
     },
     "volatility": {
      "type": "string",
-     "required": false
+     "required": false,
+     "enum": [
+      "durable",
+      "state",
+      "volatile"
+     ]
     },
     "workspace": {
      "type": "string",
@@ -186,7 +202,12 @@
     },
     "when_kind": {
      "type": "string",
-     "required": false
+     "required": false,
+     "enum": [
+      "due",
+      "event",
+      "wake"
+     ]
     },
     "standing": {
      "type": "boolean",
@@ -230,7 +251,11 @@
     }
    },
    "errors": [
-    "when_kind requires when"
+    "Invalid decision, standing or commitment fields",
+    "Invalid when or validity date",
+    "when_kind requires when",
+    "Unknown or ambiguous team",
+    "Near-duplicate is not stored (text reply)"
    ]
   },
   "append": {
@@ -246,7 +271,12 @@
     },
     "volatility": {
      "type": "string",
-     "required": false
+     "required": false,
+     "enum": [
+      "durable",
+      "state",
+      "volatile"
+     ]
     },
     "when": {
      "type": "string",
@@ -254,14 +284,23 @@
     },
     "when_kind": {
      "type": "string",
-     "required": false
+     "required": false,
+     "enum": [
+      "due",
+      "event",
+      "wake"
+     ]
     }
    },
    "errors": [
     "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
+    "Invalid when",
     "when_kind requires when",
     "Addition cannot be empty",
-    "Only an author or team admin may change a shared entry"
+    "The entry changed while saving; try again",
+    "Retired digest or deleted entry",
+    "Append failed"
    ]
   },
   "update": {
@@ -277,7 +316,12 @@
     },
     "volatility": {
      "type": "string",
-     "required": false
+     "required": false,
+     "enum": [
+      "durable",
+      "state",
+      "volatile"
+     ]
     },
     "tags": {
      "type": "array",
@@ -293,9 +337,14 @@
     }
    },
    "errors": [
+    "Nothing to update",
+    "Tags and volatility need content",
+    "Invalid validity date",
     "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
     "Content cannot be empty",
-    "Only an author or team admin may change a shared entry"
+    "The entry changed while saving; try again",
+    "Search index update failed"
    ]
   },
   "set_status": {
@@ -317,11 +366,13 @@
    },
    "errors": [
     "No memory found with ID",
-    "Only an author or team admin may change a shared entry"
+    "Only an author or team admin may change a shared entry",
+    "Re-indexing failed",
+    "Invalid validity change"
    ]
   },
   "share": {
-   "permission": "write; author or admin",
+   "permission": "write; author to share, author or admin to un-share",
    "arguments": {
     "id": {
      "type": "string",
@@ -342,8 +393,10 @@
    },
    "errors": [
     "An authenticated identity is required",
+    "Unknown or ambiguous team",
     "No memory found with ID",
-    "Only an author or team admin may change a shared entry"
+    "Only an author or team admin may un-share",
+    "The entry changed while saving; try again"
    ]
   },
   "get_prompt_capsule": {
@@ -378,7 +431,11 @@
    "errors": [
     "An authenticated identity is required",
     "project_id is required for a project capsule",
-    "project_id is valid only for a project capsule"
+    "project_id is valid only for a project capsule",
+    "Unknown or ambiguous team",
+    "Too many candidate notes",
+    "A note exceeds the size budget",
+    "Retrieval failed"
    ]
   },
   "recall": {
@@ -443,7 +500,12 @@
      "required": false
     }
    },
-   "errors": []
+   "errors": [
+    "Unknown or ambiguous team",
+    "Pass as_of, or after/before, not both",
+    "Invalid as_of date",
+    "Unknown project"
+   ]
   },
   "list_recent": {
    "permission": "read",
@@ -491,7 +553,10 @@
     }
    },
    "errors": [
-    "An authenticated identity is required for in_trash"
+    "in_trash works with n and workspace only",
+    "An authenticated identity is required for in_trash",
+    "Unknown or ambiguous team",
+    "Unknown project"
    ]
   },
   "explore_memory": {
@@ -512,8 +577,8 @@
     }
    },
    "errors": [
-    "No memory found with ID",
-    "An authenticated identity is required for version"
+    "An authenticated identity is required for version",
+    "No memory found with ID"
    ]
   },
   "forget": {
@@ -530,7 +595,7 @@
    ]
   },
   "undo": {
-   "permission": "write",
+   "permission": "write; author or admin for shared entries",
    "arguments": {
     "id": {
      "type": "string",
@@ -545,7 +610,18 @@
      "required": false
     }
    },
-   "errors": []
+   "errors": [
+    "Pass either id or group, not both",
+    "id is required unless group is given",
+    "Stale group",
+    "An authenticated identity is required for group",
+    "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
+    "Nothing recorded to undo",
+    "Entry changed after you looked",
+    "Version no longer kept or unreadable",
+    "Search index update failed"
+   ]
   },
   "link": {
    "permission": "write",
@@ -575,7 +651,8 @@
     }
    },
    "errors": [
-    "No memory found with ID"
+    "No memory found with ID",
+    "An entry cannot link to itself"
    ]
   },
   "unlink": {
@@ -605,7 +682,8 @@
     }
    },
    "errors": [
-    "No memory found with ID"
+    "No memory found with ID",
+    "No link found"
    ]
   },
   "connections": {
@@ -630,7 +708,9 @@
      ]
     }
    },
-   "errors": []
+   "errors": [
+    "No connections found (text reply)"
+   ]
   }
  },
  "cases": [
@@ -671,7 +751,7 @@
    "tool": "get_prompt_capsule",
    "condition": "One note tagged for two capsules",
    "upstream": "Rejected (base-tag-mismatch)",
-   "ours": "Used in both capsules",
+   "ours": "Core and project tags: used only in the capsule that has its slot. Two project tags: used in both",
    "same": false
   },
   {
@@ -714,5 +794,27 @@
    "ours": "Tool error: Enter the text to add",
    "same": false
   }
- ]
+ ],
+ "aliases": {
+  "save_memory": [
+   "Enter both text and project",
+   "Storage limit exceeded (950 KB)",
+   "Repository is not set, not private or unreachable"
+  ],
+  "search_memories": [
+   "Limit must be between 1 and 100",
+   "Unknown search mode",
+   "Repository is not set, not private or unreachable"
+  ],
+  "update_memory": [
+   "Enter both text and project",
+   "This memory already exists",
+   "This memory changed elsewhere",
+   "Memory not found",
+   "Repository is not set, not private or unreachable"
+  ],
+  "delete_memory": [
+   "Repository is not set, not private or unreachable; an unknown ID returns false, not an error"
+  ]
+ }
 }
