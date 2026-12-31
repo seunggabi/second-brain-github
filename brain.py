@@ -98,10 +98,17 @@ def clean_tags(tags):
 
 
 def own_tags(tags, row=None):
-    """Clean the tags that a caller gives. The tags of the review queue stay as they are on the note."""
-    tags, have = clean_tags(tags), [t for t in row["tags"] if digests.queue_tag(t)] if row else []
-    if wrong := next((t for t in tags if digests.queue_tag(t) and t not in have), None):
-        raise ValueError(f"The tag {wrong[:100]} is reserved for the review queue.")
+    """Clean the tags that a caller gives. Reserved tags stay as they are on the note: none is added or removed.
+
+    The user can still set those of other tools in the dashboard and on the command line.
+    """
+    import organize
+
+    def fixed(tag):
+        return digests.queue_tag(tag) or digests.BY_CLIENT.get() and organize.has_own_tool(tag)
+    tags, have = clean_tags(tags), [t for t in row["tags"] if fixed(t)] if row else []
+    if wrong := next((t for t in tags if fixed(t) and t not in have), None):
+        raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
     return clean_tags([*tags, *have])
 
 

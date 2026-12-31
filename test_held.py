@@ -254,7 +254,24 @@ class HeldTest(BulkCase):
         # A tag from an older note or a file gives no status that does not exist, and a new hold replaces it.
         odd = dict(store.new_entry(ORDER, "p"), tags=["held-from:root", "held-from:canonical"])
         self.assertEqual(digest.hold(odd, "burst")["tags"], ["held:burst"])
-        self.assertEqual(digest.unheld(dict(odd, status="draft", tags=["held:x", "held-from:root"]))["status"], "active")
+        self.assertEqual(digest.unheld(dict(odd, status="draft", tags=["held:x", "held-from:root"]))["status"], "draft")
+
+    def test_a_client_sets_and_removes_no_tag_that_has_its_own_tool(self):
+        have = ["auto-capture", "decision", "confidence:60", "in-project:q"]
+        key = brain._save("plain", "p", tags=["mine", *have])["id"]
+        for tag in ("held:x", "auto-capture", "Decision", "outcome:right", "project-profile", "project-archived", "project-alias:x", "in-project:z"):
+            for name, given in (("remember", dict(content="new")), ("update", dict(id=key))):
+                with self.subTest(tag), self.assertRaisesRegex(Exception, "is reserved"):
+                    self.client(name, **given, tags=["mine", tag] if tag not in have or name == "remember" else ["project-profile"])
+        self.client("update", id=key, tags=["yours", *have])
+        self.assertEqual(store.load().entries[key]["tags"], ["yours", *have])
+        self.client("update", id=key, tags=[])
+        self.assertEqual(store.load().entries[key]["tags"], have)
+        # Only remember and update set these.
+        self.client("update", id=key, tags=["capsule:core", "capsule-slot:identity", "search-dictionary", "standing", "trigger:x"])
+        # The user's own edit is free.
+        brain.update(key, tags=["project-alias:x"])
+        self.assertEqual(store.load().entries[key]["tags"], ["project-alias:x"])
 
     def test_an_import_writes_its_own_queue_tags(self):
         row = dict(store.new_entry("plain", "p"), tags=["mine", "held-from:canonical", "review:burst"])
