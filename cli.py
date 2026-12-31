@@ -124,7 +124,8 @@ def build_parser(tools):
     sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
     sub.add_argument("repo", help="OWNER/NAME")
     sub.add_argument("number", type=int)
-    sub.add_argument("--comments", action="store_true", help="include up to 100 comments")
+    sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
+                     help="comma-separated: title, body, comments (up to 100), labels, state")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")

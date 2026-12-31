@@ -300,7 +300,7 @@ Say whether a result helped. The vote stays on this computer with the note ID an
 .venv/bin/python cli.py votes --reset
 ```
 
-`vote_preview` shows the order of `recall` now and the order with your votes. **Search does not use the votes.** `uninstall` removes them.
+`vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. **Search does not use the votes.** `uninstall` removes them.
 
 ## Chat archives
 
@@ -312,7 +312,7 @@ Save chosen threads of a ChatGPT or Claude data export. The file is read on this
 .venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
 ```
 
-The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once.
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
 
 ## GitHub issues and pull requests
 
@@ -320,10 +320,10 @@ Save a thread that you choose as one note, with its address and the date of the 
 
 ```sh
 .venv/bin/python cli.py github_capture OWNER/NAME 123
-.venv/bin/python cli.py github_capture OWNER/NAME 123 --comments --project work --apply
+.venv/bin/python cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
 ```
 
-Title, state and description are included, and comments only with `--comments`. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.**
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
 ## Export
 

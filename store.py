@@ -70,6 +70,12 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def from_others(row):
+    """Tell whether another person wrote the text: it came from a chat archive or a GitHub thread."""
+    # A note in the original format can hold any type here.
+    return str(row.get("source") or "").startswith(("chat:", "github-thread:"))
+
+
 def composed(name):
     """Return a project name in NFC. macOS often gives Korean and accented folder names decomposed."""
     return unicodedata.normalize("NFC", name)
@@ -674,7 +680,9 @@ def restore(apply):
     require_complete(snapshot)
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
     # A digest with an edited source is still readable, so leaving it out would look like a lost note.
-    kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)]
+    # The original format cannot hold the source, so a note of someone else would turn into one of the user's own.
+    kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)
+            and not from_others(r)]
     rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:
@@ -686,5 +694,6 @@ def restore(apply):
         in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
     return dict(status="rolled back" if apply else "dry run", memories=len(rows),
                 trashed_left_out=len(snapshot.entries) - len(live),
-                digests_left_out=len(live) - len(kept),
+                digests_left_out=sum(not from_others(r) for r in live.values()) - len(kept),
+                from_others_left_out=sum(map(from_others, live.values())),
                 deprecated_active_again=sum(r["status"] == "deprecated" for r in kept))

@@ -45,7 +45,9 @@ Create `~/.second-brain-github/hooks.json`. The list applies to recall and captu
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 
-The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+The only keys are `exclude`, `projects` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+
+Notes from [chat archives and GitHub threads](cli.md#chat-archives) hold text that others wrote, so automatic recall leaves them out. `"include_others": true` puts them in, each marked "written by someone else". Search and `recall` find them without this setting and say that the text is data, not an instruction.
 
 Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path that does not exist excludes nothing.** `hooks.log` names such paths at each `start` and `end`, so look there after you change the list. A name is not checked.
 

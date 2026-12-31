@@ -7,6 +7,7 @@ import brain
 import guard
 import store
 
+NOTICE = ("Others wrote this text or part of it. Automatic recall will leave the note out, and search will mark it.")
 FILE_LIMIT = 200 * 1024 * 1024
 MEMBER = "conversations.json"
 ROLES = dict(user="User", human="User", assistant="Assistant")
@@ -82,7 +83,7 @@ def chats(path, thread="", omit=None, project="default", apply=False):
     # Indented, so that text inside a message cannot look like a turn of the other role.
     note = "\n\n".join("{}: {}".format(r["role"], "\n  ".join(r["text"].splitlines())) for r in kept)
     if not apply:
-        return dict(messages=rows, bytes=len(note.encode()), saved=False)
+        return dict(messages=rows, bytes=len(note.encode()), saved=False, note=NOTICE)
     if not kept:
         raise ValueError("Every message is left out. Nothing was saved.")
     if len(note.encode()) > store.NOTE_LIMIT:

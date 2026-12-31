@@ -6,6 +6,9 @@ import guard
 import store
 
 LIMIT = 100
+FIELDS = ("title", "body", "comments", "labels", "state")
+DEFAULT_FIELDS = "title,state,body"
+NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
 def fetch(repo, number, comments):
@@ -22,11 +25,17 @@ def fetch(repo, number, comments):
     return item, replies
 
 
-def capture(repo, number, comments=False, project="default", apply=False):
-    """Preview a thread, or save it with apply. Title, state and description are included, comments on request."""
-    item, replies = fetch(repo, number, comments)
+def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False):
+    """Preview a thread, or save it with apply. Only the chosen fields are copied, with the address and revision."""
+    chosen = {f.strip() for f in fields.split(",") if f.strip()}
+    if not chosen or chosen - set(FIELDS):
+        raise ValueError(f"Choose fields from: {', '.join(FIELDS)}.")
+    item, replies = fetch(repo, number, "comments" in chosen)
     kind = "Pull request" if "pull_request" in item else "Issue"
-    parts = [f"{kind}: {item['title']}", f"State: {item['state']}", (item.get("body") or "").strip(),
+    parts = [f"{kind}: {item['title']}" if "title" in chosen else "",
+             f"State: {item['state']}" if "state" in chosen else "",
+             f"Labels: {', '.join(label['name'] for label in item.get('labels', []))}" if "labels" in chosen else "",
+             (item.get("body") or "").strip() if "body" in chosen else "",
              # Without the login: other people's account names do not belong in the notes.
              *(f"Comment: {(r.get('body') or '').strip()}" for r in replies)]
     content = "\n\n".join(p for p in parts if p)
@@ -36,7 +45,7 @@ def capture(repo, number, comments=False, project="default", apply=False):
     # The address comes from GitHub, so a renamed repository gets its current name.
     text = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
     if len(text.encode()) > store.NOTE_LIMIT:
-        raise ValueError("This thread is over 100 KB, the limit of one note. Leave out the comments.")
+        raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
     # The ID stays the same when the repository is renamed or moved.
     source = f"github-thread:{item['id']}"
     snapshot = store.load()
@@ -51,7 +60,7 @@ def capture(repo, number, comments=False, project="default", apply=False):
     if found:
         result["id"] = found["id"]
     if not apply:
-        return dict(result, text=text)
+        return dict(result, text=text, note=NOTICE)
     if status == "new":
         result.update(saved=True, id=brain.remember(text, project, tags=["github"], source=source)["id"])
     elif status == "changed":

@@ -43,7 +43,7 @@ class CaptureTest(RepositoryTest):
                       brain.get(saved["id"])["text"])
         self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["saved"], False)
         self.name, self.thread["state"], self.thread["updated_at"] = "acme/kit", "closed", "2026-02-01T00:00:00Z"
-        again = github_capture.capture("acme/tools", 5, comments=True, apply=True)
+        again = github_capture.capture("acme/tools", 5, fields="title,state,body,comments,labels", apply=True)
         self.assertEqual((again["status"], again["id"]), ("changed", saved["id"]))
         self.assertEqual(len(brain.search_memories()), 1)
         self.assertIn("acme/kit/issues/5", brain.get(saved["id"])["text"])
@@ -53,6 +53,23 @@ class CaptureTest(RepositoryTest):
         self.assertEqual(github_capture.capture("acme/kit", 5, apply=True),
                          dict(status="in the trash", redacted=["provider token"], more_comments=False, saved=False,
                               id=saved["id"]))
+
+    def test_only_the_chosen_fields_are_copied(self):
+        self.thread["labels"] = [dict(name="bug")]
+        text = github_capture.capture("acme/tools", 5, fields="labels,title")["text"]
+        self.assertTrue(text.startswith("Issue: Printer is slow\n\nLabels: bug\n\nSource: "), text)
+        self.assertEqual(len(self.requests), 1)
+        with self.assertRaisesRegex(ValueError, "title, body, comments, labels, state"):
+            github_capture.capture("acme/tools", 5, fields="author")
+
+    def test_a_repository_in_the_original_format_is_not_written(self):
+        self.legacy("old note")
+        files = dict(self.github.files)
+        for _ in range(2):
+            self.assertEqual(github_capture.capture("acme/tools", 5)["status"], "new")
+            with self.assertRaisesRegex(ValueError, "original format.*migrate"):
+                github_capture.capture("acme/tools", 5, apply=True)
+        self.assertEqual(self.github.files, files)
 
     def test_a_thread_that_may_not_be_read(self):
         self.private = True
