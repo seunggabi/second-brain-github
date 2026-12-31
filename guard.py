@@ -211,19 +211,19 @@ def _tidy(text):
     return re.sub(r"\s{2,}", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
 
 
-def views(text):
+def _views(text):
     """Read the text as shown, and with invisible characters as either nothing or a gap."""
     return list(dict.fromkeys(_tidy(t) for t in (seen(text), seen(text, " "), text)))
 
 
 def find(text):
     """Return the kinds of sensitive data present. Never returns the values."""
-    found = views(text)
+    found = _views(text)
     return [name for name in KINDS if any(next(_spans(name, v), None) for v in found)]
 
 
 def redact(text):
-    found = views(text)
+    found = _views(text)
     # With invisible characters a finding in one view has no known place in another, so hide everything.
     if len(found) > 1 and find(text):
         return "[redacted]"

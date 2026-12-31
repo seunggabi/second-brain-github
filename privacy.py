@@ -21,7 +21,8 @@ GUIDANCE = ("Change or revoke an exposed secret first: removing the text does no
 
 
 def kinds(text):
-    found = guard.views(text)
+    # The text as it is counts too: NFKC writes some signs as letters, which can hide the end of a number.
+    found = (text, guard.seen(text))
     return guard.find(text) + [name for name, pattern in EXTRA.items() if any(pattern.search(v) for v in found)]
 
 
