@@ -241,6 +241,22 @@ The first command shows the bytes used by the local copy of each repository, und
 - Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
 
+## Profiles for several accounts
+
+You need this only to use more than one repository or account on one computer. Without a profile, everything stays as it was.
+
+```sh
+.venv/bin/python cli.py profile_add work corp/notes work-account
+BRAIN_PROFILE=work .venv/bin/python cli.py profile
+BRAIN_PROFILE=work .venv/bin/python cli.py list_recent
+```
+
+- Sign in with `gh auth login` first. The profile stores the names only, never a token, and stays on this computer.
+- Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one.
+- For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
+- A program keeps the profile it started with. To switch, restart it with another one.
+- Before its first write, a program with a profile prints the repository and the account on its error output.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

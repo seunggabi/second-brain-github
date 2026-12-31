@@ -24,6 +24,7 @@ import digest
 import guard
 import limits
 import memo
+import profiles
 
 INDEX = "memories.json"
 # GraphQL error types that mean nothing was written.
@@ -170,6 +171,8 @@ def graphql(query, **variables):
 
 
 def repository():
+    if profiles.PROBLEM:
+        raise ValueError(profiles.PROBLEM)
     repo = os.environ.get("BRAIN_REPO", "")
     if not re.fullmatch(r"[\w-]+/[\w.-]+", repo, re.ASCII):
         raise ValueError("Set BRAIN_REPO to owner/repo.")
@@ -414,6 +417,7 @@ def commit(snapshot, changes, message):
     additions = [dict(path=p, contents=base64.b64encode(t.encode()).decode())
                  for p, t in changes.items() if t is not None]
     deletions = [dict(path=p) for p, t in changes.items() if t is None]
+    profiles.announce()
     try:
         data = graphql(COMMIT, input=dict(
             branch=dict(repositoryNameWithOwner=snapshot.repo, branchName=snapshot.branch),

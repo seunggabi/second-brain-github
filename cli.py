@@ -16,6 +16,7 @@ import care
 import completions
 import obsidian
 import portability
+import profiles
 import store
 import tasks
 import vault
@@ -103,6 +104,11 @@ def build_parser(tools):
     sub = command("drill", "Restore an export file into a new folder to prove that the backup works.")
     sub.add_argument("backup", help="a file that export wrote")
     sub.add_argument("folder", help="a new or empty folder")
+    command("profile", "Show the repository and account in use, and the profiles on this computer.")
+    sub = command("profile_add", "Create a profile with its own repository, account, local copy and settings.")
+    sub.add_argument("name")
+    sub.add_argument("repo", help="owner/repo")
+    sub.add_argument("account", help="a GitHub account that gh is signed in to")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -243,6 +249,10 @@ def main(argv=None):
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
     confirmed = arguments.pop("_yes", False)
     try:
+        if name in ("profile", "profile_add"):
+            found = profiles.show() if name == "profile" else profiles.add(**arguments)
+            print(json.dumps(found, ensure_ascii=False) if as_json else render(found))
+            return 0
         if name in ("completions", "help_json"):
             about = completions.describe(parser)
             print(json.dumps(about, ensure_ascii=False, indent=2) if name == "help_json"

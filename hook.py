@@ -28,6 +28,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import guard
+import profiles
 import store
 
 CLIENTS = dict(claude="Claude Code", codex="Codex", cursor="Cursor")
@@ -52,7 +53,7 @@ class Deadline(BaseException):
 
 
 def home():
-    return Path.home() / ".second-brain-github"
+    return profiles.home()
 
 
 # ---- what may be saved ----
@@ -189,6 +190,9 @@ def settings():
 def all_settings():
     """Return settings and the excluded folders as they are spelled on disk."""
     file = home() / "hooks.json"
+    if not present(file):
+        # A new profile without its own list must not open projects that are left out everywhere else.
+        file = profiles.base() / "hooks.json"
     if not present(file):
         return set(), [], {}, [], []
     try:
