@@ -108,6 +108,15 @@ class ActionTest(RepositoryTest):
         self.assertNotIn("similar", found)
         self.call("set_due", id=key, due=soon.isoformat(), revision=found["note"]["revision"])
         self.assertEqual(self.call("receipt", id=key)["dates"], [])
+        # The edit form sends every field, so it keeps an event one until the date is removed.
+        row = store.load().entries[key]
+        self.call("set_due", id=key, due=soon.isoformat(), kind="event", revision=row["revision"])
+        row = store.load().entries[key]
+        self.assertEqual(row["tags"], ["home", "when:event"])
+        row = self.edit(row, text=row["text"] + ".")
+        self.assertEqual(row["tags"], ["home", "when:event"])
+        self.assertEqual(self.edit(row, due="")["tags"], ["home"])
+        self.call("undo", id=key, expected=row["revision"] + 1)
         other = self.save("Buy paint for the garden fence")
         self.assertEqual(self.call("receipt", id=other)["similar"]["id"], key)
         self.call("forget", id=key)

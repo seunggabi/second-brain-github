@@ -97,8 +97,9 @@ def remind():
     (repo, known), new = issues(), 0
     for row in rows:
         if (key := reminders.revision(row).strip()) not in known:
+            name, end = ("Event", "after that day") if brain.is_event(row) else ("Due", "after you resolve, move or snooze the note")
             open_issue(repo, key, reminders.message([row], False),
-                       f"Due: {row['due']}\nNote: `{row['id']}`\n\nThis closes by itself after you resolve, move or snooze the note.")
+                       f"{name}: {row['due']}\nNote: `{row['id']}`\n\nThis closes by itself {end}.")
             new += 1
     return True, new
 
@@ -145,7 +146,8 @@ def close_resolved():
         return
     on, snapshot = brain.today(), store.load()
     wanted = {reminders.revision(r).strip() for r in brain.unarchived(snapshot, brain.live(snapshot))
-              if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)}
+              if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)
+              and not (brain.is_event(r) and r["due"] < on)}
     wanted.add(jobs.key("weekly", jobs.now()))
     for key, issue in still.items():
         if key not in wanted:

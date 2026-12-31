@@ -59,6 +59,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -927,6 +943,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -1493,6 +1525,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [

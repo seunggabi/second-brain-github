@@ -24,6 +24,8 @@ TEMPORARY = re.compile(r"(?=[tncf오내이다현당임])(?:\b(?:today|tomorrow|t
                        r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시)", re.IGNORECASE)
 WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Restore the source or write a new digest.]"
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
+# The due date of a note is the day of an event, not a day to finish something by. A tag, so every version keeps it.
+EVENT = "when:event"
 # How long a fact holds, as the user said. A tag, so every version keeps it. None: age alone never makes it stale.
 VOLATILITY, VOLATILE_DAYS = "volatility:", dict(durable=None, state=180, volatile=30)
 
@@ -62,7 +64,7 @@ STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
 RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:", "phone:")
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
-RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
+RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
                       r"|volatility|owed-by|owed-to):|review:burst$")
 OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")

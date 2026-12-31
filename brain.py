@@ -114,6 +114,7 @@ CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles
 CAPSULE_LIMIT = 12_000
 HOLDS = Literal["durable", "state", "volatile"]
 KINDS = Literal["task", "decision", "note"]
+WHEN_KINDS = Literal["due", "event", "valid_until"]
 # The person who owes the task to the user, or to whom the user owes it. Tags, so that every version keeps them.
 OWED_BY, OWED_TO = "owed-by:", "owed-to:"
 
@@ -145,9 +146,33 @@ def holding(volatility):
     return [digests.VOLATILITY + volatility] if volatility else []
 
 
-def tagging(volatility, owed=()):
+def tagging(volatility, owed=(), due=None):
     """Return the reserved tags that a call sets through its own arguments, for store.admit."""
-    return (digests.VOLATILITY,) * bool(volatility) + (OWED_BY, OWED_TO) * bool(owed)
+    return (digests.VOLATILITY,) * bool(volatility) + (OWED_BY, OWED_TO) * bool(owed) + (digests.EVENT,) * bool(due)
+
+
+def dates_of(when, kind, valid_until=""):
+    """Return the due date and the end date that a call sets. An event has a due date too, with a tag for its kind."""
+    found, until = day(when, "when"), day(valid_until, "valid_until")
+    if kind and not found:
+        raise ValueError("when_kind needs when.")
+    if kind != "valid_until":
+        return found, until
+    if until:
+        raise ValueError("Pass valid_until, or when with when_kind valid_until, not both.")
+    return None, found
+
+
+def dated(row, tags, kind):
+    """Return the tags for a new due date of a note. Without a kind, an event that moves stays an event."""
+    event = kind == "event" or not kind and row.get("due") and digests.EVENT in row["tags"]
+    return clean_tags([*(t for t in tags if t != digests.EVENT), *[digests.EVENT] * bool(event)])
+
+
+def is_event(row):
+    """Tell whether the date is the day of an event, so that it is never late. A decision has a review date instead."""
+    tags = row.get("tags", [])
+    return bool(row.get("due")) and digests.EVENT in tags and "decision" not in tags
 
 
 def owing(by, to):
@@ -645,7 +670,7 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, **fields):
+def _save(text, project, way=None, when_kind=None, **fields):
     """way: how the text comes in, see store.admit. Without one it is what the user typed."""
 
     def change(snapshot):
@@ -664,6 +689,10 @@ def _save(text, project, way=None, **fields):
                 tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
                 if tags:
                     added["tags"] = replacing(row["tags"], tags)
+                if fields.get("due"):
+                    tags = dated(row, added.get("tags", row["tags"]), when_kind)
+                    if set(tags) != set(row["tags"]):
+                        added["tags"] = tags
                 return {"id": row["id"], "created": False}, {
                     row["id"]: store.revise(row, "update", **added)} if added else {}
         return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
@@ -734,12 +763,13 @@ def delete_memory(memory_id: str) -> bool:
 @server.tool()
 def remember(content: str, project: str = "default", tags: list[str] | None = None, source: str = "",
              when: str = "", task: bool = False, valid_from: str = "", valid_until: str = "",
-             volatility: HOLDS | None = None, owed_by: str = "", owed_to: str = "") -> dict:
+             volatility: HOLDS | None = None, owed_by: str = "", owed_to: str = "", when_kind: WHEN_KINDS | None = None) -> dict:
     """Save one self-contained fact, decision or preference. Secrets are rejected.
 
     held in the result: the text reads like orders to an AI, or many notes came at once. No search finds it until the
     user releases it in the dashboard or with cli.py settle_held. Say so.
-    when: due date. task: track it on the task board. valid_from and valid_until: when the fact held true.
+    when: due date. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
+    the fact stops being true then. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
     volatility: how long it holds: durable (a birthday), state (a phone plan) or volatile (a price). review_stale asks
     again after that. Leave it out if the user did not make it clear.
     owed_by: the person who owes this to the user. owed_to: the person the user owes it to. Both make it a task. Saving
@@ -747,47 +777,56 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     """
     text, project = clean(content, project)
     owed = owing(owed_by, owed_to)
-    start, end = day(valid_from, "valid_from"), day(valid_until, "valid_until")
+    start, (due, end) = day(valid_from, "valid_from"), dates_of(when, when_kind, valid_until)
     if start and end and end <= start:
         raise ValueError("valid_until must be after valid_from.")
-    way = dict(checked=True, orders="hold", owns=tagging(volatility, owed))
-    return _save(text, project, way, tags=replacing(clean_tags(tags), [*holding(volatility), *owed]),
-                 source=source.strip() or None, due=day(when, "when"), task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
+    tags = replacing(clean_tags(tags), [*holding(volatility), *owed, *[digests.EVENT] * (when_kind == "event")])
+    return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=due, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
-def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = None) -> dict:
+def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = None,
+           when_kind: WHEN_KINDS | None = None) -> dict:
     """Add a dated update to an existing memory without replacing it.
 
-    when: also set the due date. volatility: also set how long it holds, as in remember.
+    when: also set the due date. when_kind: as in remember. Left out, an event stays one. volatility: also set how long
+    it holds, as in remember.
     """
     if not addition.strip():
         raise ValueError("Enter the text to add.")
-    due = day(when, "when")
+    due, until = dates_of(when, when_kind)
 
     def change(snapshot):
         before = pick(snapshot, id)
+        tags = replacing(before["tags"], holding(volatility)) if volatility else before["tags"]
         row = store.revise(before, "append", text=f"{before['text']}\n\n[{today()}] {addition.strip()}",
-                           **(dict(due=due) if due else {}),
-                           **(dict(tags=replacing(before["tags"], holding(volatility))) if volatility else {}))
+                           tags=dated(before, tags, when_kind) if due else tags,
+                           **(dict(due=due) if due else {}), **(dict(valid_until=until) if until else {}))
         refuse_duplicate(snapshot, {}, before, row)
+        if until:
+            check_period(row)
         return lambda rows: shown(snapshot, rows[id]), {id: row}
-    return store.mutate(change, "Append to memory", owns=tagging(volatility))
+    return store.mutate(change, "Append to memory", owns=tagging(volatility, due=due))
 
 
 @server.tool()
 def update(id: str, content: str = "", tags: list[str] | None = None, project: str = "", when: str = "",
            valid_from: str = "", valid_until: str = "", expected_revision: int = 0,
-           volatility: HOLDS | None = None) -> dict:
+           volatility: HOLDS | None = None, when_kind: WHEN_KINDS | None = None) -> dict:
     """Change the given fields of a memory. Pass expected_revision to reject a stale edit.
 
-    valid_until: none removes the end date. volatility: how long it holds, as in remember.
+    valid_until: none removes the end date. when_kind: the kind of the date in when, as in remember. Left out, an event
+    stays one. volatility: how long it holds, as in remember.
     """
     # An empty text means that the argument was left out, so it cannot also mean to remove the date.
     endless = valid_until.strip().lower() == "none"
-    fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=day(when, "when"),
+    due, until = dates_of(when, when_kind, "" if endless else valid_until)
+    if until and endless:
+        raise ValueError("Pass valid_until, or when with when_kind valid_until, not both.")
+    fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=due,
                   tags=None if tags is None else clean_tags(tags),
-                  valid_from=day(valid_from, "valid_from"), valid_until=day("" if endless else valid_until, "valid_until"))
+                  valid_from=day(valid_from, "valid_from"), valid_until=until)
     fields = {k: v for k, v in fields.items() if v is not None or k == "valid_until" and endless}
     if not fields and not volatility:
         raise ValueError("Nothing to change.")
@@ -803,12 +842,14 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
         given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
+        if due:
+            given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind))
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
             check_period(row)
         return lambda rows: shown(snapshot, rows[id]), {id: row}
-    return store.mutate(change, "Update memory", owns=tagging(volatility))
+    return store.mutate(change, "Update memory", owns=tagging(volatility, due=due))
 
 
 @server.tool()
@@ -1333,9 +1374,11 @@ def agenda(rows, on):
     soon = (date.fromisoformat(on) + timedelta(days=7)).isoformat()
     waiting = [r for r in rows if r.get("task") != "done" and (r.get("snoozed_until") or "") <= on]
     due = sorted((r for r in waiting if r.get("due")), key=lambda r: r["due"])
-    return dict(overdue=[view(r) for r in due if r["due"] < on],
+    # What is left to do for an event that has passed is an open task, but it is not late.
+    passed = {r["id"] for r in due if r["due"] < on and is_event(r)}
+    return dict(overdue=[view(r) for r in due if r["due"] < on and r["id"] not in passed],
                 upcoming=[view(r) for r in due if on <= r["due"] <= soon],
-                open_tasks=[view(r) for r in waiting if r.get("task") and (r.get("due") or "9999") > soon],
+                open_tasks=[view(r) for r in waiting if r.get("task") and ((r.get("due") or "9999") > soon or r["id"] in passed)],
                 owed_to_you=owed(waiting, OWED_BY), you_owe=owed(waiting, OWED_TO))
 
 
@@ -1349,6 +1392,8 @@ def owed(rows, prefix):
 @server.tool()
 def brief(project: str = "") -> dict:
     """Show overdue items, items due within a week and open tasks. Mention only what matters now.
+
+    An item tagged when:event happens on its due date. It is never overdue.
 
     owed_to_you lists open tasks that another person owes the user, and you_owe those the user owes someone.
     waiting names what the user has not decided on: stale notes (review_stale) and drafts, with a count and three titles

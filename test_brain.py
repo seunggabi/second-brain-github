@@ -668,6 +668,67 @@ class LifecycleTest(RepositoryTest):
         found = brain.brief()
         self.assertEqual([len(found[k]) for k in ("overdue", "upcoming", "open_tasks")], [0, 1, 0])
 
+    def test_an_event_is_never_overdue(self):
+        def on(days):
+            return (date.fromisoformat(brain.today()) + timedelta(days=days)).isoformat()
+
+        def agenda():
+            found = brain.brief()
+            return [[r["text"] for r in found[k]] for k in ("overdue", "upcoming", "open_tasks")]
+        brain.remember("pay", when=on(-1), when_kind="due")
+        brain.remember("concert", when=on(-1), when_kind="event")
+        brain.remember("talk", when=on(-1), when_kind="event", task=True)
+        brain.remember("dentist", when=on(0), when_kind="event")
+        self.assertEqual(agenda(), [["pay"], ["dentist"], ["talk"]])
+        # A decision has a review date, whatever its tags say.
+        self.tagged("choice", "decision", "when:event", when=on(-1))
+        self.assertEqual(sorted(agenda()[0]), ["choice", "pay"])
+
+    def test_the_kind_of_a_date(self):
+        def client(name, **arguments):
+            return asyncio.run(brain.server.call_tool(name, arguments))
+        event = ["home", "when:event"]
+        key = brain.remember("dentist", when="2030-01-02", when_kind="event", tags=["home"])["id"]
+        self.assertEqual((self.tags(key), brain.get(key)["due"]), (event, "2030-01-02"))
+        # A date that moves keeps its kind, also when the tags are replaced or the same text is saved again.
+        brain.update(key, when="2030-01-03", tags=["home"])
+        client("update", id=key, tags=["home"])
+        brain.append(key, "bring the card", when="2030-01-04")
+        brain.update(key, content="dentist")
+        brain.remember("dentist", when="2030-01-05")
+        self.assertEqual((self.tags(key), brain.get(key)["due"]), (event, "2030-01-05"))
+        for change in (lambda: client("update", id=key, when="2030-01-05", when_kind="due"),
+                       lambda: client("append", id=key, addition="x", when="2030-01-05", when_kind="due"),
+                       lambda: client("remember", content="dentist", when="2030-01-05", when_kind="due"),
+                       lambda: client("resolve", id=key, action="clear_date")):
+            change()
+            self.assertEqual(self.tags(key), ["home"])
+            brain.undo(key)
+            self.assertEqual((self.tags(key), brain.get(key)["due"]), (event, "2030-01-05"))
+        # The kind goes with its date, also when an earlier version of this program cleared only the date.
+        store.mutate(lambda s: (None, {key: {k: v for k, v in s.entries[key].items() if k != "due"}}))
+        client("append", id=key, addition="x")
+        brain.update(key, when="2030-02-01")
+        self.assertEqual(self.tags(key), ["home"])
+
+        for change in (lambda: brain.update(key, when="2030-03-01", when_kind="valid_until"),
+                       lambda: brain.append(key, "x", when="2030-03-01", when_kind="valid_until")):
+            row = change()
+            self.assertEqual((row["valid_until"], row["due"]), ("2030-03-01", "2030-02-01"))
+            brain.undo(key)
+        row = brain.get(brain.remember("offer", when="2030-03", when_kind="valid_until")["id"])
+        self.assertEqual((row["valid_until"], row.get("due"), row.get("tags")), ("2030-03-01", None, None))
+        commits = self.github.commits
+        for bad, call in (("needs when", lambda: brain.remember("a", when_kind="event")),
+                          ("needs when", lambda: brain.update(key, when_kind="event")),
+                          ("not both", lambda: brain.remember("a", when="2030", when_kind="valid_until", valid_until="2031")),
+                          ("not both", lambda: brain.update(key, when="2030", when_kind="valid_until", valid_until="none")),
+                          ("after valid_from", lambda: brain.append(row["id"], "x", when="2029", when_kind="valid_until")
+                           if brain.update(row["id"], valid_from="2029-06") else None)):
+            with self.subTest(bad):
+                self.assertRaisesRegex(ValueError, bad, call)
+        self.assertEqual(self.github.commits, commits + 1, "only the new start was saved")
+
     def tagged(self, text, *tags, **fields):
         """Save a note with tags that only a tool sets, as an import or another version does."""
         key = brain.remember(text, **fields)["id"]
@@ -748,7 +809,7 @@ class LifecycleTest(RepositoryTest):
             return asyncio.run(brain.server.call_tool(name, arguments))
         key = brain.remember("The plan costs 20", tags=["phone"], volatility="state", owed_by="Robin")["id"]
         plain = brain.remember("plain")["id"]
-        for tag in ("volatility:durable", "owed-by:Sam", "owed-to:Sam", "# Owed-By:Sam", "VOLATILITY:x"):
+        for tag in ("volatility:durable", "owed-by:Sam", "owed-to:Sam", "# Owed-By:Sam", "VOLATILITY:x", "when:event"):
             for name, given in (("remember", dict(content="new")), ("update", dict(id=plain)), ("update", dict(id=key))):
                 with self.subTest(tag=tag, name=name), self.assertRaisesRegex(Exception, "reserved"):
                     call(name, tags=[tag], **given)

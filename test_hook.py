@@ -168,6 +168,7 @@ class RecallTest(HookTest):
     def test_each_client(self):
         yesterday = (date.today() - timedelta(days=1)).isoformat()
         brain.remember("Renew the certificate", "acme", when=yesterday)
+        brain.remember("The team dinner", "acme", when=date.today().isoformat(), when_kind="event")
         brain.remember("Write the guide", "acme", task=True)
         brain.remember("Finished item", "acme", task=True)
         done = next(r for r in store.load().entries.values() if r["text"] == "Finished item")
@@ -179,6 +180,7 @@ class RecallTest(HookTest):
             for client in hook.CLIENTS:
                 text = self.context(client, source="startup")
                 self.assertIn(f"[overdue {yesterday}] Renew", text)
+                self.assertIn(f"[event {date.today()}] The team dinner", text)
                 self.assertIn("[open task, todo] Write the guide", text)
                 self.assertIn("[note] We chose PostgreSQL", text)
                 self.assertNotIn("Unrelated", text)
