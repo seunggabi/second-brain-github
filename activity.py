@@ -36,7 +36,7 @@ def read(path):
     for line in lines:
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(row, dict) and set(row) == set(FIELDS):
             rows.append(row)

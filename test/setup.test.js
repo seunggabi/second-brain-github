@@ -897,6 +897,11 @@ test("disconnect shows what goes, refuses links and can export first", (t) => {
   const notes = path.join(box.base, "notes.json");
   assert.match(box.run(["disconnect", "--yes", "--export", path.join(box.base, "no", "folder.json")]).text, /Nothing was removed/);
   assert(fs.existsSync(runtime(box)) && servers(box)["second-brain"]);
+  fs.symlinkSync(cache, path.join(box.base, "way-in"));
+  for (const doomed of [cache, box.file(".second-brain-github", "versions"), path.join(box.base, "way-in")]) {
+    assert.match(box.run(["disconnect", "--yes", "--export", path.join(doomed, "notes.json")]).text, /about to be removed[^]*Nothing was changed/);
+  }
+  assert(fs.existsSync(cache) && fs.existsSync(runtime(box)));
   box.ok(["disconnect", "--yes", "--export", notes]);
   assert(fs.existsSync(notes), "the copy is written before anything is removed");
   assert(!fs.existsSync(cache) && !fs.existsSync(box.file(".second-brain-github")));
