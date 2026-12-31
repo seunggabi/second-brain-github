@@ -169,6 +169,7 @@ class ActionTest(RepositoryTest):
             self.call("append", 502, id=key, text="again", operation="old")
         brain.append(key, "between")
         self.addCleanup(folder.chmod, 0o700)
+        self.addCleanup(operations.UNRECORDED.clear)
         for path in folder.iterdir():
             # A file that is there already stays writable in such a folder, and the lock is one.
             path.unlink() if path.suffix == ".lock" else None

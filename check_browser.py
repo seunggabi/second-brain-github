@@ -518,8 +518,18 @@ def theme(page):
     assert color() == light
 
 
+def becomes(page, test):
+    """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
+    for _ in range(30):
+        if page.evaluate(test):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}")
+
+
 def fits(page):
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+    # WebKit on Linux lays the page out a moment after the window changed.
+    becomes(page, "document.documentElement.scrollWidth <= innerWidth")
     small = page.evaluate("""() => [...document.querySelectorAll('button,a,select,summary,textarea,input,.check')]
       .filter(n => n.checkVisibility() && n.type !== 'checkbox')
       .filter(n => { const r = n.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 })
@@ -601,15 +611,6 @@ def focus(page):
     page.keyboard.press("Enter")
     expect(page.locator("#problem")).to_be_empty()
     expect(page.locator("#library h1")).to_be_focused()
-
-
-def becomes(page, test):
-    """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
-    for _ in range(30):
-        if page.evaluate(test):
-            return
-        page.wait_for_timeout(100)
-    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}")
 
 
 def small_screen(page):
@@ -2819,7 +2820,8 @@ def evidence(page):
 
 # Every visible text and name in English letters, without names, IDs, tags, commands and what belongs in a search or a template.
 ENGLISH = """() => {
-  const names = /GitHub CLI|GitHub|Git|AI|ID|CLI|Claude Code|Claude Desktop|Codex|Cursor|JSON|KB|README|Second Brain|Language|English|v?\\d[\\w.]*|(-?(project|tag|source|status|after|before):[a-z]*)|second-brain-github|docs\\/reminders\\.md|#[\\w:-]+|[0-9a-f]{32}|GMT|출처: project|~\\/work\\/client|\\bdefault\\b|:(date|due)\\b/g
+  // AM and PM come from the browser: WebKit on Linux writes them in Korean too.
+  const names = /[AP]M(?= \\d)|GitHub CLI|GitHub|Git|AI|ID|CLI|Claude Code|Claude Desktop|Codex|Cursor|JSON|KB|README|Second Brain|Language|English|v?\\d[\\w.]*|(-?(project|tag|source|status|after|before):[a-z]*)|second-brain-github|docs\\/reminders\\.md|#[\\w:-]+|[0-9a-f]{32}|GMT|UTC|출처: project|~\\/work\\/client|\\bdefault\\b|:(date|due)\\b/g
   const shown = n => n.checkVisibility() && !n.closest('code,script,style,datalist,#repo'), found = new Set()
   const read = text => { if (/[A-Za-z]{2,}/.test(text.replace(names, ''))) found.add(text.trim()) }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
