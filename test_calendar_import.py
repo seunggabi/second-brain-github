@@ -198,11 +198,12 @@ class CalendarImportTest(RepositoryTest):
         self.assertNotIn("previous", str(self.bring(event("z", day("20270106"), "Other"))))
 
     def test_a_code_below_its_label_goes_too(self):
-        for label in ("Access code:", "액세스 코드:", "모임 ID:", "PW:", "비번", "Passcode\\n"):
+        for label in ("Access code:", "액세스 코드:", "모임 ID:", "PW:", "PW", "비번", "Passcode (6 digits):", "Passcode\\n"):
             text = self.bring(event("c", day("20270105"), "C", f"DESCRIPTION:Agenda\\n{label}\\n482 913\\nBring 2 books"),
                               apply=False)["new"][0]["text"]
             self.assertNotIn("482", text, label)
             self.assertIn("Bring 2 books", text, label)
+        self.assertIn("설비번호 7", str(self.bring(event("e", day("20270105"), "E", "DESCRIPTION:설비번호 7 점검"), apply=False)))
         self.assertNotIn("4821", str(self.bring(event("c", day("20270105"), "C", "DESCRIPTION:PW: 4821"), apply=False)))
 
     def test_invitations_of_meeting_services_keep_no_codes(self):
