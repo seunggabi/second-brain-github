@@ -883,7 +883,7 @@ def evidence(row, query, by_id=False):
     if by_id:
         reason = "memory ID"
     elif exact:
-        reason = "words as typed" if exact == 2 else "words without particles or spacing"
+        reason = "words as typed" if exact == 2 or all(any(w in f for f in fields) for w in words.split()) else "words without particles or spacing"
         if not exact_match(words)(fields):
             reason = "quoted words"
         if not score([text]):

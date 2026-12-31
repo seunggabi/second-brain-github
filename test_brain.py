@@ -1625,6 +1625,21 @@ class RankingTest(unittest.TestCase):
             self.assertEqual(brain.rank(rows, "", "", "semantic"), rows)
             self.assertEqual(model.return_value.encode.call_count, 2)
 
+    def test_a_short_identifier_comes_before_longer_ones(self):
+        import numpy as np
+
+        texts = [f"Release v2.{n} is out" for n in range(19, 9, -1)] + ["The notes of v2.1.", "Release v12.1"]
+        rows = [dict(text=t, project="a") for t in texts]
+        self.assertEqual([r["text"] for r in brain.rank(rows, "v2.1", "", "keyword")], ["The notes of v2.1.", *texts[:10]])
+        self.assertEqual(brain.rank(rows, "2.1", "", "keyword")[0]["text"], "The notes of v2.1.")
+        with patch.object(brain, "embedding_model") as model:
+            # By meaning the note that is wanted comes last.
+            model.return_value.encode.return_value = np.array([*([[1, 0]] * 10), [0, 1], [0, 1], [1, 0]])
+            self.assertEqual(brain.rank(rows, "v2.1", "", "hybrid")[0]["text"], "The notes of v2.1.")
+        # A longer number is still found, for the same reason as before.
+        self.assertEqual(brain.evidence(rows[0], "v2.1")["reason"], "words as typed")
+        self.assertEqual([r["why"]["words"] for r in brain.rank(rows, "v2.1", "", "keyword", explain=True)][:2], [2, 1])
+
     def test_decomposed_korean_matches(self):
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]
         self.assertEqual(brain.rank(rows, "제주", "", "keyword"), rows)

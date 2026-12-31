@@ -25,8 +25,11 @@ def spaced(term):
 
 
 def exact_match(query):
-    """Score folded fields: 2 when every word appears as typed, 1 without particles or spacing, else 0."""
+    """Score folded fields: 2 when every word appears as typed, 1 without particles or spacing or in a longer number, else 0."""
     words = query.split()
+    # v2.1 is also the beginning of v2.10, which is another version.
+    numbers = [re.compile((r"(?<!\d)" if word[0].isdecimal() else "") + re.escape(word) + (r"(?!\d)" if word[-1].isdecimal() else ""))
+               for word in words if word[0].isdecimal() or word[-1].isdecimal()]
     terms = [(term, spaced(term)) for term in (PARTICLE.sub("", word) for word in words)]
 
     def score(fields):
@@ -37,6 +40,9 @@ def exact_match(query):
             if word not in text:
                 break
         else:
+            for number in numbers:
+                if number.search(text) is None:
+                    return 1
             return 2
         for term, pattern in terms:
             if term not in text and (pattern is None or pattern.search(text) is None):
