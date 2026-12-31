@@ -75,6 +75,12 @@ class Operation:
         return {k: among(version(rows[k], snapshot.format), tries) for k, tries in self.tried.items()
                 if any(among(v, tries) for v in versions(rows[k], snapshot.format))}
 
+    def wrote(self, row, format):
+        """Return the state of a note that an earlier run saved, or None when nothing shows it."""
+        tries = self.tried.get(row["id"], ())
+        return next((r for r in (row, *(h["before"] for h in reversed(row["history"])))
+                     if (v := version(r, format)) in tries or v[1] in tries), None)
+
     def untold(self, snapshot):
         """Return the IDs of notes whose history no longer has the revision of a try. It is cut, or was edited by hand."""
         def gap(row, tries):

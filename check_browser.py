@@ -1145,25 +1145,32 @@ def appended_after_closing(page):
         open_note(page, "Morning walks")
         page.fill(add, words)
         page.get_by_role("button", name="Add update").click()
-        expect(toast).to_contain_text("Added.")
+        expect(toast).to_contain_text("Your earlier try had saved this update, so it was not added again.")
         assert note_with("Morning walks")["text"].count(words) == 1
         page.keyboard.press("Escape")
-    # When the server cannot say what became of a try, closing the note and adding the text again works, as the message says.
+    # When the server cannot say what became of a try, closing the note and adding the text again stores it, and the page says so.
     unknown = dict(landed=dict(status=200, json=dict(saved=None, note=None, latest=False)),
                    append=dict(status=502, json=dict(error="An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.", kind="unconfirmed")))
 
+    first = []
+
     def answer(*known, abort=()):
         def route(route):
-            action = route.request.post_data_json["action"]
-            route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known else route.continue_()
+            sent = route.request.post_data_json
+            action = sent["action"]
+            if action == "append":
+                first.append(sent["operation"])
+            # The server knows no other operation than the first one.
+            other = action == "append" and sent["operation"] != first[0]
+            route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known and not other else route.continue_()
         page.unroute("**/api")
         page.route("**/api", route)
-    for setting, said in ((lambda: answer(abort=("append", "landed")), "may have been saved"), (lambda: answer("append", "landed"), "An earlier try may or may not"), (lambda: answer("landed"), None)):
+    for setting, said in ((lambda: answer(abort=("append", "landed")), "may have been saved"), (lambda: answer("append", "landed"), None)):
         open_note(page, "Morning walks")
         setting()
         page.fill(add, "UNKNOWN")
         page.get_by_role("button", name="Add update").click()
-        expect(error if said else toast).to_contain_text(said or "Added.")
+        expect(error if said else toast).to_contain_text(said or "Added. It may be there twice, because an earlier try may have saved it too.")
         expect(page.locator(add)).to_have_value("UNKNOWN" if said else "")
         page.unroute("**/api")
         page.keyboard.press("Escape")
@@ -1620,6 +1627,73 @@ def home_project(page):
     expect(page.locator("#home section").first).to_contain_text("Nothing is late in travel.")
     page.select_option("#in-project", "")
     expect(counts).to_have_text(["1", "1", "2"])
+
+
+def taken_back(page):
+    """A save whose answer was lost and that was taken back since then is not called saved. The same text is stored again."""
+    toast, error = page.locator("#toast"), page.locator("#sheet .error >> visible=true")
+    page.on("dialog", lambda d: d.accept())
+
+    def lose(action):
+        def route(route):
+            sent = route.request.post_data_json["action"]
+            if sent == action:
+                route.fetch()
+            route.abort() if sent in (action, "landed") else route.continue_()
+        page.route("**/api", route)
+    key, before = note_with("Morning walks")["id"], note_with("Morning walks")["text"]
+    text = lambda: store.load().entries[key]["text"]
+    close = lambda: page.keyboard.press("Escape")
+    twice = "Added. It may be there twice"
+    for words, leave, change, said in (
+            ("UNDONE", page.reload, lambda: brain.undo(key), "Added."), ("STILLOPEN", None, lambda: brain.undo(key), "Added."),
+            ("EDITED", close, lambda: brain.update(key, content=before), "Added."),
+            ("MOVED", page.reload, lambda: brain.update(key, content=before + " MOVED"), twice)):
+        open_note(page, "Morning walks")
+        lose("append")
+        page.fill(UPDATE, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(error).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        assert words in text()
+        change()
+        if leave:
+            leave()
+            open_note(page, "Morning walks")
+            page.fill(UPDATE, words)
+        page.get_by_role("button", name="Add update").click()
+        expect(page.locator(UPDATE)).to_have_value("")
+        expect(toast).to_contain_text(said)
+        assert said == twice or "twice" not in toast.inner_text(), toast.inner_text()
+        assert text().count(f"] {words}") == 1, text()
+        close()
+        expect(page.locator("#detail")).to_be_hidden()
+        before = text()
+    # A new note that was deleted, changed or moved to another project since then is not there any more either.
+    for words, change in (("GONENOTE", brain.delete_memory), ("NEWNOTE", lambda id: brain.update(id, content="Something else")),
+                          ("FARNOTE", lambda id: brain.update(id, project="far"))):
+        lose("save")
+        page.fill("#text", words)
+        page.locator("#capture .primary").click()
+        expect(page.locator("#capture .error")).to_contain_text("may have been saved")
+        page.unroute("**/api")
+        change(note_with(words)["id"])
+        page.locator("#capture .primary").click()
+        expect(toast).to_contain_text("Saved.")
+        expect(page.locator("#text")).to_have_value("")
+        assert [r for r in brain.live(store.load()) if r["text"] == words and r["project"] != "far"], words
+    # An edit that the server did not answer in time can still end, so the page does not say that nothing was saved.
+    page.clock.install()
+    open_note(page, "Morning walks")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.route("**/api", lambda route: None if route.request.post_data_json["action"] == "edit" else route.continue_())
+    form = page.locator("#sheet form[data-editing]")
+    form.locator("textarea").first.fill("Morning walks, later")
+    form.locator(".primary").click()
+    expect(form.locator(".primary")).to_have_text("Saving…")
+    page.wait_for_timeout(300)
+    page.clock.fast_forward(121_000)
+    expect(form.locator(".error")).to_contain_text("It may have been saved. The dashboard does not answer.")
 
 
 def not_written(page):
@@ -4460,7 +4534,7 @@ CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
