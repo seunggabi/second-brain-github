@@ -20,18 +20,19 @@ input{display:block;width:100%}
 <body>
 <main>
 <h1>Save from a page</h1>
-<p id="status" role="status">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.</p>
-<div id="found" hidden>
-<p id="from" data-sent="Sent by" data-pasted="You pasted this. It names the site"></p>
-<pre id="text" tabindex="0" aria-label="What will be saved"></pre>
+<p data-id="status" role="status">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.</p>
+<div data-id="found" hidden>
+<p data-id="from" data-sent="Sent by" data-pasted="You pasted this. It names the site"></p>
+<pre data-id="text" tabindex="0" aria-label="What will be saved"></pre>
 <p>Others wrote this text. Automatic recall will leave the note out, and search will mark it.</p>
-<label>Project <input id="project" value="default" autocomplete="off"></label>
-<button id="save" disabled>Save this note</button>
+<label>Project <input data-id="project" value="default" autocomplete="off"></label>
+<button data-id="save" disabled>Save this note</button>
 </div>
 </main>
 <script nonce="__NONCE__">
 'use strict'
-const $ = id => document.getElementById(id)
+// No id, because the page that opened this one could then move the focus to the button by its address.
+const $ = name => document.querySelector(`[data-id=${name}]`)
 const SAID = {}
 const say = text => { $('status').textContent = SAID[text] ?? text }
 try { document.documentElement.dataset.theme = localStorage.theme || '' } catch {}
@@ -70,9 +71,8 @@ function arm() {
 }
 addEventListener('focus', arm)
 addEventListener('blur', arm)
-// Quick clicks or keys that began before the button worked do not count, and an address with #save cannot give it the focus.
+// Quick clicks or keys that began before the button worked do not count.
 for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => { if ($('save').disabled) arm() }, true)
-addEventListener('hashchange', () => { document.activeElement.blur(); scrollTo(0, 0); arm() })
 setInterval(() => { if (stood !== place()) arm() }, 100)
 
 async function preview() {

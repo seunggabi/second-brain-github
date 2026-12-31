@@ -946,7 +946,7 @@
   ">Waiting for the page. If nothing arrives, copy the text that the bookmark shows there and paste it here.<": ">페이지를 기다리고 있습니다. 아무것도 오지 않으면 북마크가 그 페이지에 보여 주는 글을 복사해 여기에 붙여 넣으세요.<",
   "aria-label=\"What will be saved\"": "aria-label=\"저장할 내용\"",
   ">Others wrote this text. Automatic recall will leave the note out, and search will mark it.<": ">다른 사람이 쓴 글입니다. 자동 회상에서는 빠지고, 검색에서는 표시가 붙습니다.<",
-  "<label>Project <input id=\"project\" value=\"default\"": "<label>프로젝트 <input id=\"project\" value=\"default\"",
+  "<label>Project <input data-id=\"project\" value=\"default\"": "<label>프로젝트 <input data-id=\"project\" value=\"default\"",
   ">Save this note<": ">이 기억 저장<",
   "'The dashboard is not running. Start it, then try again.'": "'대시보드가 실행되고 있지 않습니다. 시작한 뒤 다시 시도하세요.'",
   "'Check the text. What looked like a secret was replaced. Nothing is saved yet.'": "'내용을 확인하세요. 비밀값처럼 보이는 부분은 바꿨습니다. 아직 저장하지 않았습니다.'",
