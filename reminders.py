@@ -16,9 +16,16 @@ import tempfile
 from datetime import date, timedelta
 from pathlib import Path
 
+if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
+    # Windows gives every scheduled task the same variables, so the task itself names its profile.
+    for _name in ("BRAIN_REPO", "BRAIN_GH_USER"):
+        os.environ.pop(_name, None)
+    os.environ["BRAIN_PROFILE"] = sys.argv[sys.argv.index("--profile") + 1]
+
 import brain
 import digest
 import guard
+import profiles
 import store
 
 TITLE = "Second brain"
@@ -116,8 +123,8 @@ def remind_weekly():
     if last in (monday.isoformat(), (monday + timedelta(days=7)).isoformat()):
         return 0
     snapshot = store.load()
-    proposals = [r for r in snapshot.entries.values()
-                 if not r.get("deleted_at") and r["status"] == "draft" and digest.is_proposal(r)]
+    proposals = [r for r in digest.kept(snapshot)
+                 if r["status"] == "draft" and digest.is_proposal(r)]
     count = len(digest.stale(snapshot, "", today.isoformat())) + len(proposals)
     if not count:
         return 0
@@ -133,7 +140,7 @@ def remind_weekly():
 def schedule(show_text=False, weekly=False):
     """Return instructions for running this every hour. Nothing is installed."""
     repo = store.repository()
-    env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
+    env = {name: os.environ[name] for name in ("BRAIN_PROFILE", "BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
            if os.environ.get(name)}
     # Schedulers start in another folder.
     for name in ("BRAIN_CACHE_DIR", "GH_CONFIG_DIR"):
@@ -141,9 +148,14 @@ def schedule(show_text=False, weekly=False):
             env[name] = os.path.abspath(env[name])
     env = dict(BRAIN_REPO=repo, **env)
     python, script = sys.executable, str(Path(__file__).resolve())
+    # Each profile gets its own schedule. One name for all would replace the schedule of the other profile.
+    profile, own = profiles.chosen(), f"-{profiles.chosen()}" * bool(profiles.chosen())
     flags = ["--show-text"] * show_text + ["--weekly"] * weekly
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
+        if profile:
+            flags += ["--profile", profile]
+            env = {k: v for k, v in env.items() if k == "GH_CONFIG_DIR"}
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
         for value in (*env.values(), python, script):
             if set(value) & set('&|<>^%"\r\n'):
@@ -152,10 +164,10 @@ def schedule(show_text=False, weekly=False):
         quiet = Path(python).with_name("pythonw.exe")
         action = subprocess.list2cmdline([str(quiet) if quiet.exists() else python, script, *flags])
         lines = [f"setx {name} {subprocess.list2cmdline([value])}" for name, value in env.items()]
-        task = subprocess.list2cmdline(["schtasks", "/Create", "/SC", "HOURLY", "/TN", "SecondBrainReminders",
+        task = subprocess.list2cmdline(["schtasks", "/Create", "/SC", "HOURLY", "/TN", f"SecondBrainReminders{own}",
                                         "/TR", action])
         return note + "\n".join(["Run these in Command Prompt, then sign out and in so the task sees the variables:",
-                          "", *lines, task, "", "Remove it with: schtasks /Delete /TN SecondBrainReminders"])
+                          "", *lines, task, "", f"Remove it with: schtasks /Delete /TN SecondBrainReminders{own}"])
     # Schedulers start with a short PATH that usually misses gh.
     gh = shutil.which("gh")
     env["PATH"] = os.pathsep.join(dict.fromkeys(
@@ -170,11 +182,11 @@ def schedule(show_text=False, weekly=False):
         if "\n" in value or "\r" in value:
             raise ValueError(f"Setup cannot use a value with a line break: {value!r}")
     if sys.platform == "darwin":
-        plist = plistlib.dumps(dict(Label="local.second-brain.reminders", ProgramArguments=command,
+        plist = plistlib.dumps(dict(Label=f"local.second-brain.reminders{own}", ProgramArguments=command,
                                     EnvironmentVariables=env, StartInterval=3600, RunAtLoad=True,
-                                    StandardErrorPath=str(Path.home() / "Library/Logs/second-brain-reminders.log")
+                                    StandardErrorPath=str(Path.home() / f"Library/Logs/second-brain-reminders{own}.log")
                                     )).decode()
-        target = "~/Library/LaunchAgents/local.second-brain.reminders.plist"
+        target = f"~/Library/LaunchAgents/local.second-brain.reminders{own}.plist"
         return (f"{note}Save this as {target}\n\n{plist}\nStart it with: launchctl bootstrap gui/$(id -u) {target}\n"
                 f"Stop it with: launchctl bootout gui/$(id -u) {target}")
     words = [f"{name}={shlex.quote(value)}" for name, value in env.items()] + [shlex.join(command)]
@@ -190,8 +202,11 @@ def main(argv=None):
                         help="include the first line of up to 3 notes, which can appear on a locked screen")
     parser.add_argument("--weekly", action="store_true",
                         help="also notify once a week when notes wait for your review")
+    parser.add_argument("--profile", default="", help="use this profile, as setup writes it for Windows")
     args = parser.parse_args(argv)
     try:
+        if args.profile and args.profile != profiles.chosen():
+            raise ValueError("Write the profile as: --profile NAME, or set BRAIN_PROFILE.")
         if args.command:
             print(schedule(args.show_text, args.weekly))
         else:
