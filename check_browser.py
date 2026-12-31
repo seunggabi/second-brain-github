@@ -528,8 +528,9 @@ def becomes(page, test):
 
 
 def fits(page):
-    # WebKit on Linux lays the page out a moment after the window changed.
-    becomes(page, "document.documentElement.scrollWidth <= innerWidth")
+    wide = page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth ? [] : [...document.querySelectorAll('body *')]
+      .filter(n => n.checkVisibility() && n.getBoundingClientRect().right > innerWidth).map(n => n.outerHTML.slice(0, 100)).concat('the page')""")
+    assert not wide, f"horizontal overflow: {wide[:6]}"
     small = page.evaluate("""() => [...document.querySelectorAll('button,a,select,summary,textarea,input,.check')]
       .filter(n => n.checkVisibility() && n.type !== 'checkbox')
       .filter(n => { const r = n.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 })
@@ -652,6 +653,8 @@ def small_screen(page):
 def names(page):
     open_note(page, "Use one commit")
     page.get_by_role("button", name="Undo last edit").click()
+    # The note is drawn again after the answer, with its history closed.
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
     page.get_by_text("History (").click()
     expect(page.get_by_role("group", name="Text of version").first).to_be_visible()
 
