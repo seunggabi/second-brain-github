@@ -83,7 +83,7 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
 - **An excluded folder covers every session in it.** A note can also belong to a project that has no session here. To leave such notes out, recall looks for the projects in the excluded folder:
   - It knows every folder directly inside, and Git repositories further down. **Exclude a project without Git further down by its name.**
   - It looks through 2,000 folders and 12 levels. Hidden folders, `node_modules` and what is inside a repository are not searched. If there is more, `hooks.log` and **Settings** in the dashboard say so. Exclude the projects further down by their names.
-  - A folder that cannot be read, or not in time, counts as left out or stops the recall. It never counts as allowed.
+  - A folder in this file that cannot be read, or not in time, never counts as allowed, and neither does one inside an excluded folder. Until this program may read it, recall is empty in a project that has a note which also belongs to another project. `projects` does not change that. Let the program read the folder, or list the names of the projects in it instead of the folder.
   - A new repository deep inside is seen up to 30 seconds late. A new entry in the list counts at once.
 
 The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.

@@ -411,8 +411,8 @@ def searched(folders, most, state):
     """Return ({name: folders}, unknown, cut) for all that is below these folders.
 
     Links, hidden folders and what is inside a repository are not followed. Below the first level only repositories count:
-    a folder such as docs or default says nothing about the project of that name. unknown: an excluded folder cannot be
-    listed, or the time was over, which can differ from one run to the next. cut: there is more than is searched.
+    a folder such as docs or default says nothing about the project of that name. unknown: a folder there cannot be
+    read, or the time was over, which can differ from one run to the next. cut: there is more than is searched.
     state: a new value asks for a new look.
     """
     found, waiting, unknown, cut, end = {}, [(folder, 0) for folder in folders], False, False, time.monotonic() + SEARCH_SECONDS * max(1, most // SEARCHED)
@@ -430,10 +430,8 @@ def searched(folders, most, state):
         except (FileNotFoundError, NotADirectoryError):
             continue
         except OSError:
-            if depth:
-                add(place)
-            else:
-                unknown = True
+            add(place)
+            unknown = True
             continue
         deeper = not looks_like_repository(place)
         for entry in inside:
@@ -443,14 +441,19 @@ def searched(folders, most, state):
             except OSError as error:
                 if error.errno == errno.ELOOP:
                     continue
-                # A link to a place that cannot be read. It counts under both names.
+                # A link to a place that cannot be read, or a folder that can only be listed. It counts under both names.
+                unknown = unknown or not entry.is_symlink()
                 add(entry.path)
                 add(entry.path, os.path.basename(os.path.realpath(entry.path)))
                 continue
             repository = entry.name.endswith(".git") or looks_like_repository(entry.path)
             if repository or not depth:
                 add(entry.path)
-            if deeper and not repository and not entry.is_symlink() and not entry.name.startswith(".") and entry.name != "node_modules":
+            if entry.is_symlink() or entry.name.startswith(".") or entry.name == "node_modules":
+                continue
+            # What cannot be entered can be a folder with projects in it, and not only a repository.
+            unknown = unknown or not os.access(entry.path, os.R_OK | os.X_OK)
+            if deeper and not repository:
                 if depth < SEARCH_DEPTH:
                     waiting.append((entry.path, depth + 1))
                 else:
@@ -472,8 +475,8 @@ def search_limit():
     """Say when the excluded folders hold more than recall looks through, or return an empty text."""
     unknown, cut = below(all_settings()[4])[1:]
     if unknown:
-        return ("An excluded folder cannot be listed, or not in time. Until it can be, recall may stay empty. "
-                "Exclude the projects in it by their names, or let this program read it.")
+        return ("An excluded folder, or one in it, cannot be read, or not in time. Until it can be, recall may stay empty. "
+                "Let this program read it, or list the names of the projects in it instead of the folder.")
     return (f"The excluded folders hold more than {SEARCHED:,} folders or go down more than {SEARCH_DEPTH} levels. Recall in other projects "
             "does not know the projects further down, so exclude those by their names too.") if cut else ""
 
@@ -499,12 +502,17 @@ def project_exclusion(name, most=SEARCHED):
             # Its own name, the one that hooks.json gives it and, for a link, those of its target are all that is known.
             real = Path(os.path.realpath(folder))
             if wanted in {comparable(n) for p in (folder, real) for n in (p.name, projects.get(project_key(p)) or p.name)}:
-                if any(p.is_relative_to(f) for p in (folder, real) for f in folders):
+                if any(same_case(p).is_relative_to(same_case(f)) for p in (folder, real) for f in folders):
                     return {True}
                 unread = True
+            # It can also be a worktree of a repository with any other name.
+            unknown = True
     # An excluded folder inside a repository does not leave out the project itself.
     result = {excluded(root) for root, project in found if comparable(project) == wanted}
-    if True not in result and (unread or unknown and not result):
+    # Another folder with this name says nothing about the one that nobody can see. Only for a move, which the user asks for,
+    # is it enough that the user named the folder of the project.
+    named = most > SEARCHED and False in result and wanted in map(comparable, projects.values())
+    if True not in result and (unread or unknown and not named):
         raise PermissionError("A folder in hooks.json cannot be read or searched in time.")
     return result
 

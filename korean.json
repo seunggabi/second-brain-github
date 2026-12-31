@@ -1048,7 +1048,7 @@
   "This export has an unknown version. Upgrade second-brain-github.": "알 수 없는 버전의 백업입니다. second-brain-github 를 업데이트해 주세요.",
   "This file is not a second-brain-github export.": "second-brain-github 백업 파일이 아닙니다.",
   "This file is not valid JSON.": "올바른 JSON 파일이 아닙니다.",
-  "An excluded folder cannot be listed, or not in time. Until it can be, recall may stay empty. Exclude the projects in it by their names, or let this program read it.": "제외한 폴더 하나를 읽을 수 없거나 제시간에 다 읽지 못합니다. 그동안 자동 recall 이 비어 있을 수 있습니다. 그 안의 프로젝트를 이름으로 제외하거나, 이 프로그램이 그 폴더를 읽게 허용해 주세요.",
+  "An excluded folder, or one in it, cannot be read, or not in time. Until it can be, recall may stay empty. Let this program read it, or list the names of the projects in it instead of the folder.": "제외한 폴더나 그 안의 폴더 하나를 읽을 수 없거나 제시간에 다 읽지 못합니다. 그동안 자동 recall 이 비어 있을 수 있습니다. 이 프로그램이 그 폴더를 읽게 허용하거나, 폴더 대신 그 안의 프로젝트 이름을 목록에 적어 주세요.",
   "The excluded folders hold more than {} folders or go down more than {} levels. Recall in other projects does not know the projects further down, so exclude those by their names too.": "제외한 폴더 안에 폴더가 {1}개보다 많거나 {2}단계보다 깊습니다. 다른 프로젝트의 recall 은 그보다 아래의 프로젝트를 모르니, 그 프로젝트는 이름으로도 제외해 주세요.",
   "This folder does not exist, so it would exclude nothing.": "없는 폴더라 제외할 것이 없습니다.",
   "This import is no longer known here. Choose the file again.": "이 가져오기의 기록이 이제 없습니다. 파일을 다시 골라 주세요.",

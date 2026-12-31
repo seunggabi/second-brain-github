@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import feed
 import hook
 import organize
 import store
@@ -264,13 +265,15 @@ class RecallTest(HookTest):
     def test_what_cannot_be_read_is_never_allowed(self):
         for name in ("client", "other", "target"):
             brain.remember(f"plan of {name}", "acme", tags=[f"in-project:{name}"])
-        work, closed = self.home / "private", self.home / "closed"
+        work, closed = self.home / "Private", self.home / "closed"
         for folder in (work / "x", work / "team" / "client", closed / "x", closed / "target", self.home / "plain"):
             folder.mkdir(parents=True)
         (work / "client").symlink_to(closed / "target")
         linked = self.home / "linked"
         linked.mkdir()
         (linked / "client").symlink_to(closed / "target")
+        # Hidden folders are never searched, so a closed one says nothing new.
+        (linked / ".cache").mkdir(mode=0)
         at = str
         cases = dict(
             excluded_with_another_name=(work / "x", dict(exclude=[at(work / "x")], projects={at(work / "x"): "client"}), "client"),
@@ -278,6 +281,7 @@ class RecallTest(HookTest):
             parent=(closed, dict(exclude=[at(self.home / "plain")], projects={at(closed / "x"): "client"}), "client"),
             link=(closed, dict(exclude=[at(linked)]), "client"),
             target_of_a_link=(closed, dict(exclude=[at(linked)]), "target"),
+            inside_one_that_is_closed=(work / "team", dict(exclude=[at(work)]), "client"),
             further_down=(work / "team" / "client", dict(exclude=[at(work)]), "client"))
         for case, (locked, config, name) in cases.items():
             with self.subTest(case):
@@ -286,12 +290,55 @@ class RecallTest(HookTest):
                 try:
                     self.assertEqual(self.seen(name), [False] * 3)
                     if case == "excluded_with_another_name":
-                        # Anything can be in an excluded folder that cannot be listed.
-                        self.assertRaises(PermissionError, hook.project_exclusion, "other")
-                    else:
+                        # The path of an entry is kept in small letters.
+                        self.assertEqual(hook.project_exclusion(name), {True})
+                    if config["exclude"] == [at(linked)]:
+                        # The names of a link are known, and what is behind it is not searched.
                         self.assertEqual((self.seen("other")[1], hook.project_exclusion("other")), (True, set()))
+                    else:
+                        # Anything can be in a folder that cannot be read, or be the repository that it belongs to.
+                        self.assertRaises(PermissionError, hook.project_exclusion, "other")
                 finally:
                     locked.chmod(0o700)
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_a_folder_elsewhere_does_not_answer_for_an_excluded_one_that_cannot_be_read(self):
+        brain.remember("plan of client", "acme", tags=["in-project:client"])
+        for folder in ("closed/client", "open/client", "one"):
+            self.repository(folder)
+        (self.home / "links").mkdir()
+        (self.home / "links" / "client").symlink_to(self.home / "open" / "client")
+        # A move is asked for by the user, who named the folder. A link says nothing like that.
+        for case, config, mode, moved in (("named", dict(exclude=["~/closed"], projects={"~/one": "client"}), 0, True),
+                                          ("linked", dict(exclude=["~/closed", "~/links"]), 0, False),
+                                          ("only_listed", dict(exclude=["~/closed"]), 0o444, False)):
+            with self.subTest(case):
+                self.config(json.dumps(config))
+                self.assertEqual(self.seen("client"), [False] * 3)
+                (self.home / "closed").chmod(mode)
+                try:
+                    self.assertEqual(self.seen("client"), [False, moved, False])
+                finally:
+                    (self.home / "closed").chmod(0o700)
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_a_folder_that_cannot_be_read_does_not_stop_the_feed(self):
+        brain.remember("mine", "acme")
+        brain.remember("both", "acme", tags=["in-project:client"])
+        brain.remember("elsewhere", "garden")
+        (self.home / "closed").mkdir()
+        self.config(json.dumps(dict(exclude=["~/closed"])))
+        feed.add("tool", ["garden"])
+        (self.home / "closed").chmod(0)
+        self.addCleanup((self.home / "closed").chmod, 0o700)
+        hook.searched.cache_clear()
+        self.assertEqual(sorted(store.load().entries[key]["text"] for key in feed.current(["acme"])), ["mine"])
+        feed.add("tool", ["acme"])
+        key = brain.remember("later", "acme")["id"]
+        self.assertEqual([e["note"] for e in feed.read("tool")["events"]], [key])
+        self.config("{")
+        with self.assertRaises((RuntimeError, ValueError)):
+            feed.read("tool")
 
     def test_a_search_that_is_cut_off_says_so_and_one_out_of_time_allows_nothing(self):
         for name in ("client", "other"):
