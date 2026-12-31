@@ -24,7 +24,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - When GitHub limits an account, every process that uses it waits together: up to 20 seconds, or it stops and names the time to try again. Identical reads at the same moment use one request.
 - `cli.py check_cache` compares the local copy of your notes with GitHub, and `--repair` reads damaged or missing files again.
 - `cli.py disk` shows the space used on this computer, and `--clear` clears the copy of the current repository after a preview.
-- `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works.
+- `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works. With `--restic` it takes the file from an encrypted restic snapshot.
 - `BRAIN_PROFILE` selects a profile with its own repository, account, local copy and settings. `cli.py profile_add` creates one.
 - A server or dashboard that still runs after `uninstall` stops answering and does not write its local copy again.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.

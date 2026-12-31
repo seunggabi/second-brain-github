@@ -3,6 +3,8 @@ import hashlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +16,8 @@ import cli
 import portability
 import store
 from test_organize import BulkCase
+
+REAL = shutil.which("restic")
 
 
 class CacheTest(BulkCase):
@@ -103,7 +107,7 @@ class DiskTest(BulkCase):
         self.assertTrue(real.exists())
 
 
-class DrillTest(BulkCase):
+class DrillCase(BulkCase):
     def setUp(self):
         super().setUp()
         folder = tempfile.TemporaryDirectory()
@@ -114,6 +118,8 @@ class DrillTest(BulkCase):
         brain.forget(brain.remember("gone", project="p")["id"])
         self.sum = portability.export_notes(self.backup)["sha256"]
 
+
+class DrillTest(DrillCase):
     def test_a_drill_touches_only_its_folder(self):
         files, copy = dict(self.github.files), store.cache_path(store.repository()).read_bytes()
         with patch.object(store, "api", side_effect=AssertionError):
@@ -149,6 +155,87 @@ class DrillTest(BulkCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["drill", str(self.backup), str(self.root / "drill"), "--json"]), 3)
         self.assertEqual(json.loads(out.getvalue())["status"], "failed")
+
+
+RESTIC = """#!/bin/sh
+printf '%s\\n' "$*" >> "$FAKE/calls"
+env >> "$FAKE/env"
+case "$FAKE_MODE" in
+nokey) echo 'Fatal: an empty password is not a password at https://me:hunter2@server' >&2; exit 1;;
+nofile) echo 'Resolving password failed: Fatal: /keys/hunter2 does not exist' >&2; exit 1;;
+wrong) echo 'Fatal: wrong password or no key found at https://me:hunter2@server' >&2; exit 12;;
+esac
+case "$3" in
+ls) printf '{"struct_type":"snapshot"}\\n{"path":"/home/backup.json","type":"file","size":%s}\\n' "${FAKE_SIZE:-100}";;
+dump) if [ "$FAKE_MODE" = damaged ]; then head -c 50 "$FAKE/backup.json"; echo 'ciphertext verification failed' >&2; exit 1; fi
+  if [ "$FAKE_MODE" = short ]; then head -c 50 "$FAKE/backup.json"; else cat "$FAKE/backup.json"; fi;;
+esac
+"""
+
+
+class ResticTest(DrillCase):
+    def setUp(self):
+        super().setUp()
+        tools = self.root / "tools"
+        tools.mkdir()
+        (tools / "restic").write_text(RESTIC, "utf-8")
+        (tools / "restic").chmod(0o700)
+        env = patch.dict(os.environ, FAKE=str(self.root), PATH=f"{tools}{os.pathsep}/usr/bin{os.pathsep}/bin",
+                         GH_TOKEN="github-secret", RESTIC_PASSWORD_FILE="/keys/restic")
+        env.start()
+        self.addCleanup(env.stop)
+
+    def drill(self, folder="out", snapshot="latest", **env):
+        with patch.dict(os.environ, env):
+            return care.restic_drill(snapshot, "/home/backup.json", self.root / folder)
+
+    def test_a_snapshot_is_restored_beside_everything_else(self):
+        files = dict(self.github.files)
+        with patch.object(store, "api", side_effect=AssertionError), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["drill", "/home/backup.json", str(self.root / "out"), "--restic", "ab12", "--json"]), 0)
+        report = json.loads(out.getvalue())
+        self.assertEqual([report[k] for k in ("status", "snapshot", "notes_restored", "restored_sha256")],
+                         ["passed", "ab12", 2, self.sum])
+        self.assertEqual(sorted(p.name for p in (self.root / "out").iterdir()), ["backup.json", "notes"])
+        self.assertEqual(self.github.files, files)
+        calls = (self.root / "calls").read_text("utf-8").splitlines()
+        self.assertEqual(calls, ["--no-lock --quiet ls --json ab12 /home/backup.json",
+                                 "--no-lock --quiet dump ab12 /home/backup.json"])
+        given = (self.root / "env").read_text("utf-8")
+        self.assertIn("RESTIC_PASSWORD_FILE=/keys/restic", given)
+        self.assertNotIn("github-secret", given)
+
+    def test_problems_leave_nothing_and_repeat_no_secret(self):
+        for env, problem in ((dict(FAKE_MODE="nokey"), "has no key"), (dict(FAKE_MODE="nofile"), "read its key"),
+                             (dict(FAKE_MODE="wrong"), "key.*is wrong"),
+                             (dict(FAKE_MODE="damaged"), "may be damaged"), (dict(FAKE_MODE="short"), "not valid JSON"),
+                             (dict(FAKE_SIZE=str(10 ** 18)), "free space"), (dict(PATH="/nowhere"), "not installed")):
+            with self.subTest(problem), self.assertRaisesRegex((RuntimeError, ValueError), problem) as caught:
+                self.drill(**env)
+            self.assertNotIn("hunter2", str(caught.exception))
+            self.assertFalse((self.root / "out").exists())
+        (self.root / "used").mkdir()
+        (self.root / "used" / "mine").write_text("mine", "utf-8")
+        with self.assertRaisesRegex(ValueError, "new or empty"):
+            self.drill("used")
+        for snapshot in ("--help", "", "latest;x"):
+            with self.assertRaisesRegex(ValueError, "Name a snapshot"):
+                self.drill(snapshot=snapshot)
+
+
+@unittest.skipUnless(REAL, "restic is not installed")
+class RealResticTest(DrillCase):
+    def test_the_real_program(self):
+        key = self.root / "key"
+        key.write_text("synthetic", "utf-8")
+        with patch.dict(os.environ, RESTIC_REPOSITORY=str(self.root / "repo"), RESTIC_PASSWORD_FILE=str(key)):
+            for command in (["init"], ["backup", str(self.backup.resolve())]):
+                subprocess.run([REAL, "--quiet", *command], check=True, capture_output=True)
+            report = care.restic_drill("latest", str(self.backup.resolve()), self.root / "out")
+            self.assertEqual((report["status"], report["sha256"]), ("passed", self.sum))
+            key.write_text("another", "utf-8")
+            with self.assertRaisesRegex(RuntimeError, "key.*is wrong"):
+                care.restic_drill("latest", str(self.backup.resolve()), self.root / "again")
 
 
 if __name__ == "__main__":
