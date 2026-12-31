@@ -66,6 +66,49 @@ class ObsidianTest(RepositoryTest):
                          (0, ["Note.md"], ["Sub/Deep.md"]))
         self.assertEqual(len(store.load().entries), 2)
 
+    def test_two_computers_at_once_under_other_names_make_no_copies(self):
+        other = self.root / "other name"
+        self.put("Renamed.md", (self.vault / "Note.md").read_text("utf-8"), other)
+        self.put("Sub/Deep.md", "deep", other)
+        self.put("Only.md", "only here", other)
+        self.github.before_commit = lambda: obsidian.import_vault(other, apply=True)
+        report = self.run_import()
+        self.assertEqual((report["imported"], report["unchanged"]), (0, ["Note.md", "Sub/Deep.md"]))
+        self.assertEqual(len(store.load().entries), 3)
+
+    def test_other_computer_between_batches_makes_no_copies(self):
+        other = self.root / "other name"
+        self.put("Note.md", (self.vault / "Note.md").read_text("utf-8"), other)
+        self.put("Sub/Deep.md", "deep", other)
+
+        def elsewhere():
+            self.github.before_commit = lambda: obsidian.import_vault(other, apply=True)
+        with patch.object(portability, "BATCH_NOTES", 1):
+            report = self.run_import(progress=lambda done, total: done == 1 and elsewhere())
+        self.assertEqual((report["imported"], report["new"], report["unchanged"]),
+                         (1, ["Note.md"], ["Sub/Deep.md"]))
+        self.assertEqual(len(store.load().entries), 2)
+
+    def import_while(self, elsewhere):
+        """Import one note per commit and let another computer act after the first one."""
+        with patch.object(portability, "BATCH_NOTES", 1):
+            report = self.run_import(progress=lambda done, total: done == 1 and elsewhere())
+        self.assertEqual((report["imported"], report["new"]), (1, ["Note.md"]))
+        return report["unchanged"], report["changed"]
+
+    def test_file_saved_and_edited_elsewhere_between_batches_is_unchanged(self):
+        def elsewhere():
+            brain.update(brain.remember("deep")["id"], "edited there")
+        self.assertEqual(self.import_while(elsewhere), (["Sub/Deep.md"], []))
+        self.assertEqual(len(store.load().entries), 2)
+
+    def test_file_imported_and_edited_elsewhere_between_batches_is_changed(self):
+        def elsewhere():
+            obsidian.import_vault(self.vault, ["Sub/Deep.md"], apply=True)
+            brain.update(self.rows()["obsidian/Sub/Deep.md"]["id"], "edited there")
+        self.assertEqual(self.import_while(elsewhere), ([], ["Sub/Deep.md"]))
+        self.assertEqual(len(store.load().entries), 2)
+
     def test_same_text_and_long_path(self):
         self.put("Twin.md", "deep")
         long = "/".join(["folder name"] * 20) + "/x.md"
