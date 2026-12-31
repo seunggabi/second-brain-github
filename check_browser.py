@@ -3463,6 +3463,14 @@ def without_account(page):
         expect(review).not_to_be_checked()
 
 
+def unnamed(page):
+    """Return the texts of the notes in sight on the map that have no name there."""
+    return page.evaluate("""() => { const map = document.querySelector('#map-body svg'), [x, y, w, h] = map.getAttribute('viewBox').split(' ').map(Number)
+      const start = node => node.textContent.slice(0, 12), names = [...map.querySelectorAll('text')].map(start)
+      return [...map.querySelectorAll('circle')].filter(c => c.cx.baseVal.value > x && c.cx.baseVal.value < x + w && c.cy.baseVal.value > y && c.cy.baseVal.value < y + h)
+        .map(c => start(c.querySelector('title'))).filter(name => !names.includes(name)) }""")
+
+
 def library_map(page):
     """The map shows the linked notes, and its lists name the same ones and open them with the keyboard."""
     keys = [brain.remember(t, "maps")["id"] for t in ("Hub " + SCRIPT, "Beta", "Gamma", "Lonely map note")]
@@ -3498,7 +3506,7 @@ def library_map(page):
     page.keyboard.press("ArrowLeft")
     near = shown()
     assert near[0] < middle[0], (middle, near)
-    expect(box.locator("svg text")).to_have_count(5)
+    assert unnamed(page) == []
     # A finger moves the map and not the page.
     assert box.locator("svg").evaluate("map => getComputedStyle(map).touchAction") == "none"
     box.locator("svg").scroll_into_view_if_needed()
@@ -3541,6 +3549,54 @@ def library_map(page):
     fits(page)
     page.set_viewport_size(dict(width=1280, height=900))
     box.scroll_into_view_if_needed()
+
+
+def large_map(page):
+    """Hundreds of linked notes are on the map, only names in sight are drawn, and the lists stay short and usable."""
+    import overview
+    keys = [hashlib.md5(f"map {i}".encode()).hexdigest() for i in range(400)]
+    for i, key in enumerate(keys):
+        row = {**store.new_entry(f"Map note {i}", "maps"), "id": key}
+        row["links"] = [dict(target=keys[(i - 1) // 2], type="follows")] if i else []
+        world.github.files[store.entry_path(key)] = store.dump(row)
+    world.github.commits += 1
+    page.reload()
+    expect(page.locator("#status")).to_have_text("442 memories")
+    page.click("nav a[href='#overview']")
+    page.select_option("#overview-project", "maps")
+    page.get_by_text("Show the map").click()
+    box = page.locator("#map-body")
+    expect(box.locator("svg circle")).to_have_count(400)
+    expect(box).not_to_contain_text("are on the map")
+    radius = lambda: float(box.locator("circle").first.get_attribute("r"))
+    small = radius()
+    box.get_by_role("group", name="Map").focus()
+    for _ in "123":
+        page.keyboard.press("+")
+    # At 800% a dot has the size of one on a small map again, in a picture that is eight times larger.
+    assert radius() * 8 > small * 1.1, (small, radius())
+    near = box.locator("svg text").count()
+    assert 0 < near < 200, near
+    names = lambda: set(box.locator("svg text").all_text_contents())
+    before = names()
+    for _ in range(4):
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("ArrowDown")
+    assert names() != before
+    assert unnamed(page) == []
+    box.locator("summary").first.focus()
+    page.keyboard.press("Enter")
+    items = box.locator("details").first.locator(".item")
+    expect(items).to_have_count(50)
+    more = box.get_by_role("button", name="Show more (350 left)")
+    more.focus()
+    page.keyboard.press("Enter")
+    expect(items).to_have_count(100)
+    expect(items.nth(50)).to_be_focused()
+    with patch.object(overview, "MAP_NOTES", 100):
+        page.evaluate("load()")
+        expect(box).to_contain_text("100 of 400 linked memories are on the map, the largest groups first.")
+    expect(box.locator("svg circle")).to_have_count(100)
 
 
 def change_projects(page):
@@ -3765,7 +3821,7 @@ def proposed_changes(page):
 
 
 CHECKS = dict(trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
-              owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
+              owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week,

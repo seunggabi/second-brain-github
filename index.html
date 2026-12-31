@@ -2160,22 +2160,31 @@ function aiChanges({groups, more}) {
 
 /* Notes that repel each other and links that pull, from fixed places, so that the same library always looks the same. */
 function spread(ids, links, wide, high) {
-  const at = ids.map((_, i) => { const r = 12 * Math.sqrt(i + 1), turn = i * 2.4; return [r * Math.cos(turn), r * Math.sin(turn)] })
-  const number = new Map(ids.map((id, i) => [id, i])), pairs = links.map(l => [number.get(l.source), number.get(l.target)])
+  const count = ids.length, number = new Map(ids.map((id, i) => [id, i])), pairs = links.map(l => [number.get(l.source), number.get(l.target)])
+  // Typed arrays, because each round looks at every pair: with 1,500 notes plain ones took four times as long.
+  const X = new Float64Array(count), Y = new Float64Array(count), right = new Float64Array(count), down = new Float64Array(count)
+  for (let i = 0; i < count; i++) { const r = 12 * Math.sqrt(i + 1), turn = i * 2.4; X[i] = r * Math.cos(turn); Y[i] = r * Math.sin(turn) }
   for (let round = 0; round < 250; round++) {
-    const push = at.map(([x, y]) => [-x * .02, -y * .02]), most = 12 * (1 - round / 250) + .5
-    for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) {
-      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1], force = 500 / (dx * dx + dy * dy + 1)
-      push[i][0] += dx * force / 10; push[i][1] += dy * force / 10
-      push[j][0] -= dx * force / 10; push[j][1] -= dy * force / 10
+    const most = 12 * (1 - round / 250) + .5
+    for (let i = 0; i < count; i++) { right[i] = -X[i] * .02; down[i] = -Y[i] * .02 }
+    for (let i = 0; i < count; i++) {
+      const x = X[i], y = Y[i]
+      let r = 0, d = 0
+      for (let j = 0; j < i; j++) {
+        const dx = x - X[j], dy = y - Y[j], force = 50 / (dx * dx + dy * dy + 1), a = dx * force, b = dy * force
+        r += a; d += b
+        right[j] -= a; down[j] -= b
+      }
+      right[i] += r; down[i] += d
     }
     for (const [i, j] of pairs) {
-      const dx = at[i][0] - at[j][0], dy = at[i][1] - at[j][1]
-      push[i][0] -= dx * .08; push[i][1] -= dy * .08
-      push[j][0] += dx * .08; push[j][1] += dy * .08
+      const dx = X[i] - X[j], dy = Y[i] - Y[j]
+      right[i] -= dx * .08; down[i] -= dy * .08
+      right[j] += dx * .08; down[j] += dy * .08
     }
-    push.forEach(([x, y], i) => { const size = Math.hypot(x, y) || 1, step = Math.min(size, most) / size; at[i][0] += x * step; at[i][1] += y * step })
+    for (let i = 0; i < count; i++) { const size = Math.hypot(right[i], down[i]) || 1, step = Math.min(size, most) / size; X[i] += right[i] * step; Y[i] += down[i] * step }
   }
+  const at = ids.map((_, i) => [X[i], Y[i]])
   const side = (n, size, edge) => { const all = at.map(p => p[n]), low = Math.min(...all), span = Math.max(...all) - low || 1; const scale = Math.min(4, (size - 2 * edge) / span); return p => size / 2 + (p[n] - low - span / 2) * scale }
   const x = side(0, wide, 60), y = side(1, high, 30)
   return at.map(p => [x(p), y(p)])
@@ -2199,7 +2208,7 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
     const map = draw('svg', {class:'map', role:'img', 'aria-label':`Map of ${notes(all.length)} in ${groups.length === 1 ? 'one group' : groups.length + ' groups'}. The lists below name them all.`},
       links.map(l => draw('line', {x1:at[l.source][0], y1:at[l.source][1], x2:at[l.target][0], y2:at[l.target][1]})), dots, names)
     const said = el('span', {role:'status'})
-    let from, dragged
+    let from, dragged, drawn
     // Dots and names keep their size, so that a closer look pulls crowded ones apart.
     const look = (zoom, x, y) => {
       zoom = Math.min(8, Math.max(1, zoom))
@@ -2210,8 +2219,13 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
       map.setAttribute('viewBox', `${x - w / 2} ${y - h / 2} ${w} ${h}`)
       map.style.setProperty('--zoom', zoom)
       map.classList.toggle('near', zoom > 1)
-      dots.forEach((dot, i) => dot.setAttribute('r', Math.min(16, 6 + 1.5 * Math.sqrt(all[i].links)) / zoom))
-      names.replaceChildren(...(zoom < 4 ? first : all).map(n => {
+      // Many dots would cover each other, so they get their full size only in a closer look.
+      const share = Math.min(1, zoom * Math.sqrt(300 / all.length))
+      if (zoom !== drawn) dots.forEach((dot, i) => dot.setAttribute('r', share * Math.min(16, 6 + 1.5 * Math.sqrt(all[i].links)) / zoom))
+      drawn = zoom
+      // Only the names in sight, because hundreds of others made moving the map slow in Safari.
+      const inSight = ([left, top]) => Math.abs(left - x) < w / 2 + 70 / zoom && Math.abs(top - y) < h / 2 + 40 / zoom
+      names.replaceChildren(...(zoom < 4 ? first : all.filter((_, i) => inSight(place[i]))).map(n => {
         const [left, top] = at[n.id], edge = 70 / zoom
         return draw('text', {x:zoom > 1 ? left : Math.min(wide - edge, Math.max(edge, left)), y:top - 18 / zoom < 12 / zoom ? top + 30 / zoom : top - 18 / zoom}, shorten(n.text.split('\n')[0], 18))
       }))
@@ -2247,10 +2261,13 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
         event.preventDefault()
         KEYS[event.key]()
       }}, map))
-    grow(rows, groups, group => el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`),
-      el('ul', {}, group.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`))))), 10)
+    grow(rows, groups, group => {
+      const list = el('ul')
+      grow(list, group, n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)), 50)
+      return el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`), list)
+    }, 10)
     // The button of a longer list gives the focus to the next group.
-    parts.push(rows)
+    parts.push(linked > all.length && el('p', {className:'hint'}, `${all.length} of ${linked} linked memories are on the map, the largest groups first.`), rows)
   } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to a memory, a person or a project”.'))
   grow(single, alone, n => el('li', {}, item(n), el('small', {}, n.project)), 20)
   if (alone_total) parts.push(el('details', {}, el('summary', {}, `${notes(alone_total)} without a link`), single, alone_total > alone.length && el('p', {className:'hint'}, `The first ${alone.length} are listed.`)))

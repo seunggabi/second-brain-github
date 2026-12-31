@@ -294,7 +294,8 @@ def statistics(snapshot, project="", period="days"):
 
 # ---- map ----
 
-MAP_NOTES, ALONE = 150, 100
+# More would take over a second to place on a slower computer.
+MAP_NOTES, ALONE = 1500, 100
 
 
 def library_map(snapshot, project=""):

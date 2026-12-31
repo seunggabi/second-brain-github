@@ -395,7 +395,7 @@ class OutTest(GateCase):
         paths = {r.path for r in gate.app.routes}
         reads = {"/recall": dict(query="roof"), "/entry": "theirs", "/entry/history": "theirs", "/projects": {}, "/connections": "job", "/brief": {},
                  "/prompt-capsules/core": {}, "/prompt-capsules/project": dict(project="p"), "/health": {}, "/config": {}, "/quota": {},
-                 "/stats": {}, "/stats/recalled": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
+                 "/stats": {}, "/stats/recalled": {}, "/graph": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
         writes = {path: name for method, path, name, _ in http_api.ROUTES if method == "POST"}
         self.assertEqual(paths, {"/mcp", *reads, *writes})
         with TestClient(gate, base_url="http://" + address, headers=dict(authorization="Bearer token")) as web:
