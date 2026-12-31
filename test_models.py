@@ -63,6 +63,7 @@ class ModelTest(RepositoryTest):
         bundle.install(self.seed_bundle())
         self.block_network()
         brain.embedding_model.cache_clear()
+        self.assertEqual(brain.embed(["car engine oil"]).shape, (1, 8))
         key = brain.remember("car engine oil")["id"]
         with patch.object(brain, "model_state", return_value="ready"):
             found = brain.search_memories("car engine oil", mode="semantic")
