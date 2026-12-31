@@ -8,6 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts those projects.
 - **This week** in the dashboard brings back one note a week that nobody touched for 60 days.
 - `setup --recall-in` turns on recall in Gemini CLI, VS Code Copilot and Devin.
 - The `repair` command installs the server again for the clients that already use it, without creating a repository.

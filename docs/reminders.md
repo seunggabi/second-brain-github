@@ -18,7 +18,7 @@ The same notes are not announced twice. A new one that becomes due, a changed du
 
 This prints the launchd, cron or Task Scheduler setup for your system. It installs nothing. Add `--show-text` to schedule that variant.
 
-Add `--weekly` to also get one notification a week when digests wait for a yes or notes may be out of date. It shows only a count. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
+Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects have enough changes for a new digest. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
 
 A scheduler does not see the variables of your terminal, such as `GH_TOKEN`. Sign in with `gh auth login` so that scheduled runs can read your notes. If `gh` has several accounts, set `BRAIN_GH_USER` to the one that reads your notes before you run `setup`. If a scheduled run shows nothing, run `reminders.py` by hand to see the error.
 
@@ -34,7 +34,7 @@ A computer that is asleep or switched off shows nothing. The next run announces 
 
 ## Dates in the text of a note
 
-A note without a due date shows the dates that its text names when you open it in the dashboard, such as `by March 5`, `3월 5일`, `내일` or `next Friday`. Pick one to set the due date.
+A note without a due date shows the dates that its text names when you open it in the dashboard, such as `by March 5`, `3월 5일`, `내일` or `next Friday`. Pick one to set the due date. **This week** lists the newest notes that name a later day.
 
 - A date without a year is the next one. "Tomorrow" counts from the day the note was made, or from the date of an added line. After you rewrite a note, check the day that is offered.
 - `3/4` and `next Friday` have more than one meaning, so you choose the day.

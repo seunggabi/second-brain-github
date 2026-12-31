@@ -20,6 +20,7 @@ import brain
 import digest
 import guard
 import store
+import weekly
 
 TITLE = "Second brain"
 SIGN_IN = ("Scheduled runs do not get GH_TOKEN. Sign in with: gh auth login. With several accounts, set "
@@ -104,7 +105,7 @@ def remind(show_text=False):
 
 
 def remind_weekly():
-    """Notify once a week when something waits for the weekly review. Return how many notes, or 0. Only a count is shown."""
+    """Notify once a week when something waits for the weekly review. Return how many notes and projects, or 0. Only counts are shown."""
     today = date.fromisoformat(brain.today())
     monday = today - timedelta(days=today.weekday())
     path = store.cache_path(store.repository()).with_suffix(".weekly")
@@ -119,15 +120,19 @@ def remind_weekly():
     proposals = [r for r in snapshot.entries.values()
                  if not r.get("deleted_at") and r["status"] == "draft" and digest.is_proposal(r)]
     count = len(digest.stale(snapshot, "", today.isoformat())) + len(proposals)
-    if not count:
+    rows = brain.unarchived(snapshot, brain.live(snapshot))
+    due = len(weekly.digests_due(snapshot, {r["project"] for r in rows}, today.isoformat()))
+    if not count and not due:
         return 0
+    waiting = [f"{'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard."] * bool(count)
+    waiting += [f"{'1 project has' if due == 1 else f'{due} projects have'} enough changes for a new digest."] * bool(due)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Opened before notifying: if the file cannot be written, fail instead of repeating on every run.
     with open(path, "a", encoding="utf-8") as file:
-        notify(f"Weekly review: {'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard.")
+        notify("Weekly review: " + " ".join(waiting))
         file.truncate(0)
         file.write(monday.isoformat())
-    return count
+    return count + due
 
 
 def schedule(show_text=False, weekly=False):

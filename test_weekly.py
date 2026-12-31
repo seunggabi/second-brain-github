@@ -143,6 +143,49 @@ class WeekTest(RepositoryTest):
         self.settings("{")
         self.assertIsNone(self.week("")["older"])
 
+    def test_notes_that_name_a_later_day_are_offered_until_they_have_a_date(self):
+        on = date.fromisoformat(brain.today())
+        later, today = (on + timedelta(days=40)).isoformat(), on.isoformat()
+        wanted = self.save(f"Renew the passport by {later}")
+        self.save(f"Written on {today}, after 2020-01-01")
+        self.save(f"Has a date {later}", when=later)
+        brain.resolve(self.save(f"Finished {later}", task=True), "done")
+        brain.set_status(self.save(f"Retired {later}"), "deprecated")
+        # "Tomorrow" counts from the day the note was made.
+        self.aged("Call Kim tomorrow", 30)
+        theirs = self.save(f"Pay by {later}", source="github-thread:1")
+        before = store.load().entries
+        found = {r["id"]: r for r in self.week()["dates"]}
+        self.assertEqual(store.load().entries, before)
+        self.assertEqual({k: "from_others" in r for k, r in found.items()}, {wanted: False, theirs: True})
+        self.assertEqual([d["days"] for d in found[wanted]["dates"]], [[later]])
+        dashboard.ACTIONS["set_due"](dict(id=wanted, due=later, revision=found[wanted]["revision"]))
+        self.assertNotIn(wanted, {r["id"] for r in self.week()["dates"]})
+        self.legacy(f"By {later}")
+        self.assertEqual(weekly.dated(store.load(), brain.stored(store.load()), today), [])
+
+    def test_projects_with_enough_changes_since_their_last_digest_are_named(self):
+        for n in range(4):
+            self.save(f"note {n}")
+        self.assertEqual(self.week()["digests"], [])
+        self.save("note 5")
+        self.save("elsewhere", "b")
+        [due] = self.week("")["digests"]
+        self.assertEqual((due["project"], due["changed"], due["last"]), ("a", 5, ""))
+        found = brain.digest("a", start=due["start"], end=due["end"])
+        self.assertEqual(len(found["sources"]), 5)
+        sources = [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+        # A kept pattern is stored like a digest, but it does not summarize the project.
+        weekly.keep_pattern("a", due["start"], due["end"], [s.model_dump() for s in sources])
+        self.assertEqual(self.week()["digests"], [due])
+        brain.save_digest("a", "All about the notes", due["start"], due["end"], sources)
+        self.assertEqual(self.week()["digests"], [])
+        for n in range(5):
+            self.save(f"later {n}")
+        [again] = self.week()["digests"]
+        self.assertEqual((again["changed"], again["last"]), (5, brain.today()))
+        self.assertNotEqual(again["key"], due["key"])
+
     def test_links_are_proposed_once(self):
         one, two = self.save("Paint the garden fence"), self.save("The garden fence needs paint")
         [link] = self.week()["links"]

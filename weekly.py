@@ -3,11 +3,13 @@
 Everything is worked out from one snapshot when the page asks. Nothing here is stored until the user says yes.
 """
 import hashlib
+import re
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 import activity
 import brain
+import dates
 import digest
 import hook
 import organize
@@ -17,6 +19,11 @@ DAYS, RECENT, PATTERNS, LINKS, PROJECTS = 7, 10, 5, 5, 20
 # A word in two notes is usually chance.
 ENOUGH = 3
 OLDER_DAYS = 60
+DATED, DATED_NOTES = 20, 500
+# How many changed notes are worth a new digest, and how far back to look in a project without one.
+DIGEST_NOTES, DIGEST_DAYS = 5, 30
+# A pattern that was kept is stored as a digest too, but it says nothing about the rest of the project.
+KEPT = re.compile(r"\d+ notes .*(?:share: |same subject)")
 
 
 def local_day(at):
@@ -88,6 +95,40 @@ def older(rows, on):
     return dict(id=row["id"], text=row["text"][:300], project=row["project"], on=digest.changed_on(row), key=key(monday, row["id"]))
 
 
+def dated(snapshot, rows, on):
+    """List notes without a due date whose text names a later day, the newest first. Only the user sets the date."""
+    if snapshot.format == 1:
+        return []
+    rows = [r for r in rows if not r.get("due") and r.get("task") != "done" and r["status"] != "deprecated" and not digest.is_digest(r)]
+    out = []
+    for row in sorted(rows, key=digest.changed_on, reverse=True)[:DATED_NOTES]:
+        # Today's date in a note is mostly the day it was written, not a deadline.
+        found = [dict(d, days=days) for d in dates.proposed(row["text"], local_day(row["created_at"]), on)
+                 if (days := [day for day in d["days"] if day > on])]
+        if found:
+            # The days are part of the key, so another date in the same note is offered again.
+            out.append(dict(id=row["id"], revision=row["revision"], text=row["text"][:300], project=row["project"], dates=found,
+                            key=key(row["id"], *(day for d in found for day in d["days"])), **store.mark(row)))
+    return out[:DATED]
+
+
+def digests_due(snapshot, names, on):
+    """List the projects with enough changed notes since their last digest, and the period to give the digest tool."""
+    out, end = [], (date.fromisoformat(on) + timedelta(days=1)).isoformat()
+    for name in names:
+        # A proposal counts: the project waits for a yes then, not for another digest.
+        past = [r for r in snapshot.entries.values() if digest.is_digest(r) and r["project"] == name and not r.get("deleted_at")
+                and r["status"] != "deprecated" and not digest.MARK.fullmatch(r["source"])[1] and not KEPT.match(r["text"])]
+        last = max(past, key=lambda r: r["created_at"], default=None)
+        start = local_day(last["created_at"]) if last else (date.fromisoformat(on) - timedelta(days=DIGEST_DAYS)).isoformat()
+        changed = [r for r in digest.eligible(snapshot, name, "", start, end)
+                   if not last or (r.get("updated_at") or r["created_at"]) > last["created_at"]]
+        if len(changed) >= DIGEST_NOTES:
+            out.append(dict(project=name, changed=len(changed), last=start if last else "", start=start, end=end,
+                            key=key("digest", name, last["id"] if last else "")))
+    return sorted(out, key=lambda d: -d["changed"])
+
+
 def week(snapshot, project):
     """Return the review of one project, or of all of them. Notes that recall leaves out count nowhere."""
     on = brain.today()
@@ -101,7 +142,8 @@ def week(snapshot, project):
                  and digest.is_proposal(r) and brain.in_project(r, project)]
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
-    return dict(seen, older=older(rows, on), patterns=[p for name in names for p in patterns(snapshot, name, on)],
+    return dict(seen, older=older(rows, on), dates=dated(snapshot, rows, on), digests=digests_due(snapshot, names, on),
+                patterns=[p for name in names for p in patterns(snapshot, name, on)],
                 links=sorted(links, key=lambda p: -p["score"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
                 model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))
