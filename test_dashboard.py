@@ -14,6 +14,7 @@ import brain
 import dashboard
 import hook
 import limits
+import operations
 import store
 import tasks
 from test_brain import RepositoryTest
@@ -85,6 +86,38 @@ class ActionTest(RepositoryTest):
                     due=note.get("due", ""), status=note["status"], task=note.get("task"),
                     expected={k: note[k] for k in ("revision", "text", "project")})
         return self.call("edit", expect, **{**data, **fields})
+
+    def test_a_try_is_told_from_the_same_change_of_another_device(self):
+        key = brain.remember("walk", "p")["id"]
+        said = lambda name, text="ok": self.call("landed", id=key, **{"try": name}, was="walk", text=text)
+        self.assertEqual(said("never"), dict(note=None, latest=False))
+        # The other device added the same text, and this try was not saved.
+        with patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it.")):
+            self.call("append", 502, id=key, text="ok", operation="a")
+        brain.append(key, "ok")
+        self.assertIsNone(said("a")["note"])
+        # This one was saved, while the other device took out the older one with the same text.
+        self.call("append", id=key, text="ok", operation="b")
+        self.assertEqual((said("b")["note"]["revision"], said("b")["latest"]), (3, True))
+        brain.update(key, content=f"walk\n\n[{brain.today()}] ok")
+        found = said("b")
+        self.assertEqual((found["note"]["text"].count("ok"), found["latest"]), (1, False))
+        # The same whole edit.
+        note = brain.get(key)
+        given = dict(id=key, text="run", project="p", tags=[], due="", status="active", task=None,
+                     expected={k: note[k] for k in ("revision", "text", "project")})
+        brain.update(key, content="run")
+        self.assertEqual(self.call("edit", 409, **given, operation="c")["kind"], "conflict")
+        self.assertIsNone(said("c")["note"])
+        self.assertNotIn("walk", operations.path().read_text())
+
+    def test_a_try_in_the_original_format_is_found_below_the_text_before_it(self):
+        key = self.legacy("walk")[0]["id"]
+        self.call("append", id=key, text="ok", operation="a")
+        brain.append(key, "more")
+        said = lambda name, text, was="walk": self.call("landed", id=key, **{"try": name}, was=was, text=text)["note"]
+        self.assertIsNotNone(said("a", "ok"))
+        self.assertIsNone(said("b", "other"))
 
     def test_load(self):
         late = (date.today() - timedelta(days=1)).isoformat()

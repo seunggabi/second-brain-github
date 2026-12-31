@@ -50,6 +50,13 @@ class Operation:
         self.key = hashlib.sha256(key.encode()).hexdigest()
         self.request = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
 
+    def landed(self, snapshot):
+        """Return {note ID: whether nothing changed the note since} for what this operation saved."""
+        known = read().get(self.key) or dict(notes={})
+        rows = {k: snapshot.entries.get(k) for k in known["notes"]}
+        return {k: saved == version(rows[k], snapshot.format) for k, saved in known["notes"].items()
+                if saved in versions(rows[k], snapshot.format)}
+
     def earlier(self):
         """Return the result of the first run, or None if nothing was written. Asks GitHub for access first."""
         known = read().get(self.key)
@@ -60,8 +67,7 @@ class Operation:
         snapshot = store.load()
         if known["result"] is not None:
             return known["result"]
-        landed = [k for k, saved in known["notes"].items() if saved in versions(snapshot.entries.get(k), snapshot.format)]
-        if landed:
+        if landed := list(self.landed(snapshot)):
             raise Repeated(f"This request was saved already. Read the memories instead of sending it again: {', '.join(landed[:10])}")
         return None
 

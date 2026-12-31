@@ -22,6 +22,7 @@ import dates
 import decisions
 import hook
 import limits
+import operations
 import organize
 import overview
 import phone
@@ -289,6 +290,27 @@ def resolve(data):
     return dict(row, changed=changed)
 
 
+def perform(data):
+    """Run an action. operation: a name that the page gives to one try of a change, so that `landed` can tell it from any other."""
+    if data.get("operation"):
+        # The thread has its own copy of the context, so this ends with the request.
+        operations.CURRENT.set(operations.Operation(data["operation"], data["action"]))
+    return ACTIONS[data["action"]](data)
+
+
+def landed(data):
+    """Return the note if a try whose answer was lost was saved, else None, and whether this is still its latest change.
+
+    was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
+    """
+    snapshot = store.load()
+    row = brain.pick(snapshot, data["id"])
+    found = operations.Operation(data["try"], "landed").landed(snapshot)
+    saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
+        f"] {data['text']}" in row["text"][len(data["was"]):])
+    return dict(note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
+
+
 def annotate(data):
     """Add a note about one line of a digest and one of its sources to the end of its text."""
     digests, kind, said = brain.digests, known(data["kind"], brain.digests.KINDS), " ".join(data["note"].split())
@@ -456,6 +478,7 @@ ACTIONS = dict(
     settle_held=settle_held,
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
+    landed=landed,
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
@@ -540,7 +563,7 @@ async def api(request):
         # A tab that still shows one repository must not write into the one a restarted server uses.
         if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
             return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
-        return JSONResponse(await run_in_threadpool(import_file if backup else ACTIONS[data["action"]], data))
+        return JSONResponse(await run_in_threadpool(import_file if backup else perform, data))
     except Exception as error:
         if type(error) is ValueError and str(error) == "Memory not found.":
             try:
