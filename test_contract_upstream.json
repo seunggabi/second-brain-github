@@ -1,0 +1,820 @@
+{
+ "source": "https://github.com/rahilp/second-brain-cloudflare/tree/51af78bee3e3f7c275b86684a6ae0a095857bb01",
+ "license": "MIT, Copyright (c) 2026 Rahil Pirani. Only names and argument facts are recorded; all wording is our own summary.",
+ "tools": {
+  "list_teams": {
+   "permission": "read",
+   "arguments": {},
+   "errors": [
+    "An authenticated identity is required"
+   ]
+  },
+  "list_projects": {
+   "permission": "read",
+   "arguments": {
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    },
+    "include_archived": {
+     "type": "boolean",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "Unknown or ambiguous team"
+   ]
+  },
+  "brief": {
+   "permission": "read",
+   "arguments": {
+    "project": {
+     "type": "string",
+     "required": false
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "Unknown or ambiguous team"
+   ]
+  },
+  "resolve": {
+   "permission": "write; author or admin for shared entries",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "action": {
+     "type": "string",
+     "required": true,
+     "enum": [
+      "done",
+      "not_a_task",
+      "snooze",
+      "clear_date",
+      "confirm_insight",
+      "dismiss_insight",
+      "still_true",
+      "outcome",
+      "received",
+      "stop_standing"
+     ]
+    },
+    "until": {
+     "type": "string",
+     "required": false
+    },
+    "result": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "right",
+      "wrong",
+      "mixed",
+      "unknown"
+     ]
+    },
+    "note": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "id is required",
+    "No memory found with ID",
+    "Action does not fit the entry (not a task, decision, standing instruction, derived insight or out of date)",
+    "outcome needs result",
+    "snooze needs a future until",
+    "Only an author or team admin may change a shared entry"
+   ]
+  },
+  "digest": {
+   "permission": "read",
+   "arguments": {
+    "project": {
+     "type": "string",
+     "required": false
+    },
+    "tag": {
+     "type": "string",
+     "required": false
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "Pass exactly one of project or tag",
+    "Unknown or ambiguous team",
+    "No digest yet (text reply)"
+   ]
+  },
+  "history": {
+   "permission": "read",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "id is required",
+    "No memory found with ID"
+   ]
+  },
+  "remember": {
+   "permission": "write",
+   "arguments": {
+    "content": {
+     "type": "string",
+     "required": true
+    },
+    "tags": {
+     "type": "array",
+     "required": false
+    },
+    "project": {
+     "type": "string",
+     "required": false
+    },
+    "source": {
+     "type": "string",
+     "required": false
+    },
+    "volatility": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "durable",
+      "state",
+      "volatile"
+     ]
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    },
+    "when": {
+     "type": "string",
+     "required": false
+    },
+    "when_kind": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "due",
+      "event",
+      "wake"
+     ]
+    },
+    "standing": {
+     "type": "boolean",
+     "required": false
+    },
+    "decision": {
+     "type": "boolean",
+     "required": false
+    },
+    "confidence": {
+     "type": "number",
+     "required": false
+    },
+    "confidence_source": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "stated",
+      "inferred"
+     ]
+    },
+    "review_by": {
+     "type": "string",
+     "required": false
+    },
+    "owed_by": {
+     "type": "string",
+     "required": false
+    },
+    "owed_to": {
+     "type": "string",
+     "required": false
+    },
+    "valid_from": {
+     "type": "string",
+     "required": false
+    },
+    "valid_until": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "Invalid decision, standing or commitment fields",
+    "Invalid when or validity date",
+    "when_kind requires when",
+    "Unknown or ambiguous team",
+    "Near-duplicate is not stored (text reply)"
+   ]
+  },
+  "append": {
+   "permission": "write; author or admin",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "addition": {
+     "type": "string",
+     "required": true
+    },
+    "volatility": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "durable",
+      "state",
+      "volatile"
+     ]
+    },
+    "when": {
+     "type": "string",
+     "required": false
+    },
+    "when_kind": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "due",
+      "event",
+      "wake"
+     ]
+    }
+   },
+   "errors": [
+    "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
+    "Invalid when",
+    "when_kind requires when",
+    "Addition cannot be empty",
+    "The entry changed while saving; try again",
+    "Retired digest or deleted entry",
+    "Append failed"
+   ]
+  },
+  "update": {
+   "permission": "write; author or admin",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "content": {
+     "type": "string",
+     "required": false
+    },
+    "volatility": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "durable",
+      "state",
+      "volatile"
+     ]
+    },
+    "tags": {
+     "type": "array",
+     "required": false
+    },
+    "valid_from": {
+     "type": "string",
+     "required": false
+    },
+    "valid_until": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "Nothing to update",
+    "Tags and volatility need content",
+    "Invalid validity date",
+    "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
+    "Content cannot be empty",
+    "The entry changed while saving; try again",
+    "Search index update failed"
+   ]
+  },
+  "set_status": {
+   "permission": "write; author or admin",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "status": {
+     "type": "string",
+     "required": true,
+     "enum": [
+      "canonical",
+      "draft",
+      "deprecated"
+     ]
+    }
+   },
+   "errors": [
+    "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
+    "Re-indexing failed",
+    "Invalid validity change"
+   ]
+  },
+  "share": {
+   "permission": "write; author to share, author or admin to un-share",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "Unknown or ambiguous team",
+    "No memory found with ID",
+    "Only an author or team admin may un-share",
+    "The entry changed while saving; try again"
+   ]
+  },
+  "get_prompt_capsule": {
+   "permission": "read",
+   "arguments": {
+    "kind": {
+     "type": "string",
+     "required": true,
+     "enum": [
+      "core",
+      "project"
+     ]
+    },
+    "project_id": {
+     "type": "string",
+     "required": false
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ],
+     "default": "personal"
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required",
+    "project_id is required for a project capsule",
+    "project_id is valid only for a project capsule",
+    "Unknown or ambiguous team",
+    "Too many candidate notes",
+    "A note exceeds the size budget",
+    "Retrieval failed"
+   ]
+  },
+  "recall": {
+   "permission": "read",
+   "arguments": {
+    "query": {
+     "type": "string",
+     "required": true
+    },
+    "topK": {
+     "type": "integer",
+     "required": false,
+     "default": 5
+    },
+    "tag": {
+     "type": "string",
+     "required": false
+    },
+    "after": {
+     "type": "integer",
+     "required": false
+    },
+    "before": {
+     "type": "integer",
+     "required": false
+    },
+    "kind": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "episodic",
+      "semantic"
+     ]
+    },
+    "hops": {
+     "type": "integer",
+     "required": false,
+     "default": 0
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    },
+    "project": {
+     "type": "string",
+     "required": false
+    },
+    "explain": {
+     "type": "boolean",
+     "required": false
+    },
+    "as_of": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "Unknown or ambiguous team",
+    "Pass as_of, or after/before, not both",
+    "Invalid as_of date",
+    "Unknown project"
+   ]
+  },
+  "list_recent": {
+   "permission": "read",
+   "arguments": {
+    "n": {
+     "type": "integer",
+     "required": false,
+     "default": 10
+    },
+    "tag": {
+     "type": "string",
+     "required": false
+    },
+    "after": {
+     "type": "integer",
+     "required": false
+    },
+    "before": {
+     "type": "integer",
+     "required": false
+    },
+    "workspace": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "personal",
+      "company"
+     ]
+    },
+    "team": {
+     "type": "string",
+     "required": false
+    },
+    "actor": {
+     "type": "string",
+     "required": false
+    },
+    "project": {
+     "type": "string",
+     "required": false
+    },
+    "in_trash": {
+     "type": "boolean",
+     "required": false
+    }
+   },
+   "errors": [
+    "in_trash works with n and workspace only",
+    "An authenticated identity is required for in_trash",
+    "Unknown or ambiguous team",
+    "Unknown project"
+   ]
+  },
+  "explore_memory": {
+   "permission": "read",
+   "arguments": {},
+   "errors": []
+  },
+  "get": {
+   "permission": "read",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "version": {
+     "type": "integer",
+     "required": false
+    }
+   },
+   "errors": [
+    "An authenticated identity is required for version",
+    "No memory found with ID"
+   ]
+  },
+  "forget": {
+   "permission": "destructive; author or admin",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "errors": [
+    "No memory found with ID",
+    "Only an author or team admin may change a shared entry"
+   ]
+  },
+  "undo": {
+   "permission": "write; author or admin for shared entries",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": false
+    },
+    "to_version": {
+     "type": "integer",
+     "required": false
+    },
+    "group": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "errors": [
+    "Pass either id or group, not both",
+    "id is required unless group is given",
+    "Stale group",
+    "An authenticated identity is required for group",
+    "No memory found with ID",
+    "Only an author or team admin may change a shared entry",
+    "Nothing recorded to undo",
+    "Entry changed after you looked",
+    "Version no longer kept or unreadable",
+    "Search index update failed"
+   ]
+  },
+  "link": {
+   "permission": "write",
+   "arguments": {
+    "source_id": {
+     "type": "string",
+     "required": true
+    },
+    "target_id": {
+     "type": "string",
+     "required": true
+    },
+    "type": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "relates_to",
+      "supersedes",
+      "caused_by",
+      "decided",
+      "about_person",
+      "part_of_project",
+      "follows",
+      "drawn_from"
+     ],
+     "default": "relates_to"
+    }
+   },
+   "errors": [
+    "No memory found with ID",
+    "An entry cannot link to itself"
+   ]
+  },
+  "unlink": {
+   "permission": "write",
+   "arguments": {
+    "source_id": {
+     "type": "string",
+     "required": true
+    },
+    "target_id": {
+     "type": "string",
+     "required": true
+    },
+    "type": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "relates_to",
+      "supersedes",
+      "caused_by",
+      "decided",
+      "about_person",
+      "part_of_project",
+      "follows",
+      "drawn_from"
+     ]
+    }
+   },
+   "errors": [
+    "No memory found with ID",
+    "No link found"
+   ]
+  },
+  "connections": {
+   "permission": "read",
+   "arguments": {
+    "id": {
+     "type": "string",
+     "required": true
+    },
+    "type": {
+     "type": "string",
+     "required": false,
+     "enum": [
+      "relates_to",
+      "supersedes",
+      "caused_by",
+      "decided",
+      "about_person",
+      "part_of_project",
+      "follows",
+      "drawn_from"
+     ]
+    }
+   },
+   "errors": [
+    "No connections found (text reply)"
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "capsule-order",
+   "tool": "get_prompt_capsule",
+   "condition": "Slots saved out of order",
+   "upstream": "Fixed slot order",
+   "ours": "Fixed slot order",
+   "same": true
+  },
+  {
+   "id": "capsule-conflict",
+   "tool": "get_prompt_capsule",
+   "condition": "Two canonical notes in one slot",
+   "upstream": "Slot left out and listed in duplicate_slots with entry IDs",
+   "ours": "Slot only listed in omitted; the conflict is not named",
+   "same": false
+  },
+  {
+   "id": "capsule-two-slots",
+   "tool": "get_prompt_capsule",
+   "condition": "One note with two slot tags",
+   "upstream": "Reported in invalid_entries (invalid-slot)",
+   "ours": "Ignored without a report",
+   "same": false
+  },
+  {
+   "id": "capsule-unknown-slot",
+   "tool": "get_prompt_capsule",
+   "condition": "Unknown or empty slot tag",
+   "upstream": "Reported in invalid_entries (invalid-slot)",
+   "ours": "Ignored without a report",
+   "same": false
+  },
+  {
+   "id": "capsule-two-targets",
+   "tool": "get_prompt_capsule",
+   "condition": "One note tagged for two capsules",
+   "upstream": "Rejected (base-tag-mismatch)",
+   "ours": "Core and project tags: used only in the capsule that has its slot. Two project tags: used in both",
+   "same": false
+  },
+  {
+   "id": "capsule-null-tags",
+   "tool": "get_prompt_capsule",
+   "condition": "A stored note whose tags are not a list",
+   "upstream": "Reported in invalid_entries (malformed-tags); other notes still returned",
+   "ours": "Left out without a report; other notes still returned",
+   "same": false
+  },
+  {
+   "id": "capsule-core-project",
+   "tool": "get_prompt_capsule",
+   "condition": "A project given for the core capsule",
+   "upstream": "Error",
+   "ours": "Project ignored",
+   "same": false
+  },
+  {
+   "id": "capsule-no-project",
+   "tool": "get_prompt_capsule",
+   "condition": "Project capsule without a project",
+   "upstream": "Error",
+   "ours": "Error",
+   "same": true
+  },
+  {
+   "id": "missing-id",
+   "tool": "get, append, update, forget, link",
+   "condition": "Unknown memory ID",
+   "upstream": "Text reply: No memory found with ID",
+   "ours": "Tool error: Memory not found",
+   "same": false
+  },
+  {
+   "id": "empty-addition",
+   "tool": "append",
+   "condition": "Blank addition",
+   "upstream": "Text reply: Addition cannot be empty",
+   "ours": "Tool error: Enter the text to add",
+   "same": false
+  }
+ ],
+ "aliases": {
+  "save_memory": [
+   "Enter both text and project",
+   "Storage limit exceeded (950 KB)",
+   "Repository is not set, not private or unreachable"
+  ],
+  "search_memories": [
+   "Limit must be between 1 and 100",
+   "Unknown search mode",
+   "Repository is not set, not private or unreachable"
+  ],
+  "update_memory": [
+   "Enter both text and project",
+   "This memory already exists",
+   "This memory changed elsewhere",
+   "Memory not found",
+   "Repository is not set, not private or unreachable"
+  ],
+  "delete_memory": [
+   "Repository is not set, not private or unreachable; an unknown ID returns false, not an error"
+  ]
+ }
+}
