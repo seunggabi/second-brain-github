@@ -39,6 +39,10 @@ class PrivacyTest(RepositoryTest):
         self.assertTrue(all(path == "graphql" or path.startswith("repos/user/notes/") for path, _ in calls))
         self.assertEqual(list(Path(os.environ["BRAIN_CACHE_DIR"]).iterdir()), [])
 
+    def test_the_original_format_and_a_clean_note(self):
+        self.legacy("Walk every morning", f"my key {SECRET}")
+        self.assertEqual(privacy.scan()["findings"], [dict(file="memories.json", place="[1].text", kinds=["provider token"])])
+
 
 if __name__ == "__main__":
     unittest.main()
