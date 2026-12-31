@@ -123,7 +123,8 @@ Without `--apply` each command only shows what it would change.
   - They move to the project you pick, or to `default`. Notes in the trash and notes held for review move too, and stay there or held.
   - The description goes to the trash, and the aliases go with it. Settings that name the project are listed and stay as they are.
   - Links between notes stay. A link to the description leads nowhere until the description is back.
-  - A note that is saved into the project while the delete runs moves too. A later save with the old name or an old alias makes a new project.
+  - A digest that was outdated before stays outdated, also when its source comes into the same project. A merge follows the same rule.
+  - A note that is saved into the project while the delete runs moves too. When another computer moves notes away meanwhile, the page says where they went. A later save with the old name or an old alias makes a new project.
   - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`. The preview lists the notes that stop it.
   - **Undo** takes everything back, also standing instructions and digests. It lasts until you close or reload the page. If a delete stops on the way, delete the project again to go on.
   - Only `hooks.json` of this computer is checked. Change it on your other computers first.

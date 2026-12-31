@@ -142,6 +142,7 @@ Intended differences from the first four tools:
 
 ### Security
 
+- Merging two projects no longer makes an outdated digest current when its source was moved to the other project before. Its text could then show notes that you had put away.
 - One check decides for every way in whether a text may be saved, waits for you or is refused. Decisions, standing instructions and digests of an AI client wait in a burst too, and a client cannot change the text of a note that you released with an order in it. The search also reads full-width letters and words split by invisible characters.
 - The page shows no text of a held note outside the queue and the trash, and marks text by others in links, versions, titles and maps.
 - Saving rejects text that looks like a credential or an identity number.
