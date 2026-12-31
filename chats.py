@@ -1,9 +1,11 @@
 """Save chosen threads of a ChatGPT or Claude export file as notes. Reads the file offline."""
 import json
 import zipfile
+import zlib
 from pathlib import Path
 
 import brain
+import digest
 import guard
 import store
 
@@ -27,7 +29,7 @@ def load(path):
             if member.file_size > FILE_LIMIT:
                 raise ValueError("The conversations file in the archive is too large.")
             return archive.read(member)
-    except (KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
+    except (KeyError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error):
         raise ValueError(f"The archive has no readable {MEMBER}.") from None
 
 
@@ -42,6 +44,10 @@ def messages(thread):
             seen.add(key)
             message = nodes[key].get("message") or {}
             parts = (message.get("content") or {}).get("parts") or []
+            # Hidden messages and prompts sent to a tool were never part of the visible conversation.
+            if (message.get("metadata") or {}).get("is_visually_hidden_from_conversation") \
+                    or message.get("recipient") not in (None, "all"):
+                parts = []
             found.append(((message.get("author") or {}).get("role"), "\n".join(p for p in parts if isinstance(p, str))))
             key = nodes[key].get("parent")
         found.reverse()
@@ -91,6 +97,8 @@ def chats(path, thread="", omit=None, project="default", apply=False):
     source = f"chat:{thread}"[:200]
     for row in store.load().entries.values():
         if row.get("source") == source:
-            return dict(saved=False, id=row["id"], reason="this thread was imported before")
-    result = brain.remember(note, project, tags=["imported-chat"], source=source)
-    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept))
+            waits = brain.tagged(row, digest.HELD) if not row.get("deleted_at") else []
+            return dict(saved=False, id=row["id"], reason="this thread was imported before", **digest.held_result(", ".join(waits)))
+    result = brain.save_approved(note, project, tags=["imported-chat"], source=source)
+    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept),
+                **digest.held_result(result.get("held")))

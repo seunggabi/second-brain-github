@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import feed
 import walkthrough
 import bundle
 import care
@@ -25,6 +26,7 @@ import obsidian
 import portability
 import privacy
 import profiles
+import sources
 import store
 import tasks
 import vault
@@ -137,6 +139,11 @@ def build_parser(tools):
     sub.add_argument("--apply", action="store_true", help="save the note")
     sub.add_argument("--finish", action="store_true", help="end it and remove the record of reads")
     sub.add_argument("--skip", action="store_true", help="the same, without finishing")
+    sub = command("feed", "Tell a local tool which notes of its projects changed. Events hold no note text.")
+    sub.add_argument("action", choices=("add", "read", "remove"))
+    sub.add_argument("consumer", help="a name for the tool: a-z, 0-9 and hyphens")
+    sub.add_argument("--project", action="append", default=[], help="a project the tool may see; repeat it (add)")
+    sub.add_argument("--after", default="", help="the cursor of the last batch you handled (read)")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -159,6 +166,12 @@ def build_parser(tools):
     sub.add_argument("name")
     sub.add_argument("repo", help="owner/repo")
     sub.add_argument("account", help="a GitHub account that gh is signed in to")
+    sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
+    sub.add_argument("action", choices=["release", "reject"])
+    sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
+    sub = command("sources", "Show or set which sources may capture or import into which project.")
+    sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
+    sub.add_argument("--apply", action="store_true", help="write the rules")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -210,7 +223,7 @@ def report_progress(done, total):
 
 def call(name, arguments):
     try:
-        result = asyncio.run(brain.server.call_tool(name, arguments))
+        result = asyncio.run(brain.server.call_tool(name, arguments, by_user=True))
     except ToolError as error:
         cause = error.__cause__
         # Only messages written for the user are shown. Other errors may quote a note or a credential.
@@ -276,12 +289,19 @@ def run(name, arguments, confirmed):
         return github_capture.capture(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
+    if name == "feed":
+        action, consumer = arguments["action"], arguments["consumer"]
+        if action == "add":
+            if not arguments["project"]:
+                raise ValueError("Name at least one project with --project.")
+            return feed.add(consumer, arguments["project"])
+        return feed.read(consumer, arguments["after"]) if action == "read" else feed.remove(consumer)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("settle_held", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -295,6 +315,13 @@ def run(name, arguments, confirmed):
         if snapshot:
             return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
         return care.restore_drill(**arguments)
+    if name == "settle_held":
+        pairs = [item.partition(":") for item in arguments["items"]]
+        if not all(revision.isdecimal() for _, _, revision in pairs):
+            raise ValueError("Write each note as ID:REVISION, as review_held shows them.")
+        return brain.settle_held([brain.Source(id=key, revision=int(revision)) for key, _, revision in pairs], arguments["action"])
+    if name == "sources":
+        return sources.show(**arguments)
     if name == "disk":
         return care.disk_use(**arguments)
     if name == "vault":

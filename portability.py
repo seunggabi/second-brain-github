@@ -10,6 +10,7 @@ from typing import get_args
 
 import brain
 import guard
+import sources
 import store
 
 KIND = "second-brain-github-export"
@@ -103,7 +104,8 @@ def is_history(value):
 REQUIRED = dict(revision=lambda v: type(v) is int and v > 0, project=is_text, text=is_text, tags=is_tags,
                 status=lambda v: v in ("active", "canonical", "draft", "deprecated"), links=is_links,
                 created_at=is_time)
-OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, task=lambda v: v in brain.TASKS,
+OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, source_checksum=is_text,
+                from_others=lambda v: v is True, task=lambda v: v in brain.TASKS,
                 due=is_day, repeat=lambda v: brain.tasks.is_repeat(v), valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
                 approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)))
 
@@ -262,7 +264,7 @@ def first_batch(rows, most=None):
     return batch
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import"):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
@@ -275,11 +277,21 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
     if set(copies.values()) & set(notes):
         raise ValueError("This file contains conflicting IDs.")
     originals = {copy: key for key, copy in copies.items()}
-    written, receipt = {}, receipt_path(notes)
+    written, receipt, given = {}, receipt_path(notes), sources.rules()
+
+    def screened(note, targets, key):
+        """Return a note as it is written. Text from a file that reads like orders to an AI waits for review."""
+        # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
+        row = dict(relink(note, targets), id=key)
+        waited, row = brain.digests.is_held(row), brain.digests.unheld(row)
+        reason = brain.digests.hold_reason(row) or waited and "burst"
+        return brain.digests.hold(row, reason) if reason else row
 
     def plan(snapshot):
         if snapshot.format == 1:
             raise ValueError(f"This repository uses the original format. {store.MIGRATE_HINT}")
+        if sources.rules() != given:
+            raise ValueError("The rules in sources.json changed during this import.")
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         targets, pending = {**dict.fromkeys(refusals), **{k: r["id"] for k, r in written.items()}}, []
@@ -291,7 +303,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                 continue
             row, item = snapshot.entries.get(key), dict(
                 id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
-            if row and matches(row, note, originals, refusals):
+            if row and (matches(row, note, originals, refusals) or matches(
+                    brain.digests.unheld(row), brain.digests.unheld(note), originals, refusals)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:
@@ -303,6 +316,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
             elif (note["project"], note["text"]) in texts:
                 targets[key] = None
                 found["identical"].append(item)
+            elif not all(sources.allowed(provider, p, given) for s in states(note) for p in brain.projects_of(s)):
+                targets[key] = None
+                found["refused"].append(dict(id=key, reason=sources.NOT_ALLOWED))
             elif key in refusals:
                 targets[key] = None
                 found["refused"].append(dict(id=key, reason=refusals[key]))
@@ -310,7 +326,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                 targets[key] = copies[key] if row else key
                 found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
                 pending.append(key)
-        rows = {key: dict(relink(notes[key], targets), id=targets[key]) for key in pending}
+        rows = {key: screened(notes[key], targets, targets[key]) for key in pending}
+        if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
+            found["held"] = held
         # Circles come from another repository or an edited file. They harm no read, so they are named and not refused.
         merged = {**snapshot.entries, **{row["id"]: row for row in rows.values()}}
         if circles := [k for k, row in rows.items() if brain.tasks.in_cycle(merged, row["id"])]:
@@ -318,7 +336,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
         found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
         for key, row in written.items():
             # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
-            fixed = dict(relink(notes[key], targets), id=row["id"])
+            fixed = screened(notes[key], targets, row["id"])
             if fixed != row and snapshot.entries.get(row["id"]) == row:
                 rows[key] = fixed
         return found, rows
@@ -349,7 +367,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                                "Run the same import again to finish it, or roll it back.") from error
     if apply and not copy_conflicts:
         # Another computer can write between commits. The last plan lists every note that was not written here.
-        first = {k: found[k] for k in ("removed_links", "dependency_cycles") if k in found}
+        first = {k: found[k] for k in ("removed_links", "dependency_cycles", "held") if k in found}
         found = dict(latest, new=added, **first)
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
     return dict(found, summary=summary, imported=len(written),

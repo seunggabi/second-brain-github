@@ -940,3 +940,75 @@ test("uninstall works when ~/.cache is a link and never follows a link inside", 
   assert(fs.lstatSync(box.file(".cache")).isSymbolicLink() && fs.existsSync(disk));
   assert(fs.existsSync(path.join(outside, "keep")));
 });
+
+test("repair rebuilds the server without a new client or a new choice", (t) => {
+  const box = sandbox(t, { hook: true, accounts: [LOGIN, "other"] });
+  assert.match(box.run(["repair"]).text, /nothing to repair/);
+  box.ok(["setup", "--yes", "--account", LOGIN, "--clients", "cursor", "--recall"]);
+  const before = snapshot(box.home);
+  fs.rmSync(path.join(runtime(box), "brain.py"));
+  assert.doesNotMatch(read(path.join(box.bin, "uv.log")), /--reinstall/);
+  box.ok(["repair"]);
+  assert.match(read(path.join(box.bin, "uv.log")), /--reinstall/);
+  assert.deepEqual(snapshot(box.home), before);
+  for (const extra of [["--clients", "cursor"], ["--profile", "x.json"]]) {
+    assert.match(box.run(["repair", ...extra]).text, /Repair takes no --profile/);
+  }
+  fs.writeFileSync(box.file(".claude.json"), "{");
+  fs.rmSync(path.join(runtime(box), "brain.py"));
+  assert.match(box.ok(["repair"]), /Claude Code: left as it is/);
+  assert(fs.existsSync(path.join(runtime(box), "brain.py")));
+  fs.rmSync(box.file(".claude.json"));
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ accounts: [LOGIN], repos: {} }));
+  const gone = box.run(["repair"]);
+  assert.equal(gone.code, 1);
+  assert.match(gone.text, /Repair does not create it/);
+  assert.deepEqual(box.github().repos, {});
+});
+
+test("an older version can be set up again over a newer one", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const release = (version) => {
+    const file = path.join(box.app, "package.json");
+    fs.writeFileSync(file, JSON.stringify({ ...json(file), version }));
+    box.ok(["setup", "--yes", "--recall"]);
+    return box.file(".second-brain-github", "versions", version);
+  };
+  const newer = release("9.0.0"), older = release("8.0.0");
+  assert(JSON.stringify(servers(box)).includes(older));
+  assert(!read(box.file(".cursor", "hooks.json")).includes(newer));
+  assert(fs.existsSync(path.join(newer, "brain.py")));
+});
+
+test("recall-only clients get their hook on request, keep it and lose it at uninstall", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  fs.mkdirSync(box.file(".gemini"));
+  fs.writeFileSync(box.file(".gemini", "settings.json"), '{"theme":"x"}');
+  const copilot = box.file(".copilot", "hooks", "second-brain.json"), devin = box.file(".config", "devin", "config.json");
+  assert.match(box.run(["setup", "--yes", "--recall-in", "other"]).text, /--recall-in takes/);
+  box.ok(["setup", "--yes", "--clients", "", "--recall-in", "gemini,copilot,devin"]);
+  const gemini = json(box.file(".gemini", "settings.json"));
+  assert.equal(gemini.theme, "x");
+  assert.equal(gemini.hooks.SessionStart[0].hooks[0].timeout, 30000);
+  assert.match(json(copilot).hooks.sessionStart[0].command, /--client copilot --event start$/);
+  assert.equal(json(copilot).hooks.sessionStart[0].type, "command");
+  assert.equal(json(devin).hooks.SessionStart[0].hooks[0].timeout, 30);
+  assert(!fs.existsSync(box.file(".cursor", "mcp.json")));
+  const before = snapshot(box.home);
+  box.ok(["setup", "--yes", "--clients", ""]);
+  assert.deepEqual(snapshot(box.home), before);
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(copilot) && !fs.existsSync(devin));
+  assert.deepEqual(json(box.file(".gemini", "settings.json")), { theme: "x" });
+});
+
+test("a settings file with comments that only names our folder does not stop setup, repair or uninstall", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".gemini", "settings.json");
+  fs.mkdirSync(path.dirname(file));
+  const mine = '{\n  // added by hand\n  "mcpServers": {"notes": {"command": "~/.second-brain-github/run"}}\n}\n';
+  fs.writeFileSync(file, mine);
+  for (const command of ["setup", "repair", "uninstall"]) box.ok([command, "--yes"]);
+  assert.equal(fs.readFileSync(file, "utf8"), mine);
+  assert(!fs.existsSync(box.file(".second-brain-github", "versions")));
+});

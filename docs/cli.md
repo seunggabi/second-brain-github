@@ -101,6 +101,65 @@ Check these yourself:
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
 
+## Describe, share and archive projects
+
+```sh
+.venv/bin/python cli.py set_project home --description "Our flat" --aliases flat --aliases house --apply
+.venv/bin/python cli.py bulk_edit --ids ID1 --add_projects home --apply
+.venv/bin/python cli.py set_project home --archived --apply
+```
+
+Without `--apply` each command only shows what it would change.
+
+- `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
+- **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them here or through your AI client.
+- `--aliases` replaces the whole list. `--aliases ""` removes all.
+- After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
+- `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
+- The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
+- An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
+
+All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
+
+## Correct the past
+
+`valid_from` is the first day a note was right, and `valid_until` the first day it no longer was. Both are separate from the status. To write down later that something changed in June 2023:
+
+```sh
+.venv/bin/python cli.py update SOURCE_ID --valid_from 2023-06
+.venv/bin/python cli.py update TARGET_ID --valid_until 2023-06
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type supersedes
+.venv/bin/python cli.py recall "holiday" --as_of 2023-05-01
+```
+
+The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
+
+## Review held notes
+
+```sh
+.venv/bin/python cli.py review_held
+```
+
+The dashboard lists them under **Held for review**, each with its whole text, **Release** and **Reject**. Notes that you type in the dashboard are never held.
+
+Some notes wait for you before any search, digest, link view, recall or session hook can use them:
+
+- `instructions`: the text, tags, source or project reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
+- `burst`: 30 or more notes were created in the last 10 minutes.
+
+A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
+
+`remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. What you type in the dashboard, on the command line or in the walkthrough and the original format are never held. A new version of a synced note or a GitHub thread waits whenever it reads like orders, unless you released exactly that text. `undo` checks a version that it brings back in the same way, unless you released that note.
+
+AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update` and every other tool refuse a line with orders that the note did not have, and name `remember`. Lines that were there before do not block an edit. The check compares whole lines, with the next line after a colon. Other orders that go on in the next line are not seen as changed.
+
+`save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
+
+The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
+
+Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
+
 ## Change several notes
 
 ```sh
@@ -238,6 +297,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
 
 - `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, and copies that a stopped run left half written.
+- Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
 - Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
 
@@ -255,7 +315,7 @@ BRAIN_PROFILE=work .venv/bin/python cli.py list_recent
 - Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one.
 - For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
 - A program keeps the profile it started with. To switch, restart it with another one.
-- Before its first write, a program with a profile prints the repository and the account on its error output.
+- Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.
 
 ## Confirm a permanent delete
 
@@ -358,7 +418,7 @@ The first command lists the threads and the second shows one with numbered messa
 
 ## GitHub issues and pull requests
 
-Save a thread that you choose as one note, with its address and the date of the revision that was read. It is read with the same GitHub account as your notes.
+Save a thread that you choose as one note, with its address and the date of the revision that was read. Account names of authors are left out, but @names and email addresses written in the text stay. It is read with the same GitHub account as your notes.
 
 ```sh
 .venv/bin/python cli.py github_capture OWNER/NAME 123
@@ -380,6 +440,22 @@ A short walkthrough: save one note yourself, then ask a second AI client for it.
 ```
 
 Nothing is saved without `--apply`. Run it without options to see where you are; it never saves a second copy. **While it is open**, a read of that one note by an AI client is recorded on this computer with the time and the name **reported by the client**. No other read is logged and nothing is sent anywhere. `--finish` or `--skip` removes the record.
+
+## Change notifications
+
+A program on this computer can ask which notes changed. Register it with the projects it may see, then let it read on its own schedule. Nothing is sent anywhere and no background process runs.
+
+```sh
+python cli.py feed add my-tool --project default
+python cli.py feed read my-tool
+```
+
+Each event has an `id`, the note ID, the revision and `created`, `changed` or `removed`. It never holds note text or project names. `removed` means that the program can no longer see the note: it is in the trash, gone, hidden or in another project.
+
+- **Confirm a batch** with `read my-tool --after CURSOR`. Until then the same changes come again, with the same event IDs, so handle an ID only once. Do this after a crash or a lost reply too.
+- **A batch holds at most 100 events.** `more` tells that more are waiting.
+- **Nothing expires.** A program that was away for long gets the newest revision of each note, not every step in between.
+- **Projects** can be changed with `add` again. A dropped project sends no further events. `remove` forgets the program.
 
 ## Export
 
@@ -409,18 +485,17 @@ Repositories in the original format can be exported too.
 - The exit code is 0 when everything matches, 3 when a note could not be restored, and 1 when the file is damaged or space is missing. To repeat it, call both commands from your own scheduler, each time with a new file and folder.
 - The export and the drill folder are not encrypted. Keep them on an encrypted disk and remove the folder afterwards.
 
-For encrypted backups, use [restic](https://restic.net) if you have it. Install it and create its repository yourself, then:
+For encrypted backups, use [restic](https://restic.net) if you have it. Install it and create its repository yourself, then back up the export:
 
 ```sh
-.venv/bin/python cli.py export ~/backup.json
 restic backup ~/backup.json
-.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/drill
+.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/restic-drill
 ```
 
-This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/drill/notes`. Give the full path of the file as `restic ls latest` shows it.
+This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/restic-drill/notes`. Give the full path of the file as `restic ls latest` shows it.
 
 - restic finds its repository and key in its own settings, such as `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`. This program never reads, stores or asks for the key.
-- The drill does not change the restic repository. If it fails, the file it took out is deleted again.
+- The drill does not change the restic repository. If it fails or is stopped, everything it wrote is deleted again.
 
 ## Import
 

@@ -47,6 +47,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
+| `node bin/second-brain-github.js repair` | Install the server again and point the clients that already use it at it. Automatic memory stays as it is. |
 | `node bin/second-brain-github.js uninstall` | Show what goes, then remove the server, its client settings and the local note cache. Your data repository stays. `disconnect` does the same, and `--export FILE` saves your notes first. |
 
 | Option | Meaning |
@@ -61,7 +62,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 ## What setup changes
 
-- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
+- The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there. To go back, run `setup` of the older version: it points your clients at that version again and keeps the newer files.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
 - A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
@@ -100,6 +101,10 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `bulk_edit`, `undo_bulk` | [Change tags or the project of several notes](docs/cli.md#change-several-notes) after a preview, and take it back. |
 | `list_tags`, `rename_tag` | List tags with their other spellings, and [rename or merge](docs/cli.md#rename-or-merge-a-tag) them after a preview. |
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
+| `set_project` | [Describe a project](docs/cli.md#describe-share-and-archive-projects), give it other names or archive it, after a preview. |
+| `review_held` | List automatic notes that look like orders to an AI or came in a burst. Only you can [release or reject](docs/cli.md#review-held-notes) them. |
+| `identity` | Name the repository, GitHub account and profile that saves go to. |
+| `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates and tasks. |
@@ -136,9 +141,9 @@ A repository in the original format accepts plain notes only and has no trash, s
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
 - The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form. Do not leave it on in a browser that others use.
-- When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, only for that account and repository. It is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
+- When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, and the page shows how old it is. A draft that is refused as a secret when you send it is removed from the browser. Drafts are only for that account and repository. A draft is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
-- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
+- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, dismissed proposals, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ### When GitHub limits requests

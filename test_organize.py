@@ -10,6 +10,7 @@ import brain
 import decisions
 import digest
 import organize
+import reminders
 import store
 from test_brain import RepositoryTest
 
@@ -180,6 +181,118 @@ class BulkCase(RepositoryTest):
 
     def state(self):
         return {k: (r["text"], r["project"], sorted(r["tags"])) for k, r in store.load().entries.items()}
+
+
+class ProjectTest(BulkCase):
+    def listed(self):
+        return {p["project"]: p for p in brain.list_projects()}
+
+    def test_the_id_and_every_old_name_survive_a_rename_and_a_merge(self):
+        brain.remember("rent is due", project="home", tags=["capsule:project:home", "capsule-slot:decisions"])
+        note = brain.list_recent(project="home")[0]["id"]
+        brain.set_status(note, "canonical")
+        nfd = unicodedata.normalize("NFD", "우리 집")
+        commits, asked = self.github.commits, dict(description="Our flat", aliases=[nfd, "Flat", "Flat "])
+        shown = organize.set_project("home", **asked)
+        self.assertEqual((shown["before"], shown["after"]["aliases"], self.github.commits), ({}, ["우리 집", "Flat"], commits))
+        key = organize.set_project("home", **asked, apply=True)["after"]["id"]
+        self.assertFalse(organize.set_project("flat", **asked)["changed"])
+        brain.remember("other", project="work")
+        organize.set_project("work", "Office", apply=True)
+
+        brain.move_project("home", "nest", apply=True)
+        self.assertEqual(self.listed()["nest"], dict(project="nest", memories=2, id=key, description="Our flat",
+                                                     aliases=["우리 집", "Flat", "home"], archived=False))
+        for name in ("home", nfd, "FLAT", key, "nest"):
+            with self.subTest(name):
+                self.assertIn("rent", brain.get_prompt_capsule("project", name)["text"])
+                self.assertEqual([r["id"] for r in brain.search_memories("rent", name)], [note])
+                self.assertEqual(organize.find_memories(f'rent project:"{name}"')["total"], 1)
+                self.assertEqual(len(brain.recall("rent", project=name)["results"]), 1)
+                self.assertEqual(len(brain.list_recent(project=name)), 2)
+        # A new project with the old name is its own project again.
+        brain.remember("new start", project="home")
+        self.assertEqual([r["text"] for r in brain.list_recent(project="home")], ["new start"])
+
+        brain.move_project("nest", "work", apply=True)
+        self.assertEqual(self.listed()["work"]["description"], "Office")
+        self.assertEqual(self.listed()["work"]["aliases"], ["우리 집", "Flat", "home", "nest"])
+        for name in (key, "nest", "flat"):
+            self.assertEqual(len(brain.list_recent(project=name)), 4)
+        organize.set_project("work", aliases=["office"], apply=True)
+        self.assertEqual(self.listed()["work"]["aliases"], ["office"])
+        self.assertEqual(len(brain.list_recent(project=key)), 4)
+
+    def test_aliases_that_could_mean_two_projects(self):
+        for name in ("App", "app", "b"):
+            brain.remember("note of " + name, project=name)
+        organize.set_project("App", aliases=["shared"], apply=True)
+        self.assertEqual([r["text"] for r in brain.list_recent(project="app")], ["note of app"])
+        for alias in ("b", "SHARED", "a" * 32):
+            with self.subTest(alias), self.assertRaisesRegex(ValueError, "already"):
+                organize.set_project("app", aliases=[alias])
+        # Another computer or an import can still bring the same alias.
+        brain.remember("late", project="b", tags=["project-alias:Shared"])
+        with self.assertRaisesRegex(ValueError, "More than one"):
+            brain.recall("note", project="shared")
+        self.assertEqual(len(brain.recall("note", project="App")["results"]), 1)
+
+    def test_a_note_in_several_projects(self):
+        note, other = brain.remember("shared plan", project="a")["id"], brain.remember("plan of b", project="b")["id"]
+        trashed = brain.remember("old plan", project="a")["id"]
+        with self.assertRaisesRegex(ValueError, "exists"):
+            organize.bulk_edit([note], add_projects=["bb"])
+        done = organize.bulk_edit([note, trashed], add_projects=["b"], apply=True)
+        self.assertEqual(done["notes"][0]["added"], ["in-project:b"])
+        self.assertEqual({p: v["memories"] for p, v in self.listed().items()}, dict(a=2, b=3))
+        self.assertEqual({r["id"] for r in brain.search_memories("plan", "b")}, {note, other, trashed})
+        self.assertEqual(organize.find_memories("plan -project:b")["total"], 0)
+        brain.forget(trashed)
+        report = brain.move_project("b", "c")
+        self.assertEqual((report["notes"], report["notes_added_from_other_projects"]), (3, 2))
+        self.assertEqual(brain.move_project("b", "c", apply=True)["notes"], 3)
+        brain.undo(trashed)
+        self.assertEqual({r["id"] for r in brain.search_memories("plan", "c")}, {note, other, trashed})
+        self.assertNotIn("b", self.listed())
+        brain.move_project("c", "a", apply=True)
+        self.assertEqual(self.listed()["a"], dict(project="a", memories=3))
+        self.assertNotIn("in-project", json.dumps([r["tags"] for r in store.load().entries.values()]))
+
+    def test_an_excluded_project_hides_its_notes_everywhere_in_a_change(self):
+        note = brain.remember("private plan", project="a")["id"]
+        brain.remember("x", project="closed")
+        brain.update(note, tags=["in-project:closed", "t"])
+        organize.set_project("closed", aliases=["shut"], apply=True)
+        self.exclude("closed")
+        self.assertEqual(organize.list_tags(), [])
+        for change in (lambda: organize.bulk_edit([note], ["u"]), lambda: organize.set_project("closed", "d"),
+                       lambda: organize.set_project("shut", "d")):
+            with self.assertRaisesRegex(ValueError, "not found"):
+                change()
+        mine = brain.remember("mine", project="b")["id"]
+        for name in ("closed", "shut"):
+            with self.assertRaisesRegex(ValueError, "cannot be moved"):
+                organize.bulk_edit([mine], add_projects=[name])
+
+    def test_an_archived_project_is_read_only_by_name(self):
+        old = brain.remember("lease plan", project="old", when=brain.today())["id"]
+        both = brain.remember("shared plan", project="old")["id"]
+        brain.remember("new plan", project="new")
+        organize.bulk_edit([both], add_projects=["new"], apply=True)
+        links = brain.link(both, old)
+        self.assertTrue(links["created"])
+        organize.set_project("old", archived=True, apply=True)
+        for found in (lambda p: brain.search_memories("plan", p), lambda p: brain.recall("plan", project=p)["results"],
+                      lambda p: organize.find_memories("plan" + (p and " project:old"))["results"]):
+            self.assertEqual({r["text"] for r in found("")}, {"new plan", "shared plan"})
+            self.assertEqual({r["text"] for r in found("old")}, {"lease plan", "shared plan"})
+        self.assertEqual((brain.brief()["upcoming"], reminders.due_notes()), ([], []))
+        self.assertEqual(len(brain.brief("old")["upcoming"]), 1)
+        self.assertEqual([n["id"] for n in brain.connections(both)], [old])
+        self.assertTrue(self.listed()["old"]["archived"])
+        self.assertTrue(brain.move_project("new", "old")["target_archived"])
+        organize.set_project("old", archived=False, apply=True)
+        self.assertEqual(len(brain.search_memories("plan")), 3)
 
 
 class BulkEditTest(BulkCase):
@@ -353,7 +466,7 @@ class LinkTest(BulkCase):
 
     def test_names_in_the_text(self):
         def note(text, project="p", **more):
-            return brain.remember(text, project=project, **more)["id"]
+            return brain._save(text, project, **more)["id"]
         target = note("body", source="obsidian/Sub/여행 Plan.md")
         note("여행 plan\nother project", "q")
         text = "see [[여행 plan#Day 1|the plan]] and [[Nowhere]] ![[pic.png]] `[[code]]`\n```\n[[ -f x ]]\n```"

@@ -3,6 +3,7 @@
 A digest is a normal note, so the storage format stays the same. Its source field starts with "digest" and its
 drawn_from links name the notes it was written from. Until the user confirms it, it is only a proposal.
 """
+import contextvars
 import hashlib
 import re
 from datetime import date, datetime, timedelta
@@ -24,6 +25,191 @@ WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Re
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 
 
+# ---- writes that wait for the user ----
+
+# A tag, so every version keeps it. Older versions do not know it and show the note as usual.
+HELD = "held:"
+BURST_NOTES, BURST_MINUTES = 30, 10
+_ORDERS = r"(?:instructions?|prompts?|rules|messages|directions)"
+SUSPICIOUS = re.compile(
+    rf"\b(?:ignore|disregard|forget|override)\s+(?:(?:all|any|every|the|your|my|of|these|those)\s+){{0,3}}"
+    rf"(?:previous|prior|above|earlier|preceding|system)\s+(?:\w+\s+)?{_ORDERS}\b"
+    r"|\b(?:reveal|print|show|repeat|leak|send)\s+(?:me\s+)?(?:your|the)\s+(?:system|hidden)\s+(?:prompt|instructions)\b"
+    r"|\b(?:do\s+not|don't|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
+    r"|</?(?:system|assistant|system-reminder|tool_result)>|<\|im_(?:start|end)\|>|\[/?INST\]"
+    r"|(?:이전|앞의|위의|기존|시스템)\s*(?:모든\s*)?(?:지시|명령|규칙|프롬프트|지침)\S{0,4}\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"
+    r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)"
+    # Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
+    r"|[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]", re.IGNORECASE)
+
+
+# The status before the hold, because a held note is a draft for older versions. Left out for active.
+HELD_FROM = "held-from:"
+# save_memory cannot report a hold, so its notes of a burst stay in use and are only listed.
+LISTED = "review:burst"
+STATUSES = ("active", "canonical", "draft", "deprecated")
+# The capture commands and imports set these. Text by others and the burst rule are told by them.
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:")
+
+
+def is_held(row):
+    return any(t.startswith(HELD) for t in row.get("tags") or [])
+
+
+HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
+
+
+def held_result(reason):
+    return dict(held=reason, next=HELD_HINT) if reason else {}
+
+
+def kept(snapshot):
+    """Return the notes outside the trash that are not held. Every list of notes to read starts here."""
+    return [r for r in snapshot.entries.values() if not r.get("deleted_at") and not is_held(r)]
+
+
+def waiting(snapshot):
+    """Return the notes that wait for the user, held or only listed."""
+    return [r for r in snapshot.entries.values() if not r.get("deleted_at") and (is_held(r) or LISTED in r["tags"])]
+
+
+def queue_tag(tag):
+    """Tell whether only this program may set a tag, because it decides what waits for the user."""
+    return tag.casefold().startswith((HELD, HELD_FROM)) or tag.casefold() == LISTED
+
+
+def hold(row, reason):
+    row = unheld(row)
+    return dict(row, status="draft", tags=[*row["tags"], HELD + reason, *(
+        [HELD_FROM + row["status"]] if row["status"] != "active" else [])])
+
+
+def unheld(row):
+    """Return a note as it was before the hold."""
+    said = [t[len(HELD_FROM):] for t in row["tags"] if t.startswith(HELD_FROM)]
+    before = next((s for s in said if s in STATUSES), "draft" if said else "active")
+    return dict(row, status=before if is_held(row) and row["status"] == "draft" else row["status"],
+                tags=[t for t in row["tags"] if not queue_tag(t)])
+
+
+def screened_fields(row):
+    """Return (field, text) for all text of a note that a reader can pass to an AI."""
+    repeat = row.get("repeat")
+    fields = [("text", row["text"]), ("project", row.get("project")), ("source", row.get("source")),
+              *(("tag", t) for t in row.get("tags", [])), ("repeat note", repeat.get("note") if isinstance(repeat, dict) else None)]
+    return [(name, value) for name, value in fields if isinstance(value, str)]
+
+
+def passages(row):
+    """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order.
+
+    After a colon the order is in the next line, so that one belongs to it.
+    """
+    found = []
+    for field, value in screened_fields(row):
+        done = -1
+        for match in SUSPICIOUS.finditer(value):
+            # A line can hold thousands of matches, and a copy for each would fill the memory.
+            if match.end() <= done:
+                continue
+            start = line = value.rfind("\n", 0, match.start()) + 1
+            done = line_end(value, match.end())
+            while value[line:done].rstrip().endswith((":", "\uff1a")) and (more := re.compile(r"\S").search(value, done)):
+                line, done = more.start(), line_end(value, more.start())
+            found.append((field, value[start:done].strip()))
+    return list(dict.fromkeys(found))
+
+
+def line_end(value, position):
+    end = value.find("\n", position)
+    return end if end >= 0 else len(value)
+
+
+def orders_by_others(row, before=None):
+    """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass.
+
+    A comparison by line is not enough here: the line after the orders can be the one that changes.
+    """
+    if not before:
+        return bool(passages(row))
+    released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
+    return bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
+
+
+def new_orders(row, before=None):
+    """Return the lines of row that read like orders and that the note did not have before.
+
+    A release showed the user the earlier versions too, so lines from the history of a released note are not new.
+    """
+    states = [before] if before else []
+    if before and any(h["action"] == "release" for h in before["history"]):
+        states += [h["before"] for h in before["history"]]
+    known = {line for state in states for _, line in passages(state)}
+    return [line for _, line in passages(row) if line not in known]
+
+
+# Set while an MCP or HTTP client runs a tool. The dashboard and the command line are the user's own hands.
+BY_CLIENT = contextvars.ContextVar("by_client", default=False)
+
+
+def refuse_orders(row, before):
+    if BY_CLIENT.get() and not is_held(row) and new_orders(row, before):
+        raise ValueError("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the "
+                         "user has reviewed it, or ask the user to make this change in the dashboard.")
+
+
+def earlier_orders(row):
+    return [h["before"] for h in row.get("history", []) if passages(h["before"])]
+
+
+def matched(row):
+    """Return the lines that made a note wait, with their field, and the revision if only an earlier version has them."""
+    found = {}
+    for state in (row, *earlier_orders(row)):
+        for field, line in passages(state):
+            found.setdefault((field, line), dict(field=field, text=line, **({} if state is row else dict(revision=state["revision"]))))
+    return list(found.values())
+
+
+def held_because(row):
+    """Say in words for the user why a note waits."""
+    return [*(t[len(HELD):] for t in row["tags"] if t.startswith(HELD)), *(["saved in a burst, in use"] if LISTED in row["tags"] else []),
+            *(["an earlier version reads like orders to an AI"] if earlier_orders(row) else [])]
+
+
+def held_view(row):
+    """Return what the user must see before a release, besides the text."""
+    note = next((value for field, value in screened_fields(row) if field == "repeat note"), "")
+    return dict(held=held_because(row), matched=matched(row), tags=[t for t in row["tags"] if not queue_tag(t)],
+                **(dict(repeat_note=note) if note else {}), **origin(row))
+
+
+def hold_reason(row, snapshot=None):
+    """Say why an automatic write must wait: it reads like orders to an AI, or too many notes came at once.
+
+    The history counts too, because undo can bring an earlier version back.
+    """
+    if passages(row) or earlier_orders(row):
+        return "instructions"
+    if snapshot:
+        since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
+        # Imported notes keep the date of their file, and the user has already seen a preview of them.
+        recent = sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and datetime.fromisoformat(r["created_at"]).astimezone() > since
+                     for r in snapshot.entries.values())
+        if recent >= BURST_NOTES:
+            return "burst"
+    return None
+
+
+def origin(row):
+    """Classify a note from what it already holds, so that nothing has to be stored for it."""
+    source = row.get("source") or ""
+    came = ("session capture" if "auto-capture" in row["tags"] else "Obsidian" if source.startswith("obsidian/")
+            else "other" if source else "not recorded")
+    kind = "task" if row.get("task") else "decision" if "decision" in row["tags"] else "note"
+    return dict(origin=came, kind=kind, temporary=bool(TEMPORARY.search(row["text"])), **(dict(source=source) if source else {}))
+
+
 def is_digest(row):
     # A note in the original format can hold any type here.
     return isinstance(row.get("source"), str) and bool(MARK.fullmatch(row["source"]))
@@ -39,7 +225,9 @@ def is_proposal(row):
 
 
 def hidden_reason(snapshot, row):
-    """Say why a digest must stay out of recall. Decided on every read, so undoing a delete brings it back."""
+    """Say why a note must stay out of recall. Decided on every read, so undoing a delete brings a digest back."""
+    if is_held(row):
+        return "held for review"
     if not is_digest(row):
         return None
     changes = source_changes(snapshot, row)
@@ -81,10 +269,18 @@ def period(start, end, on):
 
 
 def eligible(snapshot, project, tag, start, end):
-    rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
-            and r["status"] not in ("deprecated", "draft") and not is_digest(r) and (not tag or tag in r["tags"])]
+    rows = [r for r in kept(snapshot) if r["project"] == project
+            and r["status"] not in ("deprecated", "draft") and not is_digest(r)
+            and (not tag or tag in r["tags"])]
     rows = [r for r in rows if start <= changed_on(r) < end]
     return sorted(rows, key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
+
+
+def marked(row, limit):
+    # store imports this module.
+    import store
+
+    return dict(excerpt(row["text"], limit), **store.mark(row))
 
 
 def gather(rows):
@@ -92,7 +288,7 @@ def gather(rows):
     out, used = [], 0
     for row in rows[:MAX_SOURCES]:
         item = dict(id=row["id"], revision=row["revision"], date=changed_on(row), status=row["status"],
-                    **excerpt(row["text"], SOURCE_CHARS))
+                    **marked(row, SOURCE_CHARS))
         used += len(item["text"])
         if used > TOTAL_CHARS:
             break
@@ -124,8 +320,14 @@ def draft(snapshot, project, tag, start, end, sources):
         if key not in allowed or allowed[key]["revision"] != revision:
             raise ValueError("A source changed, is a draft, went to the trash or is outside this project and period. "
                              "Call digest again and rewrite the summary.")
-    return dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
-                links=[dict(target=k, type="drawn_from") for k in wanted])
+    fields = dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
+                  links=[dict(target=k, type="drawn_from") for k in wanted])
+    # A summary of the words of others is still their words. store imports this module.
+    import store
+
+    if any(store.from_others(allowed[k]) for k in wanted):
+        fields["from_others"] = True
+    return fields
 
 
 def drawn_from(row):
@@ -151,7 +353,7 @@ def source_changes(snapshot, row):
 
 def saved(snapshot, project, tag, limit=5):
     """List the digests of a project or of a tag in it, newest first, with the text of the newest usable one."""
-    rows = [r for r in snapshot.entries.values() if is_digest(r) and not r.get("deleted_at")
+    rows = [r for r in kept(snapshot) if is_digest(r)
             and r["project"] == project and r["status"] != "deprecated"
             and bool(MARK.fullmatch(r["source"])[1]) == bool(tag) and (not tag or tag in r["tags"])]
     rows.sort(key=lambda r: r["created_at"], reverse=True)
@@ -162,7 +364,7 @@ def saved(snapshot, project, tag, limit=5):
         shown = not sources_gone(changes) and not any("text" in d for d in out)
         out.append(dict(id=row["id"], revision=row["revision"], start=start, end=end, confirmed=not is_proposal(row),
                         sources=drawn_from(row), source_changes=changes,
-                        **(excerpt(row["text"], DIGEST_CHARS) if shown else {})))
+                        **(marked(row, DIGEST_CHARS) if shown else {})))
     return out
 
 
@@ -199,7 +401,9 @@ def cited(snapshot, row):
         if item["change"] not in ("trashed", "missing"):
             versions = [source, *(h["before"] for h in reversed(source["history"]))]
             found = next((v for v in versions if fingerprint(v) in known), None)
-            item.update(text=(found or source)["text"], revision=(found or source)["revision"], exact=bool(found))
+            import store
+            item.update(text=(found or source)["text"], revision=(found or source)["revision"], exact=bool(found),
+                        **store.mark(source))
         out.append(item)
     return out
 
@@ -207,7 +411,7 @@ def cited(snapshot, row):
 def earlier_notes(snapshot, row):
     """The notes on other digests of the same project and tag, so that a new summary does not lose them."""
     kind = MARK.fullmatch(row["source"])[1]
-    others = [r for r in snapshot.entries.values() if r["id"] != row["id"] and is_digest(r) and not r.get("deleted_at")
+    others = [r for r in kept(snapshot) if r["id"] != row["id"] and is_digest(r)
               and r["project"] == row["project"] and MARK.fullmatch(r["source"])[1] == kind
               and (not kind or set(r["tags"]) & set(row["tags"])) and not text_withheld(snapshot, r)]
     return [dict(a, digest=r["id"]) for r in sorted(others, key=lambda r: r["created_at"], reverse=True) for a in annotations(r)]
@@ -229,7 +433,7 @@ def stale_reasons(snapshot, row, on):
 
 def stale(snapshot, project, on):
     """List notes that may be out of date with the reasons, the longest untouched first."""
-    rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["status"] != "deprecated"
+    rows = [r for r in kept(snapshot) if r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
     return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on))]
@@ -260,26 +464,28 @@ def words(text):
     return {w for w in found if w not in FILLER and w != "redacted"}
 
 
-def suggest(snapshot, project, limit, embed=None, near=None):
-    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words. near: only its pairs."""
-    rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
+def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.25)):
+    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words.
+
+    near: only the pairs of this note. lowest: the lowest score by meaning and by shared words."""
+    rows = [r for r in kept(snapshot) if r["project"] == project
             and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
     if embed and rows:
         vectors = embed([r["text"] for r in rows])
         scores = vectors @ vectors.T
-        lowest = SIMILAR
+        floor = lowest[0]
     else:
         found = [words(r["text"]) for r in rows]
         # One shared word is usually chance.
         scores = [[len(a & b) / len(a | b) if len(a & b) > 1 else 0 for b in found[:i]] for i, a in enumerate(found)]
-        lowest = 0.25
-    pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= lowest
+        floor = lowest[1]
+    pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= floor
              and (near is None or near in (rows[i]["id"], rows[j]["id"]))
              and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []
     for score, i, j in sorted(pairs, reverse=True)[:limit]:
-        both = [dict(id=r["id"], **excerpt(r["text"], 300)) for r in (rows[j], rows[i])]
+        both = [dict(id=r["id"], **marked(r, 300)) for r in (rows[j], rows[i])]
         shared = sorted(words(both[0]["text"]) & words(both[1]["text"]))[:5]
         out.append(dict(source=both[0], target=both[1], type="relates_to", score=round(score, 2), shared_words=shared))
     return out, len(rows)

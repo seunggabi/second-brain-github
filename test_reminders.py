@@ -5,8 +5,9 @@ import plistlib
 import shlex
 import subprocess
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import brain
 import reminders
@@ -60,6 +61,55 @@ class ReminderTest(RepositoryTest):
         self.assertEqual(reminders.remind(), 0)
         brain.today.return_value = day(0)
         self.assertEqual(reminders.remind(), 0)
+
+    def test_one_reminder_a_day_when_the_clocks_change(self):
+        zone = ZoneInfo("America/New_York")
+        for first, count in (("2026-03-07", 71), ("2026-10-31", 73)):
+            with self.subTest(first):
+                self.run_mock.reset_mock()
+                start = datetime.fromisoformat(first).replace(tzinfo=zone).timestamp()
+                days = [datetime.fromtimestamp(start + 3600 * n, zone).date().isoformat() for n in range(count)]
+                self.assertEqual(len(set(days)), 3)
+                keys = [brain.remember(f"note {d}", when=d)["id"] for d in sorted(set(days))]
+                for on in days:
+                    brain.today.return_value = on
+                    reminders.remind()
+                self.assertEqual(self.run_mock.call_count, 3)
+                for key in keys:
+                    brain.forget(key)
+
+    def test_missed_runs_and_edits_bring_one_reminder(self):
+        keys = [brain.remember(f"note {n}", when=day(n))["id"] for n in range(4)]
+        brain.today.return_value = day(9)
+        self.assertEqual((reminders.remind(), reminders.remind()), (4, 0))
+        # A new revision with the same due date is not a new reminder.
+        brain.append(keys[0], "more")
+        brain.update(keys[1], when=day(1), tags=["t"])
+        self.assertEqual(reminders.remind(), 0)
+        # Moved away and back between two runs.
+        brain.update(keys[2], when=day(30))
+        brain.update(keys[2], when=day(2))
+        self.assertEqual(reminders.remind(), 0)
+        self.assertEqual(self.bodies(), ["4 notes are due or overdue."])
+
+    def test_the_weekly_review_is_announced_once_a_week(self):
+        # day(0) is a Monday.
+        self.assertEqual(reminders.remind_weekly(), 0)
+        brain.set_status(brain._save("secret summary", "a", source="digest:2026-06-01/2026-06-08:")["id"], "draft")
+        self.run_mock.side_effect = subprocess.CalledProcessError(1, "osascript")
+        with self.assertRaises(subprocess.CalledProcessError):
+            reminders.remind_weekly()
+        self.run_mock.side_effect = None
+        self.run_mock.reset_mock()
+        # The missed week is not made up for, a week in an earlier time zone is not announced again.
+        for on, count in ((2, 1), (3, 0), (6, 0), (7, 1), (6, 0), (7, 0), (30, 1)):
+            brain.today.return_value = day(on)
+            self.assertEqual((on, reminders.remind_weekly()), (on, count))
+        self.assertEqual(set(self.bodies()), {"Weekly review: 1 note waits for you in the dashboard."})
+        self.assertEqual(reminders.main([]), 0)
+        self.assertEqual(len(self.bodies()), 3)
+        self.assertIn("--weekly", reminders.schedule(weekly=True))
+        self.assertNotIn("--weekly", reminders.schedule())
 
     def test_nothing_due(self):
         brain.remember("later", when=day(3))
@@ -156,6 +206,30 @@ class ReminderTest(RepositoryTest):
         for name in ("GH_CONFIG_DIR", "BRAIN_CACHE_DIR"):
             with patch.dict(os.environ, {name: "relative-dir"}):
                 self.assertIn(os.path.abspath("relative-dir"), reminders.schedule())
+
+    def test_two_profiles_have_two_schedules(self):
+        for system in ("darwin", "linux", "win32"):
+            texts = []
+            for name in ("", "work", "home"):
+                with patch.object(reminders.sys, "platform", system), patch.dict(os.environ, BRAIN_PROFILE=name):
+                    texts.append(reminders.schedule())
+            with self.subTest(system):
+                if system == "darwin":
+                    found = [plistlib.loads(t[t.index("<?xml"):t.index("</plist>") + 8].encode()) for t in texts]
+                    self.assertEqual([f["Label"].rpartition(".")[2] for f in found], ["reminders", "reminders-work", "reminders-home"])
+                    self.assertEqual([f["EnvironmentVariables"].get("BRAIN_PROFILE") for f in found], [None, "work", "home"])
+                    self.assertIn("LaunchAgents/local.second-brain.reminders-work.plist", texts[1])
+                elif system == "linux":
+                    self.assertIn("BRAIN_PROFILE=work ", texts[1])
+                else:
+                    self.assertIn("/TN SecondBrainReminders-work", texts[1])
+                    self.assertIn("--profile work", texts[1])
+                    # Windows variables count for every task, so one profile must not set the repository of all.
+                    self.assertNotIn("BRAIN_REPO", texts[1])
+                    self.assertIn("/TN SecondBrainReminders ", texts[0])
+        with contextlib.redirect_stderr(io.StringIO()) as problem:
+            self.assertEqual(reminders.main(["--profile=work"]), 1)
+        self.assertIn("--profile NAME", problem.getvalue())
 
     def test_setup_only_prints(self):
         with patch.dict(os.environ, BRAIN_CACHE_DIR="/a b/100%"):

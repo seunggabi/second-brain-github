@@ -383,7 +383,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                            sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes), file)
         try:
             # An existing ID, or the same text in this project, was imported from here or elsewhere.
-            result = portability.import_notes(export, apply, progress, copy_conflicts=False)
+            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="obsidian")
         except Exception as error:
             # An unconfirmed write may still arrive, so its rollback file has to stay.
             if undo and not isinstance(error, store.Unconfirmed) and not recorded(record):
@@ -410,6 +410,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
     if result.get("dependency_cycles"):
         report["dependency_cycles"] = [names[key] for key in result["dependency_cycles"]]
+    if result.get("held"):
+        report["held"] = [names[key] for key in result["held"]]
     if undo and result["imported"]:
         report["rollback"] = undo
     return dict(report, changed_reason=CHANGED) if changed else report

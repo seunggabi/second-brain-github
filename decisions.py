@@ -56,7 +56,9 @@ def decision(row):
 
 
 def decisions(project, snapshot=None):
-    return [decision(r) for r in brain.live(snapshot or store.load())
+    snapshot = snapshot or store.load()
+    project = brain.named_project(snapshot, project)
+    return [decision(r) for r in brain.live(snapshot)
             if "decision" in r["tags"] and r["status"] != "deprecated" and brain.in_project(r, project)]
 
 
@@ -327,7 +329,7 @@ def preview_instructions(project, prompt, instruction="", triggers=()):
         new["approved"] = store.approval(new)
         full = sum(is_active(r, project) for r in rows) >= ACTIVE_LIMIT
         rows = [*rows, new]
-    return [dict(id="" if row is new else row["id"], text=row["text"], phrases=phrases, hits=hits,
+    return [dict(store.mark(row), id="" if row is new else row["id"], text=row["text"], phrases=phrases, hits=hits,
                  reason="full" if row is new and full else reason, snoozed_until=row.get("snoozed_until"))
             for row, phrases, hits, reason in judge(rows, project, prompt)]
 
@@ -340,7 +342,7 @@ def standing_instructions(project: str, prompt: str = "") -> dict:
     project, found, omitted = store.composed(project.strip()), [], []
     for row, _, _, reason in judge(brain.live(store.load()), project, prompt):
         if reason is None:
-            found.append(dict(id=row["id"], text=row["text"]))
+            found.append(dict(store.mark(row), id=row["id"], text=row["text"]))
         elif reason == "limit":
             omitted.append(row["id"])
     return dict(notice=NOTICE, project=project, instructions=found, omitted=len(omitted))

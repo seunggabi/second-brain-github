@@ -2,13 +2,15 @@
 import re
 
 import brain
+import digest
 import guard
 import store
 
 LIMIT = 100
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
-COPY = re.compile(r".*\nSource: https://github\.com/\S+\nRevision: \S+", re.DOTALL)
+# Up to the first source line of this thread. Below it the user may quote other threads.
+COPY = r".*?\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/%s\nRevision: \S+"
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
@@ -43,6 +45,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     redacted = guard.find(content)
     if redacted:
         content = guard.redact(content)
+    # Others write the thread. Indented, their lines cannot pass for the line that ends the copy.
+    content = re.sub(r"(?m)^(?=(?:Source|Revision):)", "  ", content)
     # The address comes from GitHub, so a renamed repository gets its current name.
     text = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
     # The ID stays the same when the repository is renamed or moved.
@@ -51,7 +55,9 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     found = next((r for r in snapshot.entries.values() if r.get("source") == source), None)
     if found:
         # What the user added below the copy stays.
-        text += COPY.sub("", found["text"], count=1) if COPY.match(found["text"]) else ""
+        # A transferred thread has a new number, so the stored line no longer matches it.
+        copy = re.match(COPY % number, found["text"], re.DOTALL) or re.match(COPY % r"\d+", found["text"], re.DOTALL)
+        text += found["text"][copy.end():] if copy else ""
     if len(text.encode()) > store.NOTE_LIMIT:
         raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
     if found and found.get("deleted_at"):
@@ -62,12 +68,14 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
         status = "new"
     result = dict(status=status, redacted=redacted, more_comments=len(replies) == LIMIT, saved=False)
     if found:
-        result["id"] = found["id"]
+        waits = brain.tagged(found, digest.HELD) if not found.get("deleted_at") else []
+        result.update(id=found["id"], **digest.held_result(", ".join(waits)))
     if not apply:
         return dict(result, text=text, note=NOTICE)
     if status == "new":
-        result.update(saved=True, id=brain.remember(text, project, tags=["github"], source=source)["id"])
+        saved = brain.save_approved(text, project, tags=["github"], source=source)
+        result.update(saved=True, id=saved["id"], **digest.held_result(saved.get("held")))
     elif status == "changed":
-        brain.update(found["id"], content=text, expected_revision=found["revision"] if snapshot.format == 2 else 0)
-        result["saved"] = True
+        held = brain.update_approved(found["id"], text, found["revision"] if snapshot.format == 2 else 0)
+        result.update(saved=True, **digest.held_result(held))
     return result

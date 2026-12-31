@@ -4,6 +4,7 @@ While the walkthrough is open, a read of that one note through MCP is recorded o
 client reports about itself. Finishing or skipping removes the record.
 """
 import json
+import os
 import re
 
 import store
@@ -20,13 +21,15 @@ def state():
     try:
         data = json.loads(path().read_text("utf-8"))
         return data if isinstance(data["id"], str) and isinstance(data["reads"], list) else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
 
 
 def write(data):
     path().parent.mkdir(parents=True, exist_ok=True)
-    path().write_text(json.dumps(data), "utf-8")
+    with open(os.open(path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+        os.chmod(path(), 0o600)
+        file.write(json.dumps(data))
 
 
 def record(client, tool, result):
@@ -58,7 +61,7 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
             return dict(step="not started", would_save=text.strip(), project=project,
                         next="Nothing was saved. Add --apply to save this note.")
         # The same text and project give the same note, so starting again after a skip makes no copy.
-        data = dict(id=brain.remember(text, project)["id"], reads=[])
+        data = dict(id=brain._save(*brain.clean(text, project))["id"], reads=[])
         write(data)
     row = store.load().entries.get(data["id"])
     if not row or row.get("deleted_at"):
@@ -68,4 +71,6 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
     out["next"] = ("Run walkthrough --finish." if data["reads"] else
                    f"In your second client ask: recall what I saved in the project {row['project']}. "
                    "Then run walkthrough again.")
+    if apply and text.strip() and text.strip() != row["text"]:
+        out["next"] = f"Nothing was saved: a walkthrough is already open. {out['next']} To start over, run --skip first."
     return out

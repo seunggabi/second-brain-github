@@ -128,6 +128,13 @@ class ProfileTest(unittest.TestCase):
             self.assertIn(f"note of {name}", text)
             self.assertNotIn(f"note of {other}", text)
 
+    def test_an_ai_client_can_ask_where_a_save_goes(self):
+        self.cli("profile_add", "work", "corp/notes", "worker")
+        code, shown = self.cli("identity", BRAIN_PROFILE="work")
+        self.assertEqual((code, shown), (0, dict(repository="corp/notes", account="worker", profile="work")))
+        shown = self.run_python("-c", "import brain; print(brain.server.instructions)").stdout
+        self.assertIn("identity names the repository, account and profile", shown)
+
     def start(self, name):
         kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_"))}
         process = subprocess.Popen([sys.executable, "-c", SERVE], cwd=HERE, text=True, stdin=subprocess.PIPE,

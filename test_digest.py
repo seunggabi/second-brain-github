@@ -77,6 +77,7 @@ class DigestTest(DigestCase):
             self.assertEqual(digest.changed_on(row), "2026-03-01")
         time.tzset()
 
+    @patch.object(digest, "BURST_NOTES", 1000)
     def test_limits_and_redaction(self):
         with patch.object(store.guard, "check"):
             self.save(f"{'x' * (digest.SOURCE_CHARS - 5)} {SECRET}")
@@ -357,6 +358,7 @@ class DigestTest(DigestCase):
         brain.link(second, first, "supersedes")
         self.assertEqual([s["id"] for s in brain.digest("a")["saved"]], [second])
 
+    @patch.object(digest, "BURST_NOTES", 1000)
     def test_largest_digest_fits_the_storage_rules(self):
         rows = [self.save(f"note {i}", tags=["t" * 128]) for i in range(digest.MAX_SOURCES)]
         key = self.propose(tag="t" * 128)
@@ -377,13 +379,13 @@ class DigestTest(DigestCase):
 class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
-    WRITES = {"set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+    WRITES = {"settle_held", "set_project", "set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
-    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
+    FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
              "check_cache", "disk", "drill", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
-             "chats", "github_capture", "vote", "walkthrough"}
+             "sources", "chats", "github_capture", "vote", "walkthrough", "feed"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -409,7 +411,8 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]])
+            activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
+            suggest_merges=[["a"]], review_held=[[]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

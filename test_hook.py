@@ -152,11 +152,15 @@ class HookTest(RepositoryTest):
         (folder / "hooks.json").write_text(text, "utf-8")
 
     def context(self, client="claude", **fields):
-        out = self.call(client, "start", self.payload(client, **fields))
+        payload = self.payload(client, **fields)
+        with patch.dict(os.environ, {"DEVIN_PROJECT_DIR": payload.get("cwd", "")} if client == "devin" else {}):
+            out = self.call(client, "start", payload)
         if not out:
             return ""
         data = json.loads(out)
-        return data["additional_context"] if client == "cursor" else data["hookSpecificOutput"]["additionalContext"]
+        if client == "cursor":
+            return data["additional_context"]
+        return (data if client == "copilot" else data["hookSpecificOutput"])["additionalContext"]
 
 
 class RecallTest(HookTest):
@@ -212,6 +216,19 @@ class RecallTest(HookTest):
         self.assertEqual(self.context(cwd=None), "")
         self.assertEqual(self.context(cwd="acme"), "")
         self.assertEqual(hook.locate(self.home)[1], "default")
+
+    def test_a_note_that_is_also_in_an_excluded_project(self):
+        brain.remember("Shared plan", "acme", tags=["in-project:client"])
+        brain.remember("Client terms", "client", tags=["in-project:acme"])
+        brain.remember("Open work", "elsewhere", tags=["in-project:acme"])
+        text = self.context()
+        for words in ("Shared plan", "Client terms", "Open work"):
+            self.assertIn(words, text)
+        self.config(json.dumps(dict(exclude=["client"])))
+        text = self.context()
+        self.assertIn("Open work", text)
+        self.assertNotIn("Shared plan", text)
+        self.assertNotIn("Client terms", text)
 
     def test_excluded(self):
         brain.remember("A note", "acme")
@@ -512,6 +529,31 @@ class CaptureTest(HookTest):
         self.assertEqual(item["secrets"], 1)
         hook.settle(item["key"])
         self.assertEqual((len(self.finish("claude", session_id="s2", transcript_path=path)), hook.waiting()), (1, []))
+
+    def test_only_one_window_settles_a_capture(self):
+        self.config('{"review": true, "projects": {}}')
+        self.finish("claude", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        [item] = hook.waiting()
+        real, tried = store.mutate, []
+
+        def discard_meanwhile(change, message):
+            with patch.object(hook, "waiting", return_value=[item]), self.assertRaisesRegex(ValueError, "another window"):
+                hook.settle(item["key"])
+            with self.assertRaises(ValueError):
+                hook.settle(item["key"])
+            tried.append(1)
+            return real(change, message)
+        with patch.object(store, "mutate", side_effect=discard_meanwhile):
+            hook.settle(item["key"], "kept")
+        folder = self.home / ".second-brain-github" / "hooks"
+        self.assertEqual((tried, (folder / f"{item['key']}.saved").read_text(), hook.waiting()), ([1], "saved", []))
+        self.assertEqual(list(folder.glob("*.saving")), [])
+        # A program that stopped while saving does not hide the capture for ever.
+        left = folder / "left.saving"
+        left.write_text(json.dumps({k: v for k, v in item.items() if k not in ("key", "excluded")}))
+        self.assertEqual(hook.waiting(), [])
+        os.utime(left, (1, 1))
+        self.assertEqual([i["key"] for i in hook.waiting()], ["left"])
 
     def test_exclusions_are_edited_without_losing_other_settings(self):
         self.config('{"review": true, "projects": {"/x/app": "mapped"}}')
@@ -1024,6 +1066,36 @@ class ProcessTest(HookTest):
             self.assertEqual((process.communicate(timeout=60), process.returncode), ((b"", b""), 0))
         self.assertIn("GitHub CLI was not found", self.log())
         self.assertNotIn("FileNotFoundError", self.log())
+
+class OtherClientsTest(HookTest):
+    def call(self, client, event="start", **payload):
+        return hook.run(client, event, io.BytesIO(json.dumps(payload).encode()))
+
+    def setUp(self):
+        super().setUp()
+        brain.remember("acme note for other clients", "acme")
+
+    def test_gemini_copilot_and_devin_get_recall_in_their_own_shape(self):
+        folder = str(self.project)
+        out = self.call("gemini", session_id="s", cwd=folder, source="startup")
+        self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
+        out = self.call("copilot", sessionId="s", cwd=folder, source="new")
+        self.assertIn("acme note", out["additionalContext"])
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=folder):
+            out = self.call("devin", session_id="s", source="startup")
+            self.assertIn("acme note", out["hookSpecificOutput"]["additionalContext"])
+            # The same session also runs the hook of Claude Code.
+            self.assertIsNone(self.call("claude", session_id="s", cwd=folder, source="startup"))
+            # Claude Code started from a shell of Devin still recalls.
+            self.assertTrue(self.call("claude", session_id="s", cwd=folder, source="startup", transcript_path="/t"))
+        self.assertIsNone(self.call("devin", session_id="s", source="startup"), "no project folder")
+
+    def test_capture_events_of_these_clients_save_nothing(self):
+        commits = self.github.commits
+        for client in hook.RECALL_ONLY:
+            for event in ("stop", "end"):
+                self.assertIsNone(self.call(client, event, session_id="s", cwd=str(self.project)))
+        self.assertEqual(self.github.commits, commits)
 
 
 if __name__ == "__main__":
