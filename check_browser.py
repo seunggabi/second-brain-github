@@ -2199,7 +2199,7 @@ def repeating_task(page):
     today = date.today()
     key = brain.remember("Water the plants", "home", when=today.isoformat(), task="todo")["id"]
     tasks.set_repeat(key, "daily", "UTC")
-    with patch.object(tasks, "following", lambda rule: (date.fromisoformat(rule["occurrence"]) + timedelta(days=1)).isoformat()):
+    with patch.object(tasks, "following", lambda rule, on="": (date.fromisoformat(rule["occurrence"]) + timedelta(days=1)).isoformat()):
         row = lambda: store.load().entries[key]
         page.reload()
         open_note(page, "Water the plants")

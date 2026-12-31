@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import dashboard
 import portability
 import store
 import tasks
@@ -58,6 +59,38 @@ class RepeatTest(TaskCase):
         tasks.set_repeat(late, "weekly", "UTC")
         with patch.object(brain, "today", return_value="2026-01-12"):
             self.assertEqual([(r["id"], r["due"]) for r in brain.brief()["overdue"]], [(late, "2026-01-05")])
+
+    def test_the_next_date_is_shown_everywhere_and_is_not_stored_by_reading_it(self):
+        clock = patch.object(brain, "today", return_value="2026-01-20")
+        clock.start()
+        self.addCleanup(clock.stop)
+        key = brain.remember("choir", project="p", when="2026-01-05", when_kind="event", task=True)["id"]
+        tasks.set_repeat(key, "weekly", "UTC")
+        found = dashboard.load(dict(query="", mode="keyword", project="", tag=""))
+        for row in (brain.get(key), brain.list_recent()[0], brain.search_memories("choir")[0],
+                    brain.recall("choir")["results"][0], found["rows"][0], found["tasks"][0], dashboard.detail(key)["note"]):
+            self.assertEqual((row["due"], row["repeat"]["occurrence"]), ("2026-01-26",) * 2)
+        # What was shown comes back with an edit. It does not move the stored date.
+        brain.update(key, content="choir practice", when="2026-01-26", when_kind="event")
+        brain.append(key, "bring water", when="2026-01-26")
+        row = self.row(key)
+        dashboard.edit(dict(id=key, text="choir", project="p", tags=row["tags"], due="2026-01-26", status=row["status"],
+                            task="todo", expected=dict(revision=row["revision"], text=row["text"], project="p")))
+        self.assertEqual((self.row(key)["text"], self.row(key)["due"], self.row(key)["repeat"]["occurrence"]),
+                         ("choir", "2026-01-05", "2026-01-05"))
+
+    def test_every_occurrence_up_to_the_next_one_can_be_finished_on_the_day_of_this_computer(self):
+        for zone in ("Pacific/Kiritimati", "Pacific/Honolulu"):
+            with self.subTest(zone), patch.object(brain, "today", return_value="2026-01-12"):
+                key = brain.remember(f"walk {zone}", project="p", when="2026-01-09", when_kind="event", task=True)["id"]
+                tasks.set_repeat(key, "daily", zone)
+                with self.assertRaisesRegex(ValueError, "2026-01-09"):
+                    tasks.finish_occurrence(key, "2026-01-13", "done")
+                # brief showed this date the day before.
+                done = tasks.finish_occurrence(key, "2026-01-11", "done")
+                self.assertEqual((done["due"], done["repeat"]["done"]), ("2026-01-12", {"2026-01": [11]}))
+                self.assertFalse(tasks.finish_occurrence(key, "2026-01-11", "done")["changed"])
+                self.assertEqual(tasks.finish_occurrence(key, "2026-01-12", "done")["due"], "2026-01-13")
 
     def test_the_same_rule_again_keeps_the_day_the_weekday_and_the_note(self):
         self.at("2026-01-31T09:00+00:00")

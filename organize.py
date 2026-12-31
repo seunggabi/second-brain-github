@@ -178,7 +178,7 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
         first = [r for r in found if r["id"] in exact]
         found = list({r["id"]: r for r in [*first, *more, *found]}.values())
     return dict(filters=parts, expansions=used, suggestions=[] if exact or more else suggested(parts, rows), mode=mode, total=len(found),
-                results=[brain.view(r) for r in found[:limit]])
+                results=[brain.view(brain.tasks.current(r)) for r in found[:limit]])
 
 
 # ---- changes to many notes ----
