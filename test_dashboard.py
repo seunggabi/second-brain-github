@@ -125,6 +125,43 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("undo", id=one, revision=first["revision"],
                                    expected=restored["revision"])["text"], "one")
 
+    def test_settle(self):
+        late, soon = ((date.today() + timedelta(days=n)).isoformat() for n in (-1, 1))
+        key = self.save("pay rent", due=late, task=True)
+        saved = self.call("settle", id=key, how="snooze", until=soon)
+        self.assertEqual((saved["snoozed_until"], self.load()["agenda"]["overdue"]), (soon, []))
+        self.call("undo", id=key, expected=saved["revision"])
+        self.assertEqual(len(self.load()["agenda"]["overdue"]), 1)
+        self.assertIn("future date", self.call("settle", 400, id=key, how="snooze", until=late)["error"])
+        self.call("settle", 400, id=key, how="not_a_task")
+        self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
+        self.assertEqual(self.load()["agenda"]["overdue"], [])
+
+    def test_review(self):
+        auto = brain.remember("captured", "a", ["auto-capture"])["id"]
+        old = brain.remember("old price", "a", valid_until="2020-01-01")["id"]
+        hidden = brain.remember("summary", "a", ["auto-capture"], source="digest:2026-01-01/2026-01-08:")["id"]
+        brain.set_status(auto, "draft")
+        brain.set_status(hidden, "draft")
+        # A confirmed digest whose source is in the trash is stale by the same rules, but hidden as well.
+        gone = brain.remember("source", "b")["id"]
+        found = brain.digest("b", end=(date.today() + timedelta(days=1)).isoformat())
+        confirmed = brain.save_digest("b", "summary two", found["start"], found["end"],
+                                      [brain.Source(id=gone, revision=1)])["id"]
+        brain.set_status(confirmed, "active")
+        brain.forget(gone)
+        self.assertIn(confirmed, [r["id"] for r in brain.review_stale()["items"]])
+        self.save("fine")
+        rows = self.load()["review"]
+        self.assertEqual([(r["id"], r["reasons"]) for r in rows], [(auto, []), (old, ["expired"])])
+        expected = [{k: r[k] for k in ("revision", "text", "project")} for r in rows]
+        brain.append(auto, "not seen")
+        self.assertEqual(self.call("accept", 409, id=auto, expected=expected[0])["kind"], "conflict")
+        self.assertEqual(self.call("keep", 400, id=old, expected=dict(expected[1], revision=9))["kind"], "invalid")
+        self.assertEqual(self.call("accept", id=auto, expected=self.load()["review"][0])["status"], "active")
+        self.call("keep", id=old, expected=expected[1])
+        self.assertEqual(self.load()["review"], [])
+
     def test_requests_need_the_token_of_this_run(self):
         for value in ("", "wrong", dashboard.TOKEN[:-1], "\xff"):
             response = self.client.post("/api", json=dict(action="model"),
@@ -185,7 +222,7 @@ class ActionTest(RepositoryTest):
 
     def test_original_format(self):
         self.legacy("one", "two")
-        self.assertEqual(self.load()["format"], 1)
+        self.assertEqual((self.load()["format"], self.load()["review"]), (1, []))
         note = self.call("detail", id=f"{0:032x}")["note"]
         self.edit(note, text="changed")
         self.assertEqual(self.edit(note, 409, text="stale")["kind"], "conflict")

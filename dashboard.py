@@ -42,6 +42,17 @@ def known(value, allowed):
     return value
 
 
+def review(snapshot, on):
+    """List automatic drafts, then notes that may be out of date. The rules are those of review_stale."""
+    if snapshot.format == 1:
+        return []
+    stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on)}
+    draft = lambda r: r["status"] == "draft" and "auto-capture" in r["tags"]
+    rows = [r for r in brain.live(snapshot) if draft(r) or r["id"] in stale]
+    rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
+    return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
@@ -63,6 +74,7 @@ def load(data):
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
+        review=review(snapshot, on),
         agenda=brain.agenda([r for r in brain.live(snapshot) if brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
@@ -119,6 +131,10 @@ def edit(data):
     return store.mutate(change, "Update memory")
 
 
+def accept(data):
+    return brain.edit(data["id"], "status", "Set memory status", lambda row: seen(row, data["expected"]), status="active")
+
+
 ACTIONS = dict(
     load=load,
     model=lambda d: brain.model_state(),
@@ -127,6 +143,9 @@ ACTIONS = dict(
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
+    settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
+    accept=accept,
+    keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),

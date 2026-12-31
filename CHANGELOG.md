@@ -12,6 +12,7 @@ The first full release.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
+- `move_project` renames a project or merges it into another one. It shows a report first.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
 - Setup with `npx second-brain-github@latest` for Claude Code, Codex and Cursor, with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
@@ -26,6 +27,7 @@ The first full release.
 
 ### Changed
 
+- A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - Searching for the ID of a note, or at least its first 8 characters, shows that note first.
 - Hybrid search also uses shared Korean letters and puts weak matches last. `recall` leaves weak matches out, so it can return fewer notes or none.

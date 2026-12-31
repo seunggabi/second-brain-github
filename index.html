@@ -90,6 +90,14 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .item{display:block;text-align:left;border:0;background:none;font-weight:400;font-size:16px;padding:8px 0;border-radius:4px;max-width:100%}
 .item:hover{background:none;color:var(--green);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
 .item span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:pre-line}
+.upkeep{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+.upkeep>button{padding:9px 8px}
+.upkeep details[open]{flex-basis:100%}
+.upkeep form{align-items:end;margin:8px 0}
+.upkeep details>button{margin-right:6px}
+#needs{padding:14px 0;border-bottom:1px solid var(--line)}
+#needs .note:first-child{border-top:0}
+#needs .row{margin-top:8px}
 #filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,170px)) auto;gap:8px}
 #status{display:block;padding:18px 0 12px}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
@@ -186,6 +194,7 @@ h1{margin-top:32px}
 
 <section id="library">
 <div id="home" hidden></div>
+<section id="needs" aria-labelledby="needs-title" hidden></section>
 <h1 tabindex="-1">Library</h1>
 <form id="filters" role="search">
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…">
@@ -235,7 +244,13 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  resolve:'Outcome recorded', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
+  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
+const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
+  unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
+  unchanged_for_a_year:'Not changed for a year'}
+const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
+// Notes that an action is taking out of the home view, and the snooze menus that are open with their dates.
+const going = new Set(), snoozing = new Map()
 let data = null, open = null, opener = null, turn = 0, views = 0, writes = Promise.resolve(), waiting = 0
 
 let token = ''
@@ -300,6 +315,7 @@ function labels(note, project = true) {
     project && el('span', {}, note.project),
     note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : 'Due ') + show(note.due)),
     note.task && el('span', {className:'state'}, STATES[note.task]),
+    note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
     note.status !== 'active' && el('span', {className:'state'}, STATUSES[note.status]),
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
@@ -426,10 +442,11 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#search-state,#home,#list,#board,#decided,#bin')
+  const box = old.closest('#problem,#search-state,#home,#needs,#list,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
-  const same = old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
+  const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
+    : old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
     : id ? `[data-id="${id}"]` : 'button'
   redraw()
   if (!old.isConnected) (box.querySelector(same) || heading()).focus()
@@ -449,6 +466,7 @@ async function load(message = '') {
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
     data = fresh
+    going.clear()
     keep(() => {
       $('problem').replaceChildren()
       render(query, mode, message)
@@ -486,8 +504,8 @@ function render(query, mode, message) {
   const filtered = query || $('in-project').value || $('in-tag').value
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
   $('status').textContent = [message, filtered ? `${data.rows.length} of ${count}` : count].filter(Boolean).join(' ')
-  grow($('list'), data.rows, note => el('article', {className:'note'},
-    el('time', {dateTime:note.created_at}, show(note.created_at)), el('div', {}, item(note), labels(note))), 30, first)
+  grow($('list'), data.rows, note => el('article', {className:'note', data:{row:note.id}},
+    el('time', {dateTime:note.created_at}, show(note.created_at)), el('div', {}, item(note), labels(note), upkeep(note, 'list'))), 30, first)
   if (!data.rows.length) $('list').append(filtered && data.total
     ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, 'Try fewer words, or look in every project.'),
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
@@ -496,6 +514,7 @@ function render(query, mode, message) {
 
   searchState(query, mode)
   home()
+  needs()
   board()
   decided()
   bin()
@@ -530,16 +549,102 @@ async function watch(mine) {
   }
 }
 
+/* How many rows a box shows now, so that a redraw does not fold it. */
+const unfolded = name => Math.max(3, +(document.querySelector(`[data-rows="${name}"]`)?.dataset.shown || 0))
+
 function home() {
   const {overdue, upcoming, open_tasks} = data.agenda
   $('home').hidden = !upgraded() || !data.total
   $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late.'], ['Next 7 days', upcoming, 'Nothing is due soon.'],
-    ['Open, no date', open_tasks, 'No open tasks.']].map(([title, notes, none]) => {
-      const box = el('div')
-      grow(box, notes, note => el('div', {}, item(note), note.due && el('small', {}, show(note.due))), 3)
+    ['Open, no date', open_tasks, 'No open tasks.']].map(([title, all, none]) => {
+      const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
+      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), note.due && el('small', {}, show(note.due)),
+        upkeep(note, 'home')), 3, unfolded(title))
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
         el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none))
     }))
+}
+
+/* Automatic drafts and notes that may be out of date. */
+function needs() {
+  const notes = data.review.filter(n => !going.has(n.id)), box = el('div', {data:{rows:'needs'}})
+  grow(box, notes, note => {
+    const expected = {revision:note.revision, text:note.text, project:note.project}
+    const press = (name, text, onclick, more = {}) => el('button', {type:'button', data:{press:name}, onclick,
+      aria:{label:`${text}: ${shorten(note.text, 60)}`, ...more}}, text)
+    const draft = note.status === 'draft', auto = draft && isAuto(note)
+    return el('article', {className:'note', data:{row:note.id}},
+      el('time', {dateTime:note.created_at}, show(note.created_at)),
+      el('div', {}, item(note), labels(note),
+        note.reasons.length > 0 && el('small', {}, note.reasons.map(r => REASONS[r] || r).join('. ') + '.'),
+        el('div', {className:'row'},
+          draft && press('accept', 'Accept', event => act(note, 'accept', {expected}, 'Accepted.', event.target)),
+          !auto && press('keep', 'Keep', event => act(note, 'keep', {expected}, 'Kept.', event.target)),
+          press('edit', 'Edit', async event => {
+            await view(note.id, event.target)
+            if (open?.note.id === note.id) editor()
+          }),
+          press('delete', 'Delete', event => act(note, 'forget', {}, 'Moved to trash. Git history also keeps it.', event.target),
+            {describedby:'needs-trash'}))))
+  }, 10, unfolded('needs'))
+  $('needs').hidden = !notes.length
+  $('needs').replaceChildren(el('h2', {id:'needs-title'}, `Needs a look (${notes.length})`),
+    el('p', {className:'hint'}, 'Drafts that were captured automatically, and notes that may be out of date.'),
+    el('p', {className:'hint', id:'needs-trash'}, TRASHING), box)
+}
+
+/* Done and Snooze for a task or a note with a due date. A decision is done when its outcome is recorded. */
+function upkeep(note, place) {
+  if (!upgraded() || !(note.task || note.due) || note.task === 'done' || note.status === 'deprecated' || note.approved) return null
+  const key = place + note.id, name = shorten(note.text, 60)
+  const date = days => { const d = new Date(); d.setDate(d.getDate() + days); return d.toLocaleDateString('sv-SE') }
+  const snooze = (until, pressed) => act(note, 'settle', {how:'snooze', until}, `Snoozed until ${show(until)}.`, pressed)
+  const until = el('input', {type:'date', required:true, min:date(1), defaultValue:snoozing.get(key) || '', data:{press:'date'},
+    oninput:() => snoozing.set(key, until.value)})
+  return el('div', {className:'upkeep', data:{row:note.id}},
+    !note.tags?.includes('decision') && el('button', {type:'button', className:'link', data:{press:'done'}, aria:{label:'Done: ' + name},
+      onclick:event => act(note, 'settle', {how:'done'}, 'Marked done.', event.target)}, 'Done'),
+    el('details', {open:snoozing.has(key), ontoggle:event => event.target.open ? snoozing.set(key, until.value) : snoozing.delete(key)},
+      el('summary', {data:{press:'snooze'}, aria:{label:'Snooze: ' + name}}, 'Snooze'),
+      el('button', {type:'button', data:{press:'tomorrow'}, onclick:event => snooze(date(1), event.target)}, 'Tomorrow'),
+      el('button', {type:'button', data:{press:'week'}, onclick:event => snooze(date(7), event.target)}, 'Next week'),
+      el('form', {className:'row', onsubmit:event => { event.preventDefault(); snooze(until.value, event.target) }},
+        el('label', {}, 'Snooze until', until), el('button', {data:{press:'until'}}, 'Snooze'))))
+}
+
+/* Run an action from a list or from the open note. The home view drops the note at once and gets it back on failure. */
+async function act(note, action, fields, message, pressed) {
+  const inSheet = pressed.closest('#sheet'), box = pressed.closest('[data-rows]')
+  const row = box ? [...box.children].find(n => n.contains(pressed)) : pressed.closest('.note') || pressed.closest('.upkeep')
+  const at = box && [...box.children].indexOf(row)
+  const controls = [...row.querySelectorAll('button:not(.item),input')]
+  const redraw = () => keep(() => { home(); needs() })
+  // The pressed control goes away or is turned off, so the focus moves to the next note, or stays on this one.
+  if (!inSheet && !box) row.querySelector('.item').focus()
+  controls.forEach(c => c.disabled = true)
+  going.add(note.id)
+  redraw()
+  if (box) {
+    const left = document.querySelectorAll(`[data-rows="${box.dataset.rows}"] > [data-row]`)
+    ;(left[Math.min(at, left.length - 1)]?.querySelector('.item') || heading()).focus()
+  }
+  say('Saving…')
+  const here = () => inSheet && row.isConnected && $('detail').open
+  try {
+    const saved = await write(action, {id:note.id, ...fields})
+    for (const key of [...snoozing.keys()]) if (key.endsWith(note.id)) snoozing.delete(key)
+    load()
+    if (here()) await view(note.id)
+    say(message, () => undo(saved))
+  } catch (error) {
+    going.delete(note.id)
+    controls.forEach(c => c.disabled = false)
+    redraw()
+    say(failed('Not changed.', error))
+    load()
+    if (lost(error) && here()) await view(note.id)
+    refocus()
+  }
 }
 
 function board() {
@@ -692,7 +797,8 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#list,#board,#decided')?.id, id:from.dataset.id}
+    opener = {node:from, box:from.closest('#home,#needs,#list,#board,#decided')?.id,
+      id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
     $('detail').showModal()
@@ -707,7 +813,9 @@ async function view(id, from = document.activeElement) {
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value === f.dataset.was ? '' : f.value]) : []
-    open = {...fresh, tried:again && open.tried}
+    // An update that may be saved is remembered only while its text is still in the field.
+    const added = again && drafts.some(([name, value]) => name === 'add' && value.trim() === open.added?.text) && open.added
+    open = {...fresh, tried:again && open.tried, added}
     sheet()
     for (const [name, value] of drafts) {
       const field = value && $('sheet').querySelector(`[data-draft="${name}"]`)
@@ -735,6 +843,7 @@ const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : 
 function discard() {
   if (!confirm('Discard what you typed?')) return false
   $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => f.value = f.defaultValue)
+  snoozing.delete('sheet' + open?.note.id)
   return true
 }
 
@@ -775,7 +884,8 @@ function sheet() {
     el('p', {className:'text'}, note.text), labels(note), el('small', {}, facts),
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
       history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
-      button(v2 ? 'Move to trash' : 'Delete', remove, 'danger')),
+      el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
+    ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
     ...[open.decision && outcomeForm(note, open.decision), addition(note), v2 && connections(note, links),
       v2 && past(note, history)].filter(Boolean))
 }
@@ -849,25 +959,26 @@ function editor() {
 
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}})
-  let unsure = false
   // The saved note, if an earlier attempt added this text although its answer was lost.
   const landed = async () => {
     const now = (await request('detail', {id:note.id})).note
     // Another device may have added its own update after this one.
     const count = body => (body + '\n\n[').split('] ' + text.value.trim() + '\n\n[').length
-    return count(now.text) > count(note.text) && now
+    return count(now.text) > count(open.added.was) && now
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     let result
     const saved = await submit(form, async () => {
-      if (unsure && (result = await landed())) return
+      const sent = text.value.trim()
+      if (open.added?.text === sent && (result = await landed())) return
       try {
         result = await write('append', {id:note.id, text:text.value})
+        open.added = null
       } catch (error) {
         if (!lost(error)) throw error
-        // The next try looks again, in case the first one is still on its way.
-        unsure = true
+        // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
+        if (open.added?.text !== sent) open.added = {text:sent, was:note.text, revision:note.revision}
         result = await landed().catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
@@ -875,8 +986,9 @@ function addition(note) {
     })
     if (!saved) return
     // Undo reverses the latest change, which is another one if something followed this update.
-    const latest = result.text.endsWith('] ' + text.value.trim())
+    const latest = !open?.added || result.revision === open.added.revision + 1
     text.value = ''
+    if (open) open.added = null
     if (form.isConnected && $('detail').open) await view(note.id)
     say('Added.', upgraded() && latest && (() => undo(result)))
     load()

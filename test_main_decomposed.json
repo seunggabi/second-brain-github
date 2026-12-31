@@ -1,0 +1,33 @@
+{
+ "export": {
+  "format": "second-brain-github-export",
+  "version": 1,
+  "count": 1,
+  "sha256": "9a7cabb1a171600ce67631076bdc22c3efd09b86ceb1140633447dfa7791704a",
+  "notes": [
+   {
+    "id": "11111111111111111111111111111111",
+    "revision": 1,
+    "project": "\u1100\u1161\u1100\u1168\u1107\u116e",
+    "text": "Rent is due",
+    "tags": [],
+    "status": "active",
+    "links": [],
+    "history": [],
+    "created_at": "2026-01-01T00:00:00+00:00"
+   }
+  ]
+ },
+ "after_import": {
+  "README.md": "x",
+  "entries/11/11111111111111111111111111111111.json": "{\n  \"id\": \"11111111111111111111111111111111\",\n  \"revision\": 1,\n  \"project\": \"\u1100\u1161\u1100\u1168\u1107\u116e\",\n  \"text\": \"Rent is due\",\n  \"tags\": [],\n  \"status\": \"active\",\n  \"links\": [],\n  \"history\": [],\n  \"created_at\": \"2026-01-01T00:00:00+00:00\"\n}\n",
+  "memories.json": "{\n  \"format\": 2\n}\n",
+  "imports/9a7cabb1a171600ce67631076bdc22c3efd09b86ceb1140633447dfa7791704a.json": "{\n  \"added\": {\n    \"11111111111111111111111111111111\": \"9a7cabb1a171600ce67631076bdc22c3efd09b86ceb1140633447dfa7791704a\"\n  }\n}\n"
+ },
+ "after_vault": {
+  "README.md": "x",
+  "entries/45/45ab91361edd340f98e290d075f48a45.json": "{\n  \"id\": \"45ab91361edd340f98e290d075f48a45\",\n  \"revision\": 1,\n  \"project\": \"\u1100\u1161\u1100\u1168\u1107\u116e\",\n  \"text\": \"first text\",\n  \"tags\": [],\n  \"status\": \"active\",\n  \"links\": [],\n  \"history\": [],\n  \"created_at\": \"2026-12-31T05:01:49.637965+00:00\",\n  \"source\": \"obsidian/Note.md\"\n}\n",
+  "memories.json": "{\n  \"format\": 2\n}\n",
+  "imports/0e78c9fc886da3bc89277fd0de92d94419a0ae1e70ea46639079f50d54b61b73.json": "{\n  \"added\": {\n    \"45ab91361edd340f98e290d075f48a45\": \"0e78c9fc886da3bc89277fd0de92d94419a0ae1e70ea46639079f50d54b61b73\"\n  }\n}\n"
+ }
+}

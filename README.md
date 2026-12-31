@@ -82,6 +82,7 @@ npx second-brain-github@latest --yes --account YOUR_LOGIN --no-capture
 | --- | --- |
 | `remember`, `append`, `update`, `set_status` | Save and maintain memories. |
 | `recall`, `get`, `list_recent`, `list_projects`, `history` | Find and read them. |
+| `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates and tasks. |

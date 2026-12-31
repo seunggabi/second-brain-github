@@ -147,7 +147,7 @@ def parse(text):
     return json.loads(text)
 
 
-def read(path):
+def read(path, compose=True):
     """Return the well-formed notes by ID, and why each note that cannot be imported is refused."""
     try:
         document = parse(Path(path).read_text("utf-8-sig"))
@@ -180,7 +180,7 @@ def read(path):
             reason = refusal(row)
         if reason:
             refused[key] = reason
-    return notes, refused
+    return store.compose_projects(notes) if compose else notes, refused
 
 
 # ---- import ----
@@ -250,11 +250,11 @@ def read_receipt(snapshot, path):
             return added
 
 
-def first_batch(rows):
+def first_batch(rows, most=None):
     batch, size = {}, 0
     for key, row in rows.items():
         size += len(store.dump(row).encode())
-        if batch and (size > BATCH_BYTES or len(batch) == BATCH_NOTES):
+        if batch and (size > BATCH_BYTES or len(batch) == (most or BATCH_NOTES)):
             break
         batch[key] = row
     return batch
@@ -356,18 +356,21 @@ def rollback_import(path, apply=False):
 
     Only notes in the import's record are touched, and only if unchanged and no remaining note links to them.
     """
-    receipt, moved = receipt_path(read(path)[0]), set()
+    # Imports from before project names were composed have their record under the spelling in the file.
+    receipts, moved = {receipt_path(read(path, compose)[0]) for compose in (True, False)}, set()
 
     def plan(snapshot):
-        added = None if snapshot.format == 1 else read_receipt(snapshot, receipt)
-        if added is None:
+        records = {} if snapshot.format == 1 else {
+            name: added for name in receipts if (added := read_receipt(snapshot, name)) is not None}
+        if not records:
             raise ValueError("There is no record that importing this file added notes here. Nothing was changed.")
         doomed, kept = {}, {}
-        for key, mark in added.items():
+        for key, mark in (item for added in records.values() for item in added.items()):
             row = snapshot.entries.get(key)
             if not row or row.get("deleted_at"):
                 continue
-            if fingerprint(row) == mark:
+            # The stored file can still have the old spelling that the record was made from.
+            if mark in (fingerprint(row), fingerprint(json.loads(snapshot.files[store.entry_path(key)]))):
                 doomed[key] = row
             else:
                 kept[key] = "changed since the import"
@@ -379,12 +382,13 @@ def rollback_import(path, apply=False):
             for key in blocked:
                 del doomed[key]
                 kept[key] = "another note links to it"
-        return added, doomed, kept
+        return records, doomed, kept
 
     def write(snapshot):
-        added, doomed, kept = plan(snapshot)
+        records, doomed, kept = plan(snapshot)
         rows = first_batch({k: store.revise(r, "rollback", deleted_at=store.now()) for k, r in doomed.items()})
-        record = {receipt: store.dump(dict(added={k: v for k, v in added.items() if k not in rows}))}
+        record = {name: store.dump(dict(added={k: v for k, v in added.items() if k not in rows}))
+                  for name, added in records.items()}
         return (doomed, kept, set(rows)), rows, record
 
     if not apply:

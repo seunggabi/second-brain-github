@@ -113,6 +113,33 @@ class CompatibilityTest(RepositoryTest):
                          ("The night shift desk is the emergency contact", "words as typed"))
         self.assertNotIn("snippet", brain.search_memories("emergency")[0])
 
+    def test_recall_names_drafts_and_puts_them_after_equal_matches(self):
+        import numpy as np
+
+        reviewed = brain.remember("harbor code")["id"]
+        draft = brain.remember("harbor code!", tags=["auto-capture"])["id"]
+        brain.set_status(draft, "draft")
+        path = store.entry_path(draft)
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]),
+                                              "created_at": "2099-01-01T00:00:00+00:00"})
+        self.github.commits += 1
+        for state, mode in (("missing", "keyword"), ("ready", "hybrid")):
+            with self.subTest(mode), patch.object(brain, "download_model"), \
+                    patch.object(brain, "embedding_model") as model, \
+                    patch.object(brain, "model_state", return_value=state):
+                model.return_value.encode.side_effect = lambda texts: np.array([[1.0, 0.0]] * len(texts))
+                found = brain.recall("harbor", topK=1)["results"] + brain.recall("harbor")["results"]
+                self.assertEqual([r["id"] for r in found], [reviewed, reviewed, draft])
+                self.assertEqual([r["reason"] for r in found[1:]], ["words as typed", "words as typed, unreviewed draft"])
+                rows = brain.search_memories("harbor", mode=mode)
+                self.assertEqual([r["id"] for r in rows], [draft, reviewed])
+                self.assertNotIn("reason", rows[0])
+        note = brain.remember("lighthouse")["id"]
+        brain.link(note, draft)
+        brain.link(note, reviewed)
+        self.assertEqual([(r["id"], r["reason"]) for r in brain.recall("lighthouse", hops=1)["results"][1:]],
+                         [(reviewed, "linked to a result"), (draft, "linked to a result, unreviewed draft")])
+
     def test_only_recall_leaves_out_weak_matches(self):
         import numpy as np
 
@@ -768,6 +795,229 @@ class GuardTest(RepositoryTest):
         brain.set_status(rows[0]["id"], "deprecated")
         brain.forget(rows[0]["id"])
         self.assertEqual(brain.list_recent(), [])
+
+
+class ProjectTest(RepositoryTest):
+    NAME = unicodedata.normalize("NFC", "우리 가계부 é")
+    OLD = unicodedata.normalize("NFD", NAME)
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # move_project reads hooks.json, which must not be the one of the person who runs the tests.
+        env = patch.dict(os.environ, HOME=folder.name, USERPROFILE=folder.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.home = Path(folder.name).resolve()
+        (self.home / ".second-brain-github").mkdir()
+
+    def hooks(self, **data):
+        (self.home / ".second-brain-github" / "hooks.json").write_text(json.dumps(data), "utf-8")
+
+    def both_ways(self, source, target, apply=False):
+        """Return (result or None, error) of the MCP tool, after the command line gave the same answer."""
+        import asyncio
+        import contextlib
+        import io
+        import cli
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main(["move_project", source, target, "--json", *["--apply"] * apply])
+        try:
+            sent = asyncio.run(brain.server.call_tool("move_project", dict(source=source, target=target, apply=apply)))
+        except brain.ToolError as error:
+            self.assertEqual(code, 1)
+            message = json.loads(err.getvalue())["error"]["message"]
+            self.assertIn(message, str(error))
+            return None, message
+        result = sent[1] if isinstance(sent, tuple) else json.loads(sent[0].text)
+        if not apply:
+            self.assertEqual((code, json.loads(out.getvalue())), (0, result))
+        return result, ""
+
+    def test_a_move_cannot_end_an_exclusion(self):
+        folder = self.home / "work" / "acme"
+        (folder / ".git").mkdir(parents=True)
+        (folder / "sub").mkdir()
+        gone, path = str(self.home / "gone" / "acme"), str(folder)
+        for name in ("acme", self.NAME, "mapped"):
+            brain.remember("x", project=name)
+        refused = (("acme", dict(exclude=["ACME", "private-other"])), (self.NAME, dict(exclude=[self.OLD, "private-other"])),
+                   ("acme", dict(exclude=[path, "private-other"])), ("acme", dict(exclude=[gone])),
+                   ("mapped", dict(exclude=["acme"], projects={path: "mapped"})),
+                   # The target is only partly left out: another folder also uses it.
+                   ("acme", dict(exclude=["acme", str(self.home / "new")], projects={str(self.home / "open"): "new"})))
+        for source, data in refused:
+            with self.subTest(source=source, data=data):
+                self.hooks(**data)
+                commits = self.github.commits
+                shown = self.both_ways(source, "new")[0]["exclusion"]
+                error = self.both_ways(source, "new", True)[1]
+                for text in (shown, error):
+                    self.assertIn('Add "new" to "exclude"', text)
+                    self.assertNotIn("private-other", text)
+                self.assertEqual(self.github.commits, commits)
+        self.hooks(exclude=["acme"])
+        self.assertIn("full path of its folder", self.both_ways("acme", "a/b", True)[1])
+        allowed = (dict(exclude=["acme", "NEW"]), dict(exclude=["acme", str(self.home / "new")]),
+                   dict(exclude=["private-other"]), dict(exclude=[str(folder / "sub")]), {})
+        for data in allowed:
+            with self.subTest(data=data):
+                self.hooks(**data)
+                self.assertNotIn("exclusion", self.both_ways("acme", "new")[0])
+        self.hooks(**allowed[0])
+        self.assertEqual(brain.move_project("acme", "new", apply=True)["notes"], 1)
+
+    def test_a_move_is_refused_while_the_exclusions_are_unknown(self):
+        brain.remember("x", project="a")
+        file = self.home / ".second-brain-github" / "hooks.json"
+        self.assertNotIn("exclusion", self.both_ways("a", "b")[0])
+        for broken in ("private-other {", '{"exclude": "private-other"}', None):
+            with self.subTest(broken):
+                file.unlink(missing_ok=True)
+                file.mkdir() if broken is None else file.write_text(broken, "utf-8")
+                commits = self.github.commits
+                for text in (self.both_ways("a", "b")[0]["exclusion"], self.both_ways("a", "b", True)[1]):
+                    self.assertIn("cannot be read", text)
+                    self.assertNotIn("private-other", text)
+                self.assertEqual(self.github.commits, commits)
+
+    def rows(self):
+        return store.load().entries
+
+    def put(self, *rows):
+        for row in rows:
+            self.github.files[store.entry_path(row["id"])] = store.dump(row)
+        self.github.commits += 1
+
+    def test_a_decomposed_name_is_the_same_project(self):
+        old = dict(store.new_entry("stored earlier", "x"), project=self.OLD, status="canonical",
+                   tags=[f"capsule:project:{self.OLD}", "capsule-slot:decisions"])
+        rule = dict(store.new_entry("Check the budget", "x"), project=self.OLD, tags=["standing"])
+        rule["approved"] = store.approval(rule)
+        summary = dict(store.new_entry("summary", "x"), project=self.OLD, links=[dict(target=old["id"], type="drawn_from")])
+        summary["source"] = brain.digests.mark([old], "", "2026-01-01", "2026-01-08")
+        self.put(old, rule, summary)
+        new = brain.remember("saved now", project=self.OLD)["id"]
+        self.assertEqual(json.loads(self.github.files[store.entry_path(new)])["project"], self.NAME)
+        self.assertEqual(brain.list_projects(), [dict(project=self.NAME, memories=4)])
+        self.assertFalse(brain.save_memory("stored earlier", self.NAME)["created"])
+        import decisions
+        for name in (self.NAME, self.OLD):
+            self.assertEqual(len(brain.list_recent(project=name)), 4)
+            self.assertEqual(len(brain.search_memories("earlier", name)), 1)
+            self.assertEqual(len(brain.recall("earlier", project=name)["results"]), 1)
+            self.assertEqual(brain.get_prompt_capsule("project", name)["text"], "## decisions\nstored earlier")
+            self.assertEqual(len(decisions.standing_instructions(name)["instructions"]), 1)
+            found = brain.digest(name)
+            self.assertEqual((len(found["sources"]), found["saved"][0]["source_changes"]), (3, []))
+            self.assertEqual(brain.suggest_links(name)["compared"], 3)
+        self.assertTrue(brain.update_memory(new, "edited", self.OLD, "saved now", self.OLD))
+        self.assertEqual(brain.update(new, project=self.OLD)["project"], self.NAME)
+
+    def test_only_the_form_of_a_name_changes(self):
+        for name in ("Home", "home", "ﬁn", "fin"):
+            brain.remember("x", project=name)
+        self.assertEqual(len(brain.list_projects()), 4)
+
+    def test_move_keeps_everything_and_follows_the_name(self):
+        import decisions
+        a = brain.remember("alpha\nmore", project="old", tags=["capsule:project:old", "capsule-slot:decisions"])["id"]
+        b, trashed, other = (brain.remember(t, project=p)["id"] for t, p in (("beta", "old"), ("bin", "old"), ("o", "other")))
+        brain.set_status(a, "canonical")
+        brain.link(a, b)
+        brain.forget(trashed)
+        rule = decisions.add_standing_instruction("Check it", "old")["id"]
+        found = brain.digest("old")
+        key = brain.save_digest("old", "summary", found["start"], found["end"],
+                                [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]])["id"]
+        brain.set_status(key, "active")
+        brain.append(b, "edited after the digest")
+        before, commits, target = self.rows(), self.github.commits, self.NAME
+        report = brain.move_project("old", self.OLD)
+        self.assertEqual(report, dict(source="old", target=target, applied=False, notes=5, target_exists=False,
+                                      same_titles=[]))
+        self.assertEqual(self.github.commits, commits)
+        self.assertEqual(brain.move_project("old", target, apply=True), dict(report, applied=True))
+        self.assertEqual(self.github.commits, commits + 1)
+        after = self.rows()
+        self.assertEqual(after[other], before[other])
+        for k in set(before) - {other}:
+            self.assertEqual(after[k]["project"], target)
+            for field in ("text", "status", "links", "created_at", "updated_at", "deleted_at"):
+                self.assertEqual(after[k].get(field), before[k].get(field), field)
+            self.assertGreaterEqual(len(after[k]["history"]), len(before[k]["history"]))
+        self.assertIn("alpha", brain.get_prompt_capsule("project", target)["text"])
+        self.assertEqual(len(decisions.standing_instructions(target)["instructions"]), 1)
+        # The source edited before the move still counts as changed. The others do not.
+        self.assertEqual(brain.digest(target)["saved"][0]["source_changes"], [dict(id=b, change="changed")])
+        self.assertEqual(brain.undo(trashed)["project"], target)
+        self.assertNotIn("deleted_at", self.rows()[trashed])
+        commits = self.github.commits
+        self.assertEqual(brain.move_project("old", target, apply=True)["notes"], 0)
+        self.assertEqual(self.github.commits, commits)
+        self.assertEqual(brain.undo(b)["project"], "old")
+
+    def test_merge_reports_same_titles_without_hidden_digests(self):
+        for p in ("a", "b"):
+            for i in range(7):
+                brain.remember(f"title {i}\n{p}", project=p)
+            self.put(dict(store.new_entry("secret summary", p), status="draft",
+                          source="digest:2026-01-01/2026-01-08:abcd"))
+        brain.remember("elsewhere", project="c", tags=["capsule:project:a"])
+        report = brain.move_project("a", "b")
+        self.assertEqual((report["notes"], report["target_exists"], report["capsule_notes_in_other_projects"]), (8, True, 1))
+        self.assertEqual(len(report["same_titles"]), 5)
+        self.assertNotIn("secret", str(report))
+        brain.move_project("a", "b", apply=True)
+        self.assertEqual({p["project"]: p["memories"] for p in brain.list_projects()}, dict(b=14, c=1))
+
+    def test_move_includes_a_note_saved_meanwhile(self):
+        key = brain.remember("first", project="a")["id"]
+        def meanwhile():
+            brain.remember("second", project="a")
+            brain.append(key, "added")
+        self.github.before_commit = meanwhile
+        self.assertEqual(brain.move_project("a", "b", apply=True)["notes"], 2)
+        self.assertEqual({r["project"] for r in self.rows().values()}, {"b"})
+        self.assertIn("added", self.rows()[key]["text"])
+
+    def test_a_large_move_can_be_finished_after_an_error(self):
+        rows = [store.new_entry(f"note {i}", "a") for i in range(store.FILES_PER_COMMIT + 20)]
+        summary = dict(store.new_entry("summary", "a"), links=[dict(target=rows[0]["id"], type="drawn_from")],
+                       source=brain.digests.mark(rows[:1], "", "2026-01-01", "2026-01-08"))
+        self.put(summary, *rows)
+        real, calls = store.commit, []
+
+        def fail_second(*args):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("offline.")
+            return real(*args)
+        with patch.object(store, "commit", fail_second), self.assertRaisesRegex(RuntimeError, "after 500 notes. Run it again"):
+            brain.move_project("a", "b", apply=True)
+        self.assertEqual(brain.move_project("a", "b", apply=True)["notes"], 21)
+        self.assertEqual({r["project"] for r in self.rows().values()}, {"b"})
+        self.assertEqual(brain.digests.source_changes(store.load(), self.rows()[summary["id"]]), [])
+
+    def test_move_in_the_original_format(self):
+        rows = [dict(id=f"{i:032x}", project=self.OLD if i else "other", text=f"n{i}",
+                     created_at=f"2026-01-0{i + 1}T00:00:00+00:00") for i in range(3)]
+        self.github.files["memories.json"] = json.dumps(rows)
+        self.assertEqual(brain.move_project(self.NAME, "new name", apply=True)["notes"], 2)
+        stored = {r["id"]: r for r in json.loads(self.github.files["memories.json"])}
+        self.assertEqual([stored[r["id"]] for r in rows], [rows[0], *(dict(r, project="new name") for r in rows[1:])])
+
+    def test_move_refuses_unclear_names(self):
+        brain.remember("x", project=self.NAME)
+        commits = self.github.commits
+        for source, target, problem in ((self.NAME, self.OLD, "different"), ("", "b", "different"), ("a", " ", "different"),
+                                        ("typo", "new", "not found")):
+            with self.assertRaisesRegex(ValueError, problem):
+                brain.move_project(source, target, apply=True)
+        with self.assertRaises(ValueError):
+            brain.move_project(self.NAME, "p" * 201, apply=True)
+        self.assertEqual(self.github.commits, commits)
 
 
 class TransportTest(unittest.IsolatedAsyncioTestCase):
