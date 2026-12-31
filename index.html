@@ -1016,7 +1016,7 @@ function editor() {
     el('p', {className:'error', role:'alert'}), latest,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
       button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
-    profile() && el('label', {className:'check'}, el('input', {type:'checkbox', checked:kept('drafts') !== false, onchange:event => {
+    profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
       keepIn('drafts', event.target.checked)
       drafts()
       remember()
