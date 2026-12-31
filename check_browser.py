@@ -1789,7 +1789,20 @@ def formatted(page):
     assert page.evaluate("window.hacked") is None
 
 
-CHECKS = dict(formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def explained_order(page):
+    page.fill("#query", "car")
+    page.press("#query", "Enter")
+    expect(article(page, "four wheels")).to_be_visible()
+    expect(page.locator(".why")).to_have_count(0)
+    page.get_by_label("Explain the order").check()
+    expect(article(page, "four wheels").locator(".why")).to_contain_text("Words: match as typed · Meaning: ")
+    expect(page.locator(".why").last).to_contain_text("Links: not used")
+    page.fill("#query", "")
+    page.press("#query", "Enter")
+    expect(page.locator(".why")).to_have_count(0)
+
+
+CHECKS = dict(explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

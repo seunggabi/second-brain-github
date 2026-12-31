@@ -9,6 +9,8 @@
 5. `"quoted words"` must appear together on one line to count as a word match. This also holds while hybrid search and `recall` match words only because the model is not ready.
 6. When the whole query is the ID of a note, or at least its first 8 characters, that note comes first in every mode. If several of the notes searched begin that way, none is moved. Filters apply before, so an ID finds only what other words could find.
 
+In the dashboard, **Explain the order of search results** shows the values that placed each result: word match, similarity of meaning, and shared letters and words. It names no other note and no place in a list, because a place would tell how many other notes there are.
+
 Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. A draft has "unreviewed draft" in its reason and comes after a reviewed note that matches equally well. A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
 
 ## Benchmark

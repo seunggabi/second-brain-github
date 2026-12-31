@@ -89,10 +89,10 @@ def load(data):
     wanted, query, parts, wrong = narrow([r for r in notes if not tag or tag in r["tags"]], query)
     broken = False
     try:
-        rows, used = brain.search(wanted, query, data["project"], mode)
+        rows, used = brain.search(wanted, query, data["project"], mode, explain=data.get("explain") is True)
     except Exception:
         # A damaged or unloadable model must not take exact word search down with it.
-        rows, used = brain.search(wanted, query, data["project"], "keyword")
+        rows, used = brain.search(wanted, query, data["project"], "keyword", explain=data.get("explain") is True)
         broken = True
     trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)

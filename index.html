@@ -242,6 +242,7 @@ h1{margin-top:32px}
 </select>
 <button>Search</button>
 </form>
+<label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
@@ -442,6 +443,13 @@ function markdown(lines, depth = 0) {
 const formatted = text => el('div', {className:'text md'}, text.length > MARKDOWN_LIMIT
   ? [el('p', {className:'hint'}, 'This note is too long to format, so it is shown as written.'), el('p', {className:'plain'}, text)]
   : markdown(text.replace(/\t/g, '    ').split(/\r\n?|\n/)))
+
+/* What placed this note, from its own values only. */
+function reasons({words, meaning, letters, weak}) {
+  const typed = ['no match', 'match without particles or spacing', 'match as typed', 'this is its ID'][words]
+  return [typed && 'Words: ' + typed, meaning != null && `Meaning: ${meaning.toFixed(2)}`, letters != null && `Shared letters and words: ${Math.round(letters * 100)}%`,
+    weak && 'Weak match, so it comes last', 'Age: counts only between equal matches', 'Links: not used'].filter(Boolean).join(' · ')
+}
 
 // ---- talking to the dashboard server ----
 
@@ -758,7 +766,7 @@ async function load(message = '') {
   $('list').ariaBusy = 'true'
   try {
     const project = $('in-project').value
-    const fresh = await request('load', {query, mode, project, tag:$('in-tag').value,
+    const fresh = await request('load', {query, mode, project, explain:$('explain').checked, tag:$('in-tag').value,
       decision_project:$('decision-project').value})
     // A newer request or an unfinished write would make this answer outdated.
     if (mine !== turn) return
@@ -827,7 +835,7 @@ function listNotes(message = '') {
           $('bulk').plan.replaceChildren()
           bulk()
         }}), 'Select')),
-    el('div', {}, item(note), labels(note), upkeep(note, 'list'))), 30, first)
+    el('div', {}, item(note), labels(note), note.why && el('small', {className:'why'}, reasons(note.why)), upkeep(note, 'list'))), 30, first)
   const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
     .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
   if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
@@ -1690,7 +1698,7 @@ $('text').onkeydown = event => {
   if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
 $('filters').onsubmit = event => { event.preventDefault(); load() }
-$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('sort').onchange = $('decision-project').onchange = load
+$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
 $('decision-state').onchange = () => data && decided()
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.
