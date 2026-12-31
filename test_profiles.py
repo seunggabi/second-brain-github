@@ -96,6 +96,32 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(json.loads(done.stdout), {"exclude": ["both", "mine"], "review": True}, done.stderr)
         self.assertEqual(json.loads(shared.read_text()), {"exclude": ["both"], "review": True})
 
+    def test_later_shared_exclusions_reach_a_profile(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared = self.base / "hooks.json"
+        shared.write_text('{"exclude": ["both"]}')
+
+        def run(change="None"):
+            done = self.run_python("-c", f"import json, hook; {change}; print(json.dumps([hook.raw_settings(), sorted(hook.settings()[0])]))", BRAIN_PROFILE="work")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return json.loads(done.stdout)
+        run("hook.configure(review=True)")
+        shared.write_text('{"exclude": ["both", "later"]}')
+        self.assertEqual(run(), [dict(exclude=["both", "later"], review=True), ["both", "later"]])
+        # What the user takes out here stays out, also when the shared list grows again.
+        self.assertEqual(run("hook.configure(include='later')")[1], ["both"])
+        shared.write_text('{"exclude": ["both", "later", "last"]}')
+        self.assertEqual(run("hook.configure(exclude='mine')")[1], ["both", "last", "mine"])
+        for broken in ("{", '{"exclude": "last"}'):
+            shared.write_text(broken)
+            done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
+            self.assertIn("nothing was recalled or saved", done.stderr)
+        # Whoever wrote the list by hand meant exactly that list.
+        shared.write_text('{"exclude": ["both"]}')
+        (self.base / "profiles/work/hooks.shared.json").unlink()
+        (self.base / "profiles/work/hooks.json").write_text('{"exclude": ["mine"]}')
+        self.assertEqual(run("hook.configure(review=True)")[1], ["mine"])
+
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
             self.assertEqual(self.cli("profile_add", name, repo, account)[0], 0)

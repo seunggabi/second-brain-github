@@ -1661,7 +1661,8 @@ class ProjectTest(RepositoryTest):
                     self.assertNotIn("private-other", text)
                 self.assertEqual(self.github.commits, commits)
         self.hooks(exclude=["acme"])
-        self.assertIn("full path of its folder", self.both_ways("acme", "a/b", True)[1])
+        self.assertIn('under "projects" in that file with the name "a/b"', self.both_ways("acme", "a/b", True)[1])
+        self.assertIn("full path of the folder", self.both_ways("acme", "a/b", True)[1])
         self.hooks(exclude=["acme", str(self.home / "slash")], projects={str(self.home / "slash"): "a/b"})
         shown = self.both_ways("acme", "a/b")[0]
         self.assertNotIn("exclusion", shown)
@@ -1698,13 +1699,39 @@ class ProjectTest(RepositoryTest):
             for source in ("hidden", "elsewhere"):
                 shown = self.both_ways(source, "new")[0]
                 self.assertNotIn("exclusion", shown)
-                self.assertIn("not searched further", shown["exclusion_limit"])
+                self.assertIn("repositories inside a repository", shown["exclusion_limit"])
                 self.assertNotIn(str(self.home), str(shown))
-                self.assertNotIn("link", str(shown))
+                self.assertNotIn("~/link", str(shown))
         self.hooks(exclude=[str(work), "renamed"])
         self.assertEqual(brain.move_project("Acme", "renamed", apply=True)["notes"], 1)
         self.hooks(exclude=["other"])
         self.assertNotIn("exclusion_limit", self.both_ways("elsewhere", "new")[0])
+
+    def test_a_project_deep_in_an_excluded_folder_is_found(self):
+        for name in ("group/team/acme/.git", "group/plain", "store/bare.git/objects"):
+            (self.home / "work" / name).mkdir(parents=True)
+        for name in ("acme", "plain", "bare", "elsewhere"):
+            brain.remember("x", project=name)
+        self.hooks(exclude=["~/work"])
+        for source in ("acme", "plain", "bare"):
+            with self.subTest(source):
+                self.assertIn('Add "new" to "exclude"', self.both_ways(source, "new")[0]["exclusion"])
+                self.assertIn('Add "new" to "exclude"', self.both_ways(source, "new", True)[1])
+        self.assertNotIn("exclusion", self.both_ways("elsewhere", "new")[0])
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_an_excluded_folder_that_cannot_be_listed_names_a_way_out(self):
+        locked, mine = self.home / "locked", self.home / "mine"
+        for folder in (locked, mine):
+            folder.mkdir()
+        brain.remember("x", project="mine")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.hooks(exclude=[str(locked)])
+        self.assertIn("cannot be listed", self.both_ways("mine", "new")[0]["exclusion"])
+        self.assertIn("cannot be listed", self.both_ways("mine", "new", True)[1])
+        self.hooks(exclude=[str(locked)], projects={str(mine): "mine"})
+        self.assertEqual(brain.move_project("mine", "new", apply=True)["notes"], 1)
 
     def test_a_folder_in_an_excluded_parent_does_not_cover_another_of_that_name(self):
         for folder in ("work/new", "new"):

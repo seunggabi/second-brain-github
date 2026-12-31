@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import brain
 import hook
+import organize
 import store
 from test_feedback import waits_for_the_lock
 from test_brain import RepositoryTest
@@ -239,6 +240,28 @@ class RecallTest(HookTest):
         self.assertIn("Open work", text)
         self.assertNotIn("Shared plan", text)
         self.assertNotIn("Client terms", text)
+
+    def test_a_project_deep_in_an_excluded_folder_does_not_come_along(self):
+        self.repository("private/group/client")
+        brain.remember("Shared plan", "acme", tags=["in-project:client"])
+        self.config(json.dumps(dict(exclude=["~/private"])))
+        self.assertEqual(self.context(), "")
+
+    def test_an_exclusion_of_the_earlier_name_still_holds_after_a_rename(self):
+        brain.remember("A note", "client")
+        organize.set_project("client", "About it", apply=True)
+        brain.move_project("client", "acme", apply=True)
+        self.assertIn("A note", self.context())
+        notes = len(store.load().entries)
+        # Another computer made the change, so the list here has only the old name.
+        self.config(json.dumps(dict(exclude=["Client"])))
+        self.assertEqual(self.context(), "")
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        self.assertEqual(len(store.load().entries), notes)
+        self.assertEqual(organize.permitted(store.load()), {})
+        self.config(json.dumps(dict(exclude=["other"])))
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        self.assertEqual(len(store.load().entries), notes + 1)
 
     def test_excluded(self):
         brain.remember("A note", "acme")
@@ -1209,6 +1232,14 @@ class CaptureWithoutTranscriptTest(HookTest):
         os.utime(file, (0, 0))
         self.call("claude", "start", self.payload("claude", source="resume"))
         self.assertEqual(self.kept(), [])
+        folder = self.home / ".second-brain-github" / "hooks"
+        for name in ("x.compacted", "x.blocked", "y.compacted"):
+            (folder / name).touch()
+        for name in ("x.compacted", "x.blocked"):
+            os.utime(folder / name, (0, 0))
+        self.call("claude", "start", self.payload("claude", source="resume"))
+        # Without its mark, a conversation that was in an excluded folder could be saved later.
+        self.assertEqual({p.name for p in folder.glob("?.*")}, {"x.blocked", "y.compacted"})
         file = self.home / ".second-brain-github" / "sources.json"
         file.write_text('{"allow": ["opencode:acme"]}')
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)):

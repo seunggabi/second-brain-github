@@ -48,7 +48,9 @@ def current(projects):
     names, folders, mapped, _ = hook.settings()
     closed = names | {hook.folded(Path(folder).name) for folder in folders} | {
         hook.folded(name) for path, name in mapped.items() if any(Path(path).is_relative_to(f) for f in folders)}
-    rows = sorted(brain.live(store.load()), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
+    snapshot = store.load()
+    rows = sorted(brain.live(snapshot), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
+    closed |= {hook.folded(name) for name in hook.hidden_projects(snapshot, {p for r in rows for p in brain.projects_of(r)} - set(projects))}
     found = {}
     for row in rows:
         own = brain.projects_of(row)

@@ -1213,7 +1213,7 @@ def count_recalls(snapshot, results):
 
     # A mistake in hooks.json must not stop a recall. Nothing is counted then.
     with contextlib.suppress(RuntimeError, OSError, ValueError):
-        hidden = {p for p in {p for r in results for p in projects_of(r)} if True in hook.project_exclusion(p)}
+        hidden = hook.hidden_projects(snapshot, {p for r in results for p in projects_of(r)})
         path, ids = store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))]
         # Another program is writing: the answer is worth more than an exact count.
         with store.locked(path, wait=False) as free:
@@ -1354,20 +1354,26 @@ def lost_exclusion(source, target):
         # A folder proves nothing about the target, because an unknown one elsewhere can have the same name.
         if hook.name_excluded(target):
             return {}
-        if True not in hook.project_exclusion(source):
+        found = hook.project_exclusion(source, hook.SEARCHED_FOR_A_MOVE)
+        if True not in found:
             return dict(exclusion_limit=(
-                f"{file} on this computer leaves out whole folders. Only projects directly inside them were checked, and "
-                "they were not searched further. If the source project is deeper inside one, exclude the new name first."
+                f"{file} on this computer leaves out whole folders. The source project was not found in them, but hidden folders, links, "
+                f"repositories inside a repository and more than {hook.SEARCHED_FOR_A_MOVE:,} folders were not searched. If it is in one of "
+                "those, exclude the new name first."
             )) if hook.settings()[1] else {}
         unnamed = hook.is_path(target) or hook.unusable(target)
         if unnamed and hook.project_exclusion(target) == {True}:
             return dict(exclusion_limit=f"The new name cannot be an entry in {file}, so only the known folder of the target "
                                         "is left out. Other folders with that project name are not covered.")
+    except PermissionError:
+        return dict(exclusion=f"A folder that {file} on this computer leaves out cannot be listed, so it is unknown whether the source "
+                              "project is inside. Allow this program to read that folder. Or name the folder of the source project under "
+                              '"projects" in the file, or add the new name to "exclude" first.')
     except (RuntimeError, OSError, ValueError):
         return dict(exclusion=f"{file} on this computer cannot be read, is not valid or names a damaged folder, so it "
                               "is unknown whether the hooks leave this project out. Fix the file first.")
     name = json.dumps(guard.redact(target) if guard.find(target) else target, ensure_ascii=False)
-    entry = f"The name {name} cannot be an entry, so add the full path of its folder" if unnamed else (
+    entry = f'Name the folder of the target under "projects" in that file with the name {name}, which cannot be an entry itself, and add the full path of the folder' if unnamed else (
         f"Add {name}")
     return dict(exclusion=(
         f"The session hooks on this computer leave the source project out, but not the target. {entry} to "

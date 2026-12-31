@@ -8,6 +8,7 @@ from unittest.mock import patch
 import numpy as np
 
 import brain
+import hook
 import dashboard
 import organize
 import store
@@ -153,7 +154,7 @@ class WeekTest(RepositoryTest):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.settings(json.dumps(dict(exclude=[folder.name])))
-        with patch.object(Path, "iterdir", side_effect=PermissionError):
+        with patch.object(hook.os, "scandir", side_effect=PermissionError):
             self.assertIsNone(self.week("")["older"])
         self.settings("{")
         self.assertIsNone(self.week("")["older"])
