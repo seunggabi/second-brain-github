@@ -242,6 +242,10 @@ The first command lists the notes that importing this file added. The second one
 
 The first command only shows what would happen. Name files or folders inside the vault to limit the import. Each new Markdown file becomes a note in `--project` (`default` if not given). The note keeps the whole file, tags come from the front matter, and the source is `obsidian/` followed by the path in the vault. Attachments are not copied. macOS and Linux only.
 
+- Any folder of Markdown files works, not only an Obsidian vault.
+- `--map Work=office` puts the notes below `Work` in the project `office`. It can be repeated, and the deepest folder wins. Use the same `--map` each time: with another project the files are imported again as notes of that project.
+- `details` shows for each new file its project, its tags, the names of the `other_fields` in the front matter, and which file each `[[link]]` means. `problem` says when the front matter or its list of tags is not closed. The note is still imported, without those tags.
+- A `[[link]]` to a path outside the vault is only reported and never followed. Links stay as text. After the import, `check_links` lists them with their possible targets.
 - `--exclude` ignores case and can be repeated: without a slash (`Private`, `'Private*'`) it matches a file or folder of that name at any depth, with a slash it matches the path from the top of the vault, where `**/` also matches no folder. A value that matches no Markdown file or its folder stops the command before anything is read.
 - In `--exclude`, `[...]` stands for one of the characters inside. To name only a folder such as `[Archive]`, write `--exclude '[[]Archive]'`. `'[Archive]'` also excludes it, but it excludes any file or folder named with one of those letters too.
 - Hidden files and folders and symbolic links are never read. Hard links are read like any file, even if the same file also exists outside the vault.

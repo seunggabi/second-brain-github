@@ -97,6 +97,8 @@ def build_parser(tools):
     sub.add_argument("vault")
     sub.add_argument("paths", nargs="*", help="files or folders inside the vault, all of it by default")
     sub.add_argument("--project", default="default")
+    sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
+                     help="put the notes of this folder in another project")
     sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
