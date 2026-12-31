@@ -3210,6 +3210,8 @@ function addition(note) {
         tried = null
       } catch (error) {
         error.unsure = !!tried
+        // Nobody can say any more whether that try arrived. After reading the note, the reader can add the text as a new update.
+        if (error.error?.startsWith('An earlier try')) setTried(triedList().filter(t => t.operation !== operation))
         if (!lost(error)) {
           if (!tried) offerQueue(later, error, {text:sent, project:note.project, tags:[], due:'', target:note.id}, () => {
             text.value = ''

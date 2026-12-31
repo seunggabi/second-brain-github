@@ -428,6 +428,8 @@ class DueTimeTest(TaskCase):
         self.assertEqual((self.due(first), brain.get(first)["due_at"]), (("2026-11-01", "01:30 America/New_York"), "2026-11-01T01:30:00-04:00"))
         with self.assertRaisesRegex(ValueError, "comes twice.*such as 2026-11-01T06:30 UTC"):
             brain.remember("second", when="2026-11-01T01:30-05:00 America/New_York")
+        with self.assertRaisesRegex(ValueError, "comes twice"):
+            brain.update(first, when="2026-11-01T01:30-05:00")
         self.assertEqual(brain.get(brain.remember("second", when="2026-11-01T06:30 UTC")["id"])["due_at"], "2026-11-01T06:30:00+00:00")
         for wrong in ("0001-06-01T09:00 UTC", "9999-06-01T09:00 UTC"):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, "from the year 2 to 9998"):

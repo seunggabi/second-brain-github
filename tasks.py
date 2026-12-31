@@ -68,12 +68,12 @@ def due_of(when, row=None, name="when"):
         at = at.astimezone(zone(place)) if offset else at
     except (ValueError, OverflowError):
         raise ValueError(f"{name} must be a real date and time such as 2026-06-15T14:00.") from None
-    found = dict(due=at.date().isoformat(), due_time=f"{at:%H:%M} {place}")
-    if found == dict(due=(row or {}).get("due"), due_time=stored):
-        return found
     if at.fold:
         raise ValueError("Clocks go back then, so this time comes twice, and a note can hold only the first one. Give this one in UTC, "
                          f"such as {at.astimezone(utc.utc):%Y-%m-%dT%H:%M} UTC.")
+    found = dict(due=at.date().isoformat(), due_time=f"{at:%H:%M} {place}")
+    if found == dict(due=(row or {}).get("due"), due_time=stored):
+        return found
     # Another zone, or the next date of a repeating task, can lie outside the calendar.
     if at.year in (date.min.year, date.max.year):
         raise ValueError(f"{name} can have a time only from the year 2 to 9998.")

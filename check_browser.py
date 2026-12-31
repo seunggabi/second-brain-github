@@ -1148,6 +1148,27 @@ def appended_after_closing(page):
         expect(toast).to_contain_text("Added.")
         assert note_with("Morning walks")["text"].count(words) == 1
         page.keyboard.press("Escape")
+    # When the server cannot say what became of a try, closing the note and adding the text again works, as the message says.
+    unknown = dict(landed=dict(status=200, json=dict(saved=None, note=None, latest=False)),
+                   append=dict(status=502, json=dict(error="An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.", kind="unconfirmed")))
+
+    def answer(*known, abort=()):
+        def route(route):
+            action = route.request.post_data_json["action"]
+            route.abort() if action in abort else route.fulfill(**unknown[action]) if action in known else route.continue_()
+        page.unroute("**/api")
+        page.route("**/api", route)
+    for setting, said in ((lambda: answer(abort=("append", "landed")), "may have been saved"), (lambda: answer("append", "landed"), "An earlier try may or may not"), (lambda: answer("landed"), None)):
+        open_note(page, "Morning walks")
+        setting()
+        page.fill(add, "UNKNOWN")
+        page.get_by_role("button", name="Add update").click()
+        expect(error if said else toast).to_contain_text(said or "Added.")
+        expect(page.locator(add)).to_have_value("UNKNOWN" if said else "")
+        page.unroute("**/api")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).to_be_hidden()
+    assert note_with("Morning walks")["text"].count("UNKNOWN") == 1
     # Once it is known to be saved, the same words are a new update.
     open_note(page, "Morning walks")
     page.fill(add, "RELOADED")
