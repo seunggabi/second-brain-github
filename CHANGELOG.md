@@ -2,9 +2,9 @@
 
 Notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-31
 
-Nothing has been released yet. This is what the first version holds so far.
+The first full release.
 
 ### Added
 
@@ -14,7 +14,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
-- Setup from a copy of the repository for Claude Code, Codex and Cursor, with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
+- Setup with `npx second-brain-github@latest` for Claude Code, Codex and Cursor, with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
 - Opt-in session hooks that recall notes when a session starts and save a short draft when it ends.
 - Opt-in desktop reminders for notes that are due.
 - Obsidian import from a local vault, with a preview and a way back.
@@ -27,7 +27,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
-- While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.
+- While the search model is missing, damaged or cannot be loaded, search matches words only. `recall` returns the mode it used and, after a failure, the reason. `search_memories` in semantic or hybrid mode then returns notes without `similarity`, and reports an error only when nothing matches. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.
 
@@ -41,3 +41,7 @@ Intended differences from the first four tools:
 ### Security
 
 - Saving rejects text that looks like a credential or an identity number.
+
+## [0.0.1] - 2026-12-31
+
+Early package from `main` that reserves the name on npm.

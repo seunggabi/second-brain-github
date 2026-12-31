@@ -315,7 +315,28 @@ test("hooks: opt in, run, keep others, turn off and uninstall", (t) => {
 
   box.ok(["uninstall", "--yes"]);
   assert.deepEqual(json(box.file(".claude", "settings.json")), { model: "x", hooks: { Stop: [other], PreToolUse: [other] } });
-  assert(!read(box.file(".codex", "hooks.json")).includes("hook.py"));
+  for (const dir of [".codex", ".cursor"]) assert(!fs.existsSync(box.file(dir, "hooks.json")), "setup created it");
+});
+
+test("a hook file is removed only if setup created it and nothing else is in it", (t) => {
+  const box = sandbox(t, { clients: ["codex", "cursor"], hook: true });
+  const codex = box.file(".codex", "hooks.json"), cursor = box.file(".cursor", "hooks.json");
+  fs.writeFileSync(codex, "{}\n");
+  box.ok(["--yes", "--recall"]);
+  fs.writeFileSync(cursor, JSON.stringify({ ...json(cursor), mine: true }));
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(json(codex), {}, "it was there before setup");
+  assert.deepEqual(json(cursor), { version: 1, mine: true });
+
+  fs.rmSync(codex);
+  box.ok(["--yes", "--recall"]);
+  box.ok(["--yes", "--no-recall"]);
+  assert(!fs.existsSync(codex), "turning hooks off removes it too");
+  fs.writeFileSync(codex, "{}\n");
+  box.ok(["--yes", "--recall"]);
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(json(codex), {}, "the user wrote this one after setup removed its own");
+  assert(!fs.existsSync(box.file(".second-brain-github")));
 });
 
 test("hooks need hook.py and an explicit yes", (t) => {
@@ -440,11 +461,11 @@ test("older entries without -I or env are updated and removed", (t) => {
   assert.deepEqual(json(hooks), current);
   assert.equal(servers(box)["second-brain"].args[0], "-I");
   box.ok(["uninstall", "--yes"]);
-  assert(!read(hooks).includes("hook.py"));
+  assert(!fs.existsSync(hooks));
   box.ok(["--yes", "--recall", "--capture"]);
   age();
   box.ok(["uninstall", "--yes"]);
-  assert(!read(hooks).includes("hook.py"));
+  assert(!fs.existsSync(hooks));
   assert(!read(mcp).includes("second-brain"));
 });
 

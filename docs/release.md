@@ -6,7 +6,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 
 - [ ] In `CHANGELOG.md`, rename `## [Unreleased]` to `## [VERSION] - YYYY-MM-DD`. The package check fails without it.
 - [ ] The version is the same in `package.json`, `server.json` (twice), `pyproject.toml` and `uv.lock`. Run `uv lock` after you change `pyproject.toml`.
-- [ ] `README.md` no longer says that the package is not on npm, and its version numbers are current. npm shows this file.
+- [ ] The version numbers in `README.md` are current. npm shows this file.
 - [ ] The changes are merged to `main`.
 - [ ] Two-factor authentication is on for your npm account. npm requires it to publish.
 

@@ -11,15 +11,8 @@ One shared memory for Claude Code, Codex and Cursor. Your notes live in your own
 ## Install
 
 ```sh
-git clone https://github.com/seunggabi/second-brain-github.git
-cd second-brain-github
-node bin/second-brain-github.js
+npx second-brain-github@latest
 ```
-
-<!-- Before the npm release: remove this note and replace the commands in this file. -->
-> **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
-
-Run all commands on this page in the `second-brain-github` folder.
 
 You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.github.com/) 2.40 or later and [uv](https://docs.astral.sh/uv/). Setup tells you how to install what is missing. uv downloads the right Python for you.
 
@@ -36,13 +29,13 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 | Command | What it does |
 | --- | --- |
-| `node bin/second-brain-github.js` | Install, update or change your choices. Safe to run again. |
-| `node bin/second-brain-github.js doctor` | Check the tools, the repository and each client. |
-| `node bin/second-brain-github.js dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
-| `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
-| `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
-| `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
-| `node bin/second-brain-github.js uninstall` | Remove the server and its client settings. Your data repository stays. |
+| `npx second-brain-github@latest` | Install, update or change your choices. Safe to run again. |
+| `npx second-brain-github@latest doctor` | Check the tools, the repository and each client. |
+| `npx second-brain-github@latest dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
+| `npx second-brain-github@latest migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
+| `npx second-brain-github@latest migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
+| `npx second-brain-github@latest serve` | Run the memory server for an MCP client. Setup must run first. |
+| `npx second-brain-github@latest uninstall` | Remove the server and its client settings. Your data repository stays. |
 
 | Option | Meaning |
 | --- | --- |
@@ -61,6 +54,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
 - After it adds the server to a client, setup starts the server and reads your project list. If that fails, it restores the server settings. This does not test hooks.
 - An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.
+- If setup created a hook file and nothing else is in it, the file is removed when you turn hooks off or uninstall.
 - Automatic memory keeps its own files in `~/.second-brain-github`: `hooks.json`, `hooks/` and `hooks.log`. Uninstall keeps them unless you agree to remove them.
 - A file with invalid JSON or TOML is never changed.
 
@@ -79,7 +73,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 This turns off capture in every connected client. Use `--no-recall` for recall. You can also run setup again and answer no. Running setup with only `--yes` keeps your earlier choice.
 
 ```sh
-node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
+npx second-brain-github@latest --yes --account YOUR_LOGIN --no-capture
 ```
 
 ## Tools for your AI client
@@ -140,10 +134,14 @@ Run setup first. Then use these values in any client that starts local MCP serve
 ## Development
 
 ```sh
+git clone https://github.com/seunggabi/second-brain-github.git
+cd second-brain-github
 uv sync --locked
 uv run --locked python -m unittest -v
 npm test
 ```
+
+To run setup from your copy, use `node bin/second-brain-github.js`. Run `npx second-brain-github` commands from another folder. This one has the same package name, which can make `npx` fail.
 
 The tests use temporary home directories and a fake GitHub CLI. They use Claude Code and Codex if installed, and small stand-ins otherwise. Set `FAKE_CLIENTS=1` to always use the stand-ins.
 

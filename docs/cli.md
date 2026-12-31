@@ -119,10 +119,10 @@ The first command only shows what would happen. The second one writes.
 - There is no size limit. The whole file is read into memory.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
-- To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.
+- To import into a repository in the original format, convert it first. Run [setup](../README.md#install) first, and use another folder: `npx` can fail inside `second-brain-github`. Without `--apply` it shows a preview.
 
   ```sh
-  node bin/second-brain-github.js migrate --apply
+  npx second-brain-github@latest migrate --apply
   ```
 
 ## Roll back an import

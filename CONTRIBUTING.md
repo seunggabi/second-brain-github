@@ -1,10 +1,11 @@
 # Contributing
 
-You need Git and [uv](https://docs.astral.sh/uv/).
+You need Git, Node.js 18.3 or later and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync --locked
 uv run --locked python -m unittest -v
+npm test
 ```
 
 Tests use an in-memory GitHub and synthetic notes. Never use real notes or credentials in tests, issues or screenshots.
