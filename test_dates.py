@@ -1,7 +1,12 @@
+import sys
 import time
 import unittest
+from pathlib import Path
 
 import dates
+
+sys.path.append(str(Path(__file__).resolve().parent / "benchmarks"))
+import sentences  # noqa: E402
 
 
 class DatesTest(unittest.TestCase):
@@ -109,9 +114,24 @@ class DatesTest(unittest.TestCase):
         # One meaning of 3/4 has passed, but it still has two.
         self.assertIsNone(day("Pay by 3/4/2027", "2027-03-20"))
         self.assertEqual(dates.clear("Pay by 3/4/2027", "2027-03-20")[0]["date"], "2027-04-03")
-        for text, clock in (("Dentist on June 5 at 3pm", "3pm"), ("Dentist June 5, 14:00", "14:00"), ("6월 5일 오후 3시 치과", "오후 3시"), ("6월 5일 3시간 걸림", None), ("Dentist on June 5", None)):
+        for text, clock in (("Dentist on June 5 at 3pm", "3pm"), ("Dentist June 5, 14:00", "14:00"), ("6월 5일 오후 3시 치과", "오후 3시"), ("6월 5일 회의 3시간 걸림", None), ("Dentist on June 5", None)):
             with self.subTest(text):
                 self.assertEqual(dates.certain(text, "2027-01-01").get("time_not_set"), clock)
+
+    def test_a_day_is_set_only_for_something_to_do(self):
+        day = lambda text: (dates.certain(text, "2027-01-01") or {}).get("date")
+        for text in ("Barber June 5", "Feed the cat on June 5", "I have an exam on June 5", "Dentist\nJune 5", "Dentist\n\nJune 5, 14:00", "6월 5일 고양이 병원", "회의는 6월 5일", "6월 5일 치과 예약했음", "운동 일지 6월 5일까지 제출"):
+            with self.subTest(text):
+                self.assertEqual(day(text), "2027-06-05")
+        for text in ("The strike begins on June 5", "Kim owes me the money by June 5", "Kim has a test on June 5", "Which party is on June 5", "They hold the race on June 5", "June 5 is the backup date", "Is the exam on\nJune 5", "Rome\nJune 5",
+                     "민수가 6월 5일까지 돈 갚기로 함", "옆집은 6월 5일 이사", "6월 5일에 비 소식", "6월 5일 공연 포스터를 봤다", "6월 5일부터 수영 강습"):
+            with self.subTest(text):
+                self.assertIsNone(day(text))
+
+    def test_the_sentences_written_before_the_words(self):
+        for half in ("work", "measured"):
+            right, of, wrong, _ = sentences.result("due", half)
+            self.assertEqual((right, wrong), (of, 0))
 
     def test_the_words_count_from_the_day_of_the_text(self):
         day = lambda text, written: (dates.certain(text, "2027-01-04", written) or {}).get("date")
@@ -130,6 +150,12 @@ class DatesTest(unittest.TestCase):
                 self.found(text * 2000)
                 dates.asked(text * 2000, "2026-12-31")
                 self.assertLess(time.process_time() - start, 1)
+        for text in ("가", "가은 ", "a", "ed ", "- ", " ", "갈지", "deadline for ", "I'm "):
+            with self.subTest(text):
+                start = time.process_time()
+                dates.certain(f"June 5 {text * (19_000 // len(text))}", "2026-12-31")
+                dates.certain(f"{text * (19_000 // len(text))} June 5", "2026-12-31")
+                self.assertLess(time.process_time() - start, 0.5)
         for text in ("5 - June 7{}June 9", "June 5{}- June 9", "June 5{}until", "5{}June 7", "last{}June 5", "version{}2027-06-05", "2027.6.5{}버전", "June 5 {}last year", "birthday{}June 5"):
             with self.subTest(text):
                 start = time.process_time()

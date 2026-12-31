@@ -67,14 +67,12 @@ MEETING = re.compile(rf"\b(?:{_MEETINGS})\b|{_KO_MEETINGS}", re.IGNORECASE)
 # The day must belong to it: "meeting with Kim on June 5" and "6월 5일 오후 3시 회의", not "the meeting point is ... June 5".
 BEFORE_DAY = re.compile(rf"(?:\b(?:{_MEETINGS})(?: (?:with|for|about) [^,;:]{{1,40}}?)?(?: is)?(?: on)?|(?:{_KO_MEETINGS})(?:은|는|이|가)?)\s*[:,]?\s*$", re.IGNORECASE)
 AFTER_DAY = re.compile(rf"\s*(?:에 )?(?:(?:오전|오후) ?)?(?:\d{{1,2}}시 ?(?:반|\d{{1,2}}분)? ?)?(?:에 )?(?:\S{{1,12}} )?(?:{_KO_MEETINGS})\s*[.!]?\s*$")
-# Every Korean syllable with the ending of the past, such as 했 and 갔, but not 있 and 겠.
-_PAST = "".join(chr(c) for c in range(0xAC00, 0xD7A4) if (c - 0xAC00) % 28 == 20 and chr(c) not in "있겠")
 # What happened, a wish, a rule or an example does not go out of date.
 NOT_OF_NOW = re.compile(
     r"\b(?:was|were|had|paid|bought|sold|spent|went|met|said|told|decided|agreed|discussed|attended|missed|cancell?ed|moved|notes|minutes|outcome|result|range|between|per"
     r"|if|when|once|until|since|unless|below|under|above|over|than|budget|target|goal|ideal|limit|max(?:imum)?|min(?:imum)?|most|least|should|must|would|could|never|always|usually"
     r"|every|each|weekly|daily|monthly|yearly|example|e\.g|test|sample|format|requires?|required)\b"
-    rf"|[{_PAST}]|결정|합의|논의|결과|정리|취소|목표|예산|최대|최소|한도|예시|테스트|형식|표시|필요|부터|이상|이하|단위|매주|매일|매월|매달|정기|항상|보통|[가-힣](?:면|때) ", re.IGNORECASE)
+    rf"|[{dates._PAST}]|결정|합의|논의|결과|정리|취소|목표|예산|최대|최소|한도|예시|테스트|형식|표시|필요|부터|이상|이하|단위|매주|매일|매월|매달|정기|항상|보통|[가-힣](?:면|때) ", re.IGNORECASE)
 
 
 # ---- writes that wait for the user ----

@@ -164,14 +164,47 @@ def clear(text, on, day=""):
 
 # ---- the setting that makes a clear day the due date ----
 
+# Every Korean syllable with the ending of the past, such as 했 and 봤, but not 있 and 겠.
+_PAST = "".join(chr(c) for c in range(0xAC00, 0xD7A4) if (c - 0xAC00) % 28 == 20 and chr(c) not in "있겠")
+# Every Korean syllable that ends in the letter of a guess or a question, such as 갈 and 될.
+_L_ENDING = "".join(chr(c) for c in range(0xAC00, 0xD7A4) if (c - 0xAC00) % 28 == 8)
 # Nobody looks at a day before it is set, so any doubt leaves it as an offer.
 CHANGED = re.compile(r"\b(?:cancel\w*|call(?:ed|ing)?\ (?:\w+\ ){0,3}off|scrapped|postpone\w*|reschedul\w*|delayed|moved|pushed|changed)\b"
                      r"|취소|무산|연기|미뤄|미룬|미룸|미뤘|보류|옮겨|옮긴|옮김|옮겼|변경|바뀌|바뀜", re.IGNORECASE)
 NEGATED = re.compile(r"\b(?:not|never|cannot|neither|nor|except|no(?!\.?\s*\d))\b|\b\w+n['’]t\b|\b(?:do|does|did|is|are|was|were|wo|ca|could|should|would)nt\b"
                      r"|(?<![가-힣])안\ ?(?:됨|돼|되|된|함|해|하|감|갈|간|옴|온)|아니|아님|아닌|않|못|말고|없|제외", re.IGNORECASE)
-# It may not happen, happens without the user, or is what somebody said.
-DOUBTED = re.compile(r"\b(?:if|unless|whether|maybe|perhaps|probably|possibly|might|tentative\w*|around|skip\w*|fell\ through|closed|said|says|told)\b"
-                     r"|아마|혹시|만약|[일날]\ ?(?:쯤|경|정도)|깨[졌짐진]|파토|패스|휴무|휴관|[다라]고\ ", re.IGNORECASE)
+# It may not happen, happens without the user, is no longer so, or is what somebody said or made up. Rather no day than a wrong one.
+DOUBTED = re.compile(r"""\?
+    | \b(?:if|unless|whether|when|in\ case|otherwise|depend\w*|permitting|provided|subject\ to|maybe|perhaps|probably|possibl[ye]|likely|might|could|would|tentative\w*|provisional\w*|pencill?ed
+      |hop(?:e|es|ed|ing|efully)|wish\w*|wants?|wanted|consider\w*|think\w*|thought|guess\w*|assum\w*|suppos\w*|expect\w*|estimat\w*|seem\w*|(?:looks?|sounds?)\ like|suggest\w*|propos(?:e|ed|es|al)|options?|ideas?|candidates?|either
+      |tb[acd]|to\ be\ (?:confirmed|decided|announced)|unconfirmed|undecided|unsure|unclear|not\ sure|pending|(?:a?waiting|waits?)|still\ (?:open|need\w*)|plann(?:ed|ing)
+      |around|roughly|approx\w*|circa|or\ (?:so|later|earlier|thereabouts)|sometime|at\ the\ earliest|original(?:ly)?|previous(?:ly)?|former(?:ly)?|old\ (?:date|day|deadline|plan|time|appointment)|used\ to|was|were|instead
+      |skip\w*|fell\ through|closed|opens|(?:is|are)\ open|sold\ out|(?:comes?|came|is|are)\ out|away|holidays?|sa(?:id|ys)|told|heard|apparently|allegedly|rumou?r\w*|according\ to|some(?:one|body)
+      |in\ (?:the|a|this|my|his|her)\ (?:novel|story|film|movie|book|play|series|game|dream))\b
+    | 아마|혹시|만약|[일날]\ ?(?:쯤|경|정도|전후|무렵|즈음|이후|이래|지나|넘)|일\ ?(?:후|뒤)(?:에|로)?(?![가-힣])|깨[졌짐진]|파토|엎어|틀어[졌짐진]|불발|패스|휴무|휴관|공휴일|연휴|매진|품절|입고|개봉|개장|발매|출시
+    | [다라]고\ |(?:[온간한된]|는|[았었했갔왔됐])대(?=\s*(?:$|[.,!]))|미정|미확정|확정\ ?(?:전|안|되|필요)|잠정|가안|조율|후보|제안|고민|고려|검토\ ?중|생각\ ?중|대기|가능|물어|예상|추정|희망
+    | 싶|좋겠|좋을|것\ ?같|[는을은]\ ?듯|수도?\ ?있|어때|어떨|어떤지|[는은인을]지(?![가-힣])|(?:되|하|오|으|다|이|나|리|주|보|지)면(?=[\s,])|원래|기존|예전|이었|였던|했던|대신|(?:소설|영화|드라마|만화|게임|꿈)\ ?(?:에서|속)
+    """ + rf"|[{_L_ENDING}]까(?:요|\ 말까)?(?=\s*(?:$|[.,!~]))|(?!일)[{_L_ENDING}]지(?:는|도)?(?![가-힣])", re.VERBOSE | re.IGNORECASE)
+# The words right before a day that make it the start of something, or only the subject.
+NOT_ON = re.compile(r"\b(?:after|since|from|as\ of|about|regarding|of)\ (?:the\ )?$", re.IGNORECASE)
+# No list of doubts is complete, so the words must also say that there is something to do: a day to be ready by, an
+# order to oneself or an appointment. What somebody else does is none.
+READY_BY = re.compile(r"\b(?:due|by|until|till|before|no(?:t)?\ later\ than|deadline(?:\ (?:for|of)\ [\w\ ]{1,40})?(?:\ is)?)(?:\ on|:)?\s*(?:the\ )?$", re.IGNORECASE)
+_DO = ("add answer apply arrange ask back\\ up bake book bring buy call change check clean collect complete contact cook cut decorate defrost deliver download drop email empty exchange feed fetch file fill finish fix get give go hand install invite leave mail make meet mow move order pack"
+       " paint pay phone pick plant pump post prepare print publish put register remind renew repair replace reply reserve return review ring sell send ship sign sort start study submit swap switch take talk tell text tidy transfer update upload"
+       " vacuum visit wash water write").replace(" ", "|").replace("back\\|up", "back\\ up")
+TO_DO = re.compile(rf"(?:^|[-:–—,.!;*\])]|\b(?:then|and|please|to|must|I['’]ll|we['’]ll))\s*(?:{_DO})\b|^\W*(?:I|we)(?:['’](?:ll|m|re)|\ (?:will|must|fly|have|leave|meet|go|move|start))\b", re.IGNORECASE)
+APPOINTMENT = re.compile(r"""(?<!\bfor\ )(?<!\bfor\ the\ )(?<!\bfor\ a\ )\b(?:dentist|doctor|vet|haircut|hairdresser|check-?up|vaccination|surgery|appointment|meeting|call|interview|exam|test|lesson|class|course|workshop|training|rehearsal
+      |recital|concert|play|show|theat(?:re|er)|opera|party|wedding|funeral|christening|graduation|ceremony|dinner|lunch|breakfast|brunch|picnic|barbecue|reunion|visit|trip|flight|train|ferry|holiday\ flat|check-?(?:in|out)
+      |hearing|inspection|viewing|audit|delivery|pick-?up|kick-?off|off-?site|standup|review|demo|presentation|conference|marathon|race|match|parents['’]?\ evening|open\ house|book\ club|practi[cs]e|physio\w*|barber|swimming|drinks|donation|moving\ day|photo\ shoot|date\ night)\b
+    | 치과|안과|내과|외과|피부과|병원|미용실|검진|접종|수술|진료|예약|시험|면접|회의|미팅|면담|상담|모임|약속|여행|출장|비행기|기차|버스|공연|콘서트|연극|결혼식|장례식|졸업식|입학식|잔치|파티|이사|계약|검사|점검|제출|납부|접수|신청|등록|배송|택배
+    | 수업|강습|강의|교육|발표|마감|반납|갱신|교체|방문|면회|점심|저녁|식사|회식|킥오프|워크숍|대회|행사|예매|환불|치료|제사|집들이|분리수거|[가-힣][는은]\ 날|세미나|리허설|전화|청소|정산|송금|입금|(?<=[가-힣])기(?:로\ ?함)?\s*(?:$|[.,!])|해야|할\ 것""", re.VERBOSE | re.IGNORECASE)
+# An appointment that is told, shown or asked about. Booked is as good as noted.
+TOLD = re.compile(r"\b(?:he|she|they|it(?!['’]s)|you|there|results?|which|what|who|where|how|any|can|shows?|lists?|dreamt|saw|went|held|hold|(?!(?:book|reserv|schedul|fix|need|sign)\w*\b)\w{3,}ed)\b|^\W*(?:is|are|do|does|did)\b"
+                  rf"|(?<!예약)(?<!등록)(?<!신청)(?<!예매)(?<!잡)[{_PAST}]|아직|결과|파업|[가-힣]나(?:요)?\s*$", re.IGNORECASE)
+SOMEBODY = re.compile(r"""(?<!\bI\ )(?<!\bwe\ )(?<!\bmy\ \w{4}\ )(?<!\bmy\ \w{5}\ )(?<!\bmy\ \w{6}\ )\b(?:has|have|gets?|goes|owes|turns|moves|starts|begins|ends|comes|leaves|returns|plays|needs|takes|visits|arrives|flies|travels
+      |works|suits|airs|runs|finishes|gives|meets|speaks|sings|marries|brings|pays|sends|does|holds|hosts|lands|departs|expires|will)\b
+    | (?:^|\s)(?:(?!고양이|강아지|어린이|아이|놀이|나들이|집들이|떡볶이|종이|휴가|평가|추가|참가|요가|국가|작가)[가-힣]{2,4}[이가]|[가-힣]+(?:씨|님)[이가은는]|그[가는]|그녀[가는])\s""", re.VERBOSE | re.IGNORECASE)
 # These ask for the day all the more.
 REMINDING = re.compile(r"\b(?:do\ not|don['’]?t|never|not\ to)\ (?:ever\ )?forget\b|\bn(?:o|ot)\ later\ than\b|잊지\ ?(?:말|않)[가-힣]*|늦지\ ?않[가-힣]*", re.IGNORECASE)
 # Words of someone else, code, and what is struck out. An apostrophe inside a word is no quote.
@@ -181,6 +214,16 @@ FENCE = re.compile(r"^\s*(?:```|~~~)", re.MULTILINE)
 QUOTED_LINE = re.compile(r"\s*(?:[-*]\s+)?>|(?:\ {4}|\t)(?!\s*(?:[-*+]|\d+[.)])\s)")
 CLOCK = re.compile(r"\b\d{1,2}(?::[0-5]\d)?\s?[ap]\.?m\b\.?|(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])|\b\d{1,2}\ o['’]?clock\b|\b(?:noon|midnight)\b"
                    r"|(?:(?:오전|오후|아침|저녁|밤|새벽)\ ?)?(?<!\d)\d{1,2}시(?!간)(?:\ ?\d{1,2}분|\ ?반)?|정오|자정", re.IGNORECASE)
+
+
+def to_be_done(about, before, after):
+    """Tell whether the words around a day say that the user has something to do then."""
+    said = REMINDING.sub("", about)
+    # "회의는 6월 5일" is an appointment, "옆집은 6월 5일 이사" is that of somebody else.
+    if re.match("부터", after) or any(not APPOINTMENT.search(m[1]) for m in re.finditer(r"(?:^|\s)(?!우리[는은]|저는|나는|오늘은)([가-힣]+)[은는]\s(?!날)", said)):
+        return False
+    return not SOMEBODY.search(said) and bool(READY_BY.search(before[-80:]) or re.match(r"\s?까지", after) or TO_DO.search(said)
+                                               or APPOINTMENT.search(said) and not TOLD.search(said))
 
 
 def certain(text, on, day=""):
@@ -195,9 +238,11 @@ def certain(text, on, day=""):
             continue
         seen += 1
         line, before = lines[at], "\n".join([*lines[:at], lines[at][:start]])
+        # A line with only the day belongs to the one above it.
+        about = line if re.search(r"[^\W\d_]", CLOCK.sub("", line[:start] + line[end:])) else " ".join([*[x for x in lines[:at] if x.strip()][-1:], line])
         after = "\n".join([line[end:], *lines[at + 1:]])
         # dentist:2027-06-05 can also be the name of a version.
-        if (line[start].isdigit() and TAGGED.search(before[-20:]) or seen > LIMIT or days != [found[0]["date"]] or NEGATED.search(REMINDING.sub("", line)) or DOUBTED.search(line) or QUOTED_LINE.match(line)
+        if (line[start].isdigit() and TAGGED.search(before[-20:]) or seen > LIMIT or days != [found[0]["date"]] or NEGATED.search(REMINDING.sub("", about)) or DOUBTED.search(about) or NOT_ON.search(before[-20:]) or not to_be_done(about, before, line[end:]) or QUOTED_LINE.match(line)
                 or len(FENCE.findall(before)) % 2 or OPENS.search(before) and CLOSES.search(after)):
             return None
     clock = CLOCK.search(text)
