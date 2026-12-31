@@ -699,3 +699,26 @@ test("uninstall removes a hook file that setup made and keeps one that was there
   assert(!fs.existsSync(cursor));
   assert.equal(read(claude), "{}\n");
 });
+
+test("the diagnostics report holds no planted secret, name, path or note", (t) => {
+  const box = sandbox(t, { accounts: ["PLANT-account"], clients: ["cursor"] });
+  box.ok(["--yes", "--repo", "PLANT-account/PLANT-repo"]);
+  const secret = "ghp_" + "PLANT".repeat(8);
+  fs.writeFileSync(box.file(".second-brain-github", "hooks.log"),
+    `2026-01-01T00:00:00 cursor end RuntimeError at hook.py:1: PLANT note text ${secret} ${box.home}\n`
+    + `2026-01-01T00:00:00 PLANT-client end PLANT_TYPE PLANT\n`);
+  fs.writeFileSync(box.file(".second-brain-github", "PLANT-notes.json"), secret);
+  const saved = path.join(box.base, "report.gz");
+  assert.match(box.ok(["diagnostics"]), /Nothing was saved/);
+  assert(!fs.existsSync(saved));
+  const shown = box.ok(["diagnostics", "--output", saved]);
+  const report = require("node:zlib").gunzipSync(fs.readFileSync(saved)).toString();
+  for (const bad of ["PLANT", "SENTINEL", box.base, "second-brain-data"]) {
+    assert(!report.includes(bad) && !shown.includes(bad), bad);
+  }
+  const data = JSON.parse(report);
+  assert.equal(data.repository, "ok");
+  assert.equal(data.clients.cursor, "connected");
+  assert.deepEqual(data.hookErrors, { "cursor end RuntimeError": 1 });
+  assert.notEqual(box.run(["diagnostics", "--output", saved]).code, 0, "an existing file is kept");
+});
