@@ -183,6 +183,12 @@ class ActionTest(RepositoryTest):
             self.call("append", 502, id=key, text="lost", operation="c")
         brain.append(key, "later")
         self.assertEqual([self.said(key, name) for name in ("a", "b", "c", "old")], [(None, False)] * 4)
+        # Nobody can tell whether the first try arrived, so the same try again writes nothing.
+        for name, text in dict(a="ok", c="lost", old="again").items():
+            self.assertIn("Read the note", self.call("append", 502, id=key, text=text, operation=name)["error"])
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("later", "lost")], [1, 0])
+        self.call("append", id=key, text="lost", operation="new")
+        self.assertEqual(brain.get(key)["text"].count("lost"), 1)
 
     def test_a_try_older_than_the_history_is_not_called_unsaved(self):
         key = brain.remember("walk", "p")["id"]

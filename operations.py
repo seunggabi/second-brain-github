@@ -89,6 +89,8 @@ class Operation:
 
     def earlier(self):
         """Return the result of the first run, or None if nothing was written. Asks GitHub for access first."""
+        if self.key in UNRECORDED:
+            raise Repeated("This request may have been saved already, but there is no record of it. Read the memories first.")
         known = self.known
         if not known:
             return None
