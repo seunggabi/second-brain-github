@@ -657,7 +657,10 @@ cat '${path.join(box.base, "installer.sh")}' > "$out"
 test("setup uses a Python from the system and keeps the one that it has", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   const python = path.join(box.base, "python3.12"), cli = path.join(box.app, "lib", "cli.js");
-  fs.writeFileSync(python, "");
+  fs.writeFileSync(python, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  // Newer ones that do not work: setup must pass over them.
+  fs.writeFileSync(path.join(box.base, "python3.14"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(box.base, "python3.13"), "");
   replace(cli, /const PYTHON_DIRS = .*/.exec(read(cli))[0], `const PYTHON_DIRS = ${JSON.stringify(box.base)};`);
   box.ok(["--yes"]);
   box.ok(["--yes"]);
