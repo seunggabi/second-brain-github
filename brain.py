@@ -1645,4 +1645,6 @@ import organize  # noqa: E402,F401  registers the filter and bulk change tools
 import tasks  # noqa: E402  registers the task tools
 
 if __name__ == "__main__":
+    import phone
+    phone.start()
     server.run(transport="stdio")

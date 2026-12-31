@@ -136,10 +136,11 @@ In the dashboard, **Show formatted** displays the Markdown of a note: headings, 
 More ways to use your notes:
 
 - **[Command line](docs/cli.md).** Run every tool from a shell, and export or import your notes. `cli.py rollback FILE` previews moving the notes an import added to the trash. Add `--apply` to do it.
+- **[Notes from a phone](docs/cli.md#notes-from-a-phone).** Write a note as an issue in your data repository. The next import saves it and closes the issue. Off until you add the form.
 - **[Obsidian import](docs/cli.md#obsidian).** Turn the Markdown files of a vault into notes. macOS and Linux only.
 - **[Local HTTP access](docs/http.md).** REST and MCP for programs on this computer that cannot start the server themselves. Off until you start it.
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
-- **[Desktop reminders](docs/reminders.md)** for due notes.
+- **[Desktop reminders](docs/reminders.md)** for due notes, and [GitHub issues](docs/reminders.md#while-the-computer-is-off) while the computer is off, if you turn them on.
 
 Search has three modes. **Keyword** finds notes that contain every word. Exact matches come first, then notes that match a Korean word without its particle. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first, then combines meaning with shared letters and words, and puts weak matches last, which `recall` leaves out ([details](docs/search.md)). Semantic results are the nearest notes, even when the match is weak.
 
@@ -179,6 +180,31 @@ Run setup first. Then use these values in any client that starts local MCP serve
   }
 }
 ```
+
+## Compared with Second Brain Cloudflare
+
+This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Both answered the same questions on one computer. The better side is named in the last column, also where it is not this project.
+
+<!-- benchmark: written by benchmarks/compare_upstream.py --table -->
+
+| Measure | Upstream, measured here | Published by upstream, not measured here | This project | Better |
+| --- | --- | --- | --- | --- |
+| LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.897 | here |
+| LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.833 | - |
+| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.500 | upstream |
+| Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | upstream |
+| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
+| Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
+| Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
+| Search among 1,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Search among 10,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
+| Accounts | Cloudflare | - | GitHub | same |
+| Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
+
+<!-- /benchmark -->
+
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
 
 ## Development
 

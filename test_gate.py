@@ -47,7 +47,9 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    # The workflow file, no note.
+    "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
     "store.py": {"commit_if_private", "mutate"}}
 
@@ -308,7 +310,9 @@ class Commands:
     APART = {"chats", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
-             "proposals"}
+             "proposals",
+             # test_phone.test_orders_wait_for_review_unless_the_owner_wrote_them imports issues of others with orders.
+             "phone_form", "phone_import"}
 
     def __init__(self, case, k):
         file = case.home / "out"

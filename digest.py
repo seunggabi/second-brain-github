@@ -50,6 +50,8 @@ BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u31
 # For a text whose hidden characters were taken out: they can have stood in a word and between two words. The limit
 # keeps a long word from being read again and again.
 JOINED = re.compile(SUSPICIOUS.pattern.replace(r"\b", "").replace(r"\s+", r"\s*").replace(r"\w+", r"\w{1,20}"), re.IGNORECASE)
+# Markdown marks. An underscore inside a word is none, as in system_prompt.
+MARKS = re.compile(r"[*~`]|(?<![^\W_])_|_(?![^\W_])")
 
 
 # The status before the hold, because a held note is a draft for older versions. Left out for active.
@@ -58,7 +60,7 @@ HELD_FROM = "held-from:"
 LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
-RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:")
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:", "phone:")
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
@@ -130,13 +132,13 @@ def readings(text):
     yield UNSEEN, text
     yield SUSPICIOUS, text
     hidden = [ord(c) for c in set(text) if c not in "\n\r\t" and (unicodedata.category(c) in ("Cc", "Cf") or BLANK.match(c))]
-    if hidden:
-        joined = unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden)))
-        yield JOINED, joined
-        # Without the limit for long words.
-        yield SUSPICIOUS, joined
-    if hidden or not text.isascii():
-        yield SUSPICIOUS, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, " ")))
+    for by in (None, " ") if hidden else (" ",):
+        plain = unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, by)))
+        # Also without Markdown marks, which change nothing for a reader. Both, because some orders hold such a mark.
+        for reading in {plain, MARKS.sub("", plain)} - {text}:
+            yield SUSPICIOUS, reading
+            if by is None:
+                yield JOINED, reading
 
 
 def passages(row):

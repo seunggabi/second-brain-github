@@ -399,7 +399,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import` or `obsidian` finished, but some notes or files are refused. They are listed under `refused`. |
+| 3 | `export`, `import`, `obsidian` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -516,6 +516,39 @@ pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
 - Text that looks like a secret is replaced with `[redacted]`. A name, a password and the part after `#` are cut from the address. The rest of the address stays, so check it in the preview.
 - Some pages do not allow bookmarks that run code. Nothing is copied there.
 - A repository in the original format cannot keep the mark, so saving needs `migrate` first.
+
+## Notes from a phone
+
+Write a note on your phone as an issue in your private data repository. The next import saves it, comments with the ID of the note and closes the issue. No other service takes part.
+
+```sh
+.venv/bin/python cli.py phone_form
+.venv/bin/python cli.py phone_form --apply
+```
+
+The first command shows the issue form. The second adds the file `.github/ISSUE_TEMPLATE/second-brain-note.yml` and the label `second-brain-note` to your data repository, and prints an address. Open that address on your phone while you are signed in to GitHub, and keep it as a bookmark or on the home screen. The form has a text, a project, tags and an optional due date. A title other than `Note` becomes the first line of the note.
+
+```sh
+.venv/bin/python cli.py phone_import
+.venv/bin/python cli.py phone_import --on
+.venv/bin/python cli.py phone_import --off
+```
+
+The first command imports now, up to 20 notes; `more` says that others still wait. If GitHub fails on the way, `stopped` says why, next to what was already saved, and the exit code is 1. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but it does not know the logins of `--allow`.
+
+- **The original text stays in the closed issue**, with the earlier versions of it, and in the notifications and emails that GitHub sent about it. Deleting the note does not remove it there. Everybody who can read the repository can read its issues. To remove the text, delete the issue on GitHub.
+- Only open issues with the label are read, and only those of your own GitHub account and of the owner of the repository. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:
+
+```sh
+.venv/bin/python cli.py phone_import --allow LOGIN --allow OTHER_LOGIN
+```
+
+- Only what the GitHub account of this program wrote counts as your own. What anybody else wrote, also the owner if that is another account, is text by others: [automatic recall](hooks.md) leaves it out and search marks it. If it reads like orders to an AI, it waits for [your review](#review-held-notes). The same goes for an issue of yours whose text or title somebody else changed. GitHub names the last 100 changes; with more, the issue counts as text by others.
+- An issue makes one note, also with several computers, after a lost connection, and after you changed the note or moved it to the trash. If the comment or the closing fails, the issue is in `unfinished`, and the next import does the rest.
+- A change to the issue after its note was saved is not taken over: the issue stays open, or open again, with a comment. Write a new one for the change, or make the same change in the note, and the next import closes the issue. Text that is changed on GitHub in the few seconds between reading and closing an issue stays only in the closed issue.
+- A note is refused if it looks like it holds a secret, is over 100 KB, has a date that does not exist, a project without notes, a reserved tag, or a text that this project already has. The issue then stays open with one comment that says why and does not repeat the text. Edit the issue, and the next import tries again. After a secret, delete the issue instead, because GitHub keeps the earlier text.
+- An empty project means `default`. The rules in `sources.json` do not apply here.
+- A repository in the original format cannot keep where a note came from, so importing needs `migrate` first.
 
 ## First memory
 

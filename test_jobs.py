@@ -67,7 +67,7 @@ class JobTest(RepositoryTest):
 
     def test_two_workers_at_the_same_moment(self):
         done = Path(os.environ["BRAIN_CACHE_DIR"], "done.txt")
-        code = ("import sys, time, jobs\ndef action():\n    open(sys.argv[1], 'a').write('x')\n    time.sleep(1)\n    return True, 1\n"
+        code = ("import sys, time, jobs, store\nstore.graphql = lambda *a, **k: dict(repository=dict(visibility='PRIVATE'))\ndef action():\n    open(sys.argv[1], 'a').write('x')\n    time.sleep(1)\n    return True, 1\n"
                 "print(jobs.attempt('maintain', action))")
         workers = [subprocess.Popen([sys.executable, "-c", code, done], stdout=subprocess.PIPE, text=True,
                                     cwd=Path(__file__).parent, env=dict(os.environ, BRAIN_REPO="user/notes")) for _ in range(4)]
@@ -237,10 +237,10 @@ class RunTest(RepositoryTest):
     def test_a_program_that_was_removed_leaves_no_file(self):
         path, state = jobs.state_path(), jobs.read()
         # Removed after the path was read, which is the check of store.repository().
-        with patch.object(jobs, "state_path", return_value=path), patch.object(jobs.profiles, "removed", return_value=True):
-            jobs.write(state)
+        with patch.object(maintenance.profiles, "removed", return_value=True):
+            maintenance.save(path, state)
         self.assertEqual([p.name for p in path.parent.iterdir() if p.is_file()], [])
-        jobs.write(state)
+        maintenance.save(path, state)
         self.assertTrue(path.exists())
 
     def test_status_names_the_limit_only_where_there_is_one(self):
