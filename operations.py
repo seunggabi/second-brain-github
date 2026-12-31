@@ -6,8 +6,6 @@ the local copy of the notes, and are for one repository.
 import contextvars
 import hashlib
 import json
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
 
 import store
@@ -70,17 +68,9 @@ class Operation:
             self.write(result)
 
     def write(self, result):
+        import hook
+
         # shortcut: two programs that write at once can lose one record. Lock the file if several run with IDs.
         records = {k: v for k, v in read().items() if k != self.key}
         records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, notes=self.notes, result=result)
-        file = path()
-        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        # mkstemp makes a file that only the user can read, and a stopped write leaves the old records whole.
-        number, temporary = tempfile.mkstemp(dir=file.parent, prefix=file.name)
-        try:
-            with os.fdopen(number, "w", encoding="utf-8") as out:
-                json.dump(dict(list(records.items())[-KEPT:]), out)
-            os.replace(temporary, file)
-        except BaseException:
-            os.unlink(temporary)
-            raise
+        hook.replace(path(), json.dumps(dict(list(records.items())[-KEPT:])))

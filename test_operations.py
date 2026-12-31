@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from starlette.testclient import TestClient
 
 import brain
+import care
 import digest
 import feedback
 import http_api
@@ -68,6 +70,20 @@ class OperationTest(RepositoryTest):
         failed, text, _ = self.call("a", "append", id=key, addition="is green")
         self.assertTrue(failed and "saved already" in text and key in text, text)
         self.assertEqual(brain.get(key)["text"].count("is green"), 1)
+
+    def test_old_records_go_and_the_file_goes_with_the_local_copy(self):
+        self.call("a", "save_memory", text="The zebra", project="p")
+        data = json.loads(operations.path().read_text())
+        for row in data.values():
+            row["at"] = "2020-01-01T00:00:00+00:00"
+        operations.path().write_text(json.dumps(data))
+        self.call("b", "save_memory", text="The roof", project="p")
+        self.assertNotIn("zebra", operations.path().read_text())
+        self.assertEqual(len(operations.read()), 1)
+        self.assertIn(operations.path().name, care.disk_use(clear=True)["cleared"])
+        self.assertTrue(operations.path().exists())
+        care.disk_use(clear=True, apply=True)
+        self.assertFalse(operations.path().exists())
 
     def test_no_caller_chooses_the_account(self):
         given = dict(text="new", project="p")

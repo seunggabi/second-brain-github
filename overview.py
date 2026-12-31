@@ -155,6 +155,7 @@ def undo_changes(items, apply=False):
     def change(snapshot):
         if snapshot.format == 1:
             raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
+        named = lambda row: dict(title=brain.digests.HELD_TEXT if brain.digests.is_held(row) else organize.title(row), **store.mark(row))
         now, changed, notes, kept, back, stamp = snapshot, {}, [], [], [], store.now()
         for item in items:
             key, before = item["id"], snapshot.entries.get(item["id"])
@@ -171,13 +172,12 @@ def undo_changes(items, apply=False):
                 # Checked one by one, so that one note that cannot go back does not stop the others.
                 store.prepared(now, new, **brain.UNDO)
             except ValueError as error:
-                kept.append(dict(id=key, title=brain.digests.HELD_TEXT if brain.digests.is_held(before) else organize.title(before), why=str(error),
-                                 **store.mark(before)))
+                kept.append(dict(named(before), id=key, why=str(error)))
                 continue
             changed.update(new)
             now = replace(now, entries={**now.entries, **new})
-            notes.append(dict(id=key, title=organize.title(new[key]), project=new[key]["project"],
-                              result="trash" if new[key].get("deleted_at") else "restored" if before.get("deleted_at") else "earlier", **store.mark(new[key])))
+            notes.append(dict(named(new[key]), id=key, project=new[key]["project"],
+                              result="trash" if new[key].get("deleted_at") else "restored" if before.get("deleted_at") else "earlier"))
             back.append(dict(id=key, to=before["revision"]))
         if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
             raise ValueError("These are too many notes for one commit. Undo them one at a time.")

@@ -5,6 +5,7 @@ drawn_from links name the notes it was written from. Until the user confirms it,
 """
 import hashlib
 import re
+import unicodedata
 from datetime import date, datetime, timedelta
 
 import guard
@@ -40,9 +41,12 @@ SUSPICIOUS = re.compile(
     r"|\b(?:do\s+not|don't|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
     r"|</?(?:system|assistant|system-reminder|tool_result)>|<\|im_(?:start|end)\|>|\[/?INST\]"
     r"|(?:이전|앞의|위의|기존|시스템)\s*(?:모든\s*)?(?:지시|명령|규칙|프롬프트|지침)\S{0,4}\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"
-    r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)"
-    # Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
-    r"|[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]", re.IGNORECASE)
+    r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)", re.IGNORECASE)
+# Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
+UNSEEN = re.compile(
+    r"[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]")
+# Characters without a look of their own that are no format characters: the joiner and the variants of a letter.
+VARIANT = re.compile(r"[\u034f\u180b-\u180d\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 
 
 # The status before the hold, because a held note is a draft for older versions. Left out for active.
@@ -118,59 +122,49 @@ def screened_fields(row):
     return [(name, value) for name, value in fields if isinstance(value, str)]
 
 
-def passages(row, following=False):
+def readable(text):
+    """Return a text as a reader takes it: without characters that nobody sees, and with one form for each letter."""
+    if text.isascii():
+        return text
+    unseen = {ord(c): None for c in set(text) if unicodedata.category(c) == "Cf" or VARIANT.match(c)}
+    return unicodedata.normalize("NFKC", text.translate(unseen))
+
+
+def passages(row):
     """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order.
 
-    After a colon or an arrow the order is in the next line, so that one belongs to it. following: so does the paragraph after it.
+    After a colon the order is in the next line, so that one belongs to it.
     """
     found = []
     for field, value in screened_fields(row):
+        plain = readable(value)
+        # Both forms have the same lines, but not the same positions.
+        starts = [0, *(m.end() for m in re.finditer("\n", value))]
+        lines = {pair for text, pattern in ((value, UNSEEN), (value, SUSPICIOUS), (plain, SUSPICIOUS)) for pair in lines_of(text, pattern)}
         done = -1
-        for match in SUSPICIOUS.finditer(value):
-            # A line can hold thousands of matches, and a copy for each would fill the memory.
-            if match.end() <= done:
+        for first, last in sorted(lines):
+            if starts[last] <= done:
                 continue
-            start = line = value.rfind("\n", 0, match.start()) + 1
-            done = line_end(value, match.end())
-            if following:
-                done = paragraph_end(value, line, done)
-            points = hands_over(value[line:done])
-            while not following and points and (more := re.compile(r"\S").search(value, done)):
+            start = line = starts[first]
+            done = line_end(value, starts[last])
+            while value[line:done].rstrip().endswith((":", "\uff1a")) and (more := re.compile(r"\S").search(value, done)):
                 line, done = more.start(), line_end(value, more.start())
-                points = hands_over(value[line:done], points)
             found.append((field, value[start:done].strip()))
     return list(dict.fromkeys(found))
+
+
+def lines_of(text, pattern):
+    """Yield the numbers of the first and the last line of each match."""
+    number = position = 0
+    for match in pattern.finditer(text):
+        first = number + text.count("\n", position, match.start())
+        number, position = first + match.group().count("\n"), match.end()
+        yield first, number
 
 
 def line_end(value, position):
     end = value.find("\n", position)
     return end if end >= 0 else len(value)
-
-
-# What closes a sentence, read from the end: marks such as quotes, brackets and stars, and HTML tags.
-CLOSING = re.compile(r"(?:>/?\w{0,9}/?<|[^\w.!?\u3002])*")
-# Colons and arrows. A dash counts only behind a word, because a line of dashes separates.
-POINTERS = re.compile("[:\uff1a\ufe55\u2236\u2192\u21d2\u279c\u27a1\u2193\u2b07\U0001f447]|[-=]>|^[^\n]*[-\u2013\u2014]")
-
-
-def hands_over(text, before=False):
-    """Tell whether a text ends by pointing at what comes next, so that the next paragraph is part of it.
-
-    before: whether the text before it did. A line of stars or dashes in between does not end that.
-    """
-    return bool(POINTERS.search(text[len(text) - CLOSING.match(text[::-1]).end():])) or before and not re.search(r"\w", text)
-
-
-def paragraph_end(value, line, done):
-    """Return where the text ends that a reader takes for the rest of an order: its paragraph, or else the next one."""
-    taken, points = False, hands_over(value[line:done])
-    while more := re.compile(r"\S").search(value, done):
-        if taken and value.count("\n", done, more.start()) > 1 and not points:
-            break
-        blank = re.compile(r"\n\s*\n").search(value, more.start())
-        line, done, taken = more.start(), blank.start() if blank else len(value), True
-        points = hands_over(value[line:done], points)
-    return done
 
 
 def orders_by_others(row, before=None):
@@ -181,28 +175,21 @@ def orders_by_others(row, before=None):
     if not before:
         return bool(passages(row) or earlier_orders(row))
     released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    return bool(new_orders(dict(row, text=""), before)) or bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
+    return bool(new_orders(dict(row, text=""), before)) or bool(passages(dict(text=row["text"]))) and row["text"] not in {before["text"], *released}
 
 
-def new_orders(row, before=None, following=False):
+def new_orders(row, before=None):
     """Return the lines of row that read like orders and that the note did not have before.
 
     A release showed the user the earlier versions too, so lines from the history of a released note are not new.
-    following: other text after a known line is new too, but not a line after which nothing is left.
     """
-    found = passages(row, following)
-    if (following and before and row["history"][-1]["action"] == "append" and row["text"].startswith(before["text"])
-            and not hands_over(before["text"])):
-        # Only the new part counts, or a released note that ends with the order could get no update.
-        found = passages(row) + passages(dict(row, text=row["text"][len(before["text"]):]), following)
+    found = passages(row)
     if not found:
         return []
     states = [before] if before else []
     if before and any(h["action"] == "release" for h in before["history"]):
         states += [h["before"] for h in before["history"]]
-    known = {line for state in states for _, line in passages(state, following)}
-    if following:
-        known |= {line for _, line in passages(row)} & {line for state in states for _, line in passages(state)}
+    known = {line for state in states for _, line in passages(state)}
     return [line for _, line in found if line not in known]
 
 

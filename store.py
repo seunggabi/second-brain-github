@@ -567,7 +567,11 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     elif writer == OTHERS:
         # The user has seen a preview, so many notes at once are no reason to wait.
         reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
-    elif strict and digest.new_orders(row, before, following=orders == "refuse"):
+    elif (writer == CLIENT and before and row["text"] != before["text"] and digest.passages(dict(text=row["text"]))
+          and (orders == "refuse" or digest.passages(dict(text=before["text"])))):
+        # What the user released is one whole text. No comparison of lines tells which other text still belongs to the order.
+        raise ValueError(REFUSED)
+    elif strict and digest.new_orders(row, before):
         if orders == "refuse":
             raise ValueError(REFUSED)
         reason = "instructions"
