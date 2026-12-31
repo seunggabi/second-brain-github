@@ -86,7 +86,8 @@ def hold(row, reason):
 
 def unheld(row):
     """Return a note as it was before the hold."""
-    before = next((s for t in row["tags"] if t.startswith(HELD_FROM) and (s := t[len(HELD_FROM):]) in STATUSES), "active")
+    said = [t[len(HELD_FROM):] for t in row["tags"] if t.startswith(HELD_FROM)]
+    before = next((s for s in said if s in STATUSES), "draft" if said else "active")
     return dict(row, status=before if is_held(row) and row["status"] == "draft" else row["status"],
                 tags=[t for t in row["tags"] if not queue_tag(t)])
 

@@ -184,6 +184,14 @@ RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|projec
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from):|review:burst$")
 
 
+# No other tool sets these, or its description sends the caller to update.
+OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
+
+
+def has_own_tool(tag):
+    return bool(RESERVED.match(fold(tag))) and not OPEN.match(fold(tag))
+
+
 def left_out(snapshot):
     """Return the projects that the session hooks leave out. A bulk change never mentions them."""
     return excluded({p for r in snapshot.entries.values() for p in brain.projects_of(r)})
