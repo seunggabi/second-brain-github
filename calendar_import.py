@@ -56,8 +56,8 @@ DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|\(\+?\d{1,4}\)[ .-]?\d{3,4}[ .-]?\d{4}"
                   r"|(?<![\d-])\d{2,4}[ .-]\d{3,4}[ .-]\d{4}(?![\d-])|(?<![\d-])(?:15|16|18)\d\d-\d{4}(?![\d-])"
                   r"|(?<!\d)01[016789]\d{7,8}(?!\d)|(?<!,),{2,20}\s{0,5}[*#]?\d|(?<!\d)\d{3,30}#|\*\d{3}")
 DURATION = re.compile(r"\+?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,7})M)?(?:(\d{1,8})S)?)?")
-CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|\bpw\s*(?:[:=]|$)"
-                       r"|(?:회의|모임|미팅) ?(?:id|아이디|번호)|(?:액세스|접속|참가|참여|입장|인증) ?(?:코드|번호)|암호|비밀번호|(?<![가-힣])비번)")
+CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|\bpw\b(?=\s*(?:[:=]|$)|[^\n]{0,20}\d)"
+                       r"|(?:회의|모임|미팅) ?(?:id|아이디|번호)|(?:액세스|접속|참가|참여|입장|인증) ?(?:코드|번호)|암호|비밀번호|비번(?!호))")
 
 
 
