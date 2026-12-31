@@ -260,6 +260,8 @@ def table():
         "none of them, so all 500 are scored here.",
         "- **This project can return fewer than 10 results.** It leaves out weak ones, upstream always fills the list. That can only lower the scores here.",
         "- **The probe set is small and made up by this project.** It was committed before any search ran on it. A few questions decide a row.",
+        "- **The gain on the Korean probe questions in other words, 0.500 to 0.667, is not proof of a better search.** They were in view when the "
+        "weight of split Korean words was chosen. Of 40 other Korean questions that were scored once, 14 were found before that change and 16 after it.",
         "- **Upstream's default model, bge-small-en-v1.5, is made for English.** The model is a setting, and its code also handles the "
         "multilingual bge-m3. That was not measured. It could change the rows with Korean, also the one that this project wins.",
         "- **Search time here** starts with the note vectors in memory. It leaves out the check of GitHub before each search, which "

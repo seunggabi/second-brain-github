@@ -102,6 +102,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
+- Korean words that the search model splits into syllables, such as 백업, count in search by meaning. Before, they were left out. This repairs a fault and is no clear gain: of 40 Korean questions in other words kept for the final score, 14 were found before and 16 after. Stored vectors are computed again once, at the first search after the update.
 - While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.

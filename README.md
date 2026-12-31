@@ -196,10 +196,9 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 | --- | --- | --- | --- | --- |
 | LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.907 | here |
 | LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.859 | - |
-| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.500 | upstream |
+| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.667 | here |
 | Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | upstream |
-| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
-| Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
+| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 1.000 | here |
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
 | Search among 1,000 notes, p95 | not measured | - | 5.0 ms (worst of 5 runs 5.4 ms) | - |
 | Search among 10,000 notes, p95 | not measured | - | 39.0 ms (worst of 5 runs 47.0 ms) | - |
