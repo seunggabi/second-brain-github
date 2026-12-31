@@ -3340,6 +3340,7 @@ def main():
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
                 Path(cache, "example__notes.json").unlink(missing_ok=True)
+                Path(cache, "hooks.json").unlink(missing_ok=True)
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
                 page, problems = context.new_page(), []

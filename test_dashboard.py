@@ -408,6 +408,9 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
         self.save("mine")
         self.assertEqual(self.call("take_back_import", run=run), dict(removed=1, kept=0))
+        # What went back no longer counts for this import: the copies that it adds next are the only ones.
+        self.assertEqual(self.load_file(made["text"], run=run, apply=1)["added"], 1)
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=1, kept=0))
         self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
         self.assertIn("not valid JSON", self.load_file("{", 400)["error"])
         self.assertIn("Choose the file again", self.load_file(made["text"], 400, run="gone")["error"])
