@@ -3967,6 +3967,18 @@ def backup_file(page):
     page.reload()
     expect(page.locator("#status")).to_have_text("1 memory")
     choose = box.get_by_label("Bring back notes")
+    # Another file under the same name is not what the preview showed.
+    with tempfile.TemporaryDirectory() as folder:
+        chosen = Path(folder, "notes.json")
+        chosen.write_bytes(Path(path).read_bytes())
+        choose.set_input_files(chosen)
+        expect(box).to_contain_text("New: 43")
+        chosen.write_bytes(b"[]" + chosen.read_bytes())
+        os.utime(chosen, (1, 1))
+        box.get_by_role("button", name="Import 43 memories").click()
+        expect(page.locator("#toast")).to_contain_text("The file changed or moved since you chose it.")
+        expect(page.locator("#status")).to_have_text("1 memory")
+        assert choose.evaluate("f => f.value") == ""
     choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
     expect(box).to_contain_text("New: 43")
     page.set_viewport_size(dict(width=375, height=900))

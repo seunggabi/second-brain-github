@@ -680,7 +680,11 @@ function reasons({words, meaning, letters, weak}) {
 const ONE_NOTE = ['save', 'edit', 'append', 'landed', 'detail', 'check', 'resolve', 'review', 'reopen', 'annotate', 'accept', 'keep', 'set_due', 'settle', 'move', 'finish', 'link', 'unlink', 'forget', 'delete', 'undo'], PATIENCE = 120000
 const request = (action, fields) => send('/api', JSON.stringify({action, repo:data?.repo, ...fields}), ONE_NOTE.includes(action))
 // The server keeps no copy of a backup, so each step of an import sends the file.
-const importing = (file, fields) => send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
+const importing = async (file, fields) => {
+  // A browser reads a file only now, and refuses if it is another one by then. Sending it would name no cause, or never end.
+  try { await file.slice(0, 1).arrayBuffer() } catch { throw {kind:'file'} }
+  return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
+}
 async function send(address, body, limited) {
   const stop = new AbortController(), timer = limited && setTimeout(() => stop.abort(), PATIENCE)
   let response, result
@@ -703,6 +707,7 @@ function explain(error) {
   return {
     stopped:['The dashboard is not running.', 'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'],
     silent:['The dashboard does not answer.', 'Look at the memory before you try again. If it still does not answer, start it again in a terminal. Your text stays here.'],
+    file:['The file changed or moved since you chose it.', 'Choose it again. Nothing was imported from it this time.'],
     token:['This page needs the link from the terminal.', 'Open the link that the dashboard printed, in this tab. Each start makes a new link. Your text stays here.'],
     repo:['The dashboard now uses another repository.', 'Copy what you typed, then reload this page.'],
     install:['GitHub CLI is not installed.', 'Install it from cli.github.com, run gh auth login, then try again.'],
@@ -2531,7 +2536,11 @@ function backup() {
             back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
           ;(made.stopped ? apply : back || file).focus()
-        } catch (error) { say(sentence(error)) }
+        } catch (error) {
+          say(sentence(error))
+          // The same name can only be chosen again after this.
+          if (error.kind === 'file') file.value = ''
+        }
         clearInterval(watch)
         bar.remove()
         count.remove()

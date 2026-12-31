@@ -102,6 +102,8 @@
   "'Reconnect to the internet, then try again.'": "'인터넷에 다시 연결한 뒤 시도해 주세요.'",
   "'The dashboard is not running.'": "'대시보드가 실행 중이 아닙니다.'",
   "'Start it again in a terminal and open the new link it prints in this tab. Your text stays here.'": "'터미널에서 다시 시작하고, 새로 나온 링크를 이 탭에서 열어 주세요. 쓰던 글은 그대로 남습니다.'",
+  "'The file changed or moved since you chose it.'": "'파일을 고른 뒤에 내용이 바뀌었거나 위치가 옮겨졌습니다.'",
+  "'Choose it again. Nothing was imported from it this time.'": "'다시 골라 주세요. 이번에는 가져온 것이 없습니다.'",
   "'The dashboard does not answer.'": "'대시보드가 응답하지 않습니다.'",
   "'Look at the memory before you try again. If it still does not answer, start it again in a terminal. Your text stays here.'": "'다시 시도하기 전에 메모를 먼저 확인해 주세요. 계속 응답하지 않으면 터미널에서 대시보드를 다시 시작해 주세요. 쓰던 글은 그대로 남습니다.'",
   "'This page needs the link from the terminal.'": "'터미널에 나온 링크로 열어야 합니다.'",
