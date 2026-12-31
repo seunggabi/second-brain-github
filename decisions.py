@@ -311,12 +311,16 @@ def striking_tags(rows, snapshot):
     rows = brain.unarchived(snapshot, rows)
     # hooks.json can name folders that take long to search, so only the projects of tags that would be shown are looked up.
     # shortcut: a tag that stands out only without its decisions of excluded projects is missed. Look up all projects if that matters.
-    asked = {p for _, same, *_ in striking(rows) for r in same for p in brain.projects_of(r)}
+    asked, shown = set(), striking(rows)
     try:
-        hidden = brain.organize.excluded(asked, snapshot) if asked else set()
+        # With fewer tags a smaller gap stands out, so what is left can bring up a project that nobody has looked up yet.
+        while new := {p for _, same, *_ in shown for r in same for p in brain.projects_of(r)} - asked:
+            hidden = brain.organize.excluded(new, snapshot)
+            asked |= new
+            rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
+            shown = striking(rows)
     except ValueError:
         return []
-    shown = striking([r for r in rows if not hidden & set(brain.projects_of(r))]) if asked else []
     return [dict(tag=name, decisions=len(same), **numbers, right_than_expected=often) for name, same, numbers, often, _ in shown[:TAGS_MOST]]
 
 

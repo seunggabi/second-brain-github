@@ -628,6 +628,20 @@ class DecisionTest(RepositoryTest):
         with self.assertRaisesRegex(ValueError, "There is no project"):
             decisions.calibration("unknown")
 
+    def test_a_tag_that_stands_out_only_after_others_are_left_out_is_looked_up_too(self):
+        import hook
+
+        # Nineteen tags in one project, one of them always wrong. Beside them a gap of 30 points is no surprise, alone it is.
+        for n in range(18):
+            self.decide("y", ["right"] * 5, 100, [f"fine{n}"])
+        self.decide("y", ["wrong"] * 6, 90, ["never"])
+        self.decide("x", ["right"] * 3 + ["wrong"] * 3, 80, ["secretx"])
+        self.assertNotIn("secretx", [t["tag"] for t in self.whole()["tags"]])
+        hook.configure(exclude="y")
+        self.assertEqual([t["tag"] for t in self.whole()["tags"]], ["secretx"])
+        hook.configure(exclude="x")
+        self.assertEqual(self.whole()["tags"], [])
+
     def test_what_counts_as_right_as_often_as_expected(self):
         # Eleven right ones at 100% are no surprise, and a low confidence that did not come true was right.
         for project, outcomes, confidence, said in (
