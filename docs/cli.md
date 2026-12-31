@@ -42,6 +42,25 @@ Pass `-` to read a value from standard input. This keeps the note out of your sh
 
 The first `recall` waits for the search model to download after it prints keyword results. Press Ctrl+C to skip the download.
 
+## Shell completion
+
+Completion needs a short name for the command. Put this in your `~/.zshrc` or `~/.bashrc`, with the path of your copy:
+
+```sh
+brain() { ~/second-brain-github/.venv/bin/python ~/second-brain-github/cli.py "$@"; }
+source ~/.brain-completion
+```
+
+```sh
+.venv/bin/python cli.py completions zsh > ~/.brain-completion
+```
+
+- The shells are `bash`, `zsh`, `fish` and `powershell`. For another name than `brain`, add `--name`.
+- In Fish, save the script as `~/.config/fish/completions/brain.fish`. In PowerShell, add it to `$PROFILE`.
+- Pressing Tab runs only the saved script. It starts no program, reads no notes and uses no network. After an update, save it again.
+
+`help_json` prints every command and its arguments for other programs. Its `version` changes only when a field is removed or changes its meaning.
+
 ## List every note
 
 `list_recent` stops at 100 notes. `list_page` goes through all of them, newest first.

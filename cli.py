@@ -12,6 +12,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult
 
 import brain
+import completions
 import obsidian
 import portability
 import store
@@ -98,6 +99,10 @@ def build_parser(tools):
     sub.add_argument("--project", default="default")
     sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("completions", "Print a completion script for a shell. Reads no notes.")
+    sub.add_argument("shell", choices=completions.SHELLS)
+    sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
+    command("help_json", "Print every command with its arguments as versioned JSON. Reads no notes.")
     return parser
 
 
@@ -210,6 +215,11 @@ def main(argv=None):
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
     confirmed = arguments.pop("_yes", False)
     try:
+        if name in ("completions", "help_json"):
+            about = completions.describe(parser)
+            print(json.dumps(about, ensure_ascii=False, indent=2) if name == "help_json"
+                  else completions.script(arguments["shell"], arguments["name"], about["commands"]))
+            return 0
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
         if arguments.get("path") == "-" and name in ("export", "import", "rollback"):
