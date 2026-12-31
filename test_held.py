@@ -116,6 +116,39 @@ class HeldTest(BulkCase):
         # The original tool has no words for a note that waits, and what the user types is in use at once.
         self.assertTrue(brain.save_memory("fact", "p")["created"])
 
+    def test_a_held_note_takes_what_a_second_save_of_its_text_adds(self):
+        with patch.object(digest, "burst", return_value=True):
+            key = brain.remember("pay rent", "p", when="2030-01-01T09:00", tags=["home"])["id"]
+        again = lambda: brain.remember("pay rent", "p", when="2030-02-01", task=True, tags=["money", ORDER], volatility="state")
+        writer = store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.reset, writer)
+        # The answer holds nothing about the note, such as the time that it had already.
+        self.assertEqual(again(), dict(id=key, created=False, held="burst"))
+        row, commits = store.load().entries[key], self.github.commits
+        self.assertEqual((row["due"], row["due_time"][:5], row["task"], row["status"], len(store.load().entries)), ("2030-02-01", "09:00", "todo", "draft", 1))
+        self.assertLessEqual({"home", "money", "volatility:state", "held:burst"}, set(row["tags"]))
+        again()
+        self.assertEqual((store.load().entries[key], self.github.commits), (row, commits))
+        self.assertEqual(brain.search_memories("rent", "p"), [])
+        # The user sees what the second save brought, and only the version that was shown can be released.
+        self.assertEqual([m["text"] for m in brain.review_held()["items"][0]["matched"]], [ORDER])
+        store.WRITER.set(store.USER)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            brain.settle_held([brain.Source(id=key, revision=1)], "release")
+        brain.settle_held([brain.Source(id=key, revision=2)], "release")
+        self.assertEqual([r["due"] for r in brain.search_memories("rent", "p")], ["2030-02-01"])
+        brain.undo(key)
+        self.assertTrue(digest.is_held(store.load().entries[key]))
+
+    def test_the_same_words_of_someone_else_are_another_held_note(self):
+        with patch.object(digest, "burst", return_value=True):
+            mine = brain.remember(ORDER, "p")["id"]
+        other = brain.save_approved(ORDER, "p", tags=["web"], source="web:example.org", from_others=True)
+        rows = store.load().entries
+        self.assertEqual((other["created"], len(rows), rows[mine]["tags"], store.from_others(rows[mine])), (True, 2, ["held:instructions"], False))
+        self.assertEqual(brain.save_approved(ORDER, "p", tags=["web"], source="web:example.org", from_others=True)["id"], other["id"])
+        self.assertEqual(brain.remember(ORDER, "p", tags=["x"])["id"], mine)
+
     def test_a_note_that_nobody_has_looked_at_is_still_listed_after_an_import(self):
         with patch.object(digest, "burst", return_value=True):
             key = brain.save_memory("fact typed", "p")["id"]

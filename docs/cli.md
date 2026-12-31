@@ -163,7 +163,7 @@ A burst also holds a new decision, standing instruction or digest of an AI clien
 
 The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `notion/`, `sync:`, `digest:` and those of captured sessions, such as `claude-session:`, cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
 
-Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
+Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Only `remember` with the same text adds its new tags, date or task to it. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 
 ## Review large changes as pull requests
 

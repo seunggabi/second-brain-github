@@ -778,36 +778,42 @@ def _save(text, project, way=None, when_kind=None, offer=(), tell_alias=False, *
         repeat = not way or not digests.passages(dict(new, text="", project=""))
         for row in live(snapshot) if repeat else ():
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
-                fields.update(tasks.due_of(when, row) if when else {})
-                # Saving the same text again must not turn the words of someone else into the user's own.
-                added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
-                         and not (k == "source" and store.from_others(row))
-                         # Without a chosen state, only a finished task opens again. One in work keeps its state.
-                         and not (k == "task" and v == "todo" and row.get("task") not in (None, "done"))}
-                if "valid_from" in added or "valid_until" in added:
-                    check_period({**row, **added})
-                tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
-                if tags:
-                    added["tags"] = replacing(row["tags"], tags)
-                if fields.get("due"):
-                    tags = dated(row, added.get("tags", row["tags"]), when_kind)
-                    if set(tags) != set(row["tags"]):
-                        added["tags"] = tags
-                if row.get("due_time") and fields.get("due_time", "") is None:
-                    added["due_time"] = None
-                after = store.revise(row, "update", **added) if added else row
+                after = repeated(row, fields)
                 # Another date alone keeps the time, and the answer has to say so.
                 kept = tasks.due_fields(after) if when and "due_time" not in fields and tasks.due_at(after) else {}
-                return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
+                return {"id": row["id"], "created": False, **kept}, {} if after is row else {row["id"]: after}
         # Text by others, or text that waits for another reason than its words, would get a second note here.
         # save_memory cannot say that a note waits.
         if way and way.get("burst") != "list" and (twin := next(
                 (r for r in digests.waiting(snapshot) if digests.is_held(r) and store.same_request(r, new)), None)):
-            return outcome({new["id"]: twin}, new["id"], snapshot.format), {}
+            after = repeated(twin, fields)
+            # The answer says nothing about what the note held before, because nobody has released it.
+            return outcome({new["id"]: after}, new["id"], snapshot.format), {} if after is twin else {twin["id"]: after}
         if when:
             tasks.due_of(when)
         said = alias_note(snapshot, project) if tell_alias else {}
         return lambda rows: dict(outcome(rows, new["id"], snapshot.format), **said), {new["id"]: new}
+
+    def repeated(row, fields):
+        """Return a note with what saving its text again adds to it, or the note itself."""
+        fields.update(tasks.due_of(when, row) if when else {})
+        # Saving the same text again must not turn the words of someone else into the user's own.
+        added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
+                 and not (k == "source" and store.from_others(row))
+                 # Without a chosen state, only a finished task opens again. One in work keeps its state.
+                 and not (k == "task" and v == "todo" and row.get("task") not in (None, "done"))}
+        if "valid_from" in added or "valid_until" in added:
+            check_period({**row, **added})
+        tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
+        if tags:
+            added["tags"] = replacing(row["tags"], tags)
+        if fields.get("due"):
+            tags = dated(row, added.get("tags", row["tags"]), when_kind)
+            if set(tags) != set(row["tags"]):
+                added["tags"] = tags
+        if row.get("due_time") and fields.get("due_time", "") is None:
+            added["due_time"] = None
+        return store.revise(row, "update", **added) if added else row
 
     def outcome(rows, key, format):
         row = rows[key]
