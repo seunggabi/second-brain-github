@@ -1,4 +1,7 @@
-"""Dates that a text names, as proposals for a due date. The user picks one, and nothing is set without a yes."""
+"""Dates that a text names, as proposals for a due date. The user picks one, and nothing is set without a yes.
+
+Also the past days that a question names, which limit a recall.
+"""
 import re
 from datetime import date, timedelta
 
@@ -88,3 +91,55 @@ def proposed(text, written, on):
                 if len(out) == LIMIT:
                     return out
     return out
+
+
+# ---- days in a question ----
+
+# Only words that mean one period. "Before yesterday", "since last week", "the last week of March" and "than last month"
+# mean another one, and "지난 3일" is also the 3rd. A Korean word must end after its particle: "오늘의집" is a name.
+ASKED = re.compile(r"""
+    (?<![\w-])(?<!before\ )(?<!since\ )(?<!until\ )(?<!till\ )(?<!by\ )(?<!from\ )(?<!after\ )(?<!as\ of\ )(?<!than\ )(?<!to\ )(?<!vs\ )(?<!with\ )
+    (?:
+      (?P<day>yesterday|today)
+    | (?<!the\ )(?P<which>last|this)\ (?P<unit>week|month)
+    | (?:last|past)\ (?P<count>[1-9]\d?)\ (?P<units>day|week)s?
+    )(?:['’]s)?(?![\w-]|\ of\b)
+    | (?<!\w)(?:
+      (?P<koday>어제|오늘)
+    | (?P<kowhich>지난|저번|이번)\ ?(?P<kounit>주|달)
+    | 최근\ ?(?P<kocount>[1-9]\d?)(?P<kounits>일|주)(?:간|\ ?동안)?
+    )(?:에는|에도|에|엔|의|은|는|도)?(?!\w|\ (?:이후|이전|전|부터|까지|보다|대비))
+    """, re.VERBOSE | re.IGNORECASE)
+ENGLISH = {"어제": "yesterday", "오늘": "today", "지난": "last", "저번": "last", "이번": "this", "주": "week", "달": "month", "일": "day"}
+
+
+def asked(question, on):
+    """Return dict(words, after, before, rest) for the past days that a question names, or None.
+
+    after is the first day and before the one after the last. rest: the question without the words. on: today.
+    """
+    # Words in quotes are to be found as written.
+    found = list(ASKED.finditer(re.sub(r'"[^"]*"', lambda m: " " * len(m[0]), question)))
+    if len(found) != 1:
+        return None
+    m, today = found[0], date.fromisoformat(on)
+    rest = re.sub(r"\s+([?!.,])", r"\1", " ".join((question[:m.start()] + " " + question[m.end():]).split()))
+    if not re.search(r"\w", rest):
+        return None
+    word = lambda *names: next((ENGLISH.get(m[n], m[n].lower()) for n in names if m[n]), None)
+    end = today + timedelta(days=1)
+    if name := word("day", "koday"):
+        start, end = (today, end) if name == "today" else (today - timedelta(days=1), today)
+    elif count := word("count", "kocount"):
+        # The first of these days began before this hour, so it counts too.
+        start = today - timedelta(days=int(count) * (7 if word("units", "kounits") == "week" else 1))
+    elif word("unit", "kounit") == "week":
+        start = today - timedelta(days=today.weekday() + 7 * (word("which", "kowhich") == "last"))
+        # In English "last week" can also mean the last seven days. 지난주 does not.
+        end = end if (m["which"] or "").lower() == "last" else start + timedelta(days=7)
+    else:
+        first = today.replace(day=1)
+        start, end = first, (first + timedelta(days=31)).replace(day=1)
+        if word("which", "kowhich") == "last":
+            start, end = (first - timedelta(days=1)).replace(day=1), first
+    return dict(words=question[m.start():m.end()], after=start.isoformat(), before=end.isoformat(), rest=rest)
