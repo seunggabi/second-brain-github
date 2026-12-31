@@ -8,7 +8,7 @@ import socket
 import tempfile
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -475,7 +475,7 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("tasks", "decisions", "trash"):
+            for view in ("today", "tasks", "decisions", "trash"):
                 page.click(f"nav a[href='#{view}']")
                 look(view)
             page.click("nav a[href='#library']")
@@ -1802,7 +1802,63 @@ def explained_order(page):
     expect(page.locator(".why")).to_have_count(0)
 
 
-CHECKS = dict(explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def day_plan(page):
+    import dashboard
+
+    today = date.today()
+    at = lambda hour, days=0, page=page: page.clock.set_fixed_time(datetime(today.year, today.month, today.day, hour, 30) + timedelta(days=days))
+    brain.remember("Call the plumber", "home", when=today.isoformat(), task=True)
+    titles = lambda part: page.locator(f"#plan h2:has-text('{part}') + div .item").all_inner_texts()
+    page.goto(page.url.split("#")[0] + "#today")
+    at(2)
+    page.reload()
+    page.get_by_label("My day starts at").select_option("4")
+    expect(page.get_by_label("My day starts at")).to_be_focused()
+    # At 02:30 it is still yesterday, so the call is not due yet.
+    assert titles("Due, not planned") == ["Renew the library card"]
+    at(5)
+    page.reload()
+    expect(page.locator("#plan h2").first).to_have_text("Due, not planned (2)")
+    for name in ("Pick a paint", "Call the plumber", "Renew the library"):
+        page.get_by_role("button", name="Add to today: " + name).click()
+    page.get_by_role("button", name="Move up: Renew").click()
+    expect(page.get_by_role("button", name="Move up: Renew")).to_be_focused()
+    order = ["Pick a paint color for the hallway", "Renew the library card", "Call the plumber"]
+    assert titles("Priorities") == order
+    # Putting an item off keeps its due date and its place.
+    row = page.locator("#plan article").filter(has_text="Renew the library")
+    row.locator("summary").click()
+    row.get_by_role("button", name="Tomorrow").click()
+    expect(page.locator("#toast")).to_contain_text("Snoozed until")
+    expect(page.locator("#plan h2").first).to_have_text("Priorities (2)")
+    note = next(r for r in store.load().entries.values() if r["text"] == "Renew the library card")
+    assert note["due"] == (today - timedelta(days=3)).isoformat() and note["snoozed_until"]
+    with patch.object(brain, "today", lambda: (today + timedelta(days=1)).isoformat()):
+        at(5, 1)
+        page.reload()
+        expect(page.locator("#plan h2").first).to_have_text("Priorities (3)")
+        assert titles("Priorities") == order
+        expect(page.locator("#plan article").first).to_contain_text("Since ")
+        # Another time zone changes the day and never the order.
+        other = page.context.browser.new_context(timezone_id="Pacific/Kiritimati", storage_state=page.context.storage_state())
+        far = other.new_page()
+        at(5, 1, far)
+        far.goto(page.url)
+        far.evaluate("t => { sessionStorage.token = t }", dashboard.TOKEN)
+        far.reload()
+        expect(far.locator("#plan h2").first).to_have_text("Priorities (3)")
+        assert far.locator("#plan h2:has-text('Priorities') + div .item").all_inner_texts() == order
+        other.close()
+    page.get_by_role("button", name="Take off today: Pick").click()
+    assert titles("Priorities") == order[1:]
+    for r in list(store.load().entries.values()):
+        if (r.get("due") or r.get("task")) and not r.get("deleted_at"):
+            brain.forget(r["id"])
+    page.reload()
+    expect(page.locator("#plan")).to_contain_text("Nothing to do")
+
+
+CHECKS = dict(day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

@@ -129,6 +129,8 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .empty button{margin-top:14px}
 .more{display:block;margin:14px auto}
 
+#plan h2{margin:24px 0 8px}
+#plan .fields{max-width:320px}
 #decisions .fields{margin:16px 0;max-width:520px}
 #decided h2{margin:24px 0 8px}
 #decided h3{margin-top:14px}
@@ -200,7 +202,7 @@ h1{margin-top:32px}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#trash">Trash</a></nav>
 <select id="theme" aria-label="Theme">
 <option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option>
 </select>
@@ -250,6 +252,11 @@ h1{margin-top:32px}
 <details id="tagbook" hidden><summary>Rename or merge tags</summary><div></div></details>
 <small id="status" role="status">Loading your notes from GitHub…</small>
 <div id="list"></div>
+</section>
+
+<section id="today" hidden>
+<h1 tabindex="-1">Today</h1>
+<div id="plan"></div>
 </section>
 
 <section id="tasks" hidden>
@@ -351,8 +358,8 @@ function item(note) {
 
 const isAuto = note => note.tags?.includes('auto-capture')
 
-function labels(note, project = true) {
-  const late = note.due < data.today && note.task !== 'done'
+function labels(note, project = true, on = data.today) {
+  const late = note.due < on && note.task !== 'done'
   return el('div', {className:'meta'},
     project && el('span', {}, note.project),
     note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : 'Due ') + show(note.due)),
@@ -579,7 +586,7 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#drafts,#search-state,#chips,#home,#needs,#list,#board,#decided,#bin')
+  const box = old.closest('#problem,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
@@ -812,6 +819,7 @@ function render(query, mode, message) {
   searchState(query, mode)
   home()
   needs()
+  plan()
   board()
   decided()
   bin()
@@ -1119,6 +1127,57 @@ async function act(note, action, fields, message, pressed) {
   }
 }
 
+/* The day that the plan is for. Before the chosen hour it is still the day before. */
+function planDay(start) {
+  const now = new Date()
+  if (now.getHours() < start) now.setDate(now.getDate() - 1)
+  return now.toLocaleDateString('sv-SE')
+}
+let planned_for = null
+
+/* What to do today. The order is kept in this browser, and only by note ID. Due dates are never changed here. */
+function plan() {
+  const box = $('plan'), key = 'plan:' + profile()
+  if (!upgraded()) return box.replaceChildren(el('p', {}, 'The plan needs the new format. See the note above.'))
+  const saved = profile() && kept(key) || {}, start = saved.start || 0, picks = saved.picks || []
+  const day = planned_for = planDay(start), {overdue, upcoming, open_tasks} = data.agenda
+  // A snooze ends when the planned day starts, not at midnight.
+  const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
+  // A pick that is done, snoozed or filtered out is only not shown, so that it comes back to its place.
+  const shown = picks.map(p => ({...p, note:open.find(n => n.id === p.id)})).filter(p => p.note)
+  const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day)
+  const change = (next, id, press) => {
+    if (!keepIn(key, {...saved, ...next})) return say('Not saved. This browser does not let the page store anything more.')
+    plan()
+    ;(box.querySelector(`[data-row="${id}"] [data-press="${press}"]`) || box.querySelector(`[data-row="${id}"] .item`) || heading()).focus()
+  }
+  const press = (name, text, note, onclick) => el('button', {type:'button', data:{press:name}, aria:{label:`${text}: ${shorten(note.text, 60)}`}, onclick}, text)
+  const swap = (a, b) => picks.map(p => p.id === a ? picks.find(x => x.id === b) : p.id === b ? picks.find(x => x.id === a) : p)
+  const row = (note, ...controls) => el('article', {className:'note', data:{row:note.id}},
+    el('div', {}, note.due && el('time', {dateTime:note.due}, show(note.due))),
+    el('div', {}, item(note), labels(note, true, day), el('div', {className:'row'}, controls), upkeep(note, 'plan')))
+  const add = n => press('add', 'Add to today', n, () => change({picks:[...picks, {id:n.id, day}]}, n.id, 'remove'))
+  const part = (title, notes, render) => {
+    const list = el('div')
+    grow(list, notes, render, 20)
+    return notes.length ? [el('h2', {}, `${title} (${notes.length})`), list] : []
+  }
+  const hour = el('select', {data:{press:'start'}, onchange:event => change({start:+event.target.value}, 'start', 'start')},
+    Array.from({length:24}, (_, h) => new Option(`${String(h).padStart(2, '0')}:00`, h, false, h === start)))
+  box.replaceChildren(el('p', {}, `The plan for ${show(day)}${data.project ? `, only ${data.project}` : ''}. Snooze an item to put it off. Its due date stays.`),
+    ...[profile() && el('div', {className:'fields', data:{row:'start'}}, el('label', {}, 'My day starts at', hour))].filter(Boolean),
+    ...part('Priorities', shown, ({note, day:since}, i) => row(note,
+      since < day && el('small', {}, `Since ${show(since)}.`),
+      i > 0 && press('up', 'Move up', note, () => change({picks:swap(note.id, shown[i - 1].id)}, note.id, 'up')),
+      i < shown.length - 1 && press('down', 'Move down', note, () => change({picks:swap(note.id, shown[i + 1].id)}, note.id, 'down')),
+      press('remove', 'Take off today', note, () => change({picks:picks.filter(p => p.id !== note.id)}, note.id, 'add')))),
+    ...part('Due, not planned', due, n => row(n, profile() && add(n))),
+    ...part('Later or without a date', rest.filter(n => !due.includes(n)), n => row(n, profile() && add(n))),
+    ...(open.length ? [] : [el('div', {className:'empty'}, el('h2', {}, 'Nothing to do'), el('p', {}, 'Notes with a due date and open tasks appear here.'))]))
+}
+// The page can stay open over the start of a day.
+addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay((kept('plan:' + profile()) || {}).start || 0) !== planned_for) load() })
+
 function board() {
   $('board').replaceChildren()
   if (!upgraded()) return $('board').append(el('p', {}, 'Tasks need the new format. See the note above.'))
@@ -1265,7 +1324,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#board,#decided')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#plan,#board,#decided')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -1668,8 +1727,8 @@ async function remove(event) {
 // ---- wiring ----
 
 function route() {
-  const name = ['tasks', 'decisions', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'tasks', 'decisions', 'trash']) $(id).hidden = id !== name
+  const name = ['today', 'tasks', 'decisions', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'today', 'tasks', 'decisions', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`

@@ -106,6 +106,8 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
 | `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |
 
+The **Today** view of the dashboard lists open tasks and due notes. Choose when your day starts, pick priorities and put them in order. The order stays in your browser, for each account and repository. A priority that you do not finish stays for the next day, and a snooze never changes the due date.
+
 In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
 
 More ways to use your notes:
