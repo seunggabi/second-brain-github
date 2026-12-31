@@ -61,7 +61,7 @@ def preview(query):
     mine = {v["id"]: v["vote"] for v in data["votes"] if v["query"] == fingerprint(data["salt"], query)}
     # From the local copy and by words only, so that the same votes and copy always give the same order.
     copy = store.read_cache(store.repository())
-    if not copy:
+    if not copy or not copy["head"]:
         raise ValueError("There is no local copy of your notes yet. Run a search first.")
     snapshot = store.parse(store.repository(), "main", copy["head"],
                            {path: text for path, (_, text) in copy["blobs"].items()})

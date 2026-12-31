@@ -946,11 +946,11 @@ class FailureTest(HookTest):
         folder = store.cache_path("user/notes").parent
         store.cache_path("user/notes").unlink()
 
-        def interrupted(data, file, **_):
-            file.write(str(data))
+        def interrupted(temporary, _):
+            self.assertIn("A private note", Path(temporary).read_text("utf-8"))
             raise hook.Deadline
 
-        with patch.object(store.json, "dump", interrupted):
+        with patch.object(store.os, "replace", interrupted):
             self.assertEqual(self.context(), "")
         self.assertIn("claude start Deadline", self.log())
         # The log of the first save stays.

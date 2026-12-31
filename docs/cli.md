@@ -391,7 +391,9 @@ This never writes. It lists:
 The program keeps a copy of your notes in `~/.cache/second-brain-github` and reads only changes from GitHub. The first command compares each file in that copy with the checksum on GitHub and lists `missing`, `extra` and `damaged` files. `--repair` corrects only those and never writes to GitHub.
 
 - `behind` means that GitHub has newer notes. The next read gets them, so this is not damage.
-- Search has no index of its own on disk. Word search reads this copy, and the vectors for search by meaning are kept in memory only.
+- Every read already compares each text in the copy with its checksum and fetches a changed one again. A read that was interrupted goes on with the files that it already has.
+- Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE.vectors` next to it, one file for each account. A damaged, older or foreign file of vectors is made again by the next search by meaning.
+- Without an answer from GitHub nothing is read from the copy. The error says when your notes were last read.
 
 ## Space on this computer
 
@@ -401,9 +403,9 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 .venv/bin/python cli.py disk --clear --apply
 ```
 
-The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
+The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet and the search model.
 
-- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, the stored answers of repeated requests, and copies that a stopped run left half written.
+- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
 - Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.

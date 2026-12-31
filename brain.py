@@ -25,8 +25,9 @@ import activity
 import guard
 import memo
 import operations
+import search_text
 import store
-from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
+from search_text import PART, compared, exact_match, fold, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -104,6 +105,8 @@ server = Server("second-brain-github", instructions=(
 # A note found by meaning or shared letters alone must reach one of these. Measured with benchmarks/search.py,
 # so they belong to the pinned model.
 MIN_SIMILARITY, MIN_SHARED = 0.2, 0.34
+# The closest of many parts is close to anything by chance, so a long note needs more.
+MIN_PART_SIMILARITY = 0.3
 MODEL = "minishlab/potion-multilingual-128M"
 # A fixed commit, so a change to the model's main branch never reaches users unreviewed.
 MODEL_REVISION = "73908c3438cf03b6a01bcb9611d62b23d0726f08"
@@ -366,7 +369,8 @@ FROM_OTHERS = store.FROM_OTHERS
 
 
 def view(row):
-    out = {k: v for k, v in row.items() if k != "history" and v not in ([], None)}
+    # part is for the server: search_memories has a fixed result.
+    out = {k: v for k, v in row.items() if k not in ("history", "part") and v not in ([], None)}
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
     return out
@@ -462,6 +466,8 @@ def embedding_model():
             _download.update(broken=True, damaged=bool(folder) and files_differ(folder), refetched=damaged)
         raise
     _download.update(error=None, broken=False, damaged=False, refetched=False)
+    # Whatever changes a vector is part of the rule, so that stored ones are computed again after an update.
+    model.rule = f"{MODEL_REVISION} {hashlib.sha256(Path(search_text.__file__).read_bytes()).hexdigest()}"
     return model
 
 
@@ -565,6 +571,8 @@ def named(rows, query):
 def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=False):
     """Order notes for a query. explain adds why: the values of this note alone.
 
+    By meaning, a long note counts as its closest part, and part holds the text of it.
+
     Never add a place or a count to why. Both would tell how many other notes there are.
     """
     rows = [r for r in records if in_project(r, project)]
@@ -585,8 +593,20 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
 
-    wanted, vectors = memo.embed(embedding_model(), query, [r["text"] for r in rows], embed)
-    similarity = (vectors @ wanted).astype(float).round(4)
+    # One text for each note, then the other parts of the few long ones. A list for every note would slow down each search.
+    texts, places = [r["text"] for r in rows], {}
+    for i, row in enumerate(rows):
+        if len(row["text"]) > PART:
+            texts[i], *more = parts(row["text"])
+            places[i] = [i, *range(len(texts), len(texts) + len(more))]
+            texts += more
+    wanted, vectors = memo.embed(embedding_model(), query, texts, embed)
+    close = vectors @ wanted
+    best = {i: at[close[at].argmax()] for i, at in places.items()}
+    similarity = close[:len(rows)].astype(float).round(4)
+    least = [MIN_SIMILARITY] * len(rows)
+    for i, at in best.items():
+        similarity[i], least[i] = round(float(close[at]), 4), MIN_PART_SIMILARITY
     exact = letters = None
     if mode == "semantic":
         order = (-similarity).argsort(kind="stable")
@@ -601,20 +621,20 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
                 yield text
 
         letters = shared(quoted(fold(query))[1], read())
-        order = fuse(exact, similarity, letters, drop_weak)
+        order = fuse(exact, similarity, letters, drop_weak, least)
     if chosen is not None:
         order = [chosen, *(i for i in order if i != chosen)]
-    found = [dict(rows[i], similarity=float(similarity[i])) for i in order]
+    found = [dict(rows[i], similarity=float(similarity[i]), **(dict(part=texts[best[i]]) if i in best else {})) for i in order]
     if explain:
         for i, row in zip(order, found):
             row["why"] = dict(words=3 if i == chosen else exact[i] if exact else None, meaning=row["similarity"],
                               letters=round(float(letters[i]), 2) if exact else None)
-            row["why"]["weak"] = bool(exact and not row["why"]["words"] and similarity[i] < MIN_SIMILARITY
+            row["why"]["weak"] = bool(exact and not row["why"]["words"] and similarity[i] < least[i]
                                       and letters[i] < MIN_SHARED)
     return found
 
 
-def fuse(exact, similarity, letters, drop_weak):
+def fuse(exact, similarity, letters, drop_weak, least):
     """Order notes by exact words, then by reciprocal rank fusion of meaning and shared letters. Weak ones go last."""
     import numpy as np
 
@@ -625,7 +645,7 @@ def fuse(exact, similarity, letters, drop_weak):
 
     exact = np.asarray(exact)
     fused = reciprocal(similarity) + np.where(letters >= MIN_SHARED, reciprocal(letters), 0)
-    weak = (exact == 0) & (similarity < MIN_SIMILARITY) & (letters < MIN_SHARED)
+    weak = (exact == 0) & (similarity < least) & (letters < MIN_SHARED)
     order = np.lexsort((-fused, -exact, weak))
     return order[~weak[order]] if drop_weak else order
 
