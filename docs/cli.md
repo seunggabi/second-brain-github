@@ -115,6 +115,7 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - `conflicts` lists notes whose text is already in the new project. Leave them out.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, cannot be changed here.
 - `cannot_move` lists standing instructions in use and digests, because their move could not be undone. Their tags can change. To rename a whole project, use `move_project`.
+- `capsule_tag_stays` lists moved notes whose `capsule:project:...` tag still names the old project. Change that tag with `update` if the note should follow.
 - A digest whose source note moves is out of recall until the note is back.
 - Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
 - Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
@@ -133,6 +134,72 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - Case matters: `Ops` and `ops` are two tags until you merge them. Composed and decomposed Unicode forms count as the same source tag.
 - Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
+
+## Tasks that repeat
+
+```sh
+.venv/bin/python cli.py set_repeat ID monthly --timezone Asia/Seoul
+.venv/bin/python cli.py finish_occurrence ID 2026-01-31 done
+.venv/bin/python cli.py finish_occurrence ID 2026-02-28 skip
+.venv/bin/python cli.py finish_occurrence ID 2026-03-31 edit --when 2026-04-02 --note "bring the ladder"
+.venv/bin/python cli.py set_repeat ID never
+```
+
+The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
+
+- Due dates are days without a time. The time zone decides when a day ends, also when clocks change.
+- A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
+- The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
+- `edit` changes one occurrence. The dates after it stay as they were.
+- `repeat.done` keeps every completed date, also after the task stops. Missed dates are not in it.
+- `resolve done` and `move_task done` refuse a repeating task, so one occurrence is not taken for the whole task.
+- Older versions show such a task and keep its rule, but can mark it as done as a whole. They refuse it when they import an export file.
+
+## Calendar file
+
+```sh
+.venv/bin/python cli.py calendar ~/tasks.ics
+.venv/bin/python cli.py calendar ~/tasks.ics --redact
+```
+
+This writes every task with a due date as an all-day event. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
+
+- Each task keeps its event ID, so a calendar that supports updates moves the event instead of adding another one.
+- Finished and deleted tasks are marked as cancelled. A task that lost its due date, or whose project `hooks.json` excludes, is not in the file, so remove its event yourself.
+- A repeating task is one event with a rule, starting at its current date. All-day events have no time zone in this format, so the zone of the task is only added as `X-SECOND-BRAIN-TIMEZONE`.
+- `--redact` writes `Task` instead of titles and leaves out notes. Titles of deleted tasks are never written.
+- An existing file is replaced only if this command made it.
+
+## Tasks that wait for others
+
+```sh
+.venv/bin/python cli.py link ID NEEDED_ID --type depends_on
+.venv/bin/python cli.py blocked_tasks --project home
+```
+
+The first task waits for the second one. A link that would make a task wait for itself, also through other tasks, is refused.
+
+- `waiting_for` lists the open tasks that hold a task up. This is worked out on every read, so finishing or reopening one takes effect at once. The task stays in its column of the board, and you can still finish it.
+- `some_unavailable` means that a task it waits for was deleted, or belongs to a project that `hooks.json` excludes. The two are not told apart, and such a task does not block.
+- A repeating task holds others up only while its current date is due.
+- Older versions show these links, but refuse the note when they import an export file.
+
+## Markdown vault
+
+```sh
+.venv/bin/python cli.py vault ~/notes-vault
+.venv/bin/python cli.py obsidian ~/notes-vault
+.venv/bin/python cli.py obsidian ~/notes-vault --apply
+```
+
+The first command writes each current note to `PROJECT/TITLE.md` in a new or empty folder, for reading and editing offline. It never writes to a folder that holds something. The files are not encrypted.
+
+- The front matter holds the ID, project, tags, status, dates and task fields. Links to other notes are at the end of the file as relative links.
+- The trash, unconfirmed or outdated digests and projects that `hooks.json` excludes are left out.
+- File names work on macOS, Linux and Windows. Characters that they do not allow become spaces, and equal names get a number.
+- `export.json` lists each file with its ID and checksum. `lost` names what the file cannot hold: earlier versions, the approval of a standing instruction, links to notes outside the export, other line ends or space around the text. For a complete backup, use `export`.
+- `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
+- A file that you edited is listed under `changed` and is not written back. Copy the edit with `update`.
 
 ## Check links
 
