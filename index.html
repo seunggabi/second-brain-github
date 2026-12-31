@@ -3224,7 +3224,7 @@ function addition(note) {
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     const sent = text.value.trim()
-    let result, tried = open.added.get(sent), operation, twice = false
+    let result, tried = open.added.get(sent), operation, twice = false, already = false
     const forget = () => {
       setTried(triedList().filter(t => t.operation !== operation))
       open?.added.delete(sent)
@@ -3236,7 +3236,11 @@ function addition(note) {
       const before = tried?.stored
       operation = tried?.operation || crypto.randomUUID()
       try {
-        if (tried && (result = await landed(tried))) return
+        if (tried && (result = await landed(tried))) {
+          // With a later change, the words there can also be the same ones from another update of that day.
+          already = tried.stored || !tried.latest
+          return
+        }
         if (tried?.gone) {
           twice = tried.twice
           forget()
@@ -3279,7 +3283,7 @@ function addition(note) {
     later.replaceChildren()
     open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
-    say(tried?.stored ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
+    say(already ? 'Your earlier try had saved this update, so it was not added again. To have it twice, add it once more.'
       : twice ? 'Added. It may be there twice, because an earlier try may have saved it too.' : 'Added.', upgraded() && latest && (() => undo(result)))
     load()
   }}, el('label', {}, 'Add an update. It goes below the text with today’s date.', text),
