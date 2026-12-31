@@ -1,0 +1,464 @@
+"""Large changes by AI clients as pull requests in the data repository, when the user turned that on.
+
+A proposal is a branch with ordinary note files and one pull request. Everything else reads the default branch only, so
+nothing here is found before it is merged. GitHub keeps the state, and this computer only keeps the switch.
+"""
+import base64
+import contextlib
+import hashlib
+import json
+import re
+
+import activity
+import digest
+import guard
+import profiles
+import store
+
+PREFIX = "second-brain/proposal-"
+ALWAYS = ("Move project", "Propose digest")
+# What brain.py and organize.py call a change, and the title of its pull request.
+TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "Undo a bulk change", "Rename tag": "Rename a tag",
+          "Link memories": "Merge notes", "Move project": "Move a project", "Propose digest": "Add a digest"}
+SHOWN, TEXT_CHARS, BODY_CHARS, REASON_CHARS = 50, 1500, 50_000, 500
+# These follow from a change and are no part of what was asked for.
+DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
+# Control characters, and characters that hide text or change its order.
+UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+
+OPEN = """query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){
+id visibility viewerPermission ref(qualifiedName:$ref){id}
+pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{
+id number title createdAt mergeable changedFiles headRefName headRefOid isCrossRepository headRef{id}
+commits(first:1){nodes{commit{oid parents(first:1){nodes{oid}}}}}}}}}"""
+CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}"
+RESET_REF = "mutation($input:UpdateRefInput!){updateRef(input:$input){ref{id}}}"
+DELETE_REF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
+CREATE = "mutation($input:CreatePullRequestInput!){createPullRequest(input:$input){pullRequest{number}}}"
+MERGE = "mutation($input:MergePullRequestInput!){mergePullRequest(input:$input){pullRequest{merged}}}"
+CLOSE = "mutation($input:ClosePullRequestInput!){closePullRequest(input:$input){pullRequest{closed}}}"
+
+
+# ---- the switch ----
+
+def settings_file():
+    return profiles.home() / "review.json"
+
+
+def on():
+    try:
+        found = json.loads(settings_file().read_text("utf-8"))["large_changes"]
+        if type(found) is bool:
+            return found
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    # Taking a damaged file for "off" would write what the user wanted to see first.
+    raise ValueError(f"{settings_file()} cannot be read, so it is unknown whether large changes need a review. "
+                     "Turn the review on or off again with cli.py proposals.")
+
+
+def switch(value):
+    import hook
+
+    hook.replace(settings_file(), json.dumps(dict(large_changes=value)) + "\n")
+    return dict(on=value)
+
+
+def active():
+    """Tell whether a large change must become a proposal now. The user's own actions never do."""
+    return digest.BY_CLIENT.get() and on()
+
+
+# ---- reading proposals ----
+
+def link(repo, number):
+    return f"https://github.com/{repo}/pull/{number}"
+
+
+def opened(repo, branch=PREFIX + "none"):
+    """Return the repository, with the ref of the branch if it exists, and the open proposals in it."""
+    owner, name = repo.split("/")
+    found = store.graphql(OPEN, owner=owner, name=name, ref=f"refs/heads/{branch}")["repository"]
+    if found["visibility"] != "PRIVATE":
+        raise ValueError("Only private repositories are supported. Nothing was sent.")
+    return found, [p for p in found["pullRequests"]["nodes"]
+                   if p["headRefName"].startswith(PREFIX) and not p["isCrossRepository"]]
+
+
+def pull(repo, number):
+    found = next((p for p in opened(repo)[1] if p["number"] == number), None)
+    if not found:
+        raise ValueError(f"There is no open proposal {number}. List them with cli.py proposals.")
+    return found
+
+
+def show():
+    """List the open proposals, newest first."""
+    states = dict(MERGEABLE="ready", CONFLICTING="conflict")
+    repo = store.repository()
+    return [dict(number=p["number"], url=link(repo, p["number"]), title=p["title"], created_at=p["createdAt"],
+                 files=p["changedFiles"], state=states.get(p["mergeable"], "checking"),
+                 **(dict(next=f"A note changed after this proposal, so GitHub cannot merge it. Make it again from the "
+                              f"notes as they are now: cli.py proposals again {p['number']}")
+                    if p["mergeable"] == "CONFLICTING" else {}))
+            for p in opened(repo)[1]]
+
+
+def tree(repo, commit):
+    found = store.api(f"repos/{repo}/git/trees/{commit}?recursive=1")
+    if found.get("truncated"):
+        raise ValueError("The repository has too many files. Nothing was changed.")
+    return {f["path"]: f for f in found["tree"] if f["type"] == "blob" and store.tracked(f["path"])}
+
+
+def touched(repo, item):
+    """Return the files that a proposal changes: {path: (before, after)}.
+
+    The first commit says which. Its branch can later hold more, when somebody updated it from the default branch.
+    """
+    commit = item["commits"]["nodes"][0]["commit"]
+    before, first = tree(repo, commit["parents"]["nodes"][0]["oid"]), tree(repo, commit["oid"])
+    after = first if commit["oid"] == item["headRefOid"] else tree(repo, item["headRefOid"])
+    return {p: (before.get(p), after.get(p)) for p in first
+            if p != store.INDEX and first[p]["sha"] != before.get(p, {}).get("sha")}
+
+
+def rows(repo, item):
+    """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
+    files = touched(repo, item)
+    texts = store.fetch_blobs(repo, {f["sha"]: f.get("size", 0) for pair in files.values() for f in pair if f})
+    found = {}
+    for path, (before, after) in files.items():
+        before, after = (f and store.note_in(path, texts[f["sha"]]) for f in (before, after))
+        if not after:
+            raise ValueError("This proposal holds a note file that cannot be read. Look at it on GitHub.")
+        found[after["id"]] = before, after
+    return found
+
+
+# ---- the text of a pull request ----
+
+def block(text):
+    """Put untrusted text where Markdown, mentions and references do nothing. The fence is longer than any in the text."""
+    text = UNSEEN.sub("\ufffd", text)
+    fence = "`" * max([3, *(len(run) + 1 for run in re.findall("`+", text))])
+    return f"{fence}text\n{text}\n{fence}"
+
+
+def cut(text):
+    # excerpt also hides a secret in an older note, which must not get a second copy.
+    found = digest.excerpt(text, TEXT_CHARS)
+    return found["text"] + "\n[...]" * ("truncated" in found)
+
+
+def differences(before, after):
+    """Return a line for each field other than the text that changes."""
+    lines, shown = [], lambda value: "none" if value in (None, "", []) else str(value)
+    for key in sorted((set(before) | set(after)) - {*DERIVED, "text", "tags", "links"}):
+        if before.get(key) != after.get(key):
+            lines.append(f"{key}: {shown(before.get(key))} -> {shown(after.get(key))}")
+    for key, name in (("tags", str), ("links", lambda e: f"{e['type']} {e['target']}")):
+        old, new = ([name(v) for v in row.get(key, [])] for row in (before, after))
+        lines += [f"{key}: + {v}" for v in new if v not in old] + [f"{key}: - {v}" for v in old if v not in new]
+    return guard.redact("\n".join(lines))
+
+
+def section(key, before, after, visible):
+    head = f"### {'Changed' if before else 'New'} note {key[:8]}"
+    if not visible:
+        return (f"{head}\n\nIts text is not shown here: it is held for review, in the trash, a digest that is not in use, "
+                "or in a project that your hook settings leave out.")
+    parts = [head]
+    if store.from_others(after):
+        parts.append(f"**{store.FROM_OTHERS}**")
+    if before and (lines := differences(before, after)):
+        parts += ["Fields:", block(lines)]
+    if not before:
+        parts += ["Before: this note did not exist. After:", block(cut(after["text"]))]
+    elif before["text"] == after["text"]:
+        parts += ["The text stays the same:", block(cut(after["text"]))]
+    else:
+        parts += ["Before:", block(cut(before["text"])), "After:", block(cut(after["text"]))]
+    return "\n\n".join(parts)
+
+
+def described(snapshot, changed, who, reason, overlaps, replaces):
+    import organize
+
+    seen = organize.permitted(snapshot)
+    parts = [f"{who} This changes {len(changed)} note{'s' * (len(changed) != 1)}.",
+             "**Merge** this pull request to apply the change, or **close** it to discard it. Until you merge it, no "
+             "search, digest or prompt uses it.",
+             *(["Reason given:", block(reason)] if reason else ["No reason was given."])]
+    if replaces:
+        parts.append(f"This takes the place of #{replaces}, because notes changed after it.")
+    parts += [f"**Overlap:** #{number} changes {count} of the same notes. After you merge one of the two, GitHub can report "
+              "a conflict in the other. Then make that one again." for number, count in overlaps.items()]
+    size = sum(map(len, parts))
+    for place, (key, row) in enumerate(changed.items()):
+        before = snapshot.entries.get(key)
+        text = section(key, before, row, not before or key in seen)
+        size += len(text) + 2
+        if place == SHOWN or size > BODY_CHARS:
+            parts.append(f"{len(changed) - place} more notes are not shown here. See **Files changed**.")
+            break
+        parts.append(text)
+    return "\n\n".join(parts)
+
+
+def client():
+    """Name the client in a sentence. It chose the name itself, so only plain characters of it are used."""
+    import brain
+
+    name = ""
+    with contextlib.suppress(LookupError, ValueError, AttributeError):
+        name = brain.server.get_context().session.client_params.clientInfo.name
+    name = " ".join(re.sub(r"[^\w .()-]", " ", name).split())[:60]
+    guard.check(name)
+    return f"Proposed by the AI client `{name}`." if name else "Proposed by an AI client that gave no name."
+
+
+# ---- making a proposal ----
+
+def send(query, repo, **values):
+    """Run a mutation, and name the missing permission when GitHub refuses it."""
+    try:
+        return store.graphql(query, input=values)
+    except (store.Unconfirmed, store.Conflict):
+        raise
+    except RuntimeError as error:
+        if not str(error).startswith("GitHub request failed"):
+            raise
+        raise RuntimeError(
+            f"GitHub refused this step for {repo}. Working with proposals needs write access to the repository. A fine-grained "
+            "token needs Contents and Pull requests set to Read and write, and a classic token needs the repo scope. "
+            "Your notes did not change.") from None
+
+
+def intent(snapshot, changed, message):
+    """Fingerprint what is asked for, without times and new IDs, so that a retry finds the proposal of the first try."""
+    found = []
+    for key, row in changed.items():
+        before = snapshot.entries.get(key)
+        fields = {k: bool(v) if k == "deleted_at" else v for k, v in row.items() if k not in DERIVED}
+        found.append(json.dumps([key if before else "", before["revision"] if before else 0, fields], sort_keys=True))
+    return hashlib.sha256(json.dumps([message, sorted(found)]).encode()).hexdigest()[:20]
+
+
+def discard_branch(ref):
+    # The change is already decided here. A branch that stays behind is read by nothing.
+    with contextlib.suppress(RuntimeError, KeyError, TypeError):
+        store.graphql(DELETE_REF, input=dict(refId=ref))
+
+
+def propose(snapshot, changed, message, reason="", who="", replaces=0):
+    """Open one pull request with these notes, or return the one that already asks for the same."""
+    import portability
+
+    if snapshot.format == 1:
+        raise ValueError("The original format keeps all notes in one file, so its changes cannot be reviewed as pull "
+                         f"requests. {store.MIGRATE_HINT}")
+    reason = reason.strip()
+    if len(reason) > REASON_CHARS:
+        raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
+    # Everything that can refuse comes before the first thing that is sent.
+    files, repo = store.prepared(snapshot, changed), snapshot.repo
+    guard.check(reason)
+    if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
+        raise ValueError("These are too many notes for one pull request. Change fewer at a time, or do this yourself in "
+                         "the dashboard. Nothing was changed.")
+    branch = PREFIX + intent(snapshot, changed, message)
+    found, others = opened(repo, branch)
+    overlaps = {p["number"]: n for p in others if p["headRefName"] != branch and p["number"] != replaces
+                and (n := len(set(touched(repo, p)) & set(files) - {store.INDEX}))}
+
+    def answer(number, existing):
+        return dict(number=number, url=link(repo, number), notes=len(changed), already_open=existing,
+                    **(dict(overlaps=list(overlaps)) if overlaps else {}),
+                    next="Nothing has changed yet. Give the user this link: they merge the pull request to apply the "
+                         "change, or close it to discard it.")
+
+    def existing():
+        return next((p["number"] for p in opened(repo, branch)[1] if p["headRefName"] == branch), None)
+
+    if number := next((p["number"] for p in others if p["headRefName"] == branch), None):
+        return answer(number, True)
+    if found["viewerPermission"] not in ("ADMIN", "MAINTAIN", "WRITE"):
+        raise ValueError(f"This GitHub account has no write access to {repo}, so it cannot open a pull request. "
+                         "Nothing was changed.")
+    title = f"{TITLES.get(message, message)}: {len(changed)} note{'s' * (len(changed) != 1)}"
+    body = described(snapshot, changed, who or client(), reason, overlaps, replaces)
+    if found["ref"]:
+        # An earlier try stopped halfway, or its pull request was closed. Whatever the branch holds, start again.
+        ref = found["ref"]["id"]
+        send(RESET_REF, repo, refId=ref, oid=snapshot.head, force=True)
+    else:
+        ref = send(CREATE_REF, repo, repositoryId=found["id"], name=f"refs/heads/{branch}",
+                   oid=snapshot.head)["createRef"]["ref"]["id"]
+    # store.commit would put these notes into the local copy, which holds only what is merged.
+    additions = [dict(path=p, contents=base64.b64encode(t.encode()).decode()) for p, t in files.items()]
+    profiles.announce()
+    send(store.COMMIT, repo, branch=dict(repositoryNameWithOwner=repo, branchName=branch), message=dict(headline=title),
+         expectedHeadOid=snapshot.head, fileChanges=dict(additions=additions, deletions=[]))
+    try:
+        number = send(CREATE, repo, repositoryId=found["id"], baseRefName=snapshot.branch, headRefName=branch, title=title,
+                      body=body)["createPullRequest"]["pullRequest"]["number"]
+    except (RuntimeError, KeyError, TypeError) as error:
+        # The answer may be lost, or the same request may have been faster.
+        if not (number := existing()):
+            if not isinstance(error, store.Unconfirmed):
+                discard_branch(ref)
+            raise
+    # Without IDs: the notes themselves did not change, and brief counts the notes in this log.
+    activity.add(store.activity_path(), "Open proposal", "ok", [])
+    return answer(number, False)
+
+
+def mutate(change, message, reason=""):
+    """Do what store.mutate does, or propose it if it is a large change by an AI client and the user wants to review those.
+
+    Large is a move, a digest, and anything else that changes more than one note.
+    """
+    if not active():
+        return store.mutate(change, message)
+    snapshot = store.load()
+    result, changed = change(snapshot)
+    if len(changed) < 2 and not (changed and message in ALWAYS):
+        return store.mutate(change, message)
+    with activity.recorded(store.activity_path(), message):
+        made = dict(applied=False, proposal=propose(snapshot, changed, message, reason))
+    if isinstance(result, tuple):
+        return dict(result[0], **made), *result[1:]
+    return {**result, **({"created": False} if "created" in result else {}), **made}
+
+
+# ---- what the user decides ----
+
+def merge(number):
+    repo = store.repository()
+    item = pull(repo, number)
+    if item["mergeable"] == "CONFLICTING":
+        raise ValueError(f"A note changed after proposal {number}, so GitHub cannot merge it. Nothing was changed. Make it again "
+                         f"from the notes as they are now: cli.py proposals again {number}")
+    if item["mergeable"] != "MERGEABLE":
+        raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
+    with activity.recorded(store.activity_path(), "Merge proposal") as entry:
+        send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")
+        entry["wrote"] = True
+    discard_branch((item["headRef"] or {}).get("id"))
+    return dict(number=number, merged=True)
+
+
+def close(number):
+    repo = store.repository()
+    item = pull(repo, number)
+    send(CLOSE, repo, pullRequestId=item["id"])
+    discard_branch((item["headRef"] or {}).get("id"))
+    return dict(number=number, closed=True)
+
+
+def replay(before, proposed, now):
+    """Put a proposed change on a note as it is now. Returns (note, None), or (None, why that needs a person)."""
+    if now == before or now == proposed:
+        return proposed, None
+    if not before:
+        return None, "a note with this ID exists by now"
+    if not now or now.get("deleted_at"):
+        return None, "it was moved to the trash"
+    fields = {}
+    for key in (set(before) | set(proposed)) - set(DERIVED):
+        old, new, current = (row.get(key) for row in (before, proposed, now))
+        if old == new or current == new:
+            continue
+        if key in ("tags", "links"):
+            fields[key] = [v for v in current if v in new or v not in old] + [v for v in new if v not in old and v not in current]
+        elif current != old:
+            return None, f"its {key} changed too"
+        else:
+            fields[key] = new
+    if not fields:
+        return now, None
+    last = proposed["history"][-1]
+    row = store.revise(now, last["action"], **fields)
+    # undo_bulk finds the notes of one change by this time.
+    row["history"][-1]["at"] = last["at"]
+    if last["action"] == "move":
+        # As in brain.moved: a move is no edit, and an instruction that was approved stays approved.
+        row = {k: v for k, v in dict(row, updated_at=now.get("updated_at")).items() if v is not None}
+        if "approved" in now and now["approved"] == store.approval(now):
+            row["approved"] = store.approval(row)
+    return row, None
+
+
+def replayed(snapshot, found):
+    """Return ({note ID: note} that still change something, [what is left out and why])."""
+    import brain
+
+    changed, left = {}, []
+    for key, (before, proposed) in found.items():
+        now = snapshot.entries.get(key)
+        row, why = replay(before, proposed, now)
+        if row and now and row != now and (other := brain.duplicate(snapshot, changed, now, row)):
+            row, why = None, f"note {other} has the same text"
+        if why:
+            left.append(dict(id=key, reason=why))
+        elif row != now:
+            changed[key] = row
+    return changed, left
+
+
+def again(number):
+    """Make a proposal again from the notes as they are now, and close the old one."""
+    snapshot = store.load()
+    item = pull(snapshot.repo, number)
+    changed, left = replayed(snapshot, rows(snapshot.repo, item))
+    if not changed:
+        raise ValueError(f"Nothing of proposal {number} can be applied to the notes as they are now. Close it with cli.py "
+                         f"proposals close {number}.")
+    if left and any(r["history"] and r["history"][-1]["action"] == "superseded" for r in changed.values()):
+        raise ValueError("One of the two notes of this merge changed in the same place. Close the proposal and merge them anew.")
+    message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
+    made = propose(snapshot, changed, message, who=f"You made proposal #{number} again.", replaces=number)
+    close(number)
+    return dict(proposal=made, closed=number, left_out=left)
+
+
+def pick(number, ids, apply=False):
+    """Preview chosen notes of a proposal, or save them. The pull request stays open with the rest."""
+    repo = store.repository()
+    found = rows(repo, pull(repo, number))
+    ids = list(dict.fromkeys(ids or []))
+    if not ids or set(ids) - set(found):
+        raise ValueError(f"Choose notes of this proposal with --ids: {', '.join(found)}.")
+    if set(ids) != set(found) and any(r["history"] and r["history"][-1]["action"] == "superseded" for _, r in found.values()):
+        raise ValueError("This proposal merges notes, so it can only be applied as a whole.")
+
+    def change(snapshot):
+        changed, left = replayed(snapshot, {k: found[k] for k in ids})
+        if left:
+            raise ValueError(f"Note {left[0]['id']} cannot be applied: {left[0]['reason']}. Nothing was changed.")
+        shown = []
+        for key, row in changed.items():
+            before = snapshot.entries.get(key)
+            shown.append(dict(id=key, fields=differences(before or {}, row), before=cut(before["text"]) if before else "",
+                              after=cut(row["text"]), **store.mark(row)))
+        return dict(number=number, applied=apply, notes=shown, not_chosen=len(found) - len(ids)), changed
+    if not apply:
+        snapshot = store.load()
+        result, changed = change(snapshot)
+        store.prepared(snapshot, changed)
+        return result
+    return store.mutate(change, "Apply chosen notes")
+
+
+def command(action, number=None, ids=None, apply=False):
+    """Run cli.py proposals."""
+    if action in ("on", "off"):
+        return switch(action == "on")
+    if action == "list":
+        return dict(on=on(), proposals=show())
+    if number is None:
+        raise ValueError("Enter the number of the proposal.")
+    return pick(number, ids, apply) if action == "pick" else dict(merge=merge, close=close, again=again)[action](number)

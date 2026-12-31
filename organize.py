@@ -5,6 +5,7 @@ from difflib import get_close_matches
 
 import brain
 import digest as digests
+import proposals
 import store
 from search_text import PARTICLE, exact_match, fold, phrase_match
 
@@ -235,7 +236,7 @@ def title(row):
     return digests.excerpt(row["text"].strip().split("\n")[0].strip(), 80)["text"]
 
 
-def bulk(plan, apply, message):
+def bulk(plan, apply, message, reason=""):
     """Preview or write plan(snapshot, permitted notes) -> (report, {id: changed fields}) as one group in one commit."""
     import portability
 
@@ -294,13 +295,13 @@ def bulk(plan, apply, message):
         if problem:
             raise ValueError(f"{problem} Nothing was changed.")
         return dict(shown, applied=True, **(dict(group=stamp) if changed else {})), changed
-    return store.mutate(change, message)
+    return proposals.mutate(change, message, reason)
 
 
 @brain.server.tool()
 def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
               project: str = "", apply: bool = False, add_projects: list[str] | None = None,
-              remove_projects: list[str] | None = None) -> dict:
+              remove_projects: list[str] | None = None, reason: str = "") -> dict:
     """Add or remove tags on several memories, or move them to another project. Read-only without apply.
 
     add_projects also shows them in other existing projects, and remove_projects ends that. Their own project stays.
@@ -344,7 +345,7 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
             if any(row[k] != v for k, v in new.items()):
                 fields[key] = new
         return dict(unchanged=len(ids) - len(fields)), fields
-    return bulk(plan, apply, "Edit several memories")
+    return bulk(plan, apply, "Edit several memories", reason)
 
 
 @brain.server.tool()
@@ -448,7 +449,7 @@ def list_tags(project: str = "") -> list[dict]:
 
 
 @brain.server.tool()
-def rename_tag(source: str, target: str, project: str = "", apply: bool = False) -> dict:
+def rename_tag(source: str, target: str, project: str = "", apply: bool = False, reason: str = "") -> dict:
     """Rename a tag, or merge it into one that exists, in one project or in all. Read-only without apply.
 
     target_in_use counts the memories that already have the new tag, and has_both those with both. Show the preview to
@@ -475,7 +476,7 @@ def rename_tag(source: str, target: str, project: str = "", apply: bool = False)
                     in_trash=sum(bool(r.get("deleted_at")) and not hidden & set(brain.projects_of(r)) and has(r)
                                  and brain.in_project(r, within) for r in snapshot.entries.values())), {
             k: v for k, v in fields.items() if v["tags"] != notes[k]["tags"]}
-    return bulk(plan, apply, "Rename tag")
+    return bulk(plan, apply, "Rename tag", reason)
 
 
 # ---- links that lead nowhere ----

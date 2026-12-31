@@ -43,6 +43,7 @@
     "memo.py",
     "obsidian.py",
     "organize.py",
+    "proposals.py",
     "overview.py",
     "portability.py",
     "privacy.py",
