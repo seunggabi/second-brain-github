@@ -20,12 +20,14 @@ The first full release.
 - Obsidian import from a local vault, with a preview and a way back.
 - Digests, stale note review and link suggestions: `digest`, `save_digest`, `review_stale`, `keep` and `suggest_links`.
 - Decisions and standing instructions: `record_decision`, `resolve_decision`, `list_decisions`, `calibration`, `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
+- Dashboard page for open and resolved decisions, where you can record an outcome.
 - Read-only memory explorer, `explore_memory`, for clients that support MCP Apps.
 - Local HTTP access with a token, for programs that cannot start the stdio server. It is off until you start it.
 
 ### Changed
 
 - Exact word search ignores Korean particles and spacing.
+- Hybrid search also uses shared Korean letters and puts weak matches last. `recall` leaves weak matches out, so it can return fewer notes or none.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
 - While the search model is missing, damaged or cannot be loaded, search matches words only. `recall` returns the mode it used and, after a failure, the reason. `search_memories` in semantic or hybrid mode then returns notes without `similarity`, and reports an error only when nothing matches. A damaged model is downloaded again.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
