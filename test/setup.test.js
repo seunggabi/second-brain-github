@@ -762,3 +762,34 @@ test("a setup profile carries choices to a second computer and nothing private",
     assert.match(second.run(["setup", "--yes", "--profile", saved]).text, message);
   }
 });
+
+test("disconnect shows what goes, refuses links and can export first", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  const cache = box.file(".cache", "second-brain-github"), elsewhere = path.join(box.base, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, "keep"), "x");
+  fs.rmSync(cache, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  fs.symlinkSync(elsewhere, cache);
+  const before = snapshot(box.home, /\.venv|__pycache__/);
+  assert.match(box.run(["disconnect", "--yes"]).text, /is a link. Nothing was changed/);
+  assert.deepEqual(snapshot(box.home, /\.venv|__pycache__/), before);
+  assert(fs.existsSync(path.join(elsewhere, "keep")));
+  fs.unlinkSync(cache);
+  fs.mkdirSync(cache);
+  fs.writeFileSync(path.join(cache, "octo__second-brain-data.json"), "{}");
+
+  const shown = box.ok(["disconnect"], "n\n");
+  assert.match(shown, /settings of Cursor[^]*1 local files[^]*not touched[^]*--export FILE[^]*Stopped/);
+  assert(fs.existsSync(cache));
+
+  const repos = JSON.stringify(box.github().repos);
+  const notes = path.join(box.base, "notes.json");
+  assert.match(box.run(["disconnect", "--yes", "--export", path.join(box.base, "no", "folder.json")]).text, /Nothing was removed/);
+  assert(fs.existsSync(runtime(box)) && servers(box)["second-brain"]);
+  box.ok(["disconnect", "--yes", "--export", notes]);
+  assert(fs.existsSync(notes), "the copy is written before anything is removed");
+  assert(!fs.existsSync(cache) && !fs.existsSync(box.file(".second-brain-github")));
+  assert.equal(JSON.stringify(box.github().repos), repos);
+});

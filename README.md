@@ -44,7 +44,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `node bin/second-brain-github.js migrate` | Preview the move from the original storage format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js migrate --rollback` | Preview the return to the original format. Add `--apply` to do it. |
 | `node bin/second-brain-github.js serve` | Run the memory server for an MCP client. Setup must run first. |
-| `node bin/second-brain-github.js uninstall` | Remove the server and its client settings. Your data repository stays. |
+| `node bin/second-brain-github.js uninstall` | Show what goes, then remove the server, its client settings and the local note cache. Your data repository stays. `disconnect` does the same, and `--export FILE` saves your notes first. |
 
 | Option | Meaning |
 | --- | --- |
