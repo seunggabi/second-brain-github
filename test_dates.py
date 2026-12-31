@@ -39,13 +39,15 @@ class DatesTest(unittest.TestCase):
                      "Trip June 5-7", "Trip June 5 – June 9", "Trip June 5 to June 9", "from June 5 until June 9", "between June 5 and June 9",
                      "5 to 7 June", "2027-06-05 - 2027-06-09", "6월 5일부터 7일까지", "6월 5일~7일", "6월 5일(토) ~ 6월 7일(월)", "6/5~6/7", "Monday to Friday", "월~금요일", "3~5일 뒤",
                      "version 2027.6.5", "Python 2027.06.05", "Upgrade to 2027.6.5", "버전 2027.6.5 설치", "빌드 2027.6.5", "2027.6.5 버전 설치", "2027.6.5.1 설치", "2027.6.5rc1 설치",
-                     "API version 2027-06-05", "I may 5 times", "away since June 5"):
+                     "API version 2027-06-05", "I may 5 times", "away since June 5",
+                     "DOB 2027-06-05", "bday June 5", "date of birth: 2027-06-05", "6월 5일생", "작년 6월 5일에 이사", "지난 금요일에 만남", "지난주 금요일 회의", "moved on June 5 last year", "last Friday", "last year on June 5",
+                     "API-Version: 2027-02-03", "image:2027-02-03", "ghcr.io/me/app:2027-02-03", "chapter 5/13", "내일배움카드 신청", "3일 후기 작성"):
             with self.subTest(text):
                 self.assertEqual(self.found(text), [])
 
     def test_words_nearby_do_not_hide_a_clear_date(self):
         for text in ("Mina has a birthday soon. Send the report by June 5", "Send the report by June 5. Her birthday was nice", "Buy a birthday gift by June 5", "Birthday party on June 5", "Order flowers for her birthday by June 5", "생일 선물 6월 5일까지 사기", "June 5 - call Kim", "June 5 - 14:00 dentist", "June 5 to call Kim",
-                     "2027.6.5까지 제출", "제출 ~6월 5일", "6월 5일부터 시작", "due 2027.6.5"):
+                     "due:2027-06-05", "Date: 2027-06-05", "2027.6.5까지 제출", "제출 ~6월 5일", "6월 5일부터 시작", "due 2027.6.5"):
             with self.subTest(text):
                 self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])
         self.assertEqual([days for _, days in self.found("pay May 3 and June 5")], [["2027-05-03"], ["2027-06-05"]])
@@ -64,6 +66,12 @@ class DatesTest(unittest.TestCase):
                 start = time.process_time()
                 self.found(text * 2000)
                 self.assertLess(time.process_time() - start, 1)
+        for text in ("5 - June 7{}June 9", "June 5{}- June 9", "June 5{}until", "5{}June 7", "last{}June 5", "version{}2027-06-05", "2027.6.5{}버전", "June 5 {}last year", "birthday{}June 5"):
+            with self.subTest(text):
+                start = time.process_time()
+                self.found(text.format(" " * 19_000))
+                dates.asked(text.format(" " * 19_000) + " garden", "2026-12-31")
+                self.assertLess(time.process_time() - start, 0.5)
 
     def test_the_past_days_that_a_question_names(self):
         # 2026-12-30 is a Wednesday.
