@@ -60,7 +60,9 @@ def purge(items=(), apply=False, days=None):
         links = [{e["target"] for e in r["links"]} for r in snapshot.entries.values() if not r.get("deleted_at")]
         notes = [dict(id=r["id"], title=digest.HELD_TEXT if digest.is_held(r) else organize.title(r), project=r["project"],
                       deleted_at=r["deleted_at"], linked_from=sum(r["id"] in targets for targets in links), **store.mark(r)) for r in chosen]
-        return dict(applied=apply, count=len(notes), left=max(0, left), notes=notes, stays=STAYS), {r["id"]: None for r in chosen}
+        going = {r["id"] for r in chosen}
+        orphans = sum(not r.get("deleted_at") and digest.is_digest(r) and bool(going & set(digest.drawn_from(r))) for r in snapshot.entries.values())
+        return dict(applied=apply, count=len(notes), left=max(0, left), notes=notes, digests_hidden=orphans, stays=STAYS), {r["id"]: None for r in chosen}
     return store.mutate(change, "Delete permanently") if apply else change(store.load())[0]
 
 
@@ -97,12 +99,7 @@ def retention(new=None, apply=False):
 
 def start():
     """Delete what is due in the background when the dashboard starts, if the user turned it on."""
-    try:
-        chosen = days()
-    except ValueError:
-        # No repository is set. The dashboard itself says so.
-        return None
-    if chosen:
+    if days():
         thread = threading.Thread(target=quietly, daemon=True)
         thread.start()
         return thread

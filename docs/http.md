@@ -51,7 +51,7 @@ Any program running under your user account can read the token file, just as it 
 | `POST /update` | `update` |
 | `POST /status` | `set_status` |
 | `POST /forget` | `forget` |
-| `POST /undo` | `undo`; also restores from the trash, as upstream `/restore` does |
+| `POST /undo` | `undo`; also restores from the trash, as upstream `/restore` does, and takes back a `group`, as `/undo/group` does |
 | `POST /link`, `POST /unlink` | `link`, `unlink` |
 | `POST /loops/resolve` | `resolve`; covers upstream `/due/snooze` and `/due/clear` |
 | `POST /loops/move` | `move_task` |
@@ -110,5 +110,5 @@ An MCP client can do the same with `second-brain-github/operation-id` in the `_m
 | `/export`, `/import` | Use `cli.py`, which writes private files |
 | Permanent delete and the retention period of the trash | Only you can do this, in the dashboard or with [`cli.py purge` and `cli.py retention`](cli.md#empty-the-trash) |
 | `/` | The dashboard is a separate program |
-| `/count`, `/tags`, `/stats/activity`, `/stats/graph`, `/stats/night`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
+| `/count`, `/tags`, `/stats/activity`, `/stats/graph`, `/stats/night`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
 | `/decisions*`, `/standing*`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [stale notes](digests.md). |

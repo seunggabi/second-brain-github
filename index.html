@@ -410,7 +410,7 @@ const REASONS = {expired:'Its end date has passed', sources_changed:'A note it w
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year', may_have_changed:'You said that it changes over time, and it is old by now'}
 const LASTS = {durable:'Stays true', state:'May change over months', volatile:'Changes often'}
-const PURGING = 'It cannot be restored here afterwards. Its text stays in the Git history of your repository, and in clones, exports and backups.'
+const PURGING = 'It cannot be restored here afterwards. Digests made from it stay hidden. Its text stays in the Git history of your repository, and in clones, exports and backups.'
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
 // Notes that an action is taking out of the home view, and the snooze menus that are open with their dates.
 const going = new Set(), snoozing = new Map()
@@ -2424,7 +2424,7 @@ async function retain(days, before, pick) {
     catch (error) { say(failed('changed', error)) }
     pick.disabled = false
     const count = due && due.count + due.left
-    if (!due || !confirm(`Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards. Git history, clones, exports and backups keep their text.`)) return pick.value = before
+    if (!due || !confirm(`Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`)) return pick.value = before
   }
   await empty('retention', {days, apply:true}, done => !days ? 'Notes stay in the trash until you delete them.'
     : `Saved. Deleted for good: ${done.count}.` + (done.left ? ` ${done.left} more go at the next start.` : ''), pick)

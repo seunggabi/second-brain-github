@@ -141,11 +141,14 @@ class PurgeTest(TrashTest):
         made = brain.save_digest(project, "Both facts", found["start"], found["end"], [brain.Source(id=k, revision=self.row(k)["revision"]) for k in (source, other)])
         brain.forget(source)
         before = brain.list_recent()
-        trash.purge(self.items(source), True)
+        self.assertEqual(trash.purge(self.items(source), True)["digests_hidden"], 1)
         # A deleted source hides its digest, in the trash and after it.
         self.assertEqual(brain.list_recent(), before)
         self.assertEqual([b["reason"] for b in organize.check_links()["broken_links"]][:1], ["unavailable"])
         with tempfile.TemporaryDirectory() as folder:
+            lines = Path(folder, "notes.jsonl")
+            self.assertEqual(portability.export_notes(str(lines))["refused"], [])
+            self.assertEqual(json.loads(lines.read_text().splitlines()[0])["gone"], [source])
             file = Path(folder, "notes.json")
             portability.export_notes(str(file))
             self.assertNotIn("source fact", file.read_text())
@@ -160,6 +163,21 @@ class PurgeTest(TrashTest):
         self.assertEqual(self.there(source, other, made["id"]), [False, True, True])
         # The digest of a deleted source stays out of recall there too.
         self.assertTrue(brain.digests.hidden_reason(store.load(), self.row(made["id"])))
+
+    def test_undo_and_a_replaced_note_after_it(self):
+        old, new, other = self.notes("old plan", "new plan", "other")
+        brain.link(new, old, "supersedes")
+        brain.link(other, new, "relates_to")
+        brain.unlink(other, new)
+        brain.forget(new)
+        trash.purge(self.items(new), True)
+        # What it replaced does not come back by itself.
+        self.assertEqual((self.row(old)["status"], self.there(new)), ("deprecated", [False]))
+        self.assertEqual(brain.set_status(old, "active")["status"], "active")
+        # An earlier version can hold a link to it. It leads nowhere, and the note can be read.
+        brain.undo(other)
+        self.assertEqual(([e["target"] for e in self.row(other)["links"]], brain.connections(other)), ([new], []))
+        self.assertEqual(brain.get(other)["text"], "other")
 
     def test_the_original_format_has_no_trash(self):
         self.legacy("one")

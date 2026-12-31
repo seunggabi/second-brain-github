@@ -258,6 +258,8 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - A note goes only if it is still in the trash with the revision you saw. If one of the named notes changed or was restored, none is deleted. The retention period skips a restored note, and one whose dates cannot be read or are in the future.
 - Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
 - `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
+- A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
+- An older note that the deleted one replaced stays out of recall too. `set_status ID active` makes it current again.
 - Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
 
 ## Who changed a note, and why
@@ -638,6 +640,8 @@ A path ending in `.jsonl` gets a header line and then one note per line. `import
 The file holds every note with its trash state, history and links. It also holds a count and a SHA-256 checksum. An existing file is kept unless you pass `--overwrite`.
 
 Only your user account can read the file, but the notes in it are **not encrypted**. Keep it out of shared folders and Git repositories.
+
+`gone` in the file lists notes that were [deleted for good](#empty-the-trash) but are still named by a link. The import keeps these links. An older version of this program refuses the notes that have one, so upgrade it before you import.
 
 The file is checked before it is saved. Notes that `import` would refuse are still in the file, and `refused` lists each ID with the reason. A note whose ID is not valid is listed by its position in the file, such as `note 2`.
 
