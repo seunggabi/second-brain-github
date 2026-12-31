@@ -650,6 +650,11 @@ class LifecycleTest(RepositoryTest):
         self.assertEqual((brain.get(mine)["task"], self.tags(mine)), ("todo", ["money", "owed-to:Sam"]))
         # The same text with another person corrects it, in either direction.
         self.assertFalse(brain.remember("Pay the invoice", owed_by="Kim")["created"])
+        # A new name keeps a task in work where it is. A finished one opens again.
+        for before, name, after in (("in_progress", "Ada", "in_progress"), ("blocked", "Lee", "blocked"), ("done", "Kim", "todo")):
+            brain.move_task(mine, before)
+            brain.remember("Pay the invoice", owed_by=name)
+            self.assertEqual(store.load().entries[mine]["task"], after)
         self.assertEqual(self.tags(mine), ["money", "owed-by:Kim"])
         self.assertEqual(brain.resolve(mine, "received")["task"], "done")
         for bad in (dict(owed_by="a", owed_to="b"), dict(owed_by="a\nb"), dict(owed_to="x" * 121)):
