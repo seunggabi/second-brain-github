@@ -443,7 +443,7 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of'],
   depends_on:['Waits for','Holds up'], about_person:['About the person','Person in'], part_of_project:['Part of the project','Project of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
-  link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
+  link:'Linked', link_proposed:'Linked from a proposal', link_auto:'Linked by the program', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
   received:'Received', annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
@@ -508,7 +508,21 @@ const split = text => text.split(',').map(t => t.trim()).filter(Boolean)
 const upgraded = () => data?.format !== 1
 // Fixed sentences of the server in the language of the page. A text that is not listed stays as it is.
 const SAID = {}
-const worded = text => Object.hasOwn(SAID, text) ? SAID[text] : text
+// {} in a listed text stands for a value. The one with the most words of its own is tried first.
+const SHAPES = Object.keys(SAID).filter(k => k.includes('{}')).sort((a, b) => b.length - a.length)
+  .map(k => [new RegExp('^' + k.split('{}').map(t => t.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('([^]+?)') + '$'), SAID[k]])
+/* {1} takes the first value as it is. {1*} takes one that the server chose from its own words, in the language of the page. */
+function worded(text) {
+  if (Object.hasOwn(SAID, text)) return SAID[text]
+  for (const [shape, said] of SHAPES) {
+    const values = text?.match(shape)
+    if (values) return said.replace(/\{(\d)(\*?)\}/g, (_, n, own) => {
+      const value = values[n], whole = own ? worded(value) : value
+      return own && whole === value ? value.split(', ').map(worded).join(', ') : whole
+    })
+  }
+  return text
+}
 // A program, with the name that an AI client gave itself in quotes.
 const who = by => by.replace(/^[^"]*[^" ]/, worded)
 
@@ -1581,7 +1595,55 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
-  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename)
+  const summary = el('div', {data:{project:name}}, el('p', {}, 'Loading…'))
+  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), summary, form, rename)
+  projectSummary(name, summary)
+}
+/* What stands for the whole project: its summary notes, its newest digest, and a way to empty it. */
+async function projectSummary(name, box) {
+  let found
+  try { found = await request('project_summary', {project:name}) } catch (error) { return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+  const {summary, digest} = found, others = n => n.from_others && el('small', {}, 'Written by someone else')
+  const digests = button('Write a digest from the notes', async event => {
+    event.target.disabled = true
+    try {
+      const made = await write('write_digest', {project:name})
+      say('Digest saved as a proposal. Read it, then confirm or reject it here.', () => write('forget', {id:made.id}).then(load))
+      await load()
+      projectSummary(name, box)
+    } catch (error) { event.target.disabled = false; say(named(failed('saved', error))) }
+  })
+  const decided = (how, fields, message) => async event => {
+    event.target.disabled = true
+    try {
+      const saved = await write(how, {id:digest.id, ...fields})
+      say(message, () => undo(saved))
+      await load()
+      projectSummary(name, box)
+    } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
+  }
+  const empty = button('Move all notes to the trash', async event => {
+    event.target.disabled = true
+    try {
+      const plan = await request('empty_project', {project:name})
+      if (!plan.count) return say('This project has no notes to move.')
+      if (!confirm(`Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
+        + (plan.standing ? ` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.` : '')
+        + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))) return
+      say('Saving…')
+      const done = await write('empty_project', {project:name, seen:plan.count, apply:true})
+      await load()
+      projectSummary(name, box)
+      say(`${notes(done.count)} moved to the trash.` + (done.count < plan.count ? ` ${plan.count - done.count} stayed. ${worded(done.stopped || 'They changed in the meantime.')}` : ''), async () => {
+        await revert(done.undo, null, 'restore_project')
+        projectSummary(name, box)
+      })
+    } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
+  })
+  box.replaceChildren(...[el('h3', {}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
+    others(summary), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && oldText(digest.text, 'Digest'),
+    digest && others(digest), digest && !digest.confirmed && el('div', {className:'row'}, button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
 $('new-project').onsubmit = async event => {
   event.preventDefault()
@@ -1596,29 +1658,38 @@ $('projectbook').ontoggle = event => event.target.open ? projectbook() : event.t
 
 /* Notes that a program saved and that wait for a decision. The text may try to give orders, so it is shown as plain text only. */
 const HOLDS = {instructions:'It reads like instructions to an AI, or holds invisible characters', burst:'Many notes came at once'}
-function heldNotes() {
-  const box = $('held'), notes = data.held.filter(n => !going.has(n.id)), rows = el('div', {data:{rows:'held'}})
-  box.hidden = !notes.length
-  const settle = (note, how, message) => async event => {
+/* A note that waits, with everything that a release would let through. Used in the queue and in the changes by AI tools. */
+function heldNote(note) {
+  const settle = (how, message) => async event => {
     const pressed = event.target
     pressed.disabled = true
     try {
       const saved = await write('settle_held', {id:note.id, revision:note.revision, how})
       heading().focus()
       say(message, () => undo(saved))
+      await load()
+      // The changes by AI tools are not read again by a save.
+      if (!$('overview').hidden) overview()
+      return
     } catch (error) {
       pressed.disabled = false
       say(failed('changed', error))
     }
     load()
   }
-  grow(rows, notes, note => el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
+  return el('article', {className:'note', data:{row:note.id}}, el('time', {dateTime:note.created_at}, show(note.created_at)),
     el('div', {}, oldText(note.text, 'Held text'), el('small', {}, `${note.project} · from: ${note.source || worded(note.origin)} · ${note.held.map(h => HOLDS[h] || h).join('. ')}.`),
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
       el('div', {className:'row'}, ...[['release', 'Release', 'Released. It can be found and recalled now.'], ['reject', 'Reject', 'Moved to trash. Git history also keeps it.']]
-        .map(([how, label, said]) => el('button', {type:'button', data:{press:how}, onclick:settle(note, how, said)}, label))))), 10, unfolded('held'))
+        .map(([how, label, said]) => el('button', {type:'button', data:{press:how}, onclick:settle(how, said)}, label)))))
+}
+
+function heldNotes() {
+  const box = $('held'), notes = data.held.filter(n => !going.has(n.id)), rows = el('div', {data:{rows:'held'}})
+  box.hidden = !notes.length
+  grow(rows, notes, heldNote, 10, unfolded('held'))
   box.replaceChildren(el('h2', {id:'held-title'}, `Held for review (${notes.length})`),
     el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them, except those marked as in use. Read everything shown first.'), rows)
 }
@@ -1680,7 +1751,7 @@ async function week() {
       const saved = await write(action, fields)
       out.querySelector('h3').focus()
       await load()
-      say(message, saved.changed !== false && (async () => {
+      say(typeof message === 'function' ? message(saved) : message, saved.changed !== false && (async () => {
         try { await back(saved); say('Undone.') } catch (error) { say(failed('changed', error)) }
         load()
       }))
@@ -1695,6 +1766,11 @@ async function week() {
     grow(rows, list, render, 10)
     return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
   }
+  const chosen = new Map()
+  // The server looks again whether each pair is still proposed, and stores its confidence with the link.
+  const accept = pairs => save('accept_links', {pairs:pairs.map(p => ({source:p.source.id, target:p.target.id}))},
+    done => (done.linked.length === 1 ? 'Linked.' : `${done.linked.length} pairs linked.`) + (done.refused.length ? ` ${done.refused.length} not linked, because they are not proposed any more.` : ''),
+    async done => { for (const p of done.linked) await write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}) })
   const patterns = open(found.patterns), links = open(found.links), total = found.days.reduce((n, d) => n + d.count, 0)
   const redrawn = document.activeElement.closest('#week'), others = n => n.from_others ? ' · Written by someone else' : ''
   out.replaceChildren(
@@ -1723,8 +1799,10 @@ async function week() {
       el('p', {}, p.by ? `${p.notes.length} notes in ${p.project} are about the same subject${p.words.length ? ': ' : '.'}` : `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
       el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
-      el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
-      el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
+      el('small', {}, [p.project, `Confidence ${p.confidence}% ${BY[p.by]}`, p.shared_words.length && `both have the words ${p.shared_words.join(', ')}`].filter(Boolean).join(' · ')),
+      el('div', {className:'row'}, button('Link them', accept([p])), dismiss(p),
+        links.length > 1 && el('label', {}, el('input', {type:'checkbox', onchange:event => event.target.checked ? chosen.set(p.key, p) : chosen.delete(p.key)}), ' Choose')))),
+    ...links.length > 1 ? [button('Link the chosen pairs', event => chosen.size ? accept([...chosen.values()])(event) : say('Choose at least one pair.'))] : [],
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
       found.night !== undefined && el('li', {}, night(found.night)),
       el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
@@ -1732,6 +1810,9 @@ async function week() {
       el('li', {}, 'Reminders and session hooks run outside this page, so it cannot tell whether they work.')))
   if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
 }
+
+/* How close two notes are, and by what. */
+const BY = {meaning:'by meaning', words:'by shared words'}
 
 /* What the daily check counted for all projects. + stands for a list that was full, so there can be more. */
 function night(found) {
@@ -2088,13 +2169,14 @@ function whatsNew() {
 
 // ---- all settings ----
 
-const SETTING_NAMES = {trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
+const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
   include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
   phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
   source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
 const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
 const SETTING_WARNINGS = {
+  auto_link_confidence:from => `Link notes that are at least ${from}% close in meaning without asking? This happens when the dashboard starts, with at most 50 links each time. Each link says so and can be removed.`,
   review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
   review_captures:() => 'Save captured sessions from now on without asking you first?',
   include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
@@ -2199,15 +2281,15 @@ const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash'
 const unfoldedGroups = new Set()
 
 /* Write the undo of a group or of one note. The answer says how to take that back in the same way. */
-async function revert(items, pressed) {
+async function revert(items, pressed, action = 'undo_changes') {
   if (pressed) pressed.disabled = true
   say('Undoing…')
   try {
-    const made = await write('undo_changes', {items, apply:true})
+    const made = await write(action, {items, apply:true})
     const [first] = made.kept
     say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
-      made.count && (() => revert(made.undo)))
+      made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
     if (pressed) pressed.disabled = false
     say(failed('changed', error))
@@ -2237,6 +2319,8 @@ function aiChanges({groups, more}) {
     })
     preview.dataset.press = 'preview' + group.start
     const rows = el('ul', {className:'changed'})
+    const waiting = data.held.filter(n => group.waiting.includes(n.id) && !going.has(n.id)), waits = el('div'), unnamed = group.not_shown + group.waiting.length - waiting.length
+    grow(waits, waiting, heldNote, 3)
     grow(rows, group.notes, n => el('li', {data:{row:n.id}}, el('div', {},
       // A note in the trash cannot be opened.
       n.trashed ? el('p', {}, n.title) : item({id:n.id, text:n.title}),
@@ -2245,9 +2329,10 @@ function aiChanges({groups, more}) {
       n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
     // The button of a longer list needs something to focus.
     return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
-      el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}: ${notes(count)}, ${minute(group.end)}`), rows,
+      el('summary', {data:{press:'group' + group.start}}, `${worded(group.tool)}${group.clients.length ? ` (${group.clients.join(', ')})` : ''}: ${notes(count + group.waiting.length)}, ${minute(group.end)}`), rows,
+      waiting.length > 0 && el('p', {}, `${notes(waiting.length)} held for review. Read everything shown before you release one.`), waits,
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
-      group.not_shown > 0 && el('p', {className:'hint'}, `${notes(group.not_shown)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
+      unnamed > 0 && el('p', {className:'hint'}, `${notes(unnamed)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
       open.length > 1 && preview, plan)
   }, 10)
   return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
@@ -2362,7 +2447,7 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
       return el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`), list)
     }, 10)
     // The button of a longer list gives the focus to the next group.
-    parts.push(linked > all.length && el('p', {className:'hint'}, `${all.length} of ${linked} linked memories are on the map, the largest groups first.`), rows)
+    parts.push(linked > all.length && el('p', {className:'hint'}, `${linked - all.length} of ${linked} linked memories are left out. The map shows ${all.length}, the largest groups first.`), rows)
   } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to a memory, a person or a project”.'))
   grow(single, alone, n => el('li', {}, item(n), el('small', {}, n.project)), 20)
   if (alone_total) parts.push(el('details', {}, el('summary', {}, `${notes(alone_total)} without a link`), single, alone_total > alone.length && el('p', {className:'hint'}, `The first ${alone.length} are listed.`)))
@@ -2465,7 +2550,7 @@ const recalled = ({counting, notes: rows}) => [!counting ? el('p', {}, 'Counting
 let period = 'days'
 const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
 
-function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
+function numbers({total, before, sources, bins, projects, open_tasks, tags, links, unlinked, most_linked, connected}) {
   sources = sources.map(worded)
   const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview(false) }}, options(PERIODS, period))
   const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
@@ -2488,6 +2573,8 @@ function numbers({total, before, sources, bins, projects, open_tasks, links, unl
       + (total ? ` ${notes(unlinked)} without a link.` : '')),
     most_linked.length > 0 && el('p', {}, 'Most linked:'),
     most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item({...n, text:n.text.split('\n')[0]}), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
+    el('h3', {}, 'Top tags'), el('p', {}, tags.map(t => `${t.tag}: ${t.memories}`).join(' · ') || 'No tags yet.'),
+    el('h3', {}, 'Connected sources'), connected.length ? el('ul', {}, connected.map(c => el('li', {}, `${worded(c.name)}: ${notes(c.memories)}, the newest from ${show(c.last)}`))) : el('p', {}, 'No notes came from another source yet.'),
     el('p', {className:'hint'}, 'Counted are the notes that recall can find, by the day they were made. Trash, notes held for review, unconfirmed summaries, archived projects and projects that the session hooks leave out are not counted.')]
 }
 
@@ -3167,6 +3254,7 @@ function connections(note, links) {
     links.length ? el('ul', {}, links.map(l => {
       const name = LINKS[l.type]?.[l.direction === 'outgoing' ? 0 : 1] || l.type
       return el('li', {}, el('small', {}, l.type === 'part_of_project' ? `${name}: ${l.project}` : name), item(l),
+        l.proposed && el('small', {}, (l.proposed === 'automatic' ? 'Linked by the program without asking' : 'Proposed by the program, accepted by you') + (l.by ? ` · Confidence ${l.confidence}% ${BY[l.by]}` : '')),
         button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
     el('details', {}, el('summary', {}, 'Link to a memory, a person or a project'), form), graph(note))

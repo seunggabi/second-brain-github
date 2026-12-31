@@ -13,6 +13,7 @@ import brain
 import dates
 import digest
 import hook
+import links as proposed_links
 import maintenance
 import memo
 import organize
@@ -186,14 +187,14 @@ def week(snapshot, project):
     seen = changes(rows, on)
     names = [project] if project else list(dict.fromkeys(r["project"] for r in sorted(rows, key=digest.changed_on, reverse=True)))[:PROJECTS]
     links = [dict(p, key=key(p["source"]["id"], p["target"]["id"]), project=name)
-             for name in names for p in digest.suggest(snapshot, name, LINKS)[0]]
+             for name in names for p in proposed_links.found(snapshot, name, LINKS)]
     summaries = [r for r in brain.stored(snapshot) if r["status"] == "draft"
                  and digest.is_proposal(r) and brain.in_project(r, project)]
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
     return dict(seen, older=older(rows, on), dates=dated(snapshot, rows, on), digests=digests_due(snapshot, names, on),
                 patterns=[p for name in names for p in proposed(snapshot, name, on)],
-                links=sorted(links, key=lambda p: -p["score"]),
+                links=sorted(links, key=lambda p: -p["confidence"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
                 night=maintenance.summary(), model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))
 

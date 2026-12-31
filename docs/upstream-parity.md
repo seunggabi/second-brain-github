@@ -17,7 +17,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 8 | 19 | 2 | 1 | 30 |
+| Plan items | 9 | 18 | 2 | 1 | 30 |
 | MCP tools | 13 | 6 | 2 | 0 | 21 |
 | src/routes/admin.ts | 3 | 5 | 14 | 11 | 33 |
 | src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
@@ -39,7 +39,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | integrations | 6 | 4 | 0 | 0 | 10 |
 | src | 8 | 19 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 73 | 74 | 58 | 36 | 241 |
+| **All** | 74 | 73 | 58 | 36 | 241 |
 
 ### Plan items
 
@@ -58,7 +58,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
 | Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date, `kind` and words such as "last week". Long notes are compared in parts, with stored vectors. Missing: source trust and freshness in the order |
-| Links | partial | `brain.link`, `brain.unlink`, `brain.suggest_links`, and `brain.connections` with the date and the origin of each link. Missing: confidence |
+| Links | implemented | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`, `links.accept` and `links.automatic` for proposed links with a confidence, which the history of the note holds |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
 | Task board | implemented | `brain.move_task` and `board` in `index.html`, with filters by words, project and tag, and a new task in a column |
@@ -244,7 +244,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/connections` | implemented | `GET /connections` with `type`, as `connections` |
-| `/graph` | partial | `GET /graph` and `overview.library_map` give up to 1,000 linked notes, `dashboard.graph` up to 40 around one note. Upstream gives up to 1,500, and takes `seed` and `limit` |
+| `/graph` | partial | `overview.library_map` with `seed` and `limit` as upstream, up to 1,500 linked notes over HTTP. Without `limit` it gives 1,000, as the map of the dashboard does, because moving 1,500 was not smooth in WebKit. The answer has another shape |
 | `/link` | implemented | `POST /link`, as `link` |
 | `/unlink` | implemented | `POST /unlink`, as `unlink` |
 
@@ -331,11 +331,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with undo for one note or a group. No name of the AI client in the list, no release of a held note there, and only writes from this computer in 30 days |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Only writes from this computer in 30 days |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics and the most recalled notes. No panels for the capsule, top tags or connected sources |
+| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags and connected sources, and the most recalled notes. The capsule of a project is under **Settings**, not on the board |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
 | `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`) |
@@ -344,10 +344,10 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `daily-limit-banner.js` | missing | - |
 | `download-app.js` | missing | - |
 | `due.js` | implemented | The Today view (`plan`) with done, snooze and edit |
-| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups, up to 1,000 linked notes, with zoom, buttons and keyboard, and `graph` one note. Upstream shows up to 1,500 |
+| `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups with zoom, up to 1,000 notes, and `graph` one note. 1,500 were not smooth in WebKit |
 | `history-view.js` | implemented | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean. Server messages with a value in them stay English |
+| `i18n.js` | partial | `korean.json` and `dashboard.in_korean`. English and Korean, also for server messages with a value in them |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
@@ -358,7 +358,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `notifications.js` | missing | - |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | partial | `aboutProjects` and `projectbook` create, describe, archive, rename and merge projects. No capsule or digest of a project, no delete |
+| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. No delete of the project itself |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
 | `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |

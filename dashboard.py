@@ -30,6 +30,7 @@ import decisions
 import hook
 import jobs
 import limits
+import links as proposed_links
 import operations
 import organize
 import overview
@@ -41,6 +42,7 @@ import tasks
 import trash
 import weekly
 import preferences
+import projects as whole_projects
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -109,6 +111,16 @@ def held(snapshot, project):
     return [dict(id=r["id"], revision=r["revision"], text=r["text"], project=r["project"], created_at=r["created_at"],
                  **brain.digests.held_view(r), earlier=[dict(revision=b["revision"], text=b["text"]) for b in brain.digests.earlier_orders(r)])
             for r in sorted(rows, key=lambda r: r["created_at"])]
+
+
+def accept_links(pairs):
+    made = proposed_links.accept([(p["source"], p["target"]) for p in pairs], True)
+    return dict(made, changed=made["applied"])
+
+
+def ai_changes(snapshot, project):
+    """Add the held notes to the changes of AI tools, because the user can release them there."""
+    return overview.changes(snapshot, project, [r["id"] for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)])
 
 
 def settle_held(data):
@@ -346,7 +358,10 @@ def detail(key):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
+    def origin(n):
+        source, target = (key, n["id"]) if n["direction"] == "outgoing" else (n["id"], key)
+        return proposed_links.origin(brain.made(snapshot.entries[source], target, n["type"]))
+    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **origin(n), **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(tasks.current(row)), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
@@ -666,10 +681,15 @@ ACTIONS = dict(
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
-    ai_changes=lambda d: overview.changes(store.load(), d["project"]),
+    ai_changes=lambda d: ai_changes(store.load(), d["project"]),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    project_summary=lambda d: whole_projects.shown(d["project"]),
+    write_digest=lambda d: whole_projects.write_digest(d["project"]),
+    restore_project=lambda d: whole_projects.restore(d["items"]),
+    empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
+    accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
 
@@ -771,4 +791,5 @@ if __name__ == "__main__":
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
     trash.start()
+    proposed_links.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

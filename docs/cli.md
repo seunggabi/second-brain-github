@@ -118,6 +118,7 @@ Without `--apply` each command only shows what it would change.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
 - The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
+- **Settings** also shows the summary of a project: its capsule notes and its newest digest. **Write a digest from the notes** saves the first lines of your own notes of the last 30 days as a proposal, without a model. **Move all notes to the trash** asks first, says how many, and has an Undo. The note with the description stays, and so do standing instructions, because no undo switches one on again, and notes of other projects that were added to this one.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
@@ -253,6 +254,7 @@ Without `--apply` you see each note with its added and removed tags and its new 
 The first command shows every setting of this computer with its range and default. **Settings** in the dashboard has the same. AI clients cannot change them.
 
 - A setting that can delete notes or versions, or open what is left out, only shows the change without `--apply`.
+- `auto_link_confidence` lets the program [link notes without asking](digests.md) from that percentage, 60 to 100. 0 turns it off.
 - `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
 - Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
 - What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
@@ -527,7 +529,7 @@ Standard error can also hold progress and model download messages, even when the
 
 ## Activity log
 
-Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
+Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs, the result and the name that an AI client gave itself. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
 
 ```sh
 .venv/bin/python cli.py activity
@@ -538,7 +540,7 @@ Every write leaves one row on this computer: the time, the program (`brain`, `cl
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
 
-**Overview** in the dashboard uses this log to show what AI tools changed, and takes a group back in one commit. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
+**Overview** in the dashboard uses this log to show what AI tools changed and which client it was, and takes a group back in one commit. A note of the group that is held for review is shown there with its text, and you can release or reject it. It can only show changes from this computer that still have a row. A note stays as it is when it changed again later, or when the log does not make clear which program changed it.
 
 ## Most recalled notes
 

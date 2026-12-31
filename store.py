@@ -806,6 +806,7 @@ def mutate(change, message="Update memories", reason="", **way):
     with activity.recorded(activity_path(), message) as entry:
         # The notes of a proposal are signed already, and the user who picks some did not write them.
         fields = {} if message == "Apply chosen notes" else signature(message, reason)
+        entry["client"] = fields.get("client", "")
         for attempt in range(RETRIES):
             snapshot = load()
             result, changed, *extra = change(snapshot)

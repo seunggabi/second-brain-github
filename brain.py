@@ -1543,8 +1543,11 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
     """List the memories linked to a memory, optionally by one type of link.
 
     linked_at and linked_by: when the link was made and with which program, as history names it. Both are missing when
-    the history no longer shows it.
+    the history no longer shows it. proposed: the program proposed the link, and the user accepted it or a setting
+    allowed it (automatic). confidence is its percentage then. A link by hand has neither.
     """
+    import links
+
     snapshot = store.load()
     pick(snapshot, id)
 
@@ -1552,7 +1555,7 @@ def connections(id: str, type: LINKS | None = None) -> list[dict]:
         source, target = (id, n["id"]) if n["direction"] == "outgoing" else (n["id"], id)
         change = made(snapshot.entries[source], target, n["type"])
         found = dict(linked_at=change["at"], linked_by=store.signer(change)) if change else {}
-        return {k: v for k, v in found.items() if v}
+        return {**{k: v for k, v in found.items() if v}, **links.origin(change)}
     return [dict(n, status=snapshot.entries[n["id"]]["status"], **origin(n), **glimpse(snapshot.entries[n["id"]]))
             for n in neighbors(snapshot, id)
             if type in (None, n["type"]) and not digests.hidden_reason(snapshot, snapshot.entries[n["id"]])]

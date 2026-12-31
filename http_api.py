@@ -185,9 +185,12 @@ def stats(project="", period="days"):
     return overview.statistics(snapshot, brain.named_project(snapshot, project), period)
 
 
-def graph(project=""):
+def graph(project="", seed="", limit=str(overview.MAP_NOTES)):
+    if not re.fullmatch("0*[1-9][0-9]*", limit, re.ASCII):
+        raise ValueError(f"limit must be a whole number from 1. More than {overview.MAP_LIMIT} counts as {overview.MAP_LIMIT}.")
     snapshot = store.load()
-    return overview.library_map(snapshot, brain.named_project(snapshot, project))
+    # Python refuses to read a number of thousands of digits.
+    return overview.library_map(snapshot, brain.named_project(snapshot, project), seed, int(limit.lstrip("0")[:5]))
 
 
 def conditional(request, body):
@@ -345,7 +348,7 @@ def create_app(token, address, on_stop=lambda: None):
         plain_route("/config", config),
         plain_route("/quota", quota),
         plain_route("/stats", stats, "project", "period"),
-        plain_route("/graph", graph, "project"),
+        plain_route("/graph", graph, "project", "seed", "limit"),
         plain_route("/stats/recalled", most_recalled, "limit", "project"),
         plain_route("/list", lambda **given: list_entries(False, **given), *paging),
         plain_route("/trash", trashed, *paging),
