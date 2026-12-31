@@ -1002,7 +1002,105 @@ def undone_outcome(page):
     expect(outcome).to_have_value("")
 
 
-CHECKS = dict(undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+def open_decision(page, text):
+    import decisions
+    key = decisions.record_decision(text, 60, "2030-01-01", "ledger")["id"]
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    page.get_by_label("Project of decisions").select_option("ledger")
+    page.locator("#decided .item").filter(has_text=text).click()
+    return key
+
+
+def outcome_elsewhere(page):
+    """A save that wrote nothing offers no Undo, because that would take back another person's change."""
+    import decisions
+    key = open_decision(page, "The launch slips")
+    decisions.resolve_decision(key, "right")
+    page.get_by_label("How did it turn out?").select_option("right")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#toast")).to_contain_text("There was nothing to change.")
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+    expect(page.locator("#sheet")).to_contain_text("Outcome: Right.")
+
+
+def outcome_waits(page):
+    """An outcome saved during Add update waits for it, and still stops at another person's change."""
+    key = open_decision(page, "The launch slips")
+    outcome, words = page.get_by_label("How did it turn out?"), page.get_by_label("Note (optional)")
+    error = page.locator("#sheet .error >> visible=true")
+
+    def both(update, note):
+        page.fill(UPDATE, update)
+        outcome.select_option("right")
+        words.fill(note)
+        world.delay = 0.3
+        page.get_by_role("button", name="Add update").click()
+        page.get_by_role("button", name="Save outcome").click()
+
+    both("Mine.", "It held")
+    expect(page.locator("#toast")).to_contain_text("Outcome saved.", timeout=15000)
+    world.delay = 0
+    answered(page)
+    expect(error).to_have_count(0)
+    expect(words).to_have_value("")
+    expect(page.locator(UPDATE)).to_have_value("")
+    text = store.load().entries[key]["text"]
+    assert (text.count("Mine."), text.count("It held")) == (1, 1), text
+    brain.append(key, "Theirs.")
+    both("Mine too.", "Still held")
+    expect(page.locator("#sheet .error").first).to_contain_text("changed somewhere else", timeout=15000)
+    world.delay = 0
+    expect(words).to_have_value("Still held")
+    expect(outcome).to_have_value("right")
+    assert "Still held" not in store.load().entries[key]["text"]
+
+
+def outcome_after_midnight(page):
+    """A retry on the next day stores the note once, also when the note was redrawn in between."""
+    key = open_decision(page, "The launch slips")
+    page.get_by_label("How did it turn out?").select_option("right")
+    page.get_by_label("Note (optional)").fill("It held")
+    page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "resolve"
+               else r.continue_())
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#sheet .error").first).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    page.fill(UPDATE, "In between")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    save = page.get_by_role("button", name="Save outcome")
+    with patch.object(brain, "today", return_value="2999-01-01"):
+        save.click()
+        expect(page.locator("#toast")).to_contain_text("Outcome saved.")
+        expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
+        assert store.load().entries[key]["text"].count("It held") == 1
+        answered(page)
+        page.get_by_label("How did it turn out?").select_option("right")
+        page.get_by_label("Note (optional)").fill("It held")
+        save.click()
+        expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(1)
+        assert store.load().entries[key]["text"].count("It held") == 2
+
+
+def outcome_history(page):
+    """The history says in words what the outcome was before and after a change."""
+    import decisions
+    key = open_decision(page, "The launch slips")
+    decisions.resolve_decision(key, "wrong")
+    brain.append(key, "More")
+    decisions.resolve_decision(key, "mixed")
+    page.keyboard.press("Escape")
+    page.locator("#decided .item").click()
+    page.get_by_text("History (3)").click()
+    rows = page.locator("#sheet ol li")
+    expect(rows.nth(0)).to_contain_text("Outcome before: Wrong. After: Mixed.")
+    expect(rows.nth(1)).not_to_contain_text("Outcome before")
+    expect(rows.nth(2)).to_contain_text("Outcome before: Not resolved. After: Wrong.")
+
+
+CHECKS = dict(outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

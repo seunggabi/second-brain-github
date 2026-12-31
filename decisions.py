@@ -82,11 +82,14 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
 
     Repeating the same outcome and notes changes nothing, so a call can be retried when its answer was lost.
     """
-    return resolve(id, outcome, notes)
+    return resolve(id, outcome, notes)[0]
 
 
-def resolve(id, outcome, notes="", check=None):
-    """resolve_decision, with a check of the stored row that may refuse before anything is written."""
+def resolve(id, outcome, notes="", check=None, since=None):
+    """Return the decision and whether this call wrote it. check may refuse the stored row before the write.
+
+    since: the text that the reader saw. The same note added to it since then, on any day, is this save.
+    """
     if outcome not in OUTCOMES:
         raise ValueError("Unknown outcome.")
 
@@ -97,17 +100,21 @@ def resolve(id, outcome, notes="", check=None):
         tags = [t for t in row["tags"] if not t.startswith("outcome:")]
         text, said = row["text"], notes.strip()
         line = f"[{brain.today()}] Outcome {outcome}: {said}"
-        written = tag(row, "outcome") == outcome and (not said or f"{line}\n\n[" in f"{text}\n\n[")
+        noted = f"{line}\n\n[" in f"{text}\n\n["
+        if said and since is not None:
+            same = re.compile(rf"\[\d{{4}}-\d\d-\d\d\] {re.escape(f'Outcome {outcome}: {said}')}(?=\n\n\[|\Z)")
+            noted = noted or len(same.findall(text)) > len(same.findall(since))
+        written = tag(row, "outcome") == outcome and (not said or noted)
         # A retry of a save that went through changes nothing, so it comes before the check of the version.
         if written and row.get("task") == "done":
-            return decision(row), {}
+            return (decision(row), False), {}
         if check:
             check(row)
         if said and not written:
             text += f"\n\n{line}"
         # "done" takes the review date out of the agenda without losing it.
         row = store.revise(row, "resolve", tags=[*tags, f"outcome:{outcome}"], text=text, task="done")
-        return decision(row), {id: row}
+        return (decision(row), True), {id: row}
     return store.mutate(change, "Resolve decision")
 
 
