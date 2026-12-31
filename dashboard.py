@@ -15,6 +15,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 import brain
+import dates
 import decisions
 import hook
 import organize
@@ -145,6 +146,9 @@ def detail(key):
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
+    if snapshot.format != 1 and not row.get("due") and row.get("task") != "done" and row["status"] != "deprecated" \
+            and not brain.digests.is_digest(row):
+        out["dates"] = dates.proposed(row["text"], weekly.local_day(row["created_at"]), brain.today())
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
                              earlier=brain.digests.earlier_notes(snapshot, row))
@@ -300,6 +304,7 @@ ACTIONS = dict(
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     captures=captures,
+    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"]),
     week=lambda d: weekly.week(store.load(), d["project"]),
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,

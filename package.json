@@ -28,6 +28,7 @@
     "cli.py",
     "completions.py",
     "dashboard.py",
+    "dates.py",
     "decisions.py",
     "demo.py",
     "digest.py",

@@ -1777,8 +1777,30 @@ function sheet() {
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
     ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
-    ...[open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
+    ...[open.dates?.length > 0 && proposedDates(note, open.dates), open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
       v2 && past(note, history)].filter(Boolean))
+}
+
+/* Dates that the text names. Each choice shows the words it comes from, and only a click sets the due date. */
+function proposedDates(note, found) {
+  const day = d => new Date(d + 'T00:00').toLocaleDateString('en-US', {weekday:'short', year:'numeric', month:'short', day:'numeric'})
+  const set = due => async event => {
+    if (!settled()) return
+    const pressed = event.target
+    pressed.disabled = true
+    try {
+      const saved = await write('set_due', {id:note.id, due, revision:note.revision})
+      if (pressed.isConnected && $('detail').open) await view(note.id)
+      say(`Due date set to ${show(due)}.`, () => undo(saved))
+    } catch (error) {
+      pressed.disabled = false
+      say(failed('changed', error))
+    }
+    load()
+  }
+  return el('section', {className:'dates'}, el('h3', {}, 'Dates in the text'), el('ul', {}, found.map(f => el('li', {},
+    el('p', {}, `“${f.around}”`, f.days.length > 1 && ` “${f.words}” can mean more than one day. Which one is it?`),
+    el('div', {className:'row'}, f.days.map(d => button(`Due ${day(d)}`, set(d))))))))
 }
 
 const NOTED = {Correction:'Correction', Unsupported:'Not supported by its source', Checked:'Checked, supported'}

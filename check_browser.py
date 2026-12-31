@@ -2464,6 +2464,30 @@ def this_week(page):
     expect(box.locator(".error")).to_contain_text("GitHub could not be reached")
 
 
+def dates_in_text(page):
+    """A date in the text is offered with its words, an unclear one with each meaning, and only a click sets it."""
+    year = date.today().year + 1
+    key = brain.remember(f"Return the <b>ladder</b> by {year}-03-09, or on 3/4/{year}", "home")["id"]
+    page.reload()
+    open_note(page, "Return the")
+    part = page.locator("#sheet .dates")
+    expect(part.locator("li")).to_have_count(2)
+    expect(part.locator("li").first).to_contain_text("“Return the <b>ladder</b> by")
+    expect(part.locator("li").last).to_contain_text("Which one is it?")
+    expect(part.locator("li").last.get_by_role("button")).to_have_count(2)
+    assert "due" not in store.load().entries[key]
+    part.locator("li").last.get_by_role("button").last.click()
+    expect(page.locator("#toast")).to_contain_text("Due date set to Apr 3")
+    assert store.load().entries[key]["due"] == f"{year}-04-03"
+    expect(part).to_have_count(0)
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(part).to_have_count(1)
+    brain.append(key, "Theirs.")
+    part.get_by_role("button").first.click()
+    expect(page.locator("#toast")).to_contain_text("changed")
+    assert "due" not in store.load().entries[key]
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2525,7 +2549,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
