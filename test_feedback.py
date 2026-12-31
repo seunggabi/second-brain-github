@@ -1,8 +1,10 @@
 import json
 import unittest
+from unittest.mock import patch
 
 import brain
 import feedback
+import store
 from test_brain import RepositoryTest
 
 
@@ -19,7 +21,9 @@ class FeedbackTest(RepositoryTest):
         self.assertEqual([v["vote"] for v in feedback.votes()], ["irrelevant", "useful"])
         report = feedback.preview(query)
         self.assertEqual((report["now"], report["with_votes"]), (order, order[::-1]))
-        self.assertEqual(feedback.preview(query), report)
+        # Without GitHub the same votes and the same local copy give the same result.
+        with patch.object(store, "api", side_effect=AssertionError("network")):
+            self.assertEqual(feedback.preview(query), report)
         self.assertEqual(set(order), {first, second})
         stored = feedback.path().read_text()
         self.assertNotIn("PLANT", stored)

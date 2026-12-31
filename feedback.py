@@ -50,7 +50,14 @@ def preview(query):
     """Show the order of recall now and the order with the votes for this query. Changes nothing."""
     data = read() or dict(salt="", votes=[])
     mine = {v["id"]: v["vote"] for v in data["votes"] if v["query"] == fingerprint(data["salt"], query)}
-    now = [r["id"] for r in brain.recall(query, topK=20)["results"]]
+    # From the local copy and by words only, so that the same votes and copy always give the same order.
+    copy = store.read_cache(store.repository())
+    if not copy:
+        raise ValueError("There is no local copy of your notes yet. Run a search first.")
+    snapshot = store.parse(store.repository(), "main", copy["head"],
+                           {path: text for path, (_, text) in copy["blobs"].items()})
+    rows = [r for r in brain.live(snapshot) if r["status"] != "deprecated"]
+    now = [r["id"] for r in brain.search(rows, query, "", "keyword")[0][:20]]
     tuned = sorted(now, key=lambda i: dict(useful=0, irrelevant=2).get(mine.get(i), 1))
-    return dict(votes_for_this_query=len(mine), now=now, with_votes=tuned,
-                note="Recall does not use votes. This only shows what would change.")
+    return dict(votes_for_this_query=len(mine), local_copy=copy["head"], now=now, with_votes=tuned,
+                note="Search does not use votes. This compares a word search of the local copy.")
