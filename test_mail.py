@@ -399,7 +399,9 @@ class HostileTest(MailCase):
         for text in ("Enter this code: 482913", "Here is the code below\n\n482913", "Here’s the code: 482913", "Here is the code: A1B2C3", "Copy this code: G-482913", "Here is the code to sign in: 482913",
                      "Here is the code you requested\n\nA1B2C3", "Here's your code\n482913", "Copy this code\n482913", "Use 482913 to sign in.", "Use the following code: 482-913", "PW는 a482913입니다", "482913\n\nEnter the code above to log in",
                      "Here is the code to verify your email: 482913", "Here is the code for your account: 482913", "Copy this code to continue: 482913", "Here is the code to confirm your new email address:\n\n482913",
-                     "Here is the code for your Trip account: A1B2C3. It expires soon."):
+                     "Here is the code for your Trip account: A1B2C3. It expires soon.",
+                     "Copy this code to continue: 482913 expires in 10 minutes", "Copy this code to continue: 482 913 (valid today)", "Here is the code for your new phone: 482913 Thanks", "Here is the code for your registration: G-482913\nwe wish you fun",
+                     "Here is the code for your registration: 482913 입니다"):
             with self.subTest(text):
                 self.assertNotRegex(mail.mask(text)[0], "482|913")
                 self.assertTrue(mail.code_mail("Trip", text))
@@ -409,6 +411,7 @@ class HostileTest(MailCase):
                 "다음 코드 리뷰는 3월 12일 1204호입니다\n위 코드에서 1024 바이트를 읽습니다\nPlease check this code before 2026-03-05, the PR 1234\n"
                 "See this code: line 1203 is wrong\nUse IPv6 to log in\nHere is the code review for build a1b2c3d4\nHere’s the code we discussed, commit 8f3a21c\nCopy this code into main.py line 1204\nHere is the code: line 1203 is wrong\nThe zip code is 04524\n"
                 "Here is the code to verify your build: 1204\nHere is the code for your account page: line 1203 is wrong\nHere is the code for your account, commit 8f3a21c\nHere is the code for your area: 04524\nCopy this code to continue the import at line 1204\n"
+                "Copy this code to continue: 1204 lines in main.py\nHere is the code for your new phone: 1234 lines\nHere is the code for your registration: BIRD10 gives a discount\n"
                 "Version 2026.1.2 is out\nThe code review of 2026 is done\nError code: 4012\n좌석은 12A에 있습니다\n1234호로 오세요")
         self.assertEqual(mail.mask(text), (text, []))
         for line in text.split("\n"):
