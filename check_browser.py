@@ -2149,6 +2149,16 @@ def formatted(page):
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("nothing to change")
     assert store.load().entries[note]["text"] == text
+    # The words of a link cannot hide the site that it opens.
+    for source, words in (("[bank.example](https://evil.example/a)", "bank.example (evil.example)"),
+                          ("[https://bank.example/](https://evil.example/)", "https://bank.example/ (evil.example)"),
+                          ("[https://bank.example.evil.example/](https://evil.example/)", "https://bank.example.evil.example/ (evil.example)"),
+                          ("https://bank.example@evil.example/", "https://bank.example@evil.example/ (evil.example)"),
+                          (r"https://evil.example\@bank.example/", r"https://evil.example\@bank.example/ (evil.example)"),
+                          ("[**bank.example**](https://evil.example/)", "bank.example (evil.example)"),
+                          ("[https://Example.org/b](https://example.org/a)", "https://Example.org/b"),
+                          ("https://example.org/a?b=1", "https://example.org/a?b=1")):
+        assert page.evaluate("t => formatted(t).querySelector('a').textContent", source) == words, source
     # Above the limits the source is shown.
     wide = "|a" * 1500 + "|\n" + "|-" * 1500 + "|\n" + "|b|\n" * 10
     count = page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('td,th').length, d.textContent] }", wide)

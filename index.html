@@ -598,14 +598,20 @@ function inline(text, depth = 0) {
     const [all, escaped, , code, image, label, target, mark, inner, bare] = m
     out.push(text.slice(at, m.index))
     at = m.index + all.length
-    const link = (to, words) => el('a', {href:to, target:'_blank', rel:'noopener noreferrer'}, words)
+    // The words of a link can name another site than the one it opens, so that site is said beside them.
+    const link = (to, words, said = to) => {
+      let host = to
+      try { host = new URL(to).host } catch {}
+      const named = /^https?:\/\/([^/?#]*)/i.exec(said)?.[1].toLowerCase()
+      return el('a', {href:to, target:'_blank', rel:'noopener noreferrer'}, words, named === host ? '' : ` (${host})`)
+    }
     if (escaped) out.push(escaped)
     else if (code) out.push(el('code', {}, code))
     else if (mark) out.push(el({'**':'strong', '~~':'s', '*':'em'}[mark], {}, inline(inner, depth + 1)))
     else if (bare) out.push(link(bare, bare))
     // Only links that open a page. A picture is named and not loaded, because loading it tells its server.
     else if (!/^https?:\/\//i.test(target)) out.push(all)
-    else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1)))
+    else out.push(link(target, image ? `Image, not loaded: ${label || target}` : inline(label, depth + 1), label))
   }
   out.push(text.slice(at))
   return out.filter(Boolean)
