@@ -21,9 +21,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - `update` with `valid_from` or `valid_until` set to `none` removes that date from a note.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions, only events or only other notes.
 - A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date. A date with a time of day is refused, and the answer says so.
-- Words such as "yesterday", "last week" or "지난주" in a question limit `recall` to notes of these days. The answer names the days, and says when nothing was found in them and it searched without them.
+- Words such as "yesterday", "last week" or "지난주" in a question put notes of these days first in `recall`. The answer names the days and marks the results from other days.
 - `recall` says in `may_be_outdated` why a result may no longer be true, and with a project it brings up one standing instruction whose trigger is in the question.
-- `connections` says when each link was made and with which program or AI client, also for links from before this version, as far as the history of the note shows it.
+- `connections` says when each link was made and with which program or AI client, also for links from before this version, as far as the history of the note shows it. A link that a merge or `undo` brings back has the time and the program of that change.
 - The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.
 - `undo` takes a `group`: what a bulk change returned, or `latest` for the latest changes by AI clients. Notes that changed since then stay, with the reason.
 - Notes in the trash can be deleted for good, in the dashboard or with `cli.py purge`, or after a number of days with `cli.py retention`. It is off until you set it. AI clients cannot do it, and Git history keeps the text.

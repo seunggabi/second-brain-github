@@ -274,21 +274,37 @@ class CompatibilityTest(RepositoryTest):
             return key
         about = dated("How to write the last week report")
         without = brain.recall("last week report")
-        self.assertEqual([r["id"] for r in without["results"]], [about])
-        self.assertIn("without them", without["dates"]["note"])
+        self.assertEqual([(r["id"], r["outside_dates"]) for r in without["results"]], [(about, True)])
+        self.assertIn("without the days", without["dates"]["note"])
         # The words for the days find a note of these days too.
         turn = brain.save_memory("my turn this week")["id"]
         self.ready()
-        self.assertEqual([r["id"] for r in brain.recall("whose turn is it this week")["results"]], [turn])
-        # A note of these days that only resembles the question does not hide it.
+        self.assertEqual(brain.recall("whose turn is it this week")["results"][0]["id"], turn)
+
+    def test_words_for_days_never_hide_the_best_match(self):
         on = brain.today()
-        key = brain.save_memory("status overview")["id"]
-        first = dates.asked("x last week", on)["after"]
-        store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": f"{first}T12:00:00+00:00"}}))
         self.ready(lambda text: 0.5)
-        found = brain.recall("last week report")
-        self.assertEqual(found["results"][0]["id"], about)
-        self.assertIn("all words", found["dates"]["note"])
+        def dated(text, when, project):
+            key = brain.save_memory(text, project)["id"]
+            store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": f"{when}T12:00:00+00:00"}}))
+            return key
+        for query, old, new in (("지난주 회의록 양식", "지난주 회의록 양식", "회의록 양식 초안"),
+                                ("last week report", "How to write the last week report", "report draft"),
+                                ("오늘의 할 일 정리 방법", "오늘의 할 일 정리 방법", "할 일")):
+            with self.subTest(query):
+                about, near = dated(old, "2020-01-01", old), dated(new, dates.asked(query, on)["after"], old)
+                found = brain.recall(query, project=old)
+                self.assertEqual([(r["id"], r.get("outside_dates")) for r in found["results"]], [(near, None), (about, True)])
+                self.assertIn("outside_dates", found["dates"]["note"])
+        # More notes of these days match a part of the question than there are places.
+        first = dates.asked("x last week", on)["after"]
+        for i in range(6):
+            dated(f"report draft {i}", first, "How to write the last week report")
+        for places in (5, 1):
+            found = brain.recall("last week report", topK=places, project="How to write the last week report")["results"]
+            self.assertEqual(len(found), places)
+            self.assertEqual((found[-1]["text"], found[-1]["outside_dates"]), ("How to write the last week report", True))
+            self.assertFalse([r for r in found[:-1] if "outside_dates" in r])
 
     def test_a_memory_id_finds_its_note_first(self):
         key = brain.save_memory("rent is due", "a")["id"]
@@ -701,11 +717,16 @@ class LifecycleTest(RepositoryTest):
         # Also what changed or is due then.
         due = dated("roof invoice", -300, due=day(-1))
         changed = dated("roof colour", -300, updated_at=f"{day(-1)}T12:00:00+00:00")
-        self.assertEqual((found("roof invoice yesterday"), found("roof colour yesterday")), ([due], [changed]))
+        self.assertEqual((found("roof invoice yesterday")[0], found("roof colour yesterday")[0]), (due, changed))
         weekly = dated("roof check", -300, due=day(-7), task="todo", tags=["when:event"],
                        repeat=dict(every="weekly", timezone="Asia/Seoul", occurrence=day(-7), done={}))
-        self.assertEqual(found("roof check today"), [weekly])
-        self.assertNotIn("note", brain.recall("roof check today")["dates"])
+        self.assertEqual(found("roof check today")[0], weekly)
+        self.assertNotIn("outside_dates", brain.recall("roof check today")["results"][0])
+        # A linked note from another day has the mark too, and without one there is nothing to say.
+        brain.link(new, old)
+        [_, linked] = brain.recall("ended yesterday", hops=1)["results"]
+        self.assertEqual((linked["id"], linked["linked"], linked["outside_dates"]), (old, True, True))
+        self.assertNotIn("note", brain.recall("ended yesterday")["dates"])
         # Dates that the client gives come first, and the original tools read none from the words.
         self.assertNotIn("dates", brain.recall("roof repair yesterday", after="2020"))
         self.assertNotIn("dates", brain.recall("roof repair yesterday", as_of=day(-2)))

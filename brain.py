@@ -1048,29 +1048,20 @@ def in_period(row, period):
     return any(period["after"] <= d < period["before"] for d in days)
 
 
-def worded(rows, query):
-    """Tell whether one of these notes holds every word of a question."""
-    score = phrase_match(fold(query).rstrip(" ?!."))
-    return any(score([fold(t) for t in [r["text"], *r["tags"]]]) for r in rows)
-
-
-def search_days(rows, query, project, period):
-    """Search only the notes of these days. Return them in order, the mode and {ID: the words that found it}.
-
-    Without any, period gets a note that says why the days do not count.
-    """
-    inside, rest = [r for r in rows if in_period(r, period)], period.pop("rest")
-    ranked, used = search(inside, rest, project, "hybrid", drop_weak=True)
-    asked = {r["id"]: rest for r in ranked}
+def search_days(rows, query, project, period, limit):
+    """Search the notes of these days, then all. Return at most limit in order, the mode and {ID: the words that found it}."""
+    inside, rest, ranked, asked = [r for r in rows if in_period(r, period)], period.pop("rest"), [], {}
     # The words for the days can also find a note, as in "it is my turn this week".
-    ranked += [r for r in search(inside, query, project, "hybrid", drop_weak=True)[0] if r["id"] not in asked]
-    if not ranked:
-        period["note"] = "Nothing was found in these days, so the search ran without them."
-    elif not worded(ranked, rest) and worded([r for r in rows if in_project(r, project) and not in_period(r, period)], query):
-        period["note"] = "A memory from another time holds all words of the query, so the search ran without these days."
-    else:
-        return ranked, used, {**{r["id"]: query for r in ranked}, **asked}
-    return [], used, {}
+    for words in (rest, query):
+        found = search(inside, words, project, "hybrid", drop_weak=True)[0]
+        ranked += [r for r in found if r["id"] not in asked]
+        asked = {**{r["id"]: words for r in found}, **asked}
+    every, used = search(rows, query, project, "hybrid", drop_weak=True)
+    ranked = (ranked + [r for r in every if r["id"] not in asked])[:limit]
+    # The words can also be part of what a note says, as in "last week report", so the best match always has a place.
+    if every and all(r["id"] != every[0]["id"] for r in ranked):
+        ranked[-1] = every[0]
+    return ranked, used, asked
 
 
 @server.tool()
@@ -1086,10 +1077,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
     kind: only tasks, only decisions, only notes that are neither, or only events, which can be tasks or notes. With
     hops, linked memories too.
-    dates: words such as "yesterday", "last week" or 지난주 in the query limit it to memories made, last changed or due then,
-    unless after, before or as_of is given. It names the days, and note says when the search ran without them.
+    dates: words such as "yesterday", "last week" or 지난주 in the query put memories made, last changed or due then first,
+    unless after, before or as_of is given. It names the days. Results with outside_dates are from other days.
     may_be_outdated: why a result may no longer be true, as in review_stale. standing_instruction: with a project, one
-    that the user saved for it and whose trigger is in the query.
+    saved for it whose trigger is in the query.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -1108,9 +1099,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     rows.sort(key=lambda r: r["status"] == "draft")
     period, asked = None if after or before or as_of else dates.asked(query, on), {}
     if period:
-        ranked, used, asked = search_days(rows, query, project, period)
-    if asked:
-        rows = [r for r in rows if in_period(r, period)]
+        ranked, used, asked = search_days(rows, query, project, period, topK)
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
@@ -1136,6 +1125,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     found = dict(mode=used, semantic_model=model_state(), results=results)
     if period:
         found["dates"] = period
+        outside = [r for r in results if not in_period(allowed[r["id"]], period)]
+        for row in outside:
+            row["outside_dates"] = True
+        if outside:
+            period["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     if rule := decisions.fitting(live(snapshot), project, query):
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:
