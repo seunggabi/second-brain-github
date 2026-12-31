@@ -27,6 +27,7 @@ The first full release.
 ### Changed
 
 - Exact word search ignores Korean particles and spacing.
+- Searching for the ID of a note, or at least its first 8 characters, shows that note first.
 - Hybrid search also uses shared Korean letters and puts weak matches last. `recall` leaves weak matches out, so it can return fewer notes or none.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
 - While the search model is missing, damaged or cannot be loaded, search matches words only. `recall` returns the mode it used and, after a failure, the reason. `search_memories` in semantic or hybrid mode then returns notes without `similarity`, and reports an error only when nothing matches. A damaged model is downloaded again.
