@@ -94,6 +94,17 @@ class NotionTest(RepositoryTest):
         self.assertEqual({k[-1]: (r["project"], r["links"]) for k, r in rows.items()}, {"a": ("default", []), "b": ("house", [])})
         self.assertEqual(len(notion.import_export(path, paths=["Home"], project="p")["new"]), 3)
 
+    def test_a_new_page_names_no_note_that_is_in_another_project_by_now(self):
+        notion.import_export(self.file({f"Child {CHILD}.md": "# Child"}), apply=True)
+
+        def move(snapshot):
+            row = snapshot.entries[self.rows()[f"notion/{CHILD}"]["id"]]
+            return None, {row["id"]: {**row, "project": "private"}}
+        store.mutate(move, "Move")
+        notion.import_export(self.file({f"Child {CHILD}.md": "# Child", f"Home {HOME}.md": f"[c](Child%20{CHILD}.md)"}), apply=True)
+        self.assertEqual(self.rows()[f"notion/{CHILD}"]["project"], "private")
+        self.assertEqual(self.rows()[f"notion/{HOME}"]["links"], [])
+
     def test_parts_of_a_large_export_and_an_unpacked_folder(self):
         items = list(PAGES.items())
         parts = {f"ExportBlock-Part-{n}.zip": self.file(dict(rows), "part.zip").read_bytes() for n, rows in enumerate((items[:2], items[2:]))}

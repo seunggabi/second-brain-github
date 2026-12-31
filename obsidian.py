@@ -391,9 +391,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         (unchanged if same else changed).append(names[key])
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
-        # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too.
+        # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.
         note["links"] = [e for e in links[note["id"]] if e["target"] in names
-                         or notion and e["target"] in entries and not entries[e["target"]].get("deleted_at")]
+                         or notion and (row := entries.get(e["target"])) and not row.get("deleted_at") and brain.in_project(row, note["project"])]
     # Only listed: a deleted file never removes its note. The ID shows that the note came from this vault.
     missing = sorted(
         shown(name) for key, row in entries.items()
