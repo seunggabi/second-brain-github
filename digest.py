@@ -18,8 +18,9 @@ SUGGEST_NOTES = 500
 SIMILAR = 0.6
 MARK_CHARS = 4
 MARK = re.compile(r"digest(-tag)?:(\d{4}-\d\d-\d\d)/(\d{4}-\d\d-\d\d):([a-z]*)")
-TEMPORARY = re.compile(r"\b(?:today|tomorrow|this (?:week|month|quarter)|next (?:week|month)|currently|for now|temporar\w+)\b"
-                       r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시", re.IGNORECASE)
+# The first letters come first, because trying every word at each letter made reading many notes twice as slow.
+TEMPORARY = re.compile(r"(?=[tncf오내이다현당임])(?:\b(?:today|tomorrow|this (?:week|month|quarter)|next (?:week|month)|currently|for now|temporar\w+)\b"
+                       r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시)", re.IGNORECASE)
 WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Restore the source or write a new digest.]"
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 # How long a fact holds, as the user said. A tag, so every version keeps it. None: age alone never makes it stale.
@@ -307,9 +308,9 @@ def stale_reasons(snapshot, row, on):
     return [name for name, found in checks.items() if found]
 
 
-def stale(snapshot, project, on):
-    """List notes that may be out of date with the reasons, the longest untouched first."""
-    rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["status"] != "deprecated"
+def stale(snapshot, project, on, among=None):
+    """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes."""
+    rows = [r for r in (snapshot.entries.values() if among is None else among) if not r.get("deleted_at") and r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and not is_held(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
     return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on))]

@@ -541,6 +541,14 @@ class LifecycleTest(RepositoryTest):
             for read in (lambda: brain.recall("rent", **bad), lambda: brain.list_recent(**bad)):
                 self.assertRaises(ValueError, read)
 
+    def test_following_links_reads_the_library_once(self):
+        keys = [brain.save_memory(f"note {i}")["id"] for i in range(12)]
+        for a, b in zip(keys, keys[1:]):
+            brain.link(a, b)
+        with patch.object(brain, "incoming", wraps=brain.incoming) as reads:
+            self.assertEqual(len(brain.recall(keys[5], hops=3)["results"]), 7)
+            self.assertEqual(reads.call_count, 1)
+
     def test_connections_of_one_type(self):
         new, old, other = (brain.save_memory(t)["id"] for t in ("new", "old", "other"))
         brain.link(new, old, "supersedes")

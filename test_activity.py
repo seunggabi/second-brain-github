@@ -1,6 +1,9 @@
 import json
+import os
 import re
 import subprocess
+import sys
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -152,3 +155,32 @@ class RecalledTest(RepositoryTest):
         path.unlink()
         path.mkdir()
         self.assertEqual(len(self.recall()), 1)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no fcntl")
+    def test_a_recall_does_not_wait_for_a_locked_file(self):
+        brain.remember("tea")
+        self.recall()
+        holder = subprocess.Popen([sys.executable, "-c", (
+            "import fcntl, sys\nfile = open(sys.argv[1], 'r+')\nfcntl.flock(file, fcntl.LOCK_EX)\n"
+            "print('locked', flush=True)\nsys.stdin.read()"), str(store.recalls_path())],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline(), "locked\n")
+            found = []
+            reader = threading.Thread(target=lambda: found.extend(self.recall()), daemon=True)
+            reader.start()
+            reader.join(20)
+            self.assertFalse(reader.is_alive(), "recall waits for the lock")
+            self.assertEqual(len(found), 1)
+        finally:
+            holder.communicate("")
+
+    def test_a_folder_that_cannot_be_written_only_loses_the_count(self):
+        brain.remember("tea")
+        self.recall()
+        with patch.object(activity.tempfile, "mkstemp", side_effect=PermissionError("read-only")):
+            self.assertEqual(len(self.recall()), 1)
+        with patch.object(activity.os, "replace", side_effect=PermissionError("open elsewhere")):
+            self.assertEqual(len(self.recall()), 1)
+        self.assertEqual(self.counts(), dict(tea=1))
+        self.assertEqual(list(store.recalls_path().parent.glob("tmp*")), [])

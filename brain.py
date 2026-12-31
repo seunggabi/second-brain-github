@@ -125,6 +125,9 @@ def created_within(after, before):
     start, end = moment(after, "after"), moment(before, "before")
     if start and end and end <= start:
         raise ValueError("before must be later than after.")
+    if not start and not end:
+        # Reading 10,000 dates for nothing would slow down every recall.
+        return lambda row: True
 
     def check(row):
         made = datetime.fromisoformat(row["created_at"]).astimezone()
@@ -783,8 +786,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
     results = [dict(view(r), **evidence(r, query, by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
+    links = incoming(snapshot) if hops else {}
     for _ in range(hops):
-        edge = [n["id"] for key in edge for n in neighbors(snapshot, key)
+        edge = [n["id"] for key in edge for n in neighbors(snapshot, key, links)
                 if n["id"] in allowed and in_project(allowed[n["id"]], project)]
         edge = sorted((k for k in dict.fromkeys(edge) if k not in seen), key=lambda k: allowed[k]["status"] == "draft")
         seen.update(edge)
@@ -1044,10 +1048,19 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
 
 # ---- links ----
 
-def neighbors(snapshot, key):
+def incoming(snapshot):
+    """Return {note ID: links from other notes to it}."""
+    found = {}
+    for row in live(snapshot):
+        for e in row["links"]:
+            found.setdefault(e["target"], []).append(dict(id=row["id"], type=e["type"], direction="incoming"))
+    return found
+
+
+def neighbors(snapshot, key, links=None):
+    """links: the result of incoming, for a caller that asks about many notes."""
     out = [dict(id=e["target"], type=e["type"], direction="outgoing") for e in snapshot.entries[key]["links"]]
-    out += [dict(id=r["id"], type=e["type"], direction="incoming")
-            for r in live(snapshot) for e in r["links"] if e["target"] == key]
+    out += (incoming(snapshot) if links is None else links).get(key, [])
     return [n for n in out if (r := snapshot.entries.get(n["id"])) and not r.get("deleted_at") and not digests.is_held(r)]
 
 
@@ -1198,13 +1211,10 @@ def brief(project: str = "") -> dict:
     snapshot = store.load()
     project = named_project(snapshot, project)
 
-    def within(rows):
-        rows = [r for r in rows if in_project(r, project)]
-        return rows if project else unarchived(snapshot, rows)
-
-    rows = within(live(snapshot))
-    shown = {r["id"] for r in rows}
-    kept = [r for r in snapshot.entries.values() if not r.get("deleted_at")]
+    kept = [r for r in snapshot.entries.values() if not r.get("deleted_at") and in_project(r, project)]
+    kept = kept if project else unarchived(snapshot, kept)
+    shown = {r["id"] for r in live(snapshot)}
+    rows = [r for r in kept if r["id"] in shown]
     changed = {key for item in activity.keep(store.activity_path(), 7) for key in item["ids"]
                if item["result"] == "ok" and item["actor"] in activity.AI_PROGRAMS}
 
@@ -1212,10 +1222,10 @@ def brief(project: str = "") -> dict:
         return dict(count=len(found), first=[dict(id=r["id"], title=organize.title(r), project=r["project"], **store.mark(r))
                                              for r in found[:3]])
     return dict(agenda([r for r in rows if is_current(r, on)], on), waiting=dict(
-        stale=titles([r for r, _ in digests.stale(snapshot, "", on) if r["id"] in shown]),
+        stale=titles([r for r, _ in digests.stale(snapshot, "", on, rows)]),
         drafts=titles([r for r in rows if r["status"] == "draft"]),
-        digests=len(within([r for r in kept if digests.is_proposal(r) and r["status"] == "draft"])),
-        held=len(within([r for r in kept if digests.is_held(r)]))), changed_by_ai=len(changed & shown))
+        digests=sum(r["status"] == "draft" and digests.is_proposal(r) for r in kept),
+        held=sum(map(digests.is_held, kept))), changed_by_ai=len(changed & {r["id"] for r in rows}))
 
 
 def refuse_repeating(row):
