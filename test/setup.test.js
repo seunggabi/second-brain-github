@@ -259,6 +259,41 @@ test("a server that cannot reach gh fails the handshake", (t) => {
   assert.match(result.text, /FAIL {2}Cursor/);
 });
 
+test("doctor names the failed step of a client and what to do", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  const file = box.file(".cursor", "mcp.json"), good = read(file), venv = path.join(runtime(box), ".venv");
+  const cursor = () => /FAIL {2}Cursor: (.*)/.exec(box.run(["doctor"]).text)?.[1];
+  const change = (edit) => {
+    const data = JSON.parse(good);
+    edit(data.mcpServers["second-brain"]);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return cursor();
+  };
+  assert.match(change((entry) => (entry.command = path.join(box.base, "gone"))), /^missing program: .* does not exist\. Run setup/);
+  assert.match(change((entry) => (entry.command = "/bin/sh")), /^wrong Python: .*\/bin\/sh\. Run setup/);
+  const old = change((entry) => Object.assign(entry.env, { BRAIN_REPO: "octo/old", API_TOKEN: "SENTINEL" }));
+  assert.match(old, /^old settings: BRAIN_REPO changed\. Run setup/);
+  fs.writeFileSync(file, good);
+
+  const github = box.github();
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ ...github, repos: {} }));
+  assert.match(cursor(), /^repository check failed: .*cannot read it.*gh auth status.*octo can read octo\/second-brain-data/);
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify(github));
+  const log = path.join(box.bin, "gh.log");
+  assert(!/mutation|PUT/.test(read(log)));
+
+  fs.rmSync(venv);
+  assert.match(cursor(), /^start failed: missing program: .*python cannot be run\. Run setup/);
+  fs.mkdirSync(path.join(venv, "bin"), { recursive: true });
+  const python = path.join(venv, "bin", "python");
+  fs.writeFileSync(python, "#!/bin/sh\necho \"ModuleNotFoundError: No module named 'mcp' gho_SENTINEL_x\" >&2\nexit 1\n", { mode: 0o755 });
+  assert.match(cursor(), /^initialize failed: wrong Python: .*No module named 'mcp' \*\*\*.*Run setup/);
+  fs.writeFileSync(python, `#!/bin/sh\nread line\necho '{"jsonrpc":"2.0","id":1,"result":{}}'\nread line\nexit 1\n`);
+  assert.match(cursor(), /^tools\/list failed: the server stopped/);
+  assert(!box.output.join("").includes("SENTINEL"));
+});
+
 test("a different second-brain entry is shown and kept unless accepted", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   const text = '{"mcpServers":{"second-brain":{"command":"mine"}}}';
