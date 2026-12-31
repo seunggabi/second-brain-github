@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +53,47 @@ class FeedTest(RepositoryTest):
         brain.delete_memory(key)
         for _ in range(2):
             self.assertEqual(self.kinds(feed.read("tool")), ["removed"])
+
+    def test_a_removal_or_smaller_scope_waits_for_a_running_read_and_stays(self):
+        brain.remember("late news", "work")
+        real, other = feed.current, []
+
+        def current(projects):
+            found = real(projects)
+            if not other:
+                other.append(threading.Thread(target=feed.remove, args=("tool",)))
+                other[0].start()
+                other[0].join(0.2)
+            return found
+
+        with patch.object(feed, "current", current):
+            feed.read("tool")
+        other[0].join()
+        with self.assertRaisesRegex(ValueError, "not registered"):
+            feed.read("tool")
+
+    def test_an_id_is_new_after_it_was_confirmed_and_a_broken_file_is_explained(self):
+        key = brain.remember("comes and goes", "work")["id"]
+        ids = []
+        for hidden in (False, True, False):
+            with patch.object(brain.digests, "hidden_reason", lambda s, r: "x" if hidden else None):
+                batch = feed.read("tool")
+                self.assertEqual(feed.read("tool"), batch)
+                ids += [e["id"] for e in batch["events"] if e["note"] == key]
+                feed.read("tool", batch["cursor"])
+        self.assertEqual((len(ids), len(set(ids))), (3, 3))
+        feed.state_path("tool").write_text("{")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            feed.read("tool")
+
+    def test_a_note_that_moved_into_a_newly_added_project_keeps_its_event(self):
+        key = brain.remember("on the move", "work")["id"]
+        first = feed.read("tool")
+        feed.read("tool", first["cursor"])
+        organize.bulk_edit([key], project="home", apply=True)
+        brain.remember("home already", "home")
+        feed.add("tool", ["home"])
+        self.assertEqual([(e["note"], e["type"]) for e in feed.read("tool")["events"]], [(key, "changed")])
 
     def test_a_second_project_of_a_note_counts_too(self):
         key = brain.remember("shared later", "home")["id"]

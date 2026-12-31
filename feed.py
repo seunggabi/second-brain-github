@@ -1,7 +1,9 @@
 """Tell a registered local tool which notes of its projects changed. Events hold IDs, never note text."""
+import functools
 import hashlib
 import json
 import re
+import secrets
 from pathlib import Path
 
 import brain
@@ -57,6 +59,16 @@ def current(projects):
     return found
 
 
+def alone(function):
+    """A removal or a smaller scope must not be undone by a read that started before it."""
+    @functools.wraps(function)
+    def run(name, *args, **kwargs):
+        with store.locked(state_path(name)):
+            return function(name, *args, **kwargs)
+    return run
+
+
+@alone
 def add(name, projects):
     """Register a consumer, or change its projects. Events start from now; a dropped project sends none."""
     projects = sorted({store.composed(project) for project in projects})
@@ -64,24 +76,28 @@ def add(name, projects):
     old = load(name) if path.exists() else dict(projects=[], seen={})
     now, added = current(projects), set(projects) - set(old["projects"])
     # What was pending stays pending. Only notes that the tool could not see before start without an event.
-    seen = {key: [revision, now[key][1] if key in now else inside] for key, (revision, before) in {
+    # A note that is still visible keeps its old revision, also when it moved, so that its change is reported.
+    seen = {key: [revision, inside] for key, (revision, before) in {
         **{key: [0, value[1]] for key, value in old.get("told", {}).items()}, **old["seen"]}.items()
-            if (inside := [p for p in before if p in projects])}
+            if (inside := now[key][1] if key in now else [p for p in before if p in projects])}
     seen.update((key, value) for key, value in now.items() if key not in seen and set(value[1]) <= added)
-    save(name, dict(repository=store.repository(), projects=projects, seen=seen, cursor="", pending=None))
+    save(name, dict(repository=store.repository(), projects=projects, seen=seen, cursor="", pending=None,
+                    round=secrets.token_hex(4)))
     return dict(consumer=name, projects=projects)
 
 
+@alone
 def remove(name):
     state_path(name).unlink(missing_ok=True)
     return dict(consumer=name, removed=True)
 
 
+@alone
 def read(name, after=""):
     """Return the next changes. Passing the cursor of a batch with after confirms that batch."""
     state = load(name)
     if state["pending"] and after == state["pending"]["cursor"]:
-        state.update(seen=state["pending"]["seen"], cursor=after, pending=None, told={})
+        state.update(seen=state["pending"]["seen"], cursor=after, pending=None, told={}, round=secrets.token_hex(4))
     elif after and after != state["cursor"]:
         raise ValueError("Unknown cursor. Read without --after to get the unconfirmed changes again.")
     seen, now = state["seen"], current(state["projects"])
@@ -93,7 +109,8 @@ def read(name, after=""):
     events, reached = [], dict(seen)
     for key, value, kind in changes[:BATCH]:
         revision = value[0] if value else known[key][0]
-        events.append(dict(id=f"{key}:{revision}:{kind}", note=key, type=kind, revision=revision))
+        # The round keeps an ID apart from the same change later, and the same while it is delivered again.
+        events.append(dict(id=f"{key}:{revision}:{kind}:{state.get('round', '')}", note=key, type=kind, revision=revision))
         if value:
             reached[key] = told[key] = value
         else:
