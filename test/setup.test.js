@@ -1072,3 +1072,14 @@ test("the bookmark of the command line guide copies the selection and asks when 
   const [[kind, text]] = await page({});
   assert.deepEqual([kind, JSON.parse(text)], ["prompt", wanted]);
 });
+
+test("setup asks every question as a line of text that the keyboard answers", (t) => {
+  const box = sandbox(t, { accounts: ["other", LOGIN], clients: ["cursor"], hook: true });
+  // A typed line for each question: wrong answers ask again, and an empty line takes the shown default.
+  const text = box.ok([], "0\n2\nmaybe\n\n\n\ny\n");
+  for (const question of ["Account [1-2]: Account [1-2]:", "Create it? [Y/n] Create it? [Y/n]", "Connect Cursor? [Y/n]",
+    "Recall: give your client related memories when a session starts? [y/N]",
+    "Capture: let your client save memories from your sessions? [y/N]"]) assert(text.includes(question), question);
+  // No colour, cursor movement or redrawn line: a screen reader reads the text once, in order.
+  assert.doesNotMatch(text, /[\x1b\r]/);
+});
