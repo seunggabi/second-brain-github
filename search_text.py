@@ -126,11 +126,11 @@ def snippet(query, text, size=200):
 PART = 1000
 
 
-def parts(text):
+def parts(text, size=PART):
     """Split a long note for the model, at the end of a line or else of a word. Joined, the parts are the note."""
     out, start = [], 0
-    while len(text) - start > PART:
-        middle, end = start + PART // 2, start + PART
+    while len(text) - start > size:
+        middle, end = start + size // 2, start + size
         cut = text.rfind("\n", middle, end) + 1 or text.rfind(" ", middle, end) + 1 or end
         out.append(text[start:cut])
         start = cut

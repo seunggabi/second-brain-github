@@ -96,9 +96,9 @@ class MemoTest(RepositoryTest):
         with patch.object(brain, "embed", lambda texts: np.array([[1, 0] if "dentist" in t or t == "tooth" else [0, 1] for t in texts], np.float32)):
             result = brain.recall("tooth")["results"][0]
         self.assertEqual(result["reason"], "similar meaning")
-        # Without a shared word the quote starts the part that matched, not the note.
-        self.assertTrue(found[0]["part"].startswith(result["snippet"]))
-        self.assertFalse(text.startswith(result["snippet"]))
+        # Without a shared word the quote is still the place that matched, not the start of the note or of the part.
+        self.assertIn("the dentist is on Friday", result["snippet"])
+        self.assertLessEqual(len(result["snippet"]), 200)
         self.assertNotIn("part", result)
         # The closest of many parts is close to anything by chance.
         for close, weak in ((0.31, False), (0.29, True)):

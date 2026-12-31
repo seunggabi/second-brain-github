@@ -2050,6 +2050,15 @@ def explained_order(page):
     page.fill("#query", "")
     page.press("#query", "Enter")
     expect(page.locator(".why")).to_have_count(0)
+    # A long note quotes the place that matched, as text and not as HTML.
+    brain.remember("\n".join(["A diary of the garden."] * 60 + ["The <b>walnut</b> tree was cut."] + ["More about roses."] * 60), "home")
+    page.fill("#query", "walnut")
+    page.press("#query", "Enter")
+    expect(article(page, "A diary of the garden")).to_contain_text("Matches: The <b>walnut</b> tree was cut.")
+    page.fill("#query", "")
+    page.press("#query", "Enter")
+    expect(article(page, "A diary of the garden")).to_be_visible()
+    expect(page.locator("#list")).not_to_contain_text("Matches: ")
 
 
 def day_plan(page):

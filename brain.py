@@ -981,7 +981,7 @@ def evidence(row, query, by_id=False):
     """Say why recall found a note, and quote the line that shows it."""
     query, text = fold(query), fold(row["text"])
     score, fields = phrase_match(query), [text, *map(fold, row.get("tags", []))]
-    exact, words, tags_only, source = score(fields), quoted(query)[1], False, row["text"]
+    exact, words, tags_only = score(fields), quoted(query)[1], False
     if by_id:
         reason = "memory ID"
     elif exact:
@@ -993,11 +993,16 @@ def evidence(row, query, by_id=False):
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
     elif row.get("similarity", 0) >= (MIN_PART_SIMILARITY if "part" in row else MIN_SIMILARITY):
-        reason, source = "similar meaning", row.get("part", source)
+        reason = "similar meaning"
+        if "part" in row:
+            # No word shows the place, so the model picks it.
+            pieces = parts(row["part"], 200)
+            wanted, *close = embed([query, *pieces])
+            return dict(snippet=" ".join(pieces[max(range(len(pieces)), key=lambda i: close[i] @ wanted)].split()), reason=reason)
     else:
         tags_only = not any(gram in text for gram in compared(query))
         reason = "shares part of the words" + (", only in the tags" if tags_only else "")
-    return dict(snippet="" if tags_only else snippet(query, source), reason=reason)
+    return dict(snippet="" if tags_only else snippet(query, row["text"]), reason=reason)
 
 
 @server.tool()

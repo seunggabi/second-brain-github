@@ -141,7 +141,7 @@ def masked(row):
     if not is_held(row):
         return row
     plain = lambda text: not passages(dict(text=text))
-    gone = {"history", *(KEYS.get(name, name) for name, _ in screened_fields(row))}
+    gone = {"history", "part", *(KEYS.get(name, name) for name, _ in screened_fields(row))}
     out = dict({k: v for k, v in row.items() if k not in gone}, text=HELD_TEXT, tags=[t for t in row["tags"] if queue_tag(t) and plain(t)])
     return dict(out, project=row["project"] if plain(row["project"]) else HELD_TEXT) if "project" in row else out
 
