@@ -1531,6 +1531,16 @@ def unsaved_edits(page):
     page.reload()
     start("Morning walks four")
     assert saved() == 1
+    # A refused secret leaves the browser at once and does not return with another field.
+    page.locator("#sheet textarea").fill("Morning walks password: abcd1234")
+    assert saved() == 1
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .error")).to_contain_text("looks like it contains")
+    assert saved() == 0
+    page.locator("#sheet").get_by_label("Status").select_option("draft")
+    assert saved() == 0
+    page.locator("#sheet textarea").fill("Morning walks six")
+    assert saved() == 1
     page.get_by_label("Keep unsaved changes").uncheck()
     page.locator("#sheet textarea").fill("Morning walks five")
     assert saved() == 0

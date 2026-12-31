@@ -1484,9 +1484,12 @@ function editor() {
   // Only changed fields are kept, so a draft never holds more of the note than needed.
   const changes = () => Object.fromEntries(values(base).flatMap(([field, old], i) =>
     (field === text || field === project ? same(field) : field.value === old) ? [] : [[NAMES[i], field.value]]))
+  // What the server took for a secret is not kept, until these words change.
+  const words = () => JSON.stringify([text.value, project.value, tags.value])
+  let secret = null
   const remember = () => {
     const fields = changes(), who = profile()
-    if (who && kept('drafts') !== false && Object.keys(fields).length)
+    if (who && words() !== secret && kept('drafts') !== false && Object.keys(fields).length)
       keepIn(DRAFT + note.id, {who, at:Date.now(), revision:expected.revision, fields})
     else unkeep(DRAFT + note.id)
   }
@@ -1506,6 +1509,10 @@ function editor() {
         result = await write('edit', sent)
       } catch (error) {
         conflict = error.kind === 'conflict'
+        if (error.error?.startsWith('Not saved: this looks like')) {
+          secret = words()
+          remember()
+        }
         const now = (conflict || lost(error)) && await current().catch(() => null)
         if (now && !holds(now, sent)) error.unsaved = true
         if (!now || error.unsaved) throw error
