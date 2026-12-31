@@ -781,7 +781,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     if start and end and end <= start:
         raise ValueError("valid_until must be after valid_from.")
     way = dict(checked=True, orders="hold", owns=tagging(volatility, owed, due))
-    tags = replacing(clean_tags(tags), [*holding(volatility), *owed, *[digests.EVENT] * (when_kind == "event")])
+    tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
+    tags = dated({}, tags, when_kind) if due else tags
     return _save(text, project, way, when_kind, tags=tags, source=source.strip() or None, due=due, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 

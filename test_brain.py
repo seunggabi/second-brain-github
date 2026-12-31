@@ -716,6 +716,10 @@ class LifecycleTest(RepositoryTest):
             row = change()
             self.assertEqual((row["valid_until"], row["due"]), ("2030-03-01", "2030-02-01"))
             brain.undo(key)
+        # Only when_kind makes an event, not a tag beside a date.
+        for kind in (None, "due"):
+            made = client("remember", content=f"rent {kind}", when="2030", when_kind=kind, tags=["home", "when:event"])
+            self.assertEqual(self.tags(json.loads(made[0].text)["id"]), ["home"])
         row = brain.get(brain.remember("offer", when="2030-03", when_kind="valid_until")["id"])
         self.assertEqual((row["valid_until"], row.get("due"), row.get("tags")), ("2030-03-01", None, None))
         commits = self.github.commits
