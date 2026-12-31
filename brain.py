@@ -753,16 +753,20 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, offer=(), **given):
+def _save(text, project, way=None, when_kind=None, offer=(), sure=None, written="", **given):
     """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
 
-    offer: days to name in the answer for a new note that can still get a due date. A single one is set if the user chose that.
+    offer: days to name in the answer for a new note that can still get a due date. sure: the one that is set if the user chose that.
+    written: when the text was written, for one that comes later.
     """
     when = given.get("due")
 
     def change(snapshot):
         fields = {**given, **(tasks.due_of(when) if when else {})}
         new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
+        if written:
+            # The words count from then, and the list of changes from now.
+            new.update(created_at=written, updated_at=store.now())
         # The same text may be a note the user released, but orders in new tags or a new source must not reach it.
         repeat = not way or not digests.passages(dict(new, text="", project=""))
         for row in live(snapshot) if repeat else ():
@@ -790,8 +794,8 @@ def _save(text, project, way=None, when_kind=None, offer=(), **given):
                 return {"id": row["id"], "created": False, **kept}, {row["id"]: after} if added else {}
         chosen = None
         # Without the date first, because a note that will wait for the user gets none.
-        if len(offer) == 1 and snapshot.format == 2 and dates.sets_due() and not digests.is_held(store.admit(new, None, snapshot, **way or {})):
-            [chosen] = offer
+        if sure and snapshot.format == 2 and dates.sets_due() and not digests.is_held(store.admit(new, None, snapshot, **way or {})):
+            chosen = sure
             # A version of its own, so that undo takes back only the date.
             new = store.revise(new, DATED, due=chosen["date"])
             new["history"][-1].update(store.signature("Save memory"))
@@ -875,7 +879,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     offered_dates in the result: later days that the text names. None is set. Ask the user, and only after a yes call
     update with the day as when.
     date_set in the result: the user turned on that the one later day in the text becomes the due date. Say which day it is.
-    undo takes back only the date.
+    undo takes back only the date. time_not_set in it: a time that the text names and that was not set. Say that too.
     when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
     this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
     the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
@@ -893,7 +897,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
     offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
-    return _save(text, project, way, when_kind, offer, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    sure = dates.certain(text, today()) if offer else None
+    return _save(text, project, way, when_kind, offer, sure, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()

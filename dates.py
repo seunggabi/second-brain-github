@@ -122,15 +122,51 @@ def to_do_on(part):
         yield m
 
 
-def clear(text, on):
-    """Return [{words, date}] for a text of today: later days that its words can only mean once. Nothing is set by this."""
-    found = [(d["words"], d["days"][0]) for d in proposed(text, on, on) if len(d["days"]) == 1]
+def clear(text, on, day=""):
+    """Return [{words, date}]: days after on that the words can only mean once. day: when the text was written, if not on that day."""
+    found = [(d["words"], d["days"][0]) for d in proposed(text, day or on, on) if len(d["days"]) == 1]
     # In January, "December 28" is more likely the last one than the next.
     near = (date.fromisoformat(on) + timedelta(days=183)).isoformat()
     return [dict(words=words, date=day) for words, day in found if on < day and (day <= near or re.search(r"\d{4}", words))]
 
 
 # ---- the setting that makes a clear day the due date ----
+
+# Nobody looks at a day before it is set, so any doubt leaves it as an offer.
+CHANGED = re.compile(r"\b(?:cancel\w*|call(?:ed|ing)?\ (?:\w+\ ){0,3}off|scrapped|postpone\w*|reschedul\w*|delayed|moved|pushed|changed)\b"
+                     r"|취소|무산|연기|미뤄|미룬|미룸|미뤘|보류|옮겨|옮긴|옮김|옮겼|변경|바뀌|바뀜", re.IGNORECASE)
+NEGATED = re.compile(r"\b(?:not|never|cannot|neither|nor|except|no(?!\.?\s*\d))\b|\b\w+n['’]t\b|\b(?:do|does|did|is|are|was|were|wo|ca|could|should|would)nt\b"
+                     r"|(?<![가-힣])안\ ?(?:됨|돼|되|된|함|해|하|감|갈|간|옴|온)|아니|아님|아닌|않|못|말고|없|제외", re.IGNORECASE)
+# These ask for the day all the more.
+REMINDING = re.compile(r"\b(?:do\ not|don['’]?t|never|not\ to)\ (?:ever\ )?forget\b|\bn(?:o|ot)\ later\ than\b|잊지\ ?(?:말|않)[가-힣]*|늦지\ ?않[가-힣]*", re.IGNORECASE)
+# Words of someone else, code, and what is struck out. An apostrophe inside a word is no quote.
+OPENS = re.compile(r"[\"“„«「『‹`]|~~|(?<![A-Za-z0-9])['‘]")
+CLOSES = re.compile(r"[\"”»」』›`]|~~|['’](?![A-Za-z])")
+FENCE = re.compile(r"^\s*(?:```|~~~)", re.MULTILINE)
+QUOTED_LINE = re.compile(r"\s*(?:[-*]\s+)?>|(?:\ {4}|\t)(?!\s*(?:[-*+]|\d+[.)])\s)")
+CLOCK = re.compile(r"\b\d{1,2}(?::[0-5]\d)?\s?[ap]\.?m\b\.?|(?<![\d:])(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])|\b\d{1,2}\ o['’]?clock\b|\b(?:noon|midnight)\b"
+                   r"|(?:(?:오전|오후|아침|저녁|밤|새벽)\ ?)?(?<!\d)\d{1,2}시(?!간)(?:\ ?\d{1,2}분|\ ?반)?|정오|자정", re.IGNORECASE)
+
+
+def certain(text, on, day=""):
+    """Return {words, date} for the only day of a text if nothing speaks against it as the due date, or None. on, day: as in clear."""
+    found = clear(text, on, day)
+    if len(found) != 1 or len(text) > TEXT_LIMIT or CHANGED.search(text):
+        return None
+    lines, seen = text.split("\n"), 0
+    for at, start, end, _, days in named(text, day or on):
+        # A day that passed takes nothing from the later one. One with two meanings does, also when one of them passed.
+        if len(days) == 1 and days[0] <= on:
+            continue
+        seen += 1
+        line, before = lines[at], "\n".join([*lines[:at], lines[at][:start]])
+        after = "\n".join([line[end:], *lines[at + 1:]])
+        if (seen > LIMIT or days != [found[0]["date"]] or NEGATED.search(REMINDING.sub("", line)) or QUOTED_LINE.match(line)
+                or len(FENCE.findall(before)) % 2 or OPENS.search(before) and CLOSES.search(after)):
+            return None
+    clock = CLOCK.search(text)
+    return dict(found[0], **(dict(time_not_set=clock[0].strip()) if clock else {}))
+
 
 def settings_file():
     import hook
@@ -152,24 +188,31 @@ def set_due(value):
     hook.replace(settings_file(), json.dumps(dict(set=value)) + "\n")
 
 
-def proposed(text, written, on):
-    """Return [{words, days}] for days from on. written: the day of the text, which "tomorrow" counts from."""
-    out, seen, today = [], set(), date.fromisoformat(on)
-    for part in text[:TEXT_LIMIT].split("\n"):
-        if stamp := WRITTEN.match(part):
+def named(text, written):
+    """Yield (number of the line, start, end, where the words of the line begin, days) for each day that a text names."""
+    for at, line in enumerate(text[:TEXT_LIMIT].split("\n")):
+        skip = 0
+        if stamp := WRITTEN.match(line):
             # An added line has its own date.
-            written, part = stamp[1], part[stamp.end():]
-        for m in to_do_on(part):
+            written, skip = stamp[1], stamp.end()
+        for m in to_do_on(line[skip:]):
             try:
-                days = sorted({d.isoformat() for d in meant(m, date.fromisoformat(written)) if d >= today})
+                days = sorted({d.isoformat() for d in meant(m, date.fromisoformat(written))})
             except (ValueError, OverflowError):
                 continue
-            if days and tuple(days) not in seen:
-                seen.add(tuple(days))
-                around = part[max(0, m.start() - 30):m.end() + 30].strip()
-                out.append(dict(words=m[0].strip(), around=around, days=days))
-                if len(out) == LIMIT:
-                    return out
+            yield at, skip + m.start(), skip + m.end(), skip, days
+
+
+def proposed(text, written, on):
+    """Return [{words, days}] for days from on. written: the day of the text, which "tomorrow" counts from."""
+    out, seen, lines = [], set(), text[:TEXT_LIMIT].split("\n")
+    for at, start, end, skip, days in named(text, written):
+        days = [d for d in days if d >= on]
+        if days and tuple(days) not in seen:
+            seen.add(tuple(days))
+            out.append(dict(words=lines[at][start:end].strip(), around=lines[at][max(skip, start - 30):end + 30].strip(), days=days))
+            if len(out) == LIMIT:
+                break
     return out
 
 
