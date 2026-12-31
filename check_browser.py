@@ -388,12 +388,33 @@ def board(page):
     expect(column("todo")).to_contain_text("회의록")
 
 
+def own_edit(page):
+    """An edit in this page is no change by another device, also before the list was read again."""
+    rows = page.locator("#list article")
+    rows.filter(has_text="Renew the library card").locator(".item").click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.locator("#sheet").get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet textarea").first.fill("Renew the library card soon")
+    world.delay = 0.4
+    page.locator("#sheet form").get_by_role("button", name="Save").first.click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    page.keyboard.press("Escape")
+    rows.filter(has_text="Renew the library card").get_by_role("button", name="Done").first.click()
+    expect(page.locator("#toast")).to_contain_text("Marked done.")
+    world.delay = 0
+    answered(page)
+    row = note_with("library card soon")
+    assert row["task"] == "done", row["task"]
+
+
 def snoozed_card(page):
     """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
     page.click("nav a[href='#tasks']")
     card, toast = page.locator(".card").filter(has_text="회의록"), page.locator("#toast")
     day = lambda n: (date.today() + timedelta(days=n)).isoformat()
     opened = card.locator("summary", has_text="Snooze")
+    # A hidden page takes no focus.
+    expect(card).to_be_visible()
     # No card draws its menu before somebody opens it.
     expect(page.locator(".card [data-press=tomorrow]")).to_have_count(0)
     opened.focus()
@@ -3893,6 +3914,19 @@ def delete_project(page):
         box.get_by_role("button", name="Preview the delete").click()
     page.reload()
     page.click("nav a[href='#settings']")
+    # The answer for the project that was chosen before is not shown.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "delete_project" else r.continue_())
+    plan("home")
+    expect(box).to_contain_text("Checking…")
+    box.get_by_label("Delete the project and move its notes to").select_option("work")
+    page.wait_for_timeout(200)
+    held[0].continue_()
+    answered(page)
+    assert box.get_by_role("button", name="Delete the project").count() == 0
+    page.unroute("**/api")
+    box.locator("select").first.select_option("barn")
+    page.locator("#projectbook > summary").click()
     plan("home")
     expect(box).to_contain_text("Moves 3 memories to home.")
     expect(box).to_contain_text("The description goes to the trash: The old barn <script>")
@@ -3909,6 +3943,7 @@ def delete_project(page):
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     box.get_by_label("Delete the project and move its notes to").select_option("home")
     box.get_by_role("button", name="Preview the delete").click()
+    expect(box.get_by_role("button", name="Delete the project")).to_be_visible()
     late = brain.remember("Came later", "barn")["id"]
     box.get_by_role("button", name="Delete the project").click()
     expect(toast).to_contain_text("Nothing was changed, because the project has other notes now.")
@@ -4053,6 +4088,18 @@ def ai_changes(page):
     page.evaluate("data.held.push({id:'other', revision:1}); overview(false)")
     answered(page)
     expect(group).to_contain_text("goes to the trash")
+    # A new list keeps the undo open too, and the focus in it, and reads it again.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "undo_changes" else r.continue_())
+    group.get_by_role("button", name="Undo in 3 memories").focus()
+    # As if "Show more" was pressed.
+    page.evaluate("document.querySelector('#ai-changes [data-shown]').dataset.shown = 20")
+    page.evaluate("overview()")
+    expect(group).to_contain_text("Checking…")
+    held[0].continue_()
+    page.unroute("**/api")
+    expect(group.get_by_role("button", name="Undo in 3 memories")).to_be_focused()
+    assert page.locator("#ai-changes [data-shown]").first.get_attribute("data-shown") == "20"
     brain.append(second, "mine")
     group.get_by_role("button", name="Undo in 3 memories").click()
     expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
@@ -4705,9 +4752,90 @@ def large_changes(page):
         toast.get_by_role("button", name="Undo").click()
         expect(toast).to_contain_text("changed back.")
         assert {k for k, r in state().items() if r[0] == "journal"} == there
-    change("Deleted the project travel").get_by_role("button", name="Preview undo").click()
-    change("Deleted the project travel").get_by_role("button", name="Undo in").click()
-    expect(change("Deleted the project travel")).to_have_count(0)
+    # The new list comes after the message. A preview that is open by then stays with its change, and says what is true now.
+    answered(page)
+    held, holding = [], ["large_changes"]
+    asks = lambda r: r.request.post_data_json["action"] in holding and not r.request.post_data_json.get("apply")
+    page.route("**/api", lambda r: held.append(r) if asks(r) else r.continue_())
+    def late():
+        for _ in range(200):
+            if held:
+                return held.pop(0)
+            page.wait_for_timeout(50)
+        raise AssertionError("The page did not ask again.")
+    travel, whole = change("Deleted the project travel"), change("Import of 43 memories")
+    whole.get_by_role("button", name="Preview undo").click()
+    apply = whole.get_by_role("button", name="Undo in")
+    expect(apply).to_have_text("Undo in 40 memories")
+    travel.get_by_role("button", name="Preview undo").click()
+    travel.get_by_role("button", name="Undo in").click()
+    expect(toast).to_contain_text("changed back.")
+    answer = late()
+    apply.focus()
+    card = note_with("library card")["id"]
+    brain.forget(card)
+    answer.continue_()
+    expect(travel).to_have_count(0)
+    expect(apply).to_have_text("Undo in 39 memories")
+    expect(apply).to_be_focused()
+    brain.undo(card, apply=True)
+    # One that is still being read is read again, and its first answer is not used. One of a change that is gone goes with it.
+    gone = change("Undid a change: notes went from home to travel")
+    gone.get_by_role("button", name="Preview undo").click()
+    expect(gone).to_contain_text("would go back to home.")
+    whole.get_by_role("button", name="Cancel").click()
+    toast.get_by_role("button", name="Undo").click()
+    answer = late()
+    holding.append("take_back")
+    whole.get_by_role("button", name="Preview undo").focus()
+    page.keyboard.press("Enter")
+    first = late()
+    answer.continue_()
+    second = late()
+    expect(gone).to_have_count(0)
+    expect(whole).to_contain_text("Checking…")
+    expect(whole.get_by_role("button", name="Preview undo")).to_be_focused()
+    first.fulfill(json=dict(first.fetch().json(), count=99))
+    second.continue_()
+    # The note that was in the trash meanwhile changed since the import, so it stays.
+    expect(apply).to_have_text("Undo in 39 memories")
+    # The reader is on the preview of the change that goes.
+    holding.clear()
+    gone = change("Undid a change: notes went from travel to home")
+    gone.get_by_role("button", name="Preview undo").click()
+    gone.get_by_role("button", name="Cancel").focus()
+    toast.get_by_role("button", name="Undo").evaluate("n => n.click()")
+    expect(gone).to_have_count(0)
+    assert page.evaluate("document.activeElement.textContent") == "Overview"
+    page.unroute("**/api")
+    whole.get_by_role("button", name="Cancel").click()
+    # Also one below "Show more".
+    many = [dict(key=f"k{i}", kind="import", at="2026-01-01T00:00:00+00:00", count=i) for i in range(1, 26)]
+    fake = dict(large_changes=dict(changes=many, not_shown=0), take_back=dict(count=1, notes=[], kept=[], kept_count=0))
+    page.route("**/api", lambda r: r.fulfill(json=fake[r.request.post_data_json["action"]]) if r.request.post_data_json["action"] in fake else r.continue_())
+    page.get_by_role("button", name="Refresh").click()
+    box.get_by_role("button", name="Show more").click()
+    change("Import of 25 memories").get_by_role("button", name="Preview undo").click()
+    apply = change("Import of 25 memories").get_by_role("button", name="Undo in")
+    apply.focus()
+    fake["take_back"]["count"] = 2
+    page.evaluate("overview()")
+    expect(apply).to_have_text("Undo in 2 memories")
+    expect(apply).to_be_focused()
+    # An undo that runs now is not offered a second time.
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json.get("apply") else r.fallback())
+    apply.click()
+    running = late()
+    many.pop(0)
+    page.evaluate("overview()")
+    expect(box.locator(".changed > li")).to_have_count(24)
+    page.wait_for_timeout(300)
+    expect(apply).to_have_count(0)
+    running.fulfill(status=502, json=dict(error="GitHub request failed.", kind="github"))
+    answered(page)
+    page.unroute("**/api")
+    page.get_by_role("button", name="Refresh").click()
+    expect(whole).to_be_visible()
     assert {k: r for k, r in state().items() if k != away} == {k: r for k, r in imported.items() if k != away}
     change("Import of 43 memories").get_by_role("button", name="Preview undo").click()
     expect(box).to_contain_text("would go to the trash.")
@@ -5145,7 +5273,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

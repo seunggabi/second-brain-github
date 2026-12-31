@@ -668,6 +668,8 @@ def import_progress(data):
 def take_back_import(data):
     run = run_of(data)
     found = finished(lambda: whole_projects.import_back(data["run"], run["receipts"]))
+    if "stopped" in found:
+        return found
     run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 

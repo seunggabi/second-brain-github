@@ -423,6 +423,18 @@ def receipts_of(path):
     return {receipt_path(read(path, compose)[0]) for compose in (True, False)}
 
 
+LINKED = "another note links to it"
+
+
+def needed(snapshot, doomed):
+    """Return which of these notes must not go to the trash, because a note that stays links to them."""
+    found = set()
+    while more := {e["target"] for key, row in snapshot.entries.items()
+                   if (key not in doomed or key in found) and not row.get("deleted_at") for e in row["links"]} & (set(doomed) - found):
+        found |= more
+    return found
+
+
 def rollback_import(path, apply=False, run=""):
     """Move the notes that importing this file added to the trash. Writes only when apply is set.
 
@@ -452,14 +464,9 @@ def rollback_import(path, apply=False, run=""):
                 doomed[key] = row
             else:
                 kept[key] = "changed since the import"
-        while True:
-            linked = {e["target"] for key, row in snapshot.entries.items()
-                      if key not in doomed and not row.get("deleted_at") for e in row["links"]}
-            if not (blocked := linked & set(doomed)):
-                break
-            for key in blocked:
-                del doomed[key]
-                kept[key] = "another note links to it"
+        for key in needed(snapshot, doomed):
+            del doomed[key]
+            kept[key] = LINKED
         # Read here, because the rollback itself can move a source to the trash.
         for key, row in doomed.items():
             texts.setdefault(key, start_of(row, snapshot))

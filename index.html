@@ -771,7 +771,7 @@ const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
   const result = await request(action, seen ? {...fields, seen} : fields)
-  if ((seen || action === 'undo') && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
+  if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
 // The revisions that this page wrote after one that it showed. They are no change by another device.
@@ -1686,7 +1686,7 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`, made.undo && (() => takeLarge(made.undo))) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
-  const gone = el('div', {role:'status'}), into = el('select', {onchange:() => gone.replaceChildren()}, [...new Set(['default', ...data.projects])].filter(p => p !== name).map(p => new Option(p, p)))
+  const gone = el('div', {role:'status'}), into = el('select', {onchange:() => { gone.turn = null; gone.replaceChildren() }}, [...new Set(['default', ...data.projects])].filter(p => p !== name).map(p => new Option(p, p)))
   const remove = el('form', {onsubmit:event => { event.preventDefault(); deleteProject(name, into.value, gone) }},
     el('label', {}, 'Delete the project and move its notes to', into), el('button', {}, 'Preview the delete'), gone)
   const summary = el('div', {data:{project:name}}, el('p', {}, 'Loading…'))
@@ -1696,11 +1696,14 @@ function projectbook(chosen) {
 /* Show what a delete would do, and make it after a click. A run that stopped halfway goes on, and one Undo covers all runs. */
 const halves = {}
 async function deleteProject(name, target, box) {
+  const turn = box.turn = {}
   box.replaceChildren(el('p', {}, 'Checking…'))
   let r
   try { r = await request('delete_project', {project:name, target}) } catch (error) {
-    return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+    return box.turn === turn && box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
   }
+  // The plan must be for the project that is chosen now.
+  if (box.turn !== turn) return
   const {about, settings} = r, still = ['folders', 'rules', 'feeds', 'services', 'unreadable'].flatMap(k => settings[k] || [])
   const unsent = [$('project').value, ...keptQueue().map(d => d.project), ...drafts().map(d => d.fields.project)].filter(p => isText(p) && [name, ...about.aliases || []].includes(p.trim())).length
   const lines = [`Moves ${notes(r.count)} to ${r.target}. Whoever reads ${r.target} finds them there.`, r.in_trash > 0 && `Notes in the trash that move too, and stay in the trash: ${r.in_trash}.`,
@@ -1759,11 +1762,12 @@ async function undelete(name, all) {
     // The last run first, because it holds the description.
     while (left.length && !stopped) {
       const made = await write('undelete_project', {undo:left.at(-1)})
+      opens += made.opens || 0
       if (stopped = made.stopped) break
-      left.pop(); count += made.count; kept += made.kept; opens += made.opens || 0; again = made.undo
+      left.pop(); count += made.count; kept += made.kept; again = made.undo
     }
     delete halves[name]
-    if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.`, () => undelete(name, left))
+    if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.` + opened(opens), () => undelete(name, left))
     else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again, are gone or no longer show the move in their history.` : '') + opened(opens), again && (() => takeLarge(again)))
   } catch (error) { say(failed('changed', error), () => undelete(name, left)) }
   await load()
@@ -2456,18 +2460,26 @@ async function part(name, action, fields, render) {
     return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', overview))
   }
   if (box.mine !== mine) return
-  box.draw = () => drawPart(box, fields, found, render)
-  box.draw()
+  box.draw = again => drawPart(box, fields, found, render, again)
+  box.draw(true)
 }
-function drawPart(box, fields, found, render) {
+/* A preview that is open or being read stays with its change. It is read again after a new answer, because another undo can change what it says. */
+function drawPart(box, fields, found, render, again) {
+  // One whose undo runs now is not offered a second time.
+  const plans = [...box.querySelectorAll('[data-plan]:not(:empty):not(:has(:disabled))')], opener = plan => plan.previousElementSibling.dataset.press
   // The changes by AI tools also show the notes that wait, which come with the library and not with this answer.
   const key = JSON.stringify([fields, found, render === aiChanges && data.held.filter(n => !going.has(n.id)).map(n => [n.id, n.revision])])
-  if (box.key === key) return
+  if (box.key === key && !(again && plans.length)) return
   box.key = key
-  const focused = box.contains(document.activeElement) && document.activeElement.dataset.press
-  const lost = box.contains(document.activeElement)
+  const old = box.contains(document.activeElement) && document.activeElement, inside = old && plans.find(p => p.contains(old))
+  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press
+  const find = press => press && box.querySelector(`[data-press="${press}"]`), label = n => n.getAttribute('aria-label') || n.className || n.textContent
   box.replaceChildren(...render(found).filter(Boolean))
-  if (lost) (focused && box.querySelector(`[data-press="${focused}"]`) || heading()).focus()
+  if (old) (find(focused) || heading()).focus()
+  for (const preview of open.map(find).filter(Boolean)) preview.onclick().then(() => {
+    // Back to the same control, unless the reader went on meanwhile.
+    if (inside && preview.dataset.press === focused && document.activeElement === preview) [...preview.nextElementSibling.querySelectorAll('button,[tabindex]')].find(n => label(n) === label(old))?.focus()
+  })
 }
 
 /* The parts are read only while the page shows them. */
@@ -2547,7 +2559,7 @@ function aiChanges({groups, more}) {
       group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
       unnamed > 0 && el('p', {className:'hint'}, `${notes(unnamed)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
       open.length > 1 && preview, plan)
-  }, 10)
+  }, 10, Math.max(10, +$('ai-changes').querySelector('[data-shown]')?.dataset.shown || 0))
   return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
 }
 
@@ -2581,7 +2593,7 @@ function largeChanges({changes: rows, not_shown}) {
       } catch (error) { plan.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
     }}, 'Preview undo')
     return el('li', {}, el('div', {}, el('p', {}, title), el('small', {}, minute(change.at) + (!change.target || !change.count ? '' : ` · ${notes(change.count)}`) + (change.stopped ? ' · It stopped halfway' : ''))), preview, plan)
-  }, 20)
+  }, 20, Math.max(20, +$('large-changes').querySelector('[data-shown]')?.dataset.shown || 0))
   return [box, others]
 }
 async function takeLarge(key, pressed) {
@@ -2589,7 +2601,7 @@ async function takeLarge(key, pressed) {
   say('Undoing…')
   try {
     const made = await write('take_back', {key, apply:true})
-    if (made.stopped) say(`Only a part is undone. ${worded(made.stopped)} Undo goes on with it.`, () => takeLarge(key))
+    if (made.stopped) say(`Only a part is undone. ${worded(made.stopped)} Undo goes on with it.` + opened(made.opens), () => takeLarge(key))
     else say((!made.count ? 'Nothing was changed back.' : made.target || made.kind === 'unimport' ? `${notes(made.count)} changed back.` : `${notes(made.count)} moved to the trash.`)
       + (made.kept_count ? ` ${notes(made.kept_count)} stayed: ${named(made.why)}` : '') + opened(made.opens), made.undo && (() => takeLarge(made.undo)))
     // The filter follows the name back, or the library would look empty.
@@ -2787,10 +2799,15 @@ function backup() {
         event.target.disabled = true
         say('Undoing…')
         try {
-          const back = await write('take_back_import', {run})
+          const made = await write('take_back_import', {run})
+          if (made.stopped) {
+            event.target.disabled = false
+            say(`Only a part is undone. ${worded(made.stopped)} Undo goes on with it.`)
+            return load()
+          }
           wrote = 0
           file.value = ''
-          out.replaceChildren(el('p', {}, `${notes(back.removed)} moved to the trash.` + (back.kept ? ` ${notes(back.kept)} changed or linked since then and stayed.` : '')))
+          out.replaceChildren(el('p', {}, `${notes(made.removed)} moved to the trash.` + (made.kept ? ` ${notes(made.kept)} changed or linked since then and stayed.` : '')))
           say('Import undone.')
           file.focus()
         } catch (error) {
