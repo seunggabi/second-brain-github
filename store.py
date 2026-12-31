@@ -154,9 +154,6 @@ def api(path, payload=None):
         if b"STALE_DATA" in result.stdout or re.search(rb"is at \w+ but expected \w+", result.stdout):
             raise Conflict("The repository changed during this request. Refresh and retry.")
         errors = graphql_errors(result.stdout)
-        status = result.stderr or b""
-        if any(e.get("type") == "RATE_LIMITED" for e in errors) or re.search(rb"HTTP 429|(?i:rate limit)", status):
-            raise RuntimeError(f"GitHub refused the request because a rate limit is reached. {retry_time(env)}")
         if any(e.get("type") == "NOT_FOUND" and e.get("path") == ["repository"] for e in errors):
             raise NotFound("Repository not found, or this account cannot read it.")
         # 408 is a timeout. A lost connection or an internal error may also hide a successful write.
@@ -168,19 +165,6 @@ def api(path, payload=None):
         return json.loads(result.stdout)
     except ValueError:
         raise unclear("GitHub sent an answer that could not be read. Check your connection and retry.") from None
-
-
-def retry_time(env):
-    """Say when the limit ends. Asking for the limits does not count against them."""
-    try:
-        answer = subprocess.run(["gh", "api", "--hostname", "github.com", "rate_limit"], capture_output=True,
-                                timeout=20, env=env)
-        limits = json.loads(answer.stdout)["resources"]
-        reset = max(limits[name]["reset"] for name in ("core", "graphql") if limits[name]["remaining"] == 0)
-        return f"Try again after {datetime.fromtimestamp(reset).astimezone():%Y-%m-%d %H:%M %z}."
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, OverflowError):
-        # A secondary limit has no reset time, and gh does not show the Retry-After header.
-        return "Wait a few minutes and try again."
 
 
 def graphql_errors(output):

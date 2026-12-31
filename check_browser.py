@@ -2181,7 +2181,7 @@ def graph(page):
 ELEMENTS = 3500
 
 
-def library(size):
+def fill_library(size):
     """The same notes on every run: tasks, late dates, drafts, decisions and trash in fixed shares."""
     words = "garden budget travel recipe meeting invoice paint rental 회의 여행 숙소 예산".split()
     for i in range(size):
@@ -2207,7 +2207,7 @@ def large_library(page):
     count = lambda: page.evaluate("document.querySelectorAll('*').length")
     counts = {}
     for size in (200, 1000, 5000):
-        library(size)
+        fill_library(size)
         began = time.perf_counter()
         page.reload()
         total = sum("deleted_at" not in r for r in store.load().entries.values())
