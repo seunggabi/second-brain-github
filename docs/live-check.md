@@ -49,6 +49,10 @@ In format 2 the note can be restored from the trash. In format 1 it leaves `memo
 - A stop between two copy batches or in the middle of the switch or rollback commits. The stop was injected before the switch commit, with all copies in one batch.
 - A real process kill or network failure, rate limit responses, and writers on different machines or accounts.
 - The installer, hooks and dashboard.
+- Converting a `memories.json` close to 950 KB. The large data set was imported into format 2; migration and rollback ran on about 90 KB.
+- A second run on the same repository. Each run leaves 100 trashed large notes (about 1 MB) that the next rollback puts into its backup file, so the run time and reading that backup are unchecked.
+
+The stale delete check fails until `delete_memory` can refuse a stale call, so the script exits with code 1 today.
 
 ## Clean-up and Git history
 
