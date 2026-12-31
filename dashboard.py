@@ -159,12 +159,6 @@ def rename_tag(data):
     return dict(organize.rename_tag(data["source"], data["target"], "", data.get("apply") is True), searches=using)
 
 
-def waits(snapshot, row):
-    """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
-    found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
-    return [dict(id=r["id"], **brain.glimpse(r), open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
-
-
 # The first batch of the list. A quote takes the model about a millisecond, and a library can hold many long notes.
 QUOTED = 30
 
@@ -173,6 +167,12 @@ def quoted(row, query):
     """Quote the place of a long note that matched, when the start of the note, which the list shows, does not hold it."""
     quote = brain.evidence(row, query)["snippet"] if "part" in row else ""
     return dict(quote=quote) if quote and quote not in " ".join(row["text"][:400].split()) else {}
+
+
+def waits(snapshot, row):
+    """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
+    found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
+    return [dict(id=r["id"], **brain.glimpse(r), open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
 
 
 def load(data):
