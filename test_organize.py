@@ -112,6 +112,8 @@ class BulkEditTest(BulkCase):
         brain.set_status(summary, "active")
         before, commits = rows(), self.github.commits
         self.assertEqual(organize.bulk_edit([rule, summary, note], project="q")["cannot_move"], [rule, summary])
+        self.assertEqual(organize.bulk_edit([capsule, note], project="q")["capsule_tag_stays"], [capsule])
+        self.assertNotIn("capsule_tag_stays", organize.bulk_edit([capsule, note], ["t"]))
         with self.assertRaisesRegex(ValueError, "cannot be moved"):
             organize.bulk_edit([rule, note], project="q", apply=True)
         self.assertEqual(self.github.commits, commits)
@@ -132,7 +134,8 @@ class BulkEditTest(BulkCase):
         self.assertEqual(organize.bulk_edit([a, b, c], project="q")["conflicts"], [dict(id=b, same_text_as=a)])
         for arguments, problem in (((([a, b, c]), None, None, "q"), "same text"), (([a, "0" * 32], ["t"]), "not found"),
                                    (([], ["t"]), "at least one"), (([a],), "Nothing"), (([a], ["t"], ["t"]), "at once"),
-                                   (([a], ["capsule:core"]), "special"), (([a], None, ["Standing"]), "special")):
+                                   (([a], ["capsule:core"]), "special"), (([a], None, ["Standing"]), "special"),
+                                   (([a], None, ["auto-capture"]), "special")):
             with self.subTest(problem), self.assertRaisesRegex(ValueError, problem):
                 organize.bulk_edit(*arguments, apply=True)
         self.assertEqual(self.github.commits, commits)

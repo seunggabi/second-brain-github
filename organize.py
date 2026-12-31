@@ -108,7 +108,7 @@ def find_memories(query: str, limit: int = 10) -> dict:
 # ---- changes to many notes ----
 
 SHOWN = 50
-RESERVED = re.compile(r"(standing|decision)$|(capsule|capsule-slot|trigger|confidence|outcome):")
+RESERVED = re.compile(r"(standing|decision|auto-capture)$|(capsule|capsule-slot|trigger|confidence|outcome):")
 
 
 def left_out(snapshot):
@@ -154,7 +154,7 @@ def bulk(plan, apply, message):
             raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
         report, fields = plan(snapshot, permitted(snapshot))
         # The time in the history marks the group. The storage format needs no new field for it.
-        stamp, changed, notes, conflicts, bound = store.now(), {}, [], [], []
+        stamp, changed, notes, conflicts, bound, left = store.now(), {}, [], [], [], []
         for key, new in fields.items():
             before = snapshot.entries[key]
             row = store.revise(before, "bulk", **new)
@@ -164,12 +164,16 @@ def bulk(plan, apply, message):
             # No undo brings back an approval, and a digest that moves with its sources is hidden from the undo.
             if row["project"] != before["project"] and (store.in_force(before) or digests.is_digest(before)):
                 bound.append(key)
+            if row["project"] != before["project"] and any(fold(t).startswith("capsule:project:") for t in row["tags"]):
+                left.append(key)
             changed[key] = row
             notes.append(dict(id=key, title=title(before), project=before["project"],
                               **(dict(new_project=row["project"]) if row["project"] != before["project"] else {}),
                               added=[t for t in row["tags"] if t not in before["tags"]],
                               removed=[t for t in before["tags"] if t not in row["tags"]]))
         shown = dict(report, applied=False, count=len(changed), notes=notes[:SHOWN], omitted=max(0, len(notes) - SHOWN))
+        if left:
+            shown["capsule_tag_stays"] = left
         problem = None
         if bound:
             shown["cannot_move"] = bound
