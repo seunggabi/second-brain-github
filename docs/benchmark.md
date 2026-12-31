@@ -24,8 +24,8 @@ Upstream is [Second Brain Cloudflare](https://github.com/rahilp/second-brain-clo
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
 | Probe set, English, codes and numbers (4), recall in the first 10 | 1.000 | - | 1.000 | same |
 | Probe set, question and note in different languages (8), recall in the first 10 | 0.250 | - | 0.750 | here |
-| Search among 1,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
-| Search among 10,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Search among 1,000 notes, p95 | not measured | - | 4.8 ms (worst of 5 runs 4.9 ms) | - |
+| Search among 10,000 notes, p95 | not measured | - | 37.5 ms (worst of 5 runs 43.5 ms) | - |
 | Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
 | Accounts | Cloudflare | - | GitHub | same |
 | Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
@@ -73,7 +73,7 @@ This project: clone, run one command, then answer four questions. See [Install](
 - `quality`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
 - `first-note`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0, load average 22.3 at the start
 - `upstream`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
-- `speed`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
+- `speed`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0, load average 3.2 at the start
 
 ## Repeat it
 
