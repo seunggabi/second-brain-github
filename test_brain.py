@@ -903,6 +903,16 @@ class ProjectTest(RepositoryTest):
         self.hooks(exclude=["other"])
         self.assertNotIn("exclusion_limit", self.both_ways("elsewhere", "new")[0])
 
+    def test_a_folder_in_an_excluded_parent_does_not_cover_another_of_that_name(self):
+        for folder in ("work/new", "new"):
+            (self.home / folder / ".git").mkdir(parents=True)
+        brain.remember("x", project="acme")
+        self.hooks(exclude=["acme", "~/work"])
+        commits = self.github.commits
+        self.assertIn('Add "new" to "exclude"', self.both_ways("acme", "new")[0]["exclusion"])
+        self.assertIn('Add "new" to "exclude"', self.both_ways("acme", "new", True)[1])
+        self.assertEqual(self.github.commits, commits)
+
     def test_the_preview_says_what_apply_would_refuse(self):
         brain.remember("x", project="plain")
         brain.remember("y", project="slot", tags=["capsule:project:slot"])
@@ -939,6 +949,8 @@ class ProjectTest(RepositoryTest):
             for i, (name, source) in enumerate(((self.OLD, 5), ("plain", ["x"])))])
         self.assertEqual(len(store.load().entries), 2)
         self.assertEqual(len(brain.list_recent()), 2)
+        for project in (self.NAME, "plain"):
+            self.assertIn("original format", brain.move_project(project, "new")["refused"])
 
     def test_a_move_is_refused_while_the_exclusions_are_unknown(self):
         brain.remember("x", project="a")

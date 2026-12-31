@@ -467,7 +467,7 @@ def prepared(snapshot, changed):
         if (snapshot.format == 2 and row["text"] != previous.get("text")
                 and len(row["text"].encode()) > NOTE_LIMIT):
             raise ValueError("A memory can hold up to 100 KB.")
-        if any(len(row.get(f) or "") > 200 and row[f] != previous.get(f) for f in ("project", "source")):
+        if any(row.get(f) != previous.get(f) and len(row.get(f) or "") > 200 for f in ("project", "source")):
             raise ValueError("Project and source can hold up to 200 characters.")
         guard.check(*written_text(row, previous))
     return serialize(snapshot, changed)
