@@ -602,9 +602,10 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
             added.update(new_ones if apply else {})
             saved += count if apply else 0
     except RuntimeError as error:
-        if saved:
-            error.args = (f"{error} The import stopped after {saved} notes. Run the same command again to finish it."
-                          + (f" To undo what was added: cli.py rollback {record}" if added else ""),)
+        # An unconfirmed write may still have added notes.
+        undo = f" To undo what was added: cli.py rollback {record}" if added or isinstance(error, store.Unconfirmed) else ""
+        if saved or undo:
+            error.args = (f"{error} The import stopped after {saved} notes. Run the same command again to finish it.{undo}",)
         raise
     shown = []
     for note, item in zip(notes, done):

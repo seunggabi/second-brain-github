@@ -14,6 +14,7 @@ from unittest.mock import patch
 import brain
 import cli
 import mail
+import portability
 import sources
 import store
 from test_brain import RepositoryTest
@@ -334,7 +335,25 @@ class RollbackTest(MailCase):
         self.assertEqual(json.loads(out.getvalue())["removed"], 20)
         self.assertEqual({r["id"] for r in store.load().entries.values() if not r.get("deleted_at")}, {kept, edited})
         self.assertNotIn("rollback", self.save(old, apply=False))
+        self.assertIn("added", store.load().entries[kept]["text"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["undo", kept, "--json"]), 0)
+        self.assertNotIn("added", store.load().entries[kept]["text"])
+        self.assertTrue(all("sync:mail-file:import" in r["tags"] for r in store.load().entries.values()))
+        again = self.save(*rows, limit=50)
+        self.assertEqual((again["saved"], [n["status"] for n in again["notes"]].count("in the trash")), (0, 19))
         self.assertTrue(all(r["source"].startswith("sync:mail-file:") for r in store.load().entries.values()))
+
+
+    def test_a_write_without_an_answer_names_its_rollback(self):
+        commit = store.commit
+
+        def lost(*args, **kwargs):
+            commit(*args, **kwargs)
+            raise store.Unconfirmed("no answer")
+        with patch.object(store, "commit", lost), self.assertRaises(store.Unconfirmed) as caught:
+            self.save(message("<1@x>", "text", "Trip"))
+        self.assertEqual(portability.rollback_import(str(caught.exception).split("rollback ")[1], apply=True)["removed"], 1)
 
 
 class HostileTest(MailCase):

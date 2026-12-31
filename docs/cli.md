@@ -586,7 +586,7 @@ The first command only shows what the file holds: the senders, the labels and th
 - Two messages with the same Message-ID but another sender, subject or date are both kept and listed under `same_id`. One of them can be false.
 - Others wrote the text, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review. The rule `import:PROJECT` in `sources` applies here too.
 - A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
-- `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes them. All notes from mail files have the tag `sync:mail-file:import`.
+- `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes the latest ones. Importing the same mail again does not bring a rolled back note out of the trash; `undo` with its ID does. All notes from mail files have the tag `sync:mail-file:import`.
 
 ## GitHub issues and pull requests
 

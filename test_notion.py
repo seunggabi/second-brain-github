@@ -67,8 +67,8 @@ class NotionTest(RepositoryTest):
     def test_a_folder_with_a_page_id_is_no_secret_but_a_key_in_a_name_is(self):
         key = "AKIA" + "Q7ZP2MXK4RTB9WLD"
         report = notion.import_export(self.file({
-            f"{TOP}Start {'152bb52ee2b58017' * 2}/Example sub page {CHILD}.md": "# Example",
-            f"{TOP}Start {'152bb52ee2b58017' * 2}/{key} {ROW}.md": "# Other"}))
+            f"{TOP}Start {'0a1b2c3d4e5f6071' * 2}/Example sub page {CHILD}.md": "# Example",
+            f"{TOP}Start {'0a1b2c3d4e5f6071' * 2}/{key} {ROW}.md": "# Other"}))
         self.assertEqual((len(report["new"]), [r["path"] for r in report["refused"]]), (1, ["[file name withheld]"]))
 
     def test_a_renamed_or_moved_page_stays_the_same_note(self):
