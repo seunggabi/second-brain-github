@@ -305,8 +305,12 @@ class RetryTest(ProposalTest):
             count = len(self.github.pulls)
             self.github.lose = {step}
             with self.subTest(step):
-                with contextlib.suppress(Exception):
-                    self.tag(keys)
+                if step == "createPullRequest":
+                    # Its number can still be read, so the client is not told that it failed.
+                    self.assertEqual(self.tag(keys)["proposal"]["number"], count + 1)
+                else:
+                    self.assertRaises(Exception, self.tag, keys)
+                self.assertEqual(self.row(keys[0])["tags"], [])
                 found = self.tag(keys)
                 self.assertEqual(len(self.github.pulls), count + 1)
                 self.assertEqual(found["proposal"]["number"], count + 1)
@@ -333,7 +337,7 @@ class RetryTest(ProposalTest):
 class ConflictTest(ProposalTest):
     def test_a_note_edited_after_the_proposal_keeps_its_edit(self):
         keys = self.notes("one", "two")
-        self.tag(keys)
+        group = self.tag(keys)["group"]
         brain.update(keys[0], content="one, edited by me")
         code, found = self.cli("proposals")
         self.assertEqual((code, found["proposals"][0]["state"]), (0, "conflict"))
@@ -350,6 +354,8 @@ class ConflictTest(ProposalTest):
         self.assertEqual([(self.row(k)["text"], self.row(k)["tags"]) for k in keys],
                          [("one, edited by me", ["new"]), ("two", ["new"])])
         self.assertEqual(self.row(keys[0])["history"][-1]["before"]["text"], "one, edited by me")
+        self.assertEqual(organize.undo_bulk(group, True)["count"], 2)
+        self.assertEqual((self.row(keys[0])["text"], self.row(keys[0])["tags"]), ("one, edited by me", []))
 
     def test_what_changed_in_the_same_place_or_went_to_the_trash_is_left_out(self):
         keys = self.notes("one", "two", "three")
