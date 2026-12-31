@@ -1489,7 +1489,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     projects have. Show the report to the user, and pass apply only after they agree. There is no single undo: undo
     takes back one note at a time, and moving back after a merge also takes the notes that target had before.
 
-    A standing instruction that moves to "default" would reach every project, so it then waits until the user confirms it again.
+    A standing instruction that moves to "default" would reach every project, so it is then off until it is resumed.
 
     exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
     target. exclusion_limit says what was not checked. refused gives any other reason. damaged_files_not_moved counts
