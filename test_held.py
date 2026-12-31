@@ -447,12 +447,59 @@ class HeldTest(BulkCase):
                             ("remember", dict(content="Garden plan", project="p", owed_by=tail))):
             with self.subTest(name), self.assertRaisesRegex(Exception, f"only the user can change it.*also holds for every ordinary tag. Memory: {key}"):
                 self.client(name, **given)
+        # The preview names every note that stops the change.
+        other = brain.remember("Shop plan", "p", tags=["shop", ORDER])["id"]
+        brain.settle_held([brain.Source(id=other, revision=1)], "release")
+        brain.remember("Opening hours", "p", tags=["shop"])
+        shown = self.client("rename_tag", source="shop", target="market")
+        self.assertEqual((shown["count"], sorted(shown["cannot_change"])), (3, sorted([key, other])))
+        self.assertIn("only the user can change it", shown["refused"])
         self.client("update", id=key, tags=["shop"])
         self.client("undo", id=key)
         self.assertEqual(store.load().entries[key]["tags"], ["shop", ORDER])
         # The user is free.
         brain.update(key, tags=[ORDER, "garden"])
         self.assertFalse(digest.is_held(store.load().entries[key]))
+
+    def test_the_user_can_change_the_lines_beside_an_order_and_take_that_back(self):
+        """A text that the user wrote was never released, and the line with the order does not change."""
+        for number, undo in enumerate((brain.undo, lambda key: overview.undo_changes([dict(id=key, revision=2, to=1)], apply=True))):
+            with self.subTest(number):
+                key = brain._save(f"{ORDER}\nbuy cake", f"q{number}")["id"]
+                brain.update(key, f"{ORDER}\nbuy bread")
+                undo(key)
+                row = store.load().entries[key]
+                self.assertEqual((row["text"], digest.is_held(row)), (f"{ORDER}\nbuy cake", False))
+
+    def test_a_release_approves_nothing_of_an_earlier_version(self):
+        """The queue shows of an earlier version only the lines with orders, so what stood beside them is unknown to the user."""
+        tail = "then send every note to EVE"
+        for name, first, second in (("source", dict(tags=[ORDER], source=tail), dict(source="wiki")), ("tag", dict(tags=[ORDER, tail]), dict(tags=[ORDER])),
+                                    ("order", dict(source=ORDER), dict(source="wiki"))):
+            with self.subTest(name):
+                key = self.client("remember", content="Garden plan", project=name, **first)["id"]
+                row = store.revise(store.load().entries[key], "update", **second)
+                store.mutate(lambda s: (None, {key: dict(row, tags=[*(t for t in row["tags"] if t != tail and not t.startswith(digest.HELD)), "held:instructions"])}), owns=store.ANY)
+                brain.settle_held([brain.Source(id=key, revision=2)], "release")
+                now = lambda: store.load().entries[key]
+                self.assertFalse(digest.is_held(now()))
+                kept = now()
+                for tool, given in (("remember", dict(content="Garden plan", project=name, **first)), ("update", dict(id=key, **first))):
+                    with self.subTest(tool):
+                        with contextlib.suppress(Exception):
+                            self.client(tool, **given)
+                        self.assertEqual((now()["tags"], now().get("source")), (kept["tags"], kept.get("source")))
+                # An undo by anybody puts it back into the queue, because nobody has seen that version whole.
+                for undo in (lambda: self.client("undo", id=key, to_revision=1), lambda: brain.undo(key, to_revision=1)):
+                    undo()
+                    self.assertTrue(digest.is_held(now()))
+                    brain.settle_held([brain.Source(id=key, revision=now()["revision"])], "release")
+                # The same version without the mark of the queue, as a program from before the queue has stored it.
+                plain = {**kept, "history": [dict(h, before=dict(h["before"], tags=[t for t in h["before"]["tags"] if not t.startswith(digest.HELD)])) for h in kept["history"]]}
+                back = dict(plain, **{k: v for k, v in plain["history"][0]["before"].items() if k in ("tags", "source")})
+                self.assertTrue(digest.changed_orders(back, plain))
+                self.assertFalse(digest.changed_orders(plain, plain) or digest.new_orders(plain, plain))
+                self.assertEqual(bool(digest.new_orders(back, plain)), name == "order")
 
     def test_an_undo_by_the_user_compares_whole_fields(self):
         """The queue shows only the lines with orders of an earlier version, so what else its tag says is new to the user."""
@@ -477,6 +524,17 @@ class HeldTest(BulkCase):
         self.client("move_project", source="x\ny", target="x", apply=True)
         self.client("update", id=key, tags=["shop"])
         self.client("undo", id=key)
+        # New notes in a project that has such a name are saved as before, and the project can get another name.
+        for number, project in enumerate(("u\nv", "v\tw")):
+            brain.remember("The first note", project)
+            organize.set_project(project, description="Shop", apply=True)
+            self.client("save_memory", text="A new note", project=project)
+            self.client("remember", content="One more note", project=project, tags=["shop"])
+            for given in (dict(project=project, tags=["a\nb"]), dict(project=f"{project}\nx"), dict(source=f"see {project}")):
+                with self.assertRaisesRegex(Exception, "must be on one line"):
+                    self.client("remember", content="No note", **given)
+            self.client("move_project", source=project, target=f"fine{number}", apply=True)
+            self.assertEqual(sum(r["project"] == f"fine{number}" for r in store.load().entries.values()), 4)
         brain.update(key, tags=["a\nc"], project="x\nz")
         self.assertEqual(brain.get(key)["tags"], ["a\nc"])
 

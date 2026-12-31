@@ -286,17 +286,25 @@ def beside(row, like):
     return seen
 
 
+def approved_states(row):
+    """Return the states of a note in use that the user has approved: what the last release brought into use and all after it.
+
+    The queue shows of an earlier version only the lines with orders, so a release says nothing about the rest of it.
+    """
+    last = max((n for n, h in enumerate(row["history"], 1) if h["action"] == "release"), default=None)
+    return [row] if last is None else [*(h["before"] for h in row["history"][last:]), row]
+
+
 def changed_orders(row, before):
-    """Tell whether the note holds orders together with other words than in any state that it had.
+    """Tell whether the note holds orders together with other words than in any state that the user has approved.
 
     No comparison of lines can tell what still belongs to an order. For one in the text, the text alone has to be the one that
     the note has or that the user released. For one in another field, all that is beside it has to be from one state.
     """
-    released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
-    if row["text"] not in {before["text"], *released} and passages(dict(text=row["text"])):
+    states = approved_states(before)
+    if row["text"] not in {before["text"], states[0]["text"]} and passages(dict(text=row["text"])):
         return True
-    return bool(ordering(dict(row, text=""))) and not any(
-        beside(row, row) == beside(state, row) for state in (before, *(h["before"] for h in before["history"])))
+    return bool(ordering(dict(row, text=""))) and not any(beside(row, row) == beside(state, row) for state in states)
 
 
 def orders_by_others(row, before=None):
@@ -307,15 +315,14 @@ def orders_by_others(row, before=None):
 
 
 def new_orders(row, before=None):
-    """Return the fields of row that hold orders and that the note did not have before, as (field, whole value).
+    """Return the lines of the text and the other whole fields that hold orders and that no approved state of the note had, as (field, value).
 
-    A release showed the user the earlier versions too, so what the history of a released note holds is not new.
+    The other lines of a text are the user's own to change and take back. A client gets the strict answer of changed_orders.
     """
-    found = ordering(row)
-    if not found or not before:
-        return found
-    states = [before, *(h["before"] for h in before["history"] if any(h["action"] == "release" for h in before["history"]))]
-    return found - {pair for state in states for pair in screened_fields(state)}
+    def orders(state):
+        return {*passages(dict(text=state["text"])), *ordering(dict(state, text=""))}
+    found = orders(row)
+    return found - {pair for state in approved_states(before) for pair in orders(state)} if found and before else found
 
 
 def earlier_orders(row):
