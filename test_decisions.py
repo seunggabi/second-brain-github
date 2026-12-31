@@ -149,8 +149,11 @@ class DashboardDecisionTest(RepositoryTest):
     def test_same_numbers_edits_and_projects(self):
         key = decisions.record_decision("출시는 3월이다", 70, "2030-03-01", "a")["id"]
         decisions.record_decision("other", 10, "2030", "b")
+        brain.remember("no decision", "none")
         empty = self.same_as_mcp("none")
         self.assertEqual(sum(b["count"] for s in ("stated", "inferred") for b in empty["calibration"][s]), 0)
+        # The project that the page still shows can be gone by now.
+        self.assertEqual(self.shown("gone")["decisions"]["open"], [])
         self.assertEqual(len(self.same_as_mcp("")["decisions"]["open"]), 2)
         self.assertEqual(self.call("detail", id=key)["decision"], dict(
             confidence=70, outcome=None, reviews=0, next_interval=30))
@@ -158,6 +161,7 @@ class DashboardDecisionTest(RepositoryTest):
         self.assertEqual(self.same_as_mcp("a")["calibration"]["stated"][3]["accuracy"], 0.5)
         self.assertEqual(self.same_as_mcp("b")["decisions"]["resolved"], [])
         note = self.call("detail", id=key)["note"]
+        brain.remember("no decision", "a")
         self.call("edit", id=key, text=note["text"], project="b", due=note["due"], status="active", task="done",
                   tags=["decision", "confidence:90", "outcome:mixed"],
                   expected={k: note[k] for k in ("revision", "text", "project")})

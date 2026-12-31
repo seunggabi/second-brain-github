@@ -168,6 +168,7 @@ class DependencyTest(TaskCase):
         brain.link(paint, wall, "depends_on")
         brain.link(paint, buy, "depends_on")
         self.assertEqual(self.waiting(), {"paint": (["wall", "buy"], True, False)})
+        brain.remember("elsewhere", "q")
         self.assertEqual(self.waiting(project="q"), {})
         brain.resolve(wall, "done")
         brain.resolve(buy, "done")

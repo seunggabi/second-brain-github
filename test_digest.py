@@ -576,6 +576,7 @@ class SuggestionTest(DigestCase):
         with patch.object(brain, "model_state", return_value="ready"), \
                 patch.object(brain, "embed", side_effect=lambda texts: np.array([[1.0, 0.0]] * len(texts))):
             found = brain.suggest_links("a", 2)
+            brain.remember("alone", "empty")
             self.assertEqual(brain.suggest_links("empty")["suggestions"], [])
         self.assertEqual((found["mode"], len(found["suggestions"])), ("semantic", 2))
         self.assertNotIn("abcd1234", json.dumps(found))

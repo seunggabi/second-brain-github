@@ -309,6 +309,23 @@ def named_project(snapshot, name):
     return found[0] if found else name
 
 
+def known_project(snapshot, name, shown=None, also=()):
+    """Like named_project, but refuse a project that does not exist. For tools that only read.
+
+    shown: the notes whose projects are named, by default live ones. also: notes in the trash or held for review that the
+    tool lists or counts. For every other tool, a project with only those does not exist.
+    """
+    project = named_project(snapshot, name)
+    if not project:
+        return project
+    if any(in_project(r, project) for r in [*stored(snapshot), *also]):
+        return project
+    names = sorted({p for r in (live(snapshot) if shown is None else shown) for p in projects_of(r)})
+    more = f" and {len(names) - 30} more, see list_projects" if len(names) > 30 else ""
+    raise ValueError(f"There is no project {project[:200]!r}. "
+                     + (f"Known projects: {', '.join(map(repr, names[:30]))}{more}." if names else "No project exists yet."))
+
+
 def unarchived(snapshot, rows):
     """Leave out notes that are only in archived projects. For reads that name no project."""
     closed = {project for project, item in about_projects(snapshot).items() if item["archived"]}
@@ -345,10 +362,11 @@ def shown(snapshot, row, version=None):
 
 def listed(snapshot, project, tag, in_trash, after="", before=""):
     """Return the notes to browse. Unconfirmed digests are left out, and other hidden ones say why."""
-    project, created = named_project(snapshot, project), created_within(after, before)
-    return [shown(snapshot, r) for r in snapshot.entries.values()
-            if bool(r.get("deleted_at")) == in_trash and in_project(r, project) and (not tag or tag in r["tags"])
-            and created(r) and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
+    created = created_within(after, before)
+    rows = [r for r in snapshot.entries.values() if bool(r.get("deleted_at")) == in_trash
+            and (in_trash or not digests.is_proposal(r) and not digests.is_held(r))]
+    project = known_project(snapshot, project, also=rows)
+    return [shown(snapshot, r) for r in rows if in_project(r, project) and (not tag or tag in r["tags"]) and created(r)]
 
 
 def edit(key, action, message, check=None, **fields):
@@ -888,7 +906,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     or none, can come back. An unreviewed draft is named as such in its reason.
 
     as_of: answer for a past date. It also finds a memory that another one supersedes, if its valid_until is later. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
-    are searched only by name. after and before: only memories created from after up to but not including before, as
+    are searched only by name. One that does not exist is an error that names the known ones. after and before: only memories created from after up to but not including before, as
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
     """
     if not query.strip():
@@ -897,7 +915,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         raise ValueError("topK must be 1 to 50 and hops 0 to 3.")
     on, created = day(as_of, "as_of") or today(), created_within(after, before)
     snapshot = store.load()
-    project = named_project(snapshot, project)
+    project = known_project(snapshot, project)
     # A note that a newer one replaced is out of use today, but its period says for which past days it was right.
     replaced = {k for r in live(snapshot) for k in supersedes(r)} if as_of else set()
     rows = [r for r in live(snapshot) if (not tag or tag in r["tags"]) and created(r) and (is_current(r, on) or (
@@ -1330,7 +1348,7 @@ def brief(project: str = "") -> dict:
     """
     on = today()
     snapshot = store.load()
-    project = named_project(snapshot, project)
+    project = known_project(snapshot, project, also=digests.waiting(snapshot))
 
     kept = [r for r in snapshot.entries.values() if not r.get("deleted_at") and in_project(r, project)]
     kept = kept if project else unarchived(snapshot, kept)
@@ -1456,7 +1474,7 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
     project, tag = store.composed(project.strip()), "".join(clean_tags([tag]))
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
     snapshot = store.load()
-    project = named_project(snapshot, project)
+    project = known_project(snapshot, project)
     sources, omitted = digests.gather(digests.eligible(snapshot, project, tag, start, end))
     return dict(project=project, tag=tag, start=start, end=end, sources=sources, omitted=omitted,
                 saved=digests.saved(snapshot, project, tag))
@@ -1502,7 +1520,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, named_project(snapshot, project), today())
+    found = digests.stale(snapshot, known_project(snapshot, project), today())
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
@@ -1543,7 +1561,7 @@ def suggest_links(project: str, limit: int = 10) -> dict:
         raise ValueError("Limit must be between 1 and 50.")
     ready = model_state() == "ready"
     snapshot = store.load()
-    pairs, compared = digests.suggest(snapshot, named_project(snapshot, project.strip()), limit, embed if ready else None)
+    pairs, compared = digests.suggest(snapshot, known_project(snapshot, project.strip()), limit, embed if ready else None)
     return dict(mode="semantic" if ready else "keyword", compared=compared, suggestions=pairs)
 
 
@@ -1559,7 +1577,7 @@ def suggest_merges(project: str, limit: int = 10) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     ready, snapshot = model_state() == "ready", store.load()
-    pairs, compared = digests.suggest(snapshot, named_project(snapshot, project.strip()), limit, embed if ready else None,
+    pairs, compared = digests.suggest(snapshot, known_project(snapshot, project.strip()), limit, embed if ready else None,
                                       lowest=(0.85, 0.6))
     out = []
     for pair in pairs:
@@ -1581,7 +1599,7 @@ def review_held(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
     snapshot = store.load()
-    project = named_project(snapshot, project)
+    project = known_project(snapshot, project, also=digests.waiting(snapshot))
     rows = [r for r in digests.waiting(snapshot) if in_project(r, project)]
     def short(view):
         clip = lambda text: digests.excerpt(text, 1000)["text"]

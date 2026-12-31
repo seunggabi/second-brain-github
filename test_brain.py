@@ -786,6 +786,7 @@ class LifecycleTest(RepositoryTest):
         listed = self.tagged("came in a burst", "review:burst", project="p")
         self.assertEqual((brain.brief("p")["waiting"]["held"], len(brain.review_held("p")["items"])), (2, 2))
         brain.forget(listed)
+        brain.save_memory("elsewhere", "q")
         self.assertEqual((brain.brief("p")["waiting"]["held"], brain.brief("q")["waiting"]["held"]), (1, 0))
 
     def test_brief_counts_what_ai_tools_changed_this_week(self):
@@ -795,6 +796,7 @@ class LifecycleTest(RepositoryTest):
             brain.forget(gone)
         with patch.object(sys, "argv", ["dashboard.py"]):
             brain.remember("typed by hand", project="p")
+            brain.remember("typed elsewhere", project="q")
         self.assertEqual([brain.brief(p)["changed_by_ai"] for p in ("", "p", "q")], [2, 2, 0])
         path = store.activity_path()
         rows = [dict(r, at="2020-01-01T00:00:00+00:00") if b in r["ids"] else r for r in activity.read(path)]

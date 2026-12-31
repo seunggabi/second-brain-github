@@ -749,7 +749,7 @@ class ScenarioTest(TransportContract):
             await server.call("remember", content="Plan the trip", task=True)
             await ok(server, dict(overdue=[dict(text="Pay the fee")], upcoming=[],
                                   open_tasks=[dict(text="Plan the trip", task="todo")]), "brief")
-            await ok(server, dict(overdue=[], upcoming=[], open_tasks=[]), "brief", project="other")
+            await ok(server, "There is no project 'other'. Known projects: 'default'.", "brief", project="other")
             await ok(server, dict(task="blocked"), "move_task", id=a, state="blocked")
             await ok(server, "Snooze needs a future date.", "resolve", id=a, action="snooze", until="2000-01-01")
             await ok(server, dict(snoozed_until="2999-01-01"), "resolve", id=a, action="snooze", until="2999")
