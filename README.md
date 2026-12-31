@@ -124,7 +124,7 @@ The **Today** view of the dashboard lists open tasks and due notes. Choose when 
 
 **Overview** in the dashboard shows:
 
-- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are.
+- what AI clients, session hooks and other programs changed in the last 30 days, as [recorded on this computer](docs/cli.md#activity-log). Take back a group or a single note after a preview. Notes that changed again since then stay as they are. The history of a note names the program too.
 - how many notes you save, as a chart and a table, and how they are linked, as a map and a list
 - **Backup**: download all notes as one file, and bring them back from it after a preview. The file is [not encrypted](docs/cli.md#export).
 

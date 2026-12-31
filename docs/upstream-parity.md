@@ -343,7 +343,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `download-app.js` | missing | - |
 | `due.js` | partial | List of due notes. No notifications |
 | `graph-canvas.js` | partial | A still map with a list. No zoom or dragging |
-| `history-view.js` | partial | Earlier versions. No actor or reason |
+| `history-view.js` | partial | Earlier versions, and the program for changes from this computer. No reason |
 | `home.js` | partial | Separate capture and search forms |
 | `i18n.js` | missing | - |
 | `install-guide.js` | missing | - |

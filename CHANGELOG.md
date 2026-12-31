@@ -17,6 +17,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Overview** in the dashboard: changes by AI tools with a preview and one undo for a group, statistics with a chart and a table, a map of linked notes, and backup and import as a file.
 - The task board filters by words, project and tag, hides done tasks and adds a task to a column.
 - After saving, the dashboard says where the note went, offers dates from the text and names a similar note. Words such as `#garden` are offered as tags.
+- The history of a note in the dashboard names the program that made each change on this computer.
 - **Change projects** in the dashboard describes, archives, renames and merges projects after a preview.
 - The dashboard has a **Refresh** button, reads your notes again when you come back to it, and shows three short hints until you close them.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
