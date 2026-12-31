@@ -266,6 +266,41 @@
   },
   "output": null
  },
+ "finish_occurrence": {
+  "input": {
+   "properties": {
+    "action": {
+     "enum": [
+      "done",
+      "skip",
+      "edit"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "note": {
+     "default": "",
+     "type": "string"
+    },
+    "occurrence": {
+     "type": "string"
+    },
+    "when": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "occurrence",
+    "action"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "forget": {
   "input": {
    "properties": {
@@ -897,6 +932,34 @@
    ],
    "type": "object"
   }
+ },
+ "set_repeat": {
+  "input": {
+   "properties": {
+    "every": {
+     "enum": [
+      "daily",
+      "weekly",
+      "monthly",
+      "never"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timezone": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "every"
+   ],
+   "type": "object"
+  },
+  "output": null
  },
  "set_standing_instruction": {
   "input": {

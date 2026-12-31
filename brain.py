@@ -953,6 +953,11 @@ def brief(project: str = "") -> dict:
     return agenda([r for r in live(store.load()) if in_project(r, project) and is_current(r, on)], on)
 
 
+def refuse_repeating(row):
+    if tasks.repeats(row):
+        raise ValueError("This task repeats. Use finish_occurrence for one date, or set_repeat never to stop it first.")
+
+
 @server.tool()
 def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "clear_date"],
             until: str = "") -> dict:
@@ -968,13 +973,13 @@ def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "
         return edit(id, "snooze", "Snooze item", keep_snooze, snoozed_until=value)
     fields = dict(done=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
                   not_a_task=dict(task=None), clear_date=dict(due=None, snoozed_until=None))[action]
-    return edit(id, action, "Resolve item", keep_snooze, **fields)
+    return edit(id, action, "Resolve item", refuse_repeating if action == "done" else keep_snooze, **fields)
 
 
 @server.tool()
 def move_task(id: str, state: Literal["todo", "in_progress", "in_review", "blocked", "done"]) -> dict:
     """Move a memory to a task board column."""
-    return edit(id, "task", "Move task", task=state)
+    return edit(id, "task", "Move task", refuse_repeating if state == "done" else None, task=state)
 
 
 @server.tool()
@@ -1114,6 +1119,7 @@ if __name__ == "__main__":
 
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
+import tasks  # noqa: E402  registers the task tools
 
 if __name__ == "__main__":
     server.run(transport="stdio")

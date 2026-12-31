@@ -135,6 +135,26 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
 
+## Tasks that repeat
+
+```sh
+.venv/bin/python cli.py set_repeat ID monthly --timezone Asia/Seoul
+.venv/bin/python cli.py finish_occurrence ID 2026-01-31 done
+.venv/bin/python cli.py finish_occurrence ID 2026-02-28 skip
+.venv/bin/python cli.py finish_occurrence ID 2026-03-31 edit --when 2026-04-02 --note "bring the ladder"
+.venv/bin/python cli.py set_repeat ID never
+```
+
+The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
+
+- Due dates are days without a time. The time zone decides when a day ends, also when clocks change.
+- A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
+- The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
+- `edit` changes one occurrence. The dates after it stay as they were.
+- `repeat.done` keeps every completed date, also after the task stops. Missed dates are not in it.
+- `resolve done` and `move_task done` refuse a repeating task, so one occurrence is not taken for the whole task.
+- Older versions show such a task and keep its rule, but can mark it as done as a whole. They refuse it when they import an export file.
+
 ## Check links
 
 ```sh

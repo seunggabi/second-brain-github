@@ -1,0 +1,136 @@
+"""Tasks that repeat and tasks that wait for others."""
+import calendar
+from datetime import date, datetime, timedelta, timezone as utc
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+import brain
+import organize
+import store
+
+# ---- repeating tasks ----
+
+# One optional field holds the rule: every, timezone, occurrence, day for monthly, done, and note for one occurrence.
+# Versions that do not know it keep it. done lists the days of each month, so years of a daily task stay small.
+EVERY = ("daily", "weekly", "monthly")
+
+
+def zone(name):
+    try:
+        return ZoneInfo(name)
+    # A folder of the database, such as America, raises an OSError.
+    except (KeyError, ValueError, OSError):
+        raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
+                         "installed for Python.") from None
+
+
+def is_repeat(value):
+    """Say whether a stored rule can be used. Another version may have written something else."""
+    def is_day(text):
+        return isinstance(text, str) and date.fromisoformat(text).isoformat() == text
+
+    try:
+        return (set(value) <= {"every", "timezone", "occurrence", "day", "done", "note"}
+                and value["every"] in (*EVERY, "never") and isinstance(value["timezone"], str)
+                and is_day(value["occurrence"]) and isinstance(value.get("note", ""), str)
+                and (value["every"] != "monthly" or type(value["day"]) is int and 1 <= value["day"] <= 31)
+                and all(type(d) is int and is_day(f"{month}-{d:02}") for month, days in value["done"].items() for d in days))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
+def repeats(row):
+    """Return the rule of an open repeating task."""
+    rule = row.get("repeat")
+    return rule if row.get("task") and is_repeat(rule) and rule["every"] != "never" else None
+
+
+def now():
+    return datetime.now(utc.utc)
+
+
+def following(rule):
+    """Return the first occurrence after this one that is not in the past where the task lives."""
+    last = date.fromisoformat(rule["occurrence"])
+    after = max(last, now().astimezone(zone(rule["timezone"])).date() - timedelta(days=1))
+    if rule["every"] == "daily":
+        return (after + timedelta(days=1)).isoformat()
+    if rule["every"] == "weekly":
+        return (last + timedelta(days=7 * ((after - last).days // 7 + 1))).isoformat()
+    year, month, found = after.year, after.month, last
+    while found <= after:
+        # The chosen day stays in the rule, so a short month does not move the ones after it.
+        found = date(year, month, min(rule["day"], calendar.monthrange(year, month)[1]))
+        year, month = year + month // 12, month % 12 + 1
+    return found.isoformat()
+
+
+@brain.server.tool()
+def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], timezone: str = "") -> dict:
+    """Make a task with a due date repeat from that date, or stop it with never. Completed dates are kept.
+
+    timezone: where the task lives, such as Asia/Seoul. It decides when a day ends. A monthly task on day 31 falls on
+    the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
+    """
+    if every != "never":
+        zone(timezone)
+
+    def change(snapshot):
+        if snapshot.format == 1:
+            raise ValueError(f"The original format has no tasks. {store.MIGRATE_HINT}")
+        row = brain.pick(snapshot, id)
+        old = row.get("repeat") if is_repeat(row.get("repeat")) else None
+        if every == "never":
+            if not old:
+                raise ValueError("This memory does not repeat.")
+            rule = {**old, "every": "never"}
+        elif not row.get("task") or row["task"] == "done" or not row.get("due") or "decision" in row["tags"]:
+            raise ValueError("Only an open task with a due date can repeat.")
+        else:
+            rule = dict(every=every, timezone=timezone, occurrence=row["due"], done=(old or {}).get("done", {}))
+            if every == "monthly":
+                rule["day"] = int(row["due"][8:])
+        if rule == old:
+            return brain.shown(snapshot, row), {}
+        new = store.revise(row, "repeat", repeat=rule)
+        return brain.shown(snapshot, new), {id: new}
+    return store.mutate(change, "Set repeating task")
+
+
+@brain.server.tool()
+def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", "edit"], when: str = "",
+                      note: str = "") -> dict:
+    """Complete, skip or edit one occurrence of a repeating task. occurrence is repeat.occurrence as last read.
+
+    done and skip move the task to its next date that is not in the past. Repeating the same call changes nothing, so
+    it never completes the next occurrence. edit moves only this occurrence to when, or adds a note to it.
+    """
+    wanted, due = brain.day(occurrence, "occurrence"), brain.day(when, "when")
+    if (action == "edit") != bool(due or note.strip()):
+        raise ValueError("edit needs when or note, and the other actions take neither.")
+
+    def change(snapshot):
+        row = brain.pick(snapshot, id)
+        rule = repeats(row)
+        if not rule:
+            raise ValueError("This is not a repeating task.")
+        done = wanted and int(wanted[8:]) in rule["done"].get(wanted[:7], [])
+        if wanted != rule["occurrence"]:
+            if wanted and wanted < rule["occurrence"] and action != "edit":
+                return dict(brain.shown(snapshot, row), changed=False, completed=done), {}
+            raise ValueError(f"The current occurrence is {rule['occurrence']}.")
+        if action == "edit":
+            new = store.revise(row, "edit_occurrence", due=due or row.get("due"),
+                               repeat={**rule, **(dict(note=note.strip()) if note.strip() else {})})
+        else:
+            try:
+                rule = {k: v for k, v in {**rule, "occurrence": following(rule)}.items() if k != "note"}
+            except OverflowError:
+                raise ValueError("There is no later date. Stop the task with set_repeat never.") from None
+            if action == "done":
+                month = wanted[:7]
+                rule["done"] = {**rule["done"], month: sorted({*rule["done"].get(month, []), int(wanted[8:])})}
+            new = store.revise(row, f"{action}_occurrence", repeat=rule, due=rule["occurrence"], task="todo",
+                               snoozed_until=None)
+        return dict(brain.shown(snapshot, new), changed=True, completed=action == "done"), {id: new}
+    return store.mutate(change, "Change one occurrence of a task")
