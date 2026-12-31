@@ -472,6 +472,35 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
 
+    def test_no_task_changes_after_a_version_that_the_page_did_not_show(self):
+        due = (date.today() + timedelta(days=1)).isoformat()
+        ways = dict(move=dict(state="done"), settle=dict(how="done"), finish=dict(occurrence=due))
+        for action, fields in [*ways.items(), ("settle", dict(how="snooze", until=due))]:
+            with self.subTest(action, **fields):
+                key = self.save(f"{action} {fields}", due=due, task=True)
+                if action == "finish":
+                    tasks.set_repeat(key, "daily", "UTC")
+                seen = store.load().entries[key]["revision"]
+                brain.append(key, "by another device")
+                self.assertEqual(self.call(action, 409, id=key, seen=seen, **fields)["kind"], "conflict")
+                self.assertEqual(store.load().entries[key]["revision"], seen + 1)
+                # Also when it lands between the read and the write.
+                self.github.before_commit = lambda: brain.append(key, "at the same moment")
+                self.assertEqual(self.call(action, 409, id=key, seen=seen + 1, **fields)["kind"], "conflict")
+                self.assertEqual(self.call(action, id=key, seen=seen + 2, **fields)["revision"], seen + 3)
+        # Nothing of it is left for the next change.
+        self.assertIsNone(store.CHECK.get())
+
+    def test_an_empty_answer_names_the_search_settings_above_their_default(self):
+        self.save("roof")
+        ask = lambda: self.call("ask", question="cellar", project="a")["strict"]
+        with patch.object(brain, "search", return_value=([], "hybrid")):
+            self.assertEqual(ask(), {})
+            dashboard.search_text.set_needed("letters", 90)
+            self.assertEqual(ask(), dict(search_least_letters=[90, 34]))
+        # By words alone the settings do not count.
+        self.assertEqual(ask(), {})
+
     def test_the_time_of_a_due_date(self):
         send = lambda expect=200, **more: self.call("save", expect, **{**dict(text="call", project="a", tags=[], due="2030-06-15", task=False), **more})
         self.assertIn("needs a due date", send(400, due="", due_time="14:00 Asia/Seoul")["error"])
@@ -799,6 +828,55 @@ class ActionTest(RepositoryTest):
         # A note that changed since the import stays.
         self.call("append", id=first[1], text="more")
         self.assertEqual(self.call("take_back_import", run=one), dict(removed=5, kept=1))
+
+    def test_after_a_restart_one_import_goes_back_and_the_other_of_the_same_file_stays(self):
+        for n in range(4):
+            self.save(f"note {n}")
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        one, two = self.load_file(text)["run"], self.load_file(text)["run"]
+        self.load_file(text, run=one, apply=1)
+        first = sorted(store.load().entries)
+        # Deleted for good, so the second import adds it again under the same ID.
+        self.call("forget", id=first[0])
+        self.call("purge", id=first[0], revision=2)
+        self.load_file(text, run=two, apply=1)
+        self.call("append", id=first[1], text="more")
+        self.call("append", id=self.save("mine"), text=f"See {first[2]}")
+        dashboard.RUNS.clear()
+        self.assertEqual([(c["key"], c["kind"], c["count"]) for c in self.call("large_changes")], [(two, "import", 1), (one, "import", 3)])
+        plan, commits = self.call("take_back", key=one), self.github.commits
+        self.assertEqual((plan["count"], [(n["id"], n["why"]) for n in plan["kept"]], self.load()["total"]), (2, [(first[1], "changed since the import")], 5))
+        self.assertEqual(self.github.commits, commits)
+        self.assertEqual(self.call("take_back", key=one, apply=True)["count"], 2)
+        self.assertEqual({r["text"].split("\n")[0] for r in self.load()["rows"]} & {f"note {n}" for n in range(4)}, {store.load().entries[k]["text"].split("\n")[0] for k in first[:2]})
+        self.assertEqual([c["key"] for c in self.call("large_changes")], [two])
+        self.assertIn("no longer kept", self.call("take_back", 400, key=one, apply=True)["error"])
+
+    def test_an_import_does_not_take_back_what_another_computer_imported_at_the_same_time(self):
+        self.save("one")
+        self.save("two")
+        text = self.call("export")["text"]
+        type(self).setUp(self)
+        run, real, other = self.load_file(text)["run"], store.commit, []
+
+        def commit(*args):
+            if not other:
+                other.append(1)
+                with store.checked(None):
+                    dashboard.portability.import_notes(text.encode(), True)
+            return real(*args)
+        with patch.object(store, "commit", commit):
+            self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 0)
+        self.assertEqual((self.load()["total"], self.call("large_changes")), (2, []))
+
+    def test_a_rename_in_the_page_can_be_taken_back_later(self):
+        key = self.save("fence", "b")
+        self.assertNotIn("undo", self.call("move_project", source="b", target="c"))
+        self.assertEqual(self.call("large_changes"), [])
+        made = self.call("move_project", source="b", target="c", apply=True)
+        self.assertEqual(self.call("take_back", key=made["undo"], apply=True)["count"], 1)
+        self.assertEqual((store.load().entries[key]["project"], self.call("large_changes")), ("b", []))
 
     def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
         for n in range(450):

@@ -90,7 +90,7 @@ The first command only reports the number of notes, whether the new name is alre
 
 Check these yourself:
 
-- **There is no single undo.** `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
+- **This command has no single undo.** A rename or merge that you make in the dashboard [has one](#large-changes-in-the-dashboard). `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
 - **A merge can hide the target.** If `hooks.json` excludes another name of the old project, that name goes along, and the notes that the target had are left out too. The report and the result say so under `exclusion_spreads`.
 - After a merge, a project can have more than 10 standing instructions, or two notes for one capsule slot. The extra instructions and that slot are then left out.
 - A note in another project can be tagged `capsule:project:old name`. It is not changed. The report counts such notes as `capsule_notes_in_other_projects`.
@@ -128,11 +128,23 @@ Without `--apply` each command only shows what it would change.
   - A digest that was outdated before stays outdated, also when its source comes into the same project. A merge follows the same rule.
   - A note that is saved into the project while the delete runs moves too. When another computer moves notes away meanwhile, the page says where they went. A later save with the old name or an old alias makes a new project.
   - It is refused when notes would show where they did not show before: when the session hooks on this computer leave the project out but not the other one, or when it is archived and the other one is not. A project with standing instructions in use cannot go to `default`. The preview lists the notes that stop it.
-  - **Undo** takes everything back, also standing instructions and digests. It lasts until you close or reload the page. If a delete stops on the way, delete the project again to go on.
+  - **Undo** takes everything back, also standing instructions and digests, and it [stays possible later](#large-changes-in-the-dashboard). If a delete stops on the way, delete the project again to go on.
   - Only `hooks.json` of this computer is checked. Change it on your other computers first.
 - An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
 
 All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
+
+
+### Large changes in the dashboard
+
+**Overview** lists under **Large changes made here** each import of a backup and each project that you renamed, merged or deleted in the dashboard. **Preview undo** shows what goes back and what stays, with the reason. It also works after you reload the page or restart the dashboard.
+
+- Each undo takes back only its own change. Another import of the same file, and a later rename or merge, stay. When a later change moved the same notes on, undo that one first.
+- A note that somebody moved to another project since then stays where it is, and an imported note that changed since then stays too. After a rename, merge or delete, a note goes back with the edits that were made in it since then.
+- When the project comes back out of one that the session hooks leave out, the undo is refused until `hooks.json` leaves out the old name too. This does not apply if the notes were open to the hooks before the change.
+- An instruction that comes back to `default` is off when it changed since then, because in `default` it would reach every project.
+- What the undo needs is in the folder `undo` beside the local copy of the notes, on this computer only: the time, the project names, and the IDs, revisions and tags that changed. It holds no text of a note. The last 20 changes stay, for up to 30 days. When the folder cannot be written, the change is still made, and only the page that made it can take a delete or an import back.
+- Changes by commands and AI clients are not listed. For those use `undo`, `undo_bulk` and `rollback`.
 
 ## Correct the past
 
@@ -496,7 +508,7 @@ The first command shows the bytes used by the local copy of each repository, the
 
 - `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
-- Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
+- Undo files of Obsidian imports and of large changes in the dashboard, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
 
 ## Profiles for several accounts
@@ -837,7 +849,7 @@ The first command only shows what would happen. The second one writes.
 - Refused notes do not stop the others. The exit code is then 3.
 - A damaged file or an unknown version stops the import before anything is written.
 - `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
-- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, and `rollback` those of every import of the file.
+- There is no size limit. The whole file is read into memory. **Backup** in the dashboard runs the same import, also without a limit, shows how far it is, and leaves no copy of the file on the disk. Its Undo takes back only the notes of that run, [also later](#large-changes-in-the-dashboard), and `rollback` those of every import of the file.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.
 - To import into a repository in the original format, convert it first. Without `--apply` this shows a preview.

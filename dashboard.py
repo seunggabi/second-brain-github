@@ -37,6 +37,7 @@ import overview
 import phone
 import portability
 import proposals
+import search_text
 import store
 import tasks
 import trash
@@ -311,7 +312,10 @@ def ask(data):
     brain.settle_ties(rows)
     found, used, _ = searched(rows, question, project, "hybrid", drop_weak=True)
     by_id = brain.named(rows, question) is not None
-    return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), evidence=[
+    # The rule of settings_help in recall.
+    strict = {f"search_least_{k}": [v, search_text.NEEDED[k]] for k, v in search_text.needed().items()
+              if v > search_text.NEEDED[k]} if used == "hybrid" and rows and not found else {}
+    return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), strict=strict, evidence=[
         dict({k: brain.view(r).get(k) for k in ("id", "status", "created_at")}, title=organize.title(r),
              **brain.evidence(r, question, by_id and i == 0), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
 
@@ -430,6 +434,17 @@ def seen(row, expected):
     # The original format has no revisions, so the text and project are compared as well.
     if any(row[k] != expected[k] for k in ("revision", "text", "project")):
         raise store.Conflict("This memory changed elsewhere.")
+
+
+def as_seen(action):
+    """Run a change of one note only while the note has the revision that the page showed."""
+    def run(data):
+        def check(snapshot, _):
+            if snapshot.entries[data["id"]]["revision"] != data["seen"]:
+                raise store.Conflict("This memory changed elsewhere.")
+        with store.checked(check if "seen" in data else None):
+            return action(data)
+    return run
 
 
 def resolve(data):
@@ -618,13 +633,20 @@ def import_file(data):
     added: how many notes this run wrote, for take_back_import.
     """
     key = data.get("run") or secrets.token_hex(16)
-    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0)
-    before, apply = len(run["wrote"]), "apply" in data
+    run = run_of(data) if data.get("run") else dict(wrote=set(), receipts=set(), written=0, total=0, record=dict(key=key, kind="import", at=store.now(), receipts=[], wrote=[]))
+    before, apply, earlier = len(run["wrote"]), "apply" in data, set(run["record"]["wrote"])
     try:
         if apply:
             run["receipts"] |= portability.receipts_of(data["file"])
-        found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
-                                         progress=lambda written, total: run.update(written=written, total=total))
+            if not run["record"]["receipts"]:
+                run["record"]["at"] = store.now()
+            run["record"].update(receipts=sorted(run["receipts"]), stopped=True)
+        with store.checked(whole_projects.importing(run["record"], run["wrote"])):
+            found = portability.import_notes(data["file"], apply, wrote=run["wrote"],
+                                             progress=lambda written, total: run.update(written=written, total=total))
+        if apply:
+            run["record"].update(wrote=sorted(earlier | run["wrote"]), stopped=False)
+            whole_projects.keep(run["record"]) if run["record"]["wrote"] else whole_projects.dropped(key)
     except RuntimeError as error:
         if len(run["wrote"]) == before:
             raise
@@ -645,6 +667,9 @@ def import_progress(data):
 def take_back_import(data):
     run = run_of(data)
     found = finished(lambda: portability.rollback_import(run["receipts"], True, run["wrote"]))
+    if found["removed"]:
+        whole_projects.dropped(data["run"])
+        run["record"]["wrote"] = []
     run["wrote"].clear()
     return dict(removed=found["removed"], kept=len(found["kept"]))
 
@@ -663,9 +688,9 @@ ACTIONS = dict(
     edit=edit,
     append=lambda d: brain.appended(d["id"], d["text"], on=weekly.local_day(written(d))),
     landed=landed,
-    move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
-    settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
-    finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
+    move=as_seen(lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS))),
+    settle=as_seen(lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", ""))),
+    finish=as_seen(lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done")),
     accept=accept,
     captures=captures,
     set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"],
@@ -695,13 +720,15 @@ ACTIONS = dict(
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
     set_project=set_project,
-    move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
+    move_project=lambda d: finished(lambda: whole_projects.rename(d["source"], d["target"], d.get("apply") is True)),
     export=export,
     clip=lambda d: webpage.save_page(d["page"], d["project"], d.get("apply") is True, str(d["origin"])),
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: ai_changes(store.load(), d["project"]),
+    large_changes=lambda d: whole_projects.large_changes(),
+    take_back=lambda d: whole_projects.take_back(d["key"], d.get("apply") is True),
     statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),

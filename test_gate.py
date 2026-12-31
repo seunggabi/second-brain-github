@@ -196,11 +196,11 @@ class GateCase(test_digest.DigestCase):
             instructions=dict(project="p", prompt="short", text="x", triggers=[]), link=dict(id=k["plain"], target=k["other"], type="follows"),
             bulk=dict(ids=[k["plain"], k["theirs"]], add=["new"], remove=[], project="", apply=True), tags={},
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
-            move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
+            move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""), large_changes={}, take_back=dict(key="0" * 32, apply=True),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
             accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),
-            delete_project=dict(project="p", target="q", seen=projects.delete("p", "q")["seen"], apply=True), undelete_project=dict(undo=dict(project="p", target="q", notes=[dict(id=k["plain"], tags=[])], added=[], about=[], archived=False)),
+            delete_project=dict(project="p", target="q", seen=projects.delete("p", "q")["seen"], apply=True), undelete_project=dict(undo=dict(project="p", target="q", notes={k["plain"]: dict(tags=[], drop=[], revision=1)}, added={}, marks=[], about=[], archived=False)),
             core_capsule={}, project_summary=dict(project="p"), write_digest=dict(project="p"), restore_project=dict(items=[dict(id=k["plain"], revision=1, to=0)]), empty_project=dict(project="p", seen=projects.empty("p")["seen"], apply=True), dismiss_links=dict(keys=["0" * 24]),
             unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
 
