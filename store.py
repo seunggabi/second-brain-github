@@ -217,7 +217,13 @@ def graphql_errors(output):
         return []
 
 
+# A list that a caller sets to learn whether a change was on its way to GitHub before an error.
+SENT = contextvars.ContextVar("sent", default=None)
+
+
 def graphql(query, **variables):
+    if query.startswith("mutation") and SENT.get() is not None:
+        SENT.get().append(True)
     return api("graphql", dict(query=query, variables=variables))["data"]
 
 
@@ -242,6 +248,7 @@ def cache_path(repo):
 UNREADABLE = "This file cannot be read as text."
 # For a file that came with another content than its hash says. Never whole, so the next read asks for it again.
 WRONG = "GitHub sent another content for this file."
+SKIPPED = "Skipped a broken note file: "
 
 
 def whole(sha, text):
@@ -404,7 +411,7 @@ def read_notes(repo):
         write_cache(repo, head, blobs)
     snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
     for path in snapshot.skipped:
-        print(f"Skipped a broken note file: {path}", file=sys.stderr)
+        print(f"{SKIPPED}{path}", file=sys.stderr)
     memo.keep(snapshot.entries.values())
     return snapshot
 

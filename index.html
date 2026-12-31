@@ -695,14 +695,25 @@ const importing = async (file, fields) => {
   return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), file)
 }
 async function send(address, body, limited) {
-  const stop = new AbortController(), timer = limited && setTimeout(() => stop.abort(), PATIENCE)
-  let response, result
+  const stop = new AbortController(), silent = () => stop.abort()
+  // A long action has no limit of its own. But the server answers others meanwhile, and all later saves wait for this one.
+  const ask = () => {
+    const none = setTimeout(silent, PATIENCE)
+    fetch('/clip', {method:'HEAD', signal:stop.signal}).catch(() => {}).finally(() => {
+      clearTimeout(none)
+      if (!stop.signal.aborted && !answered) timer = setTimeout(ask, PATIENCE / 4)
+    })
+  }
+  let response, result, answered, timer = limited ? setTimeout(silent, PATIENCE) : setTimeout(ask, PATIENCE / 4)
   try {
     response = await fetch(address, {method:'POST', headers:{'Content-Type':'application/json', 'X-Brain-Token':token}, body, signal:stop.signal})
     result = await response.json()
   } catch {
     throw {kind:stop.signal.aborted ? 'silent' : 'stopped'}
-  } finally { clearTimeout(timer) }
+  } finally {
+    answered = true
+    clearTimeout(timer)
+  }
   // Another tab removed it, so the lists here are old.
   if (['trashed', 'gone'].includes(result.kind)) load()
   if (!response.ok) throw result
@@ -730,7 +741,7 @@ const sentence = error => explain(error).join(' ').trim()
 const UNREAD = ['github', 'signin', 'install']
 /* The change may be in GitHub although no answer says so. */
 const lost = error => !error.unsaved && (['stopped', 'silent', 'unknown', 'unconfirmed'].includes(error.kind)
-  || error.unsure && UNREAD.includes(error.kind))
+  || error.unsure && [...UNREAD, 'failed'].includes(error.kind))
 // An earlier try may have saved the same text before the note was closed, so the words are only about this one.
 const NOTHING = {saved:'This try saved nothing. ', changed:'This try changed nothing. '}
 // The texts of an unconfirmed save and of a refused secret say by themselves what happened.
@@ -3261,7 +3272,7 @@ function addition(note) {
             text.value = ''
             form.querySelector('.error').textContent = ''
           })
-          if ([...UNREAD, 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
+          if ([...UNREAD, 'failed', 'token'].includes(error.kind)) error.hint = ' If you sent this text before, check the note before you try again.'
           throw error
         }
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.

@@ -41,7 +41,10 @@ def messages(thread):
     hidden = 0
     if "chat_messages" in thread:
         found = [(m.get("sender"), m.get("text")) for m in thread["chat_messages"]]
-        hidden = sum(role not in ROLES and bool(text) for role, text in found)
+        # The text of an answer leaves out its tool calls and reasoning, which stand next to it.
+        blocks = [b for m in thread["chat_messages"] for b in (m["content"] if isinstance(m.get("content"), list) else ())]
+        hidden = (sum(role not in ROLES and bool(text) for role, text in found)
+                  + sum(isinstance(b, dict) and b.get("type", "text") != "text" for b in blocks))
     else:
         nodes, key, found, seen = thread["mapping"], thread.get("current_node"), [], set()
         # Edited and regenerated messages are other branches, which the person did not keep.

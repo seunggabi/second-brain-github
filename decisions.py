@@ -303,6 +303,16 @@ def refuse_common(project, tags, stored=()):
                              "up in every recall without a project. Use a word that only the requests you mean hold.")
 
 
+def approved_tags(row):
+    """Return the tags that an instruction had when it was switched on. update can put in a trigger that nobody approved.
+
+    The oldest version that is kept counts too: it is what add wrote, or older than the history.
+    """
+    versions = [*(h["before"] for h in row["history"]), row]
+    on = [after for change, after in zip(row["history"], versions[1:]) if change["action"] == "resume"]
+    return {t for v in (*versions[:1], *on) if "standing" in v["tags"] and v["project"] == row["project"] for t in v["tags"]}
+
+
 def approve(row, rows, **fields):
     """The only way, besides adding a new note, to switch an instruction on."""
     wanted = {**row, **fields}
@@ -318,7 +328,7 @@ def approve(row, rows, **fields):
         check_room(rows, row["project"])
     # One that the user approved before keeps working, also after a snooze.
     if not store.in_force(row):
-        refuse_common(wanted["project"], wanted["tags"], row["tags"])
+        refuse_common(wanted["project"], wanted["tags"], approved_tags(row))
     return store.revise(row, "resume", **fields, snoozed_until=None,
                         status="canonical" if row["status"] == "canonical" else "active",
                         approved=store.approval(wanted))

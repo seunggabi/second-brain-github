@@ -735,6 +735,9 @@ def stranger(request):
 async def api(request):
     if refused := stranger(request):
         return refused
+    sent = []
+    # The thread has a copy of the context, but the same list.
+    store.SENT.set(sent)
     try:
         body, backup = bytearray(), request.url.path == "/import"
         async for chunk in request.stream():
@@ -754,7 +757,10 @@ async def api(request):
                 return JSONResponse(await run_in_threadpool(missing, data), 410)
             except Exception:
                 pass
-        return JSONResponse(*await run_in_threadpool(failure, error))
+        answer, status = await run_in_threadpool(failure, error)
+        if answer["kind"] == "unknown" and not sent:
+            answer["kind"] = "failed"
+        return JSONResponse(answer, status)
 
 
 def failure(error):

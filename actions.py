@@ -284,8 +284,11 @@ def main(argv=None):
     command = parser.parse_args(argv).command
     if command == "run":
         # Other parts name a broken file there, and with it a note. An error that ends the program is still shown.
-        with contextlib.redirect_stderr(io.StringIO()):
-            return run()
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            failed = run()
+        if damaged := len({line for line in said.getvalue().splitlines() if line.startswith(store.SKIPPED)}):
+            print(f"{damaged} damaged note file{'s' * (damaged != 1)} left out. Any command of cli.py on your computer that reads notes names them.")
+        return failed
     try:
         return turn_on() if command == "on" else turn_off()
     except (ValueError, RuntimeError, OSError) as error:

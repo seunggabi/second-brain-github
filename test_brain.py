@@ -24,6 +24,7 @@ from mcp.client.stdio import stdio_client
 import activity
 import brain
 import dates
+import decisions
 import guard
 import organize
 import store
@@ -1706,6 +1707,26 @@ class ProjectTest(RepositoryTest):
         self.assertEqual(brain.move_project("Acme", "renamed", apply=True)["notes"], 1)
         self.hooks(exclude=["other"])
         self.assertNotIn("exclusion_limit", self.both_ways("elsewhere", "new")[0])
+
+    def test_a_note_under_an_alias_says_that_it_began_a_project(self):
+        brain.remember("x", project="acme")
+        organize.set_project("acme", aliases=["ac"], apply=True)
+        self.assertIn("another name of acme", brain.remember("y", project="AC")["new_project"])
+        for project in ("AC", "acme", "other"):
+            self.assertNotIn("new_project", brain.remember("z", project=project))
+        self.assertEqual(set(brain.save_memory("w", "ac")), set(brain.save_memory("w", "other")))
+
+    def test_the_preview_of_a_merge_says_what_the_answers_then_leave_out(self):
+        for number in range(12):
+            decisions.add_standing_instruction(f"Rule {number}", "one" if number % 2 else "two")
+        for project, slot in (("one", "goal"), ("two", "goal"), ("two", "state")):
+            slot = {"goal": brain.CAPSULE_SLOTS["project"][0], "state": brain.CAPSULE_SLOTS["project"][1]}[slot]
+            key = brain.remember(f"{project} {slot}", project, [f"capsule:project:{project}", f"capsule-slot:{slot}"])["id"]
+            brain.set_status(key, "canonical")
+        shown = brain.move_project("one", "two")
+        self.assertEqual((shown["standing_instructions_over_limit"], shown["capsule_slots_used_twice"]), (2, [brain.CAPSULE_SLOTS["project"][0]]))
+        shown = brain.move_project("one", "new")
+        self.assertFalse({"standing_instructions_over_limit", "capsule_slots_used_twice"} & set(shown))
 
     def test_a_project_deep_in_an_excluded_folder_is_found(self):
         for name in ("group/team/acme/.git", "group/plain", "store/bare.git/objects"):

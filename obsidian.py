@@ -342,7 +342,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     def listed(name):
         # Others chose the names of the pages, and an AI can read the report.
-        return digest.NOT_SHOWN if notion and (name in waiting or digest.waits(name)) else name
+        # A file in a vault keeps its name, so that the user can find it, unless the name itself reads like orders.
+        return digest.NOT_SHOWN if digest.waits(name) or notion and name in waiting else name
 
     for name, path in files.items():
         key, target = note_id(name), project_of(name)

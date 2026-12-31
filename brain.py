@@ -364,6 +364,15 @@ def named_project(snapshot, name):
     return found[0] if found else name
 
 
+def alias_note(snapshot, name):
+    """Say that a note begins a project whose name is an alias, because saving takes a name as it is."""
+    if any(name in projects_of(r) for r in snapshot.entries.values()):
+        return {}
+    same = [p for p, item in about_projects(snapshot).items() if name.casefold() in map(str.casefold, item["aliases"])]
+    return dict(new_project=f"This note began a project of its own with this name, which is another name of {digests.excerpt(', '.join(same), 200)['text']}. "
+                            "Ask the user whether to move it there with update.") if same else {}
+
+
 def known_project(snapshot, name, also=()):
     """Like named_project, but refuse a project that does not exist. For tools that only read.
 
@@ -753,10 +762,11 @@ def update_approved(id, text, expected_revision=0, **fields):
     return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, way=None, when_kind=None, offer=(), **given):
+def _save(text, project, way=None, when_kind=None, offer=(), tell_alias=False, **given):
     """way: how the text comes in, see store.admit. Without one it is what the user typed. due: as the caller gave it, also with a time.
 
-    offer: days to name in the answer for a new note that can still get a due date.
+    offer: days to name in the answer for a new note that can still get a due date. tell_alias: say in the answer that the
+    name of the project is another name of one that exists.
     """
     when = given.get("due")
 
@@ -796,7 +806,8 @@ def _save(text, project, way=None, when_kind=None, offer=(), **given):
             return outcome({new["id"]: twin}, new["id"], snapshot.format), {}
         if when:
             tasks.due_of(when)
-        return lambda rows: outcome(rows, new["id"], snapshot.format), {new["id"]: new}
+        said = alias_note(snapshot, project) if tell_alias else {}
+        return lambda rows: dict(outcome(rows, new["id"], snapshot.format), **said), {new["id"]: new}
 
     def outcome(rows, key, format):
         row = rows[key]
@@ -873,6 +884,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     user releases it in the dashboard or with cli.py settle_held. Say so.
     offered_dates in the result: later days that the text names. None is set. Ask the user, and only after a yes call
     update with the day as when.
+    new_project in the result: the name is an alias of another project, which did not get the note. Tell the user.
     when: due date, also with a time as in 2026-06-15T14:00 or 2026-06-15T14:00 Asia/Seoul. Without a zone it is that of
     this computer. when_kind: event if when is the day that something happens, which is never overdue, or valid_until if
     the fact stops being true then, which is a day without a time. wake, a plain reminder, is stored as due. Left out, it is due. task: track it on the task board. valid_from and valid_until: when the fact held true.
@@ -890,7 +902,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     tags = replacing(clean_tags(tags), [*holding(volatility), *owed])
     tags = dated({}, tags, when_kind) if due else tags
     offer = [] if due or end else [d for d in dates.clear(text, today()) if d["date"] != start]
-    return _save(text, project, way, when_kind, offer, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
+    return _save(text, project, way, when_kind, offer, True, tags=tags, source=source.strip() or None, due=when if due else None, task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
 @server.tool()
@@ -1392,7 +1404,8 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     exclusion says why apply is refused: hooks.json on this computer leaves source out of the session hooks, but not
     target. exclusion_limit says what was not checked. refused gives any other reason. damaged_files_not_moved counts
     note files that cannot be read, of any project. Every other computer has its own hooks.json, which this tool cannot
-    check. Tell the user to update those too.
+    check. Tell the user to update those too. standing_instructions_over_limit and capsule_slots_used_twice say what recall
+    and the prompt capsule leave out after a merge, until the user stops an instruction or retires a memory.
     """
     source, target = (store.composed(name.strip()) for name in (source, target))
     if not source or not target or source == target:
@@ -1414,7 +1427,20 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
                     **(dict(notes_added_from_other_projects=added) if added else {}),
                     **(dict(target_archived=True) if about_projects(snapshot).get(target, {}).get("archived") else {}),
                     **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}),
+                    **crowded(snapshot),
                     **(dict(damaged_files_not_moved=damaged) if damaged else {}))
+
+    def crowded(snapshot):
+        """Return what a merge brings together that the answers then leave out."""
+        both = {name: [r for r in live(snapshot) if r["project"] == name] for name in (source, target)}
+        if not all(both.values()):
+            return {}
+        on = sum(decisions.is_active(r, name) for name, rows in both.items() for r in rows)
+        slots = {name: {t[13:] for r in live(snapshot) if r["status"] == "canonical" and f"capsule:project:{name}" in map(store.composed, r["tags"])
+                        for t in r["tags"] if t.startswith("capsule-slot:")} for name in both}
+        twice = sorted(slots[source] & slots[target] & set(CAPSULE_SLOTS["project"]))
+        return dict(dict(standing_instructions_over_limit=on - decisions.ACTIVE_LIMIT) if on > decisions.ACTIVE_LIMIT else {},
+                    **(dict(capsule_slots_used_twice=twice) if twice else {}))
 
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""
@@ -1761,7 +1787,7 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
 
 # ---- digests and review ----
 
-class Source(pydantic.BaseModel):
+class Source(pydantic.BaseModel, extra="forbid"):
     id: str
     revision: int
 
