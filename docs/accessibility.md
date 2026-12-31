@@ -16,7 +16,7 @@ CI runs the first command in the `accessibility` job and writes the result to th
 | `focus` | Focus returns after closing a note, redrawing and failures |
 | `names` | History versions have names |
 | `scan` | Control names, text contrast in light and dark, duplicate IDs and reduced motion, in the dashboard |
-| the setup test | Setup in the terminal: typed lines answer every question, the choices are in the text, and with piped answers the output has no colour or redrawn line |
+| the setup test | Setup in the terminal: typed lines answer the five questions of a first run (not those about an existing setup or uninstall), the choices are in the text, and with piped answers the output has no colour or redrawn line |
 
 `scan` is a small scanner in `check_browser.py`, not a full WCAG audit. It does not check roles, heading order, contrast of borders and focus rings, or the explorer page. The setup test does not cover the sign-in of `gh auth login`, which is GitHub CLI's own program.
 
