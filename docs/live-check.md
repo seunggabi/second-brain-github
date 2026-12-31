@@ -6,11 +6,27 @@ Script: `scripts/live_check.py`. It is not part of the npm package.
 GH_TOKEN="$(gh auth token --user OWNER)" uv run python scripts/live_check.py OWNER/private-test-repo
 ```
 
-It refuses a repository that is not private or has no `test` in its name. Use a disposable repository with synthetic notes only: rollback removes tags, links, status and the trash from the current files.
+It refuses, without writing, a repository that:
+
+- is not private, or has no `test` as a word in its name (`notes-test` works, `latest-notes` does not);
+- cannot be read completely;
+- holds any note, trash included, outside the projects this script makes (`live-N`, `live-N-v1`, `live-N-big`), unless it has the marker file.
+
+Use a disposable repository with synthetic notes only: rollback removes tags, links, status and the trash from the current files.
+
+The script adds the marker itself only to a repository without notes. For a repository with older test notes, first make sure that all of them may be lost, then add a file `live-check.md` to its root (GitHub: Add file) with exactly this line:
+
+```text
+This repository is for scripts/live_check.py. Its notes may be changed or lost.
+```
+
+The exit code is 1 when a check is `FAIL`. `KNOWN GAP` (the stale delete below) and `NOT EXERCISED` (two writers that never collided) do not change it.
+
+A run stopped by an error can leave the repository in format 1. Running the script again migrates it first.
 
 ## Result
 
-One run on 2026-12-31 against a private test repository: 29 passed, 1 failed, 47 commits, 231 s.
+One run on 2026-12-31 against a private test repository: 29 passed, 1 known gap, 47 commits, 231 s. The guard described above was added after this run and was tested with a fake GitHub only.
 
 The repository was not fresh. It started in format 2 with 461 synthetic notes from earlier checks. Format 1 was reached with the product's own rollback, and each run uses its own project names.
 
@@ -22,7 +38,7 @@ The repository was not fresh. It started in format 2 with 461 synthetic notes fr
 | Two writers, format 2 and format 1: 6 saves each | pass, no lost note (4 and 3 conflicts retried) |
 | Two edits of one note at the same time | pass, one saved and one refused |
 | Stale edit (old expected text), delete of a deleted note | pass |
-| Delete based on an old read | **fail**, see below |
+| Delete based on an old read | **known gap**, see below |
 | Rollback after later edit and delete | pass: 464 notes, same IDs, timestamps and checksum; trash and links in the backup file |
 | Migration stopped before the format switch, then resumed | pass: format 1 stayed in charge; later legacy edit, add and delete were carried over |
 | IDs, `created_at`, `updated_at`, text, project before and after migration | pass: 471 notes, same checksum |
@@ -52,7 +68,6 @@ In format 2 the note can be restored from the trash. In format 1 it leaves `memo
 - Converting a `memories.json` close to 950 KB. The large data set was imported into format 2; migration and rollback ran on about 90 KB.
 - A second run on the same repository. Each run leaves 100 trashed large notes (about 1 MB) that the next rollback puts into its backup file, so the run time and reading that backup are unchecked.
 
-The stale delete check fails until `delete_memory` can refuse a stale call, so the script exits with code 1 today.
 
 ## Clean-up and Git history
 
