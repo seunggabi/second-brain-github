@@ -1,6 +1,8 @@
 import asyncio
 import io
 import json
+import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from unittest.mock import Mock, patch
 
 import brain
 import cli
+import completions
 import store
 import test_portability
 from test_brain import RepositoryTest
@@ -156,6 +159,57 @@ cli.wait_for_download()
         self.assertEqual(self.ok("list_projects"), [dict(project="우리 집", memories=1)])
         self.assertEqual(self.ok("move_project", "우리 집", "new home", "--apply")["notes"], 1)
         self.assertEqual(self.ok("list_projects"), [dict(project="new home", memories=1)])
+
+    def test_help_and_completions_read_nothing(self):
+        with patch.object(store, "api", side_effect=AssertionError), \
+                patch("socket.socket.connect", side_effect=AssertionError):
+            code, out, _ = self.run_cli("help_json")
+            about = json.loads(out)
+            self.assertEqual((code, about["version"]), (0, 1))
+            commands = {c["name"]: {a["name"]: a for a in c["arguments"]} for c in about["commands"]}
+            self.assertEqual(commands["set_status"]["status"]["choices"], ["active", "canonical", "draft", "deprecated"])
+            self.assertEqual(commands["bulk_edit"]["ids"]["repeatable"], True)
+            self.assertLessEqual({t.name for t in asyncio.run(brain.server.list_tools())}, set(commands))
+            for shell in completions.SHELLS:
+                code, out, _ = self.run_cli("completions", shell)
+                self.assertEqual(code, 0)
+                self.assertIn("move_project", out)
+            self.assertEqual(self.run_cli("completions", "bash", "--name", "x; rm")[0], 1)
+
+    def complete(self, shell, *words):
+        script = self.run_cli("completions", shell, "--name", "my-brain")[1]
+        given = " ".join(f"'{w}'" for w in ("my-brain", *words))
+        if shell == "bash":
+            run = ["bash", "--norc", "--noprofile", "-c", script + f"\nCOMP_WORDS=({given}); COMP_CWORD={len(words)}\n"
+                   '_my_brain_complete; printf "%s\\n" "${COMPREPLY[@]}"']
+        elif shell == "zsh":
+            run = ["zsh", "-f", "-c", script + "\ncompadd() { shift; print -l -- $@ }; _files() { print FILES }\n"
+                   f"words=({given}); CURRENT={len(words) + 1}; _my_brain_complete"]
+        elif shell == "fish":
+            run = ["fish", "--no-config", "-c", script + f"\ncomplete -C 'my-brain {' '.join(words)}' | string split -f1 \\t"]
+        else:
+            line = "my-brain " + " ".join(words)
+            run = ["pwsh", "-NoProfile", "-Command", script + f"\n(TabExpansion2 '{line}' {len(line)}).CompletionMatches"
+                   " | ForEach-Object { $_.CompletionText }"]
+        with tempfile.TemporaryDirectory() as home:
+            done = subprocess.run(run, capture_output=True, text=True, env=dict(HOME=home, PATH=os.environ["PATH"]))
+            # compinit complains about a broken link that another program left in the folders of the shell.
+            errors = [line for line in done.stderr.splitlines() if not line.startswith("compinit:")]
+            self.assertEqual((done.returncode, errors), (0, []))
+            if shell in ("bash", "zsh"):
+                self.assertEqual(os.listdir(home), [])
+        return done.stdout.split()
+
+    def test_completion_in_clean_shells(self):
+        for shell, program in (("bash", "bash"), ("zsh", "zsh"), ("fish", "fish"), ("powershell", "pwsh")):
+            with self.subTest(shell):
+                if not shutil.which(program):
+                    self.skipTest(f"{program} is not installed")
+                self.assertIn("move_project", self.complete(shell, "mov"))
+                self.assertIn("--apply", self.complete(shell, "move_project", "a", "b", "--"))
+                self.assertIn("semantic", self.complete(shell, "search_memories", "--mode", ""))
+                self.assertIn("deprecated", self.complete(shell, "set_status", "id", ""))
+                self.assertNotIn("--apply", self.complete(shell, "recall", "x", "--"))
 
     def test_reads_match_the_mcp_tools(self):
         a, b = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two"))

@@ -90,7 +90,10 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | Tools | Use |
 | --- | --- |
 | `remember`, `append`, `update`, `set_status` | Save and maintain memories. |
+| `find_memories` | Search with [filters](docs/search.md#filters) such as `tag:ops -draft`. |
 | `recall`, `get`, `list_recent`, `list_projects`, `history` | Find and read them. |
+| `bulk_edit`, `undo_bulk` | [Change tags or the project of several notes](docs/cli.md#change-several-notes) after a preview, and take it back. |
+| `list_tags`, `rename_tag` | List tags with their other spellings, and [rename or merge](docs/cli.md#rename-or-merge-a-tag) them after a preview. |
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |
@@ -98,6 +101,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
 | `record_decision`, `resolve_decision`, `list_decisions`, `calibration` | Record [decisions](docs/decisions.md) and compare your confidence with the outcome. |
 | `add_standing_instruction`, `standing_instructions`, `set_standing_instruction` | Keep [standing instructions](docs/decisions.md#standing-instructions) for a project. |
+| `check_links` | Find [notes without links and links that lead nowhere](docs/cli.md#check-links). |
 | `digest`, `save_digest`, `review_stale`, `keep`, `suggest_links` | Write [digests](docs/digests.md), review old notes and find related ones. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
 | `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |

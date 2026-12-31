@@ -1113,6 +1113,7 @@ if __name__ == "__main__":
     sys.modules["brain"] = sys.modules[__name__]
 
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
+import organize  # noqa: E402,F401  registers the filter and bulk change tools
 
 if __name__ == "__main__":
     server.run(transport="stdio")
