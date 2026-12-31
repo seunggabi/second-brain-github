@@ -67,7 +67,7 @@ Several tags must all match. Several projects, sources or statuses are alternati
 
 The result has `filters`: how each part was read, with `text` to edit it and join the query again.
 
-`recall` and `list_recent` take the same dates as arguments. A note belongs to the day it was saved, `after` includes its day and `before` does not:
+`recall` and `list_recent` take the same dates as arguments. A note belongs to the day it was saved, `after` includes its day and `before` does not. In the trash, too, this is the day a note was made, not the day it was deleted:
 
 ```sh
 .venv/bin/python cli.py recall rent --after 2026-06-01 --before 2026-07-01

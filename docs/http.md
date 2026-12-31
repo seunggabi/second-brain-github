@@ -59,7 +59,7 @@ Routes without an MCP tool:
 
 | Route | Result |
 | --- | --- |
-| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, also in the trash, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
 | `GET /stats/recalled` | The notes that `recall` returned most often on this computer. Optional: `limit` (1 to 100, default 10), `project`. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
 | `GET /config` | Repository, search model state and limits. Read only. |

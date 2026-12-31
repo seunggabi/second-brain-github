@@ -68,11 +68,14 @@ def matcher(parts):
 
     unwanted = [exact_match(fold(p["value"])) for p in parts
                 if p["field"] == "text" and p["exclude"] and not p["phrase"]]
-    wanted, refused = phrases(False), phrases(True)
+    wanted, refused, dates = phrases(False), phrases(True), values("after") + values("before")
 
     def check(row):
-        tags, source, created = set(map(fold, row["tags"])), fold(row.get("source") or ""), digests.changed_on(
-            dict(created_at=row["created_at"]))
+        tags, source, created = set(map(fold, row["tags"])), fold(row.get("source") or ""), ""
+        if dates:
+            # A note without a readable time is in no range.
+            made = brain.read_time(row["created_at"])
+            created = made.date().isoformat() if made else None
         fields = [fold(row["text"]), *tags]
         status = values("status")
         projects = set(brain.projects_of(row))
@@ -83,7 +86,8 @@ def matcher(parts):
                 and all(fold(v) in tags for v in values("tag")) and not any(fold(v) in tags for v in values("tag", True))
                 and (not values("source") or any(fold(v) in source for v in values("source")))
                 and not any(fold(v) in source for v in values("source", True))
-                and all(created >= v for v in values("after")) and all(created < v for v in values("before"))
+                and (not dates or created is not None and all(created >= v for v in values("after"))
+                     and all(created < v for v in values("before")))
                 and all(any(p in f for f in fields) for p in wanted)
                 and not any(p in f for f in fields for p in refused) and not any(score(fields) for score in unwanted))
     return check

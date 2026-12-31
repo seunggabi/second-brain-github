@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -120,8 +121,25 @@ def moment(value, name):
                          "1970.") from None
 
 
+def read_time(value):
+    """Return a stored time, or None if it is no date: a file edited by hand must not stop every read."""
+    try:
+        return datetime.fromisoformat(value).astimezone()
+    except (OverflowError, OSError, TypeError, ValueError):
+        return None
+
+
+def dated(snapshot):
+    """Leave out the notes whose last change has no readable time. For reads that depend on their age."""
+    return replace(snapshot, entries={k: r for k, r in snapshot.entries.items()
+                                      if read_time(r.get("updated_at") or r["created_at"])})
+
+
 def created_within(after, before):
-    """Return a check for the creation time of a note: from after up to but not including before."""
+    """Return a check for the creation time of a note: from after up to but not including before.
+
+    A note without a readable time is in no range.
+    """
     start, end = moment(after, "after"), moment(before, "before")
     if start and end and end <= start:
         raise ValueError("before must be later than after.")
@@ -130,8 +148,8 @@ def created_within(after, before):
         return lambda row: True
 
     def check(row):
-        made = datetime.fromisoformat(row["created_at"]).astimezone()
-        return (not start or made >= start) and (not end or made < end)
+        made = read_time(row["created_at"])
+        return bool(made) and (not start or made >= start) and (not end or made < end)
     return check
 
 
@@ -1222,7 +1240,8 @@ def brief(project: str = "") -> dict:
         return dict(count=len(found), first=[dict(id=r["id"], title=organize.title(r), project=r["project"], **store.mark(r))
                                              for r in found[:3]])
     return dict(agenda([r for r in rows if is_current(r, on)], on), waiting=dict(
-        stale=titles([r for r, _ in digests.stale(snapshot, "", on, rows)]),
+        stale=titles([r for r, _ in digests.stale(
+            snapshot, "", on, [r for r in rows if read_time(r.get("updated_at") or r["created_at"])])]),
         drafts=titles([r for r in rows if r["status"] == "draft"]),
         digests=sum(r["status"] == "draft" and digests.is_proposal(r) for r in kept),
         held=sum(map(digests.is_held, kept))), changed_by_ai=len(changed & {r["id"] for r in rows}))
@@ -1335,7 +1354,7 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
     snapshot = store.load()
     project = named_project(snapshot, project)
-    sources, omitted = digests.gather(digests.eligible(snapshot, project, tag, start, end))
+    sources, omitted = digests.gather(digests.eligible(dated(snapshot), project, tag, start, end))
     return dict(project=project, tag=tag, start=start, end=end, sources=sources, omitted=omitted,
                 saved=digests.saved(snapshot, project, tag))
 
@@ -1355,7 +1374,7 @@ def save_digest(project: str, text: str, start: str, end: str,
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
 
     def change(snapshot):
-        fields = digests.draft(snapshot, project, tag, start, end, [s.model_dump() for s in sources])
+        fields = digests.draft(dated(snapshot), project, tag, start, end, [s.model_dump() for s in sources])
         for row in stored(snapshot):
             if row["project"] == project and row["text"] == text and row.get("source") == fields["source"]:
                 return dict(id=row["id"], created=False, status=row["status"],
@@ -1374,7 +1393,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, named_project(snapshot, project), today())
+    found = digests.stale(snapshot, named_project(snapshot, project), today(), dated(snapshot).entries.values())
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],

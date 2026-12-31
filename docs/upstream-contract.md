@@ -19,7 +19,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 |---|---|---|---|
 | `list_projects` | partial | read | missing arguments: workspace, team, include_archived |
 | `brief` | partial | read | missing arguments: workspace, team |
-| `resolve` | partial | write; author or admin for shared entries | missing arguments: result, note; action lacks confirm_insight, dismiss_insight, outcome, received, still_true, stop_standing; adds reopen |
+| `resolve` | partial | write; author or admin for shared entries | missing arguments: result, note; action lacks confirm_insight, dismiss_insight, outcome, still_true, stop_standing; adds reopen |
 | `digest` | partial | read | missing arguments: workspace, team; own arguments: end, start; project: required differs |
 | `history` | same arguments | read | - |
 | `remember` | partial | write | missing arguments: volatility, workspace, team, when_kind, standing, decision, confidence, confidence_source, review_by, owed_by, owed_to; own arguments: task; project: default None upstream, default here |
