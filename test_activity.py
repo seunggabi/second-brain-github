@@ -68,7 +68,7 @@ class ActivityTest(RepositoryTest):
     def test_every_operation_of_the_code_has_a_name_in_the_log(self):
         source = "".join(p.read_text("utf-8") for p in Path(__file__).parent.glob("*.py")
                          if not p.name.startswith(("test_", "check_")))
-        used = re.findall(r'(?:mutate\(\w+, |edit\(\w+, [\w"]+, )"([^"]+)"', source)
+        used = re.findall(r'(?:mutate\(\w+, |bulk\(\w+, \w+, |edit\(\w+, [\w"]+, )"([^"]+)"', source)
         self.assertGreater(len(used), 12)
         self.assertEqual(set(used) - set(activity.OPERATIONS), set())
 
