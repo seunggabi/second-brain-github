@@ -9,7 +9,7 @@
 5. `"quoted words"` must appear together on one line to count as a word match. This also holds while hybrid search and `recall` match words only because the model is not ready.
 6. When the whole query is the ID of a note, or at least its first 8 characters, that note comes first in every mode. If several of the notes searched begin that way, none is moved. Filters apply before, so an ID finds only what other words could find.
 
-The model reads only about the first 512 tokens of a text. So a note of more than 1,000 characters is compared by meaning in parts, split at the end of a line or a word, and counts as its closest part. The closest of many parts can be close by chance, so such a note counts as weak below a similarity of 0.3 instead of 0.2. Word search always reads the whole note.
+The model reads only about the first 512 tokens of a text. So a note of more than 1,000 characters is compared by meaning in parts, split at the end of a line or a word, and counts as its closest part. The `snippet` of a `recall` result that was found only by meaning starts at that part. The closest of many parts can be close by chance, so such a note counts as weak below a similarity of 0.3 instead of 0.2. Word search always reads the whole note.
 
 | LongMemEval "s", all 500 questions | Whole notes | Parts |
 | --- | --- | --- |

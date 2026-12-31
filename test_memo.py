@@ -92,6 +92,14 @@ class MemoTest(RepositoryTest):
         self.assertLessEqual(len(found[0]["part"]), 1000)
         self.assertNotIn("part", found[1])
         self.assertNotIn("part", brain.view(found[0]))
+        brain.save_memory(text)
+        with patch.object(brain, "embed", lambda texts: np.array([[1, 0] if "dentist" in t or t == "tooth" else [0, 1] for t in texts], np.float32)):
+            result = brain.recall("tooth")["results"][0]
+        self.assertEqual(result["reason"], "similar meaning")
+        # Without a shared word the quote starts the part that matched, not the note.
+        self.assertTrue(found[0]["part"].startswith(result["snippet"]))
+        self.assertFalse(text.startswith(result["snippet"]))
+        self.assertNotIn("part", result)
         # The closest of many parts is close to anything by chance.
         for close, weak in ((0.31, False), (0.29, True)):
             self.model = StubModel()
@@ -161,7 +169,7 @@ class FileTest(MemoTest):
         self.restart("two")
         again(2)
         for data in (b"", b"{", good[:-3], good[:-1] + bytes([good[-1] ^ 1]), good.replace(b'"width": 12', b'"width": 16'),
-                     good.replace(b"user/notes", b"user/other")):
+                     good.replace(b'"rule": "one"', b'"rule": "own"'), good.replace(b"user/notes", b"user/other")):
             self.restart()
             self.path.write_bytes(data)
             again(2)
@@ -174,6 +182,18 @@ class FileTest(MemoTest):
             # Both files lose the text of a deleted note, whoever deletes it.
             brain.forget(brain.list_recent()[0]["id"])
         self.assertEqual(memo.files("user/notes"), [])
+
+    def test_a_wrong_size_in_the_head_is_damage(self):
+        brain.save_memory("alpha")
+        brain.save_memory("beta")
+        first = self.search()
+        # The length still fits: one key and 56 bytes instead of two keys and 24 bytes.
+        data = self.path.read_bytes()
+        self.path.write_bytes(data.replace(b'"count": 2, "width": 12', b'"count": 1, "width": 56'))
+        self.assertNotEqual(self.path.read_bytes(), data)
+        self.assertEqual(memo.read(memo.file()), ("", {}))
+        self.restart()
+        self.assertEqual(self.search(), first)
 
     def test_a_stopped_run_goes_on_and_a_search_meanwhile_is_complete(self):
         texts = [f"note {'a' * i}" for i in range(1, 6)]

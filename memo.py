@@ -49,11 +49,16 @@ def read(place, only_keys=False):
             keys = saved.read(32 * count)
             rows = b"" if only_keys else saved.read()
         if head["repo"] == place[0] and len(keys) == 32 * count and (
-                only_keys or len(rows) == count * width and hashlib.sha256(keys + rows).hexdigest() == head["sum"]):
+                only_keys or len(rows) == count * width and head.pop("sum") == checksum(head, keys + rows)):
             return head["rule"], {keys[32 * i:32 * i + 32]: rows[width * i:width * i + width] for i in range(count)}
     except Exception:
         pass  # Whatever is wrong with the file, its vectors can be computed again.
     return "", {}
+
+
+def checksum(head, body):
+    """Also over the head, so that a wrong size or rule there counts as damage."""
+    return hashlib.sha256(json.dumps(head).encode() + body).hexdigest()
 
 
 def write(place, rule, rows):
@@ -61,8 +66,8 @@ def write(place, rule, rows):
 
     body, width = b"".join([*rows, *rows.values()]), len(next(iter(rows.values())))
     # care.leftover knows a half-written file by how it begins.
-    head = json.dumps(dict(vectors=1, repo=place[0], rule=rule, count=len(rows), width=width, sum=hashlib.sha256(body).hexdigest()))
-    store.write_file(place[1], head.encode() + b"\n" + body)
+    head = dict(vectors=1, repo=place[0], rule=rule, count=len(rows), width=width)
+    store.write_file(place[1], json.dumps(dict(head, sum=checksum(head, body))).encode() + b"\n" + body)
 
 
 def embed(model, query, texts, compute):
