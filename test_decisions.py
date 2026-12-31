@@ -300,6 +300,13 @@ class DecisionTest(RepositoryTest):
             with patch.object(hook, "project_exclusion", side_effect=RuntimeError):
                 self.assertNotIn("more_instructions", ask())
             hook.configure(include="default")
+        # One that is also in an excluded project does not come as the second one.
+        store.mutate(lambda s: (None, {k: store.revise(s.entries[k], "update", tags=[*s.entries[k]["tags"], brain.MEMBER + "other"]) for k in [rules["a"][1]]}))
+        decisions.set_standing_instruction(rules["a"][1], "resume")
+        self.assertEqual(came("a"), ([rules["a"][2]], [rules["a"][1]]))
+        hook.configure(exclude="other")
+        self.assertEqual(came("a"), ([rules["a"][2]], []))
+        hook.configure(include="other")
         brain.organize.set_project("default", "Notes for all", archived=True, apply=True)
         self.assertEqual(came(""), ([], []))
 
@@ -508,6 +515,39 @@ class DecisionTest(RepositoryTest):
                 self.assertEqual(self.whole(project)["summary"], f"You were right {said} of the time, in {len(outcomes)} decisions so far.")
                 self.assertEqual([t["right_than_expected"] for t in self.whole(project)["tags"]],
                                  [w for w in ("less", "more") if said.startswith(w)])
+
+    def test_too_few_decisions_to_see_a_difference(self):
+        for project, right, confidence, said in (("a", 6, 75, "These are too few decisions to tell"), ("b", 9, 75, "These are too few decisions to tell"),
+                                                 ("c", 8, 75, "You were right about as often as you expected: 75% sure on average and right 80%")):
+            self.decide(project, ["right"] * right + ["wrong"] * (10 - right), confidence)
+            self.assertIn(said, self.whole(project)["summary"], project)
+
+    def test_many_tags_do_not_stand_out_by_chance(self):
+        # Alone, 3 of 6 at 80% stand out. Among 20 tags that is no surprise, but one that is always wrong is.
+        self.decide("alone", ["right", "wrong"] * 3, 80, ["odd"])
+        self.decide("alone", ["right"] * 6, 90)
+        self.assertEqual([t["tag"] for t in self.whole("alone")["tags"]], ["odd"])
+        self.decide("many", ["right", "wrong"] * 3, 80, ["odd"])
+        for n in range(18):
+            self.decide("many", ["right"] * 5, 90, [f"t{n}"])
+        self.assertEqual(self.whole("many")["tags"], [])
+        self.decide("many", ["wrong"] * 5, 90, ["travel"])
+        self.assertEqual([t["tag"] for t in self.whole("many")["tags"]], ["travel"])
+
+    def test_only_projects_of_striking_tags_are_looked_up(self):
+        import hook
+
+        self.decide("odd", ["wrong"] * 6, 90, ["travel"])
+        for name in "abc":
+            self.decide(name, ["right"] * 6, 90, ["home"])
+        with patch.object(hook, "project_exclusion", return_value=set()) as asked:
+            self.assertEqual([t["tag"] for t in self.whole()["tags"]], ["travel"])
+            self.assertEqual({call.args[0] for call in asked.call_args_list}, {"odd"})
+            asked.reset_mock()
+            self.assertEqual((self.whole("a")["decisions"], asked.call_count), (6, 0))
+        self.decide("fine", ["right"] * 9 + ["wrong"], 90, ["calm"])
+        with patch.object(hook, "project_exclusion", side_effect=AssertionError):
+            self.assertEqual(self.whole("fine")["tags"], [])
 
     def test_tags_of_others_and_of_held_decisions_do_not_count(self):
         self.decide("a", ["wrong"] * 10, tags=["github", "theirs"], from_others=True)

@@ -1245,7 +1245,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     rules = rules if project or not rules else unarchived(snapshot, rules)
     if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None, decisions.RECALL_MOST):
         found["standing_instruction"] = rule[0]
-        if rule[1:] and not decisions.left_out(snapshot, project or decisions.EVERYWHERE):
+        if rule[1:] and not decisions.left_out(snapshot, projects_of(snapshot.entries[rule[1]["id"]])):
             found["more_instructions"] = rule[1:]
     if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, embed if used == "hybrid" else None)):
         found["general_instructions"] = general

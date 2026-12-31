@@ -23,10 +23,11 @@ score has no accuracy. Resolved decisions without a usable confidence or source 
 `whole` looks at both kinds together, with the right, mixed and wrong ones. The page shows the same above the groups.
 
 - Below 10 such decisions it only says how many there are.
-- From 10 on, one sentence says whether you were right less often than you expected, more often, or about as often. A
-  difference that chance explains well counts as about as often (the 80% Wilson interval).
+- From 10 on, one sentence says whether you were right less often than you expected, more often, or about as often. When chance could
+  explain a difference of 10 points or more (the 80% Wilson interval), it says that there are too few decisions to tell.
 - The Brier score is the mean squared distance between confidence and outcome: 0 is best, and always saying 50% gives 0.25.
 - `tags` names up to five tags whose decisions were right less or more often than you expected, from 5 decisions with the tag on.
+  The more tags you use, the wider the gap has to be. Still, with 5 to 50 tags chance alone named one in 11 to 17 of 100 made-up runs, so take a tag as a hint.
   Tags that the program sets do not count, nor those of a decision that someone else wrote. Tags of archived projects and of projects that
   `hooks.json` excludes never appear, also when you name the project. When `hooks.json` cannot be read, no tag appears.
 - A confidence below 50% counts as that sure of the opposite: 10% for something that did not happen was right.

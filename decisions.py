@@ -10,6 +10,7 @@ import math
 import re
 from collections import Counter
 from datetime import date, timedelta
+from statistics import NormalDist
 from typing import Literal
 
 import brain
@@ -30,6 +31,8 @@ EVERYWHERE = "default"
 RECALL_MOST = 2
 # How many decisions with an outcome it takes to say something about all of them, and about those with one tag.
 SCORED_LEAST, TAG_LEAST, TAGS_MOST = 10, 5, 5
+# From how many percentage points on a gap that chance could explain is not called "about as often".
+VISIBLE_GAP = 10
 # With search_text.FILLER, words that nearly every question holds. A Korean one also counts inside a word.
 COMMON = FILLER | set("i me my we you your it its this that these those there and or but not no yes on at by from as be are was were am do does did "
                       "have has had can will would should what when where which who why if so all any some "
@@ -266,15 +269,18 @@ def calibration(project: str = "") -> dict:
     return calibrate(decisions(project, snapshot), snapshot)
 
 
-def measured(rows):
-    """Return how sure the user was and how often that was right, in percent, and "less" or "more" when chance hardly explains the gap."""
+def measured(rows, among=1):
+    """Return how sure the user was and how often that was right, in percent, and "less" or "more" when chance hardly explains the gap.
+
+    among: how many groups are looked at. With 20 tags chance alone would nearly always make one of them stand out.
+    """
     n, folded = len(rows), []
     for row in rows:
         sure, right = row["confidence"] / 100, HITS[row["outcome"]]
         folded.append((sure, right) if sure >= 0.5 else (1 - sure, 1 - right))
     sure, right = (sum(column) / n for column in zip(*folded))
-    # The Wilson interval that holds the true rate in 80 of 100 cases. Rounded, or ten right ones at 100% would miss it by a hair.
-    z = 1.2816
+    # The Wilson interval that holds the true rate, or the rates of all groups together, in 80 of 100 cases. Rounded, or ten right ones at 100% would miss it by a hair.
+    z = NormalDist().inv_cdf(1 - 0.1 / among)
     middle, reach = right + z * z / (2 * n), z * math.sqrt(right * (1 - right) / n + z * z / (4 * n * n))
     low, high = (round((middle + side) / (1 + z * z / n), 6) for side in (-reach, reach))
     often = "less" if round(sure, 6) > high else "more" if round(sure, 6) < low else None
@@ -297,17 +303,21 @@ def striking_tags(rows, snapshot):
                     same[row["id"]] = row
         # Named as it is written most often.
         return {min(spelled, key=lambda name: (-spelled[name], name)): list(same.values()) for spelled, same in found.values() if len(same) >= TAG_LEAST}
-    # hooks.json can name folders that take long to search, so it is read only when a tag could be shown.
-    if not gather(rows):
-        return []
+
+    def striking(rows):
+        tags = gather(rows)
+        found = [(name, same, *measured(same, len(tags))) for name, same in tags.items()]
+        return sorted((f for f in found if f[3]), key=lambda f: (-abs(f[4]), -len(f[1]), f[0]))
+    rows = brain.unarchived(snapshot, rows)
+    # hooks.json can name folders that take long to search, so only the projects of tags that would be shown are looked up.
+    # shortcut: a tag that stands out only without its decisions of excluded projects is missed. Look up all projects if that matters.
+    asked = {p for _, same, *_ in striking(rows) for r in same for p in brain.projects_of(r)}
     try:
-        hidden = brain.organize.excluded({p for r in rows for p in brain.projects_of(r)}, snapshot)
+        hidden = brain.organize.excluded(asked, snapshot) if asked else set()
     except ValueError:
         return []
-    shown = [r for r in rows if not hidden & set(brain.projects_of(r))]
-    found = [(dict(tag=name, decisions=len(same), **numbers, right_than_expected=often), gap) for name, same in
-             gather(brain.unarchived(snapshot, shown)).items() for numbers, often, gap in [measured(same)] if often]
-    return [item for item, _ in sorted(found, key=lambda f: (-abs(f[1]), -f[0]["decisions"], f[0]["tag"]))[:TAGS_MOST]]
+    shown = striking([r for r in rows if not hidden & set(brain.projects_of(r))]) if asked else []
+    return [dict(tag=name, decisions=len(same), **numbers, right_than_expected=often) for name, same, numbers, often, _ in shown[:TAGS_MOST]]
 
 
 def whole(rows, snapshot):
@@ -320,6 +330,8 @@ def whole(rows, snapshot):
                if often == "less" else
                f"You were right more often than you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far."
                if often else
+               f"These are too few decisions to tell whether you were right as often as you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far."
+               if abs(sure - right) >= VISIBLE_GAP else
                f"You were right about as often as you expected: {sure}% sure on average and right {right}% of the time, in {n} decisions so far.")
     return dict(decisions=n, summary=summary, brier=round(sum((r["confidence"] / 100 - HITS[r["outcome"]]) ** 2 for r in rows) / n, 3),
                 tags=striking_tags(rows, snapshot))
@@ -510,9 +522,9 @@ def fitting(rows, project, query, embed=None, most=1):
     return [dict(notice=OWN, id=row["id"], text=row["text"], **how) for _, row in sorted(found, key=lambda pair: -pair[0])[:most]]
 
 
-def left_out(snapshot, project):
+def left_out(snapshot, projects):
     try:
-        return bool(brain.organize.excluded([project], snapshot))
+        return bool(brain.organize.excluded(projects, snapshot))
     except ValueError:
         # Unreadable settings do not say what to leave out, so nothing comes then.
         return True
@@ -521,7 +533,7 @@ def left_out(snapshot, project):
 def general(snapshot, rows, query, embed=None):
     """Return up to RECALL_MOST instructions of the project default for a recall that names another project."""
     rows = [r for r in rows if r["project"] == EVERYWHERE and "standing" in r["tags"]]
-    if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or left_out(snapshot, EVERYWHERE):
+    if not rows or brain.about_projects(snapshot).get(EVERYWHERE, {}).get("archived") or left_out(snapshot, [EVERYWHERE]):
         return []
     return fitting(rows, EVERYWHERE, query, embed, RECALL_MOST)
 

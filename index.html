@@ -589,10 +589,10 @@ function labels(note, project = true, on = data.today) {
 // Longer notes stay as written, because reading their marks would hold up the page.
 const MARKDOWN_LIMIT = 100000, CELL_LIMIT = 5000
 let cellsLeft = 0
-const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?((?:[^\s<>()]|\([^\s<>()]{0,500}\)){1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<(https?:\/\/[^\s<>]{1,2000})>|(https?:\/\/(?!\()(?:[^\s<>()\]"\u2018-\u201f\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff61-\uff64]|\((?:[!#-'*-;=?-~]{0,500}|(?<=[\/_-]\()[^\s<>()\]"\u2018-\u201f\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff61-\uff64]{0,500})\)){1,2000}(?<![.,;:!?']))/g
+const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?((?:[^\s<>()]|\([^\s<>()]{0,500}\)){1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<(https?:\/\/[^\s<>]{1,2000})>|(https?:\/\/(?!\()(?:[^\s<>()\]"\u2018-\u201f\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff61-\uff64]|(?<=[=+:])"[^\s<>"]{1,500}"|\((?:[!#-'*-;=?-~]{0,500}|(?<=[\/_-]\()[^\s<>()\]"\u2018-\u201f\u2026\u3001-\u3003\u3008-\u3011\u3014-\u301f\uff01\uff08\uff09\uff0c\uff0e\uff1a\uff1b\uff1f\uff3b\uff3d\uff5b\uff5d\uff61-\uff64]{0,500})\)){1,2000}(?<![.,;:!?']))/g
 // An address without < > ends before the punctuation of its sentence and holds brackets only in pairs, one level deep.
-// Korean puts a particle right behind it. shortcut: one behind a Korean letter, as in /wiki/서울을, stays, because it can be a part of the name, and a path of only one such syllable, as in /wiki/이, loses it.
-const PARTICLE = /([a-z0-9\/)#%&~+])[.,;:!?']{0,9}(?:(?:에서|에게|에|으?로|까지|부터)(?:는|도|만|의|부터|까지)?|[은는이가을를의와과도만]|이?나|이?랑|하고|처럼|보다|이?라[고는]|입니다|이에요|예요|이[다고며]|인데)$/i
+// Korean puts a particle right behind it. shortcut: one behind a Korean letter, as in /wiki/서울을, stays, because it can be a part of the name, and so can one that is a whole part of the path, as in /wiki/이.
+const PARTICLE = /([a-z0-9)%&~+"]|^https?:\/\/[^\/]+\/)[.,;:!?']{0,9}(?:(?:에서|에게|에|으?로|까지|부터)(?:는|도|만|의|부터|까지)?|[은는이가을를의와과도만]|이?나|이?랑|하고|처럼|보다|이?라[고는]|입니다|이에요|예요|이[다고며]|인데)$/i
 
 /* Text with marks as nodes. It makes elements itself and never reads HTML, so tags in a note stay text. */
 function inline(text, depth = 0, linked = false) {
