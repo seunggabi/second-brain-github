@@ -1044,6 +1044,7 @@
   "{} must be a date without a time, such as 2026-06-15.": "{1*}: 시각 없이 2026-06-15 처럼 날짜만 입력해 주세요.",
   "{} must be a date such as 2026-06-15, with a time such as 2026-06-15T14:00, or with a time and its zone such as 2026-06-15T14:00 Asia/Seoul.": "{1*}: 2026-06-15 같은 날짜, 2026-06-15T14:00 처럼 시각을 더한 날짜, 또는 2026-06-15T14:00 Asia/Seoul 처럼 시간대까지 더한 날짜를 입력해 주세요.",
   "{} must be a real date and time such as 2026-06-15T14:00.": "{1*}: 2026-06-15T14:00 처럼 실제로 있는 날짜와 시각을 입력해 주세요.",
+  "The trigger {} is in nearly every question, and an instruction of the project {} comes up in every recall without a project. Use a word that only the requests you mean hold.": "조건 {1}은(는) 거의 모든 질문에 들어 있습니다. {2} 프로젝트의 지시는 프로젝트를 정하지 않은 모든 질문에 나올 수 있으니, 원하는 요청에만 나오는 단어를 써 주세요.",
   "{} must be a real date such as 2026-06-15, 2026-06 or 2026.": "{1*}: 2026-06-15, 2026-06, 2026 처럼 실제로 있는 날짜를 입력해 주세요.",
   "{} must be a real date such as 2026-06-15, 2026-06 or 2026, or milliseconds since 1970.": "{1*}: 2026-06-15, 2026-06, 2026 처럼 실제로 있는 날짜나 1970년부터 센 밀리초를 입력해 주세요.",
   "Due date": "기한",
