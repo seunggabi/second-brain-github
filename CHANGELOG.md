@@ -41,7 +41,3 @@ Intended differences from the first four tools:
 ### Security
 
 - Saving rejects text that looks like a credential or an identity number.
-
-## [0.0.1] - 2026-12-31
-
-Early package from `main` that reserves the name on npm.
