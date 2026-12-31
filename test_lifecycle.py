@@ -54,9 +54,25 @@ class LifecycleTest(RepositoryTest):
                 store.migrate(apply=True)
                 self.assertEqual(set(store.load().entries), before, f"seed {seed} step {step}: IDs changed")
                 log.append("migrate")
-            if step >= migrate_at:
-                log.append(self.step(rng, model, step))
-                self.compare(model, f"seed {seed} step {step}: {log[-5:]}")
+            log.append(self.step(rng, model, step) if step >= migrate_at else self.legacy_step(rng, model, step))
+            self.compare(model, f"seed {seed} step {step}: {log[-5:]}", step >= migrate_at)
+
+    def legacy_step(self, rng, model, step):
+        """The original tools on the original format: no history or revisions, and delete removes the note."""
+        op = rng.choice(["save", "update", "delete"] if model.notes else ["save"])
+        text, project = f"old {step}", rng.choice(PROJECTS)
+        if op == "save":
+            model.add(brain.save_memory(text, project)["id"], text, project)
+            return op
+        key = rng.choice(list(model.notes))
+        if op == "update":
+            old_text, old_project = model.notes[key]["now"][:2]
+            brain.update_memory(key, text, project, old_text, old_project)
+            model.notes[key]["now"] = (text, project, False, frozenset())
+        else:
+            self.assertIs(brain.delete_memory(key), True)
+            del model.notes[key]
+        return f"legacy {op}"
 
     def step(self, rng, model, step):
         ops = ["remember", "update", "forget", "undo", "link", "unlink", "delete"]
@@ -111,7 +127,7 @@ class LifecycleTest(RepositoryTest):
         with self.assertRaises(ValueError):
             call(*args, **kwargs)
 
-    def compare(self, model, where):
+    def compare(self, model, where, versioned):
         rows = store.load().entries
         self.assertEqual(set(rows), set(model.notes), where)
         for key, note in model.notes.items():
@@ -125,7 +141,7 @@ class LifecycleTest(RepositoryTest):
             expected = {k for k in alive if model.notes[k]["now"][1] == project}
             self.assertEqual({r["id"] for r in brain.list_recent(100, project)}, expected, where)
             self.assertEqual({r["id"] for r in brain.search_memories("", project, 100)}, expected, where)
-        for key in alive:
+        for key in alive if versioned else ():
             self.assertLessEqual({n["id"] for n in brain.connections(key)}, alive, f"{where}: link to the trash")
 
 
