@@ -51,16 +51,16 @@ body:
       placeholder: "2026-01-31"
 """
 # The last three fields hold one line each, so headings that somebody writes into the text cannot pass for them.
-BODY = re.compile(r"\s*### Text\n\n(?P<text>.*)\n\n### Project\n\n(?P<project>[^\n]*)\n\n### Tags\n\n(?P<tags>[^\n]*)"
-                  r"\n\n### Due date\n\n(?P<due>[^\n]*)\s*", re.DOTALL)
+BODY = re.compile(r"### Text\n\n(?P<text>.*)\n\n### Project\n\n(?P<project>[^\n]*)\n\n### Tags\n\n(?P<tags>[^\n]*)"
+                  r"\n\n### Due date\n*(?P<due>[^\n]*)", re.DOTALL)
 REPOSITORY = """query($owner:String!,$name:String!,$label:String!){repository(owner:$owner,name:$name){
 id hasIssuesEnabled label(name:$label){id}}}"""
-WAITING = """query($owner:String!,$name:String!,$label:String!,$after:String){repository(owner:$owner,name:$name){
+WAITING = """query($owner:String!,$name:String!,$label:String!,$after:String){viewer{login} repository(owner:$owner,name:$name){
 issues(first:100,after:$after,states:OPEN,labels:[$label],orderBy:{field:CREATED_AT,direction:ASC}){
 nodes{id author{__typename login}} pageInfo{hasNextPage endCursor}}}}"""
-ISSUE = """query($id:ID!){node(id:$id){...on Issue{number state title body fullDatabaseId author{login}
-userContentEdits(first:100){totalCount nodes{editor{login}}}
-timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){nodes{...on RenamedTitleEvent{actor{login}}}}
+ISSUE = """query($id:ID!){node(id:$id){...on Issue{number state title body fullDatabaseId author{__typename login}
+userContentEdits(first:100){totalCount nodes{editor{__typename login}}}
+timelineItems(last:100,itemTypes:[RENAMED_TITLE_EVENT]){nodes{...on RenamedTitleEvent{actor{__typename login}}}}
 comments(last:100){nodes{body}}}}}"""
 
 
@@ -103,22 +103,26 @@ def form(apply=False):
 # ---- the import ----
 
 def login(actor):
-    return ((actor or {}).get("login") or "").casefold()
+    """Return who a person is, or nothing for an app, which can have the name of a person."""
+    return actor["login"].casefold() if actor and actor["__typename"] == "User" else ""
 
 
-def by_others(issue, owner):
-    """Tell whether anybody but the owner wrote or changed the text or the title. What GitHub does not say counts as yes."""
+def by_others(issue, me):
+    """Tell whether anybody but the user wrote or changed the text or the title. What GitHub does not say counts as yes."""
     edits = issue["userContentEdits"]
     if not edits or edits["totalCount"] > len(edits["nodes"]):
         return True
-    people = [issue["author"], *(e["editor"] for e in edits["nodes"]),
-              *(e.get("actor") for e in issue["timelineItems"]["nodes"])]
-    return any(login(p) != owner for p in people)
+    people = [issue["author"], *((e or {}).get("editor") for e in edits["nodes"]),
+              *((e or {}).get("actor") for e in issue["timelineItems"]["nodes"])]
+    return any(login(p) != me.casefold() for p in people)
 
 
 def parsed(issue):
     """Return (text, project, tags, due date) as written, or refuse the issue."""
-    match = BODY.fullmatch((issue["body"] or "").replace("\r\n", "\n"))
+    if not sync.encodable(issue["title"], issue["body"]):
+        raise Refused("it holds half of a character, which cannot be saved.")
+    # Stripped first: a pattern for the spaces at the end would try every one of them again and again.
+    match = BODY.fullmatch((issue["body"] or "").replace("\r\n", "\n").strip())
     if not match:
         raise Refused("this issue does not have the parts of the form. Open a new one with the form.")
     given = {k: "" if v.strip() == "_No response_" else v.strip() for k, v in match.groupdict().items()}
@@ -163,13 +167,17 @@ def save(issue, others):
     """Save the note of an issue once, and return it. It counts as saved even if it was changed or deleted here since."""
     source = f"phone:{issue['fullDatabaseId']}"
     # The same ID on every computer. Two imports then cannot make two notes.
-    key = sync.digest(source)[:32]
+    key, given = sync.digest(source)[:32], parsed(issue)
+    fields = dict(id=key, source=source, source_checksum=sync.checksum(json.dumps(given)))
 
     def change(snapshot):
-        if key in snapshot.entries:
-            return snapshot.entries[key], {}
         try:
-            row = new_note(snapshot, issue, others, dict(id=key, source=source))
+            if row := snapshot.entries.get(key):
+                if row.get("source_checksum") != fields["source_checksum"] and not holds(row, *given):
+                    raise Refused(f"note {key} was made from an earlier version of this issue. Write a new one for the "
+                                  "changes, or change the note.")
+                return row, {}
+            row = new_note(snapshot, given, others, fields)
         except Refused as error:
             # Returned, because the log of writes would list an exception as a failed write at every start.
             return error, {}
@@ -180,16 +188,22 @@ def save(issue, others):
     return found
 
 
-def new_note(snapshot, issue, others, fields):
-    text, project, tags, due = parsed(issue)
+def holds(row, text, project, tags, due):
+    """Tell whether the user already made the same change in the note."""
+    return ((row["text"], row["project"].casefold(), row.get("due")) == (text, (project or "default").casefold(), due)
+            and set(tags) <= set(row["tags"]))
+
+
+def new_note(snapshot, given, others, fields):
+    text, project, tags, due = given
     project = known_project(snapshot, project)
     if other := next((r["id"] for r in snapshot.entries.values() if brain.in_use(r) == (text, project)), None):
         raise Refused(f"note {other} already has this text.")
-    if due:
-        fields["due"] = due
-    if others:
-        fields["from_others"] = True
     row = store.new_entry(text, project) | fields | dict(tags=tags)
+    if due:
+        row["due"] = due
+    if others:
+        row["from_others"] = True
     if others and digests.passages(row):
         row = digests.hold(row, "instructions")
     try:
@@ -201,50 +215,65 @@ def new_note(snapshot, issue, others, fields):
 
 
 def said(issue, message):
-    return any(message in (c["body"] or "") for c in issue["comments"]["nodes"])
+    return any(message in ((c or {}).get("body") or "") for c in issue["comments"]["nodes"])
 
 
 def waiting(repo):
-    """List the open issues with the label of the form, oldest first."""
+    """Return the login that gh uses, and the open issues with the label of the form, oldest first."""
     (owner, name), found, after = repo.split("/"), [], None
     while True:
-        page = store.graphql(WAITING, owner=owner, name=name, label=LABEL, after=after)["repository"]["issues"]
-        found += page["nodes"]
+        answer = store.graphql(WAITING, owner=owner, name=name, label=LABEL, after=after)
+        page = answer["repository"]["issues"]
+        found += filter(None, page["nodes"])
         after = page["pageInfo"]["endCursor"]
         if not page["pageInfo"]["hasNextPage"]:
-            return found
+            return answer["viewer"]["login"], found
 
 
-def import_notes(allow=()):
-    """Save the waiting issues of the owner and of the logins in allow. Each is saved, then commented on, then closed."""
+def import_notes(allow=(), me=""):
+    """Save the waiting issues of the owner and of the logins in allow. Each is saved, then commented on, then closed.
+
+    me: the login whose text is the user's own, by default the one that gh uses. A workflow runs as an app and has to say
+    it, or all text counts as text by others. stopped in the result says why a run ended early.
+    """
     # The dashboard and several AI clients can start at the same moment.
     with store.locked(settings_path()):
-        return import_waiting(allow)
+        return import_waiting(allow, me)
 
 
-def import_waiting(allow=()):
+def import_waiting(allow=(), me=""):
     snapshot = store.load()
     if snapshot.format == 1:
         raise ValueError(f"Notes from a phone need the current storage format. {store.MIGRATE_HINT}")
     owner = snapshot.repo.split("/")[0].casefold()
     trusted = {owner, *(a.casefold() for a in allow)}
-    listed = waiting(snapshot.repo)
-    # An app can have the name of a person.
-    ours = [i["id"] for i in listed if (i["author"] or {}).get("__typename") == "User" and login(i["author"]) in trusted]
-    result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False)
+    viewer, listed = waiting(snapshot.repo)
+    ours = [i["id"] for i in listed if login(i["author"]) in trusted]
+    result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False, stopped="")
+    try:
+        handle(ours, me or viewer, result)
+    except (RuntimeError, ValueError, OSError) as error:
+        if not (result["saved"] or result["refused"]):
+            raise
+        # What was done before is still reported.
+        result.update(stopped=str(error), more=True)
+    return result
+
+
+def handle(ours, me, result):
     done = 0
     for key in ours:
         # A refused issue that has its comment costs no write, so it cannot keep later ones waiting.
         if done == LIMIT:
             result["more"] = True
-            break
+            return
         # Read again, because another computer may have handled it since.
         issue = store.graphql(ISSUE, id=key)["node"]
         if not issue or issue["state"] != "OPEN":
             continue
         number = issue["number"]
         try:
-            row = save(issue, by_others(issue, owner))
+            row = save(issue, by_others(issue, me))
         except Refused as error:
             message, row = f"Not saved: {error}", None
             result["refused"].append(dict(issue=number, reason=str(error)))
@@ -262,7 +291,6 @@ def import_waiting(allow=()):
         except RuntimeError:
             # The note is safe. The next run finds it and does the rest.
             result["unfinished"].append(number)
-    return result
 
 
 # ---- settings of this computer ----
@@ -275,7 +303,7 @@ def settings():
     """Return whether to import at the start, and the allowed logins. A damaged file allows nothing."""
     try:
         data = json.loads(settings_path().read_text("utf-8"))
-        if type(data["at_start"]) is bool and all(isinstance(a, str) for a in data["allow"]):
+        if type(data["at_start"]) is bool and type(data["allow"]) is list and all(isinstance(a, str) for a in data["allow"]):
             return dict(at_start=data["at_start"], allow=list(data["allow"]))
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         pass
@@ -310,7 +338,9 @@ def start():
 
 def quietly(allow):
     try:
-        import_notes(allow)
+        problem = import_notes(allow)["stopped"]
     except Exception as error:
+        problem = type(error).__name__
+    if problem:
         # Standard output belongs to the MCP client.
-        print(f"Notes from the phone were not imported ({type(error).__name__}). Run: cli.py phone_import", file=sys.stderr)
+        print(f"The import of notes from the phone stopped ({problem}). Run: cli.py phone_import", file=sys.stderr)

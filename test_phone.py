@@ -37,7 +37,7 @@ def body(text="Buy paint", project="", tags="", due=""):
 class PhoneTest(RepositoryTest):
     def setUp(self):
         super().setUp()
-        self.issues, self.labels, self.log, self.cut, self.has_issues = {}, set(), [], None, True
+        self.issues, self.labels, self.log, self.cut, self.has_issues, self.viewer = {}, set(), [], None, True, "user"
         real = self.github.api
 
         def api(path, payload=None):
@@ -69,7 +69,7 @@ class PhoneTest(RepositoryTest):
                                                   label=dict(id="L1") if values["label"] in self.labels else None)))
         rows = [dict(id=k, author=i["author"]) for k, i in self.issues.items() if i["state"] == "OPEN"]
         start = int(values["after"] or 0)
-        return dict(data=dict(repository=dict(issues=dict(nodes=rows[start:start + 2], pageInfo=dict(
+        return dict(data=dict(viewer=dict(login=self.viewer), repository=dict(issues=dict(nodes=rows[start:start + 2], pageInfo=dict(
             hasNextPage=len(rows) > start + 2, endCursor=str(start + 2))))))
 
     def write(self, step, given):
@@ -83,11 +83,12 @@ class PhoneTest(RepositoryTest):
 
     def issue(self, text=None, by="user", title="Note", editors=(), renamers=(), kind="User", **fields):
         number = len(self.issues) + 1
+        person = lambda p: p if p is None or type(p) is dict else dict(__typename="User", login=p)
         self.issues[f"I{number}"] = issue = dict(
             number=number, state="OPEN", title=title, body=text or body(**fields), fullDatabaseId=str(7397580364 + number),
             author=by and dict(__typename=kind, login=by),
-            userContentEdits=dict(totalCount=len(editors), nodes=[dict(editor=e and dict(login=e)) for e in editors]),
-            timelineItems=dict(nodes=[dict(actor=dict(login=r)) for r in renamers]), comments=dict(nodes=[]))
+            userContentEdits=dict(totalCount=len(editors), nodes=[dict(editor=person(e)) for e in editors]),
+            timelineItems=dict(nodes=[dict(actor=person(r)) for r in renamers]), comments=dict(nodes=[]))
         return issue
 
     def notes(self):
@@ -139,14 +140,14 @@ class ImportTest(PhoneTest):
     def test_a_note_is_saved_then_named_in_a_comment_then_closed(self):
         brain.remember("기존 메모", "집")
         self.log.clear()
-        issue = self.issue(text=body("페인트 사기\n\n두 통", "집", "정원, #할일", "2026-03-01").replace("\n", "\r\n"), title="주말")
+        issue = self.issue(text=body("페인트 사기\n\n두 통", "집", "정원, #할일", "2026-03-01").replace("\n", "\r\n") + "\r\n ", title="주말")
         result = phone.import_notes()
         self.assertEqual(self.log, ["createCommitOnBranch", "addComment", "closeIssue"])
         [row] = [r for r in self.notes() if r.get("source")]
         self.assertEqual((row["text"], row["project"], row["tags"], row["due"], row["status"], row["source"]),
                          ("주말\n\n페인트 사기\n\n두 통", "집", ["정원", "할일"], "2026-03-01", "active", "phone:7397580365"))
         self.assertEqual((self.said(issue), issue["state"]), ([f"Saved as note {row['id']}."], "CLOSED"))
-        self.assertEqual(result, dict(saved=[dict(issue=1, id=row["id"])], refused=[], unfinished=[], left_alone=0, more=False))
+        self.assertEqual(result, dict(saved=[dict(issue=1, id=row["id"])], refused=[], unfinished=[], left_alone=0, more=False, stopped=""))
         self.assertNotIn("from_others", brain.get(row["id"]))
         self.assertEqual(phone.import_notes()["saved"], [])
         self.assertEqual(len(self.log), 3)
@@ -198,6 +199,94 @@ class ImportTest(PhoneTest):
         self.issue(text=body(ORDERS), editors=["stranger"])
         self.assertEqual(phone.import_notes()["saved"][-1]["held"], "instructions")
         self.assertEqual([r["text"] for r in self.notes() if not store.from_others(r)], ["own"])
+
+    def test_the_words_of_the_owner_are_the_users_own_only_if_gh_is_signed_in_as_the_owner(self):
+        app = dict(__typename="Bot", login="user")
+        cases = [("me", "", {}, True), ("User", "", {}, False), ("github-actions[bot]", "", {}, True),
+                 ("github-actions[bot]", "User", {}, False), ("github-actions[bot]", "me", {}, True),
+                 ("user", "", dict(editors=[app]), True), ("user", "", dict(renamers=[app]), True)]
+        for number, (self.viewer, me, changed, others) in enumerate(cases):
+            with self.subTest(viewer=self.viewer, me=me, **changed):
+                self.issue(text=body(f"{ORDERS} {number}"), **changed)
+                [saved] = (phone.import_notes(me=me) if me else phone.import_notes())["saved"]
+                row = store.load().entries[saved["id"]]
+                self.assertEqual((store.from_others(row), "held" in saved), (others, others))
+
+    def test_a_later_version_of_an_issue_is_not_dropped(self):
+        brain.remember("x", "work")
+        for number, change in enumerate((dict(text="New"), dict(project="work"), dict(tags="b"), dict(due="2026-02-02"))):
+            for closed in (False, True):
+                with self.subTest(change, closed=closed):
+                    given, change = dict(text=f"Old {number} {closed}", tags="a"), dict(change)
+                    if "text" in change:
+                        change["text"] += f" {closed}"
+                    issue = self.issue(text=body(**given))
+                    if not closed:
+                        self.cut = ("addComment", "before")
+                    [saved] = phone.import_notes()["saved"]
+                    before = store.load().entries[saved["id"]]
+                    issue.update(state="OPEN", body=body(**{**given, **change}))
+                    for _ in range(2):
+                        [refused] = phone.import_notes()["refused"]
+                    self.assertIn("earlier version of this issue", refused["reason"])
+                    self.assertEqual((issue["state"], self.said(issue)[-1]), ("OPEN", f"Not saved: {refused['reason']}"))
+                    self.assertEqual((len(self.said(issue)), store.load().entries[saved["id"]]), (1 + closed, before))
+                    # The user makes the change in the note, and the issue can go.
+                    brain.update(saved["id"], content=change.get("text", ""), project=change.get("project", ""),
+                                 tags=[change["tags"]] if "tags" in change else None, when=change.get("due", ""))
+                    phone.import_notes()
+                    if "tags" in change:
+                        self.assertEqual(store.load().entries[saved["id"]]["tags"], ["b"])
+                    self.assertEqual(issue["state"], "CLOSED")
+
+    def test_long_runs_of_spaces_and_lines_take_no_time(self):
+        long = 60_000
+        for text in (body() + " " * long + "\nx", body() + " " * long + "x", body() + "\n" * long + "x", " " * long + "x", body(" " * long + "x") + " \n" * (long // 2) + "x",
+                     body("\n\n### Project\n\n" * (long // 16)) + "\n\nx", body(tags=" " * long + "x"), body(due=" " * long + "x"),
+                     body(project=" " * long + "x"), body("a" + " " * long + "b")):
+            issue, began = self.issue(text=text, by=None), time.process_time()
+            with contextlib.suppress(phone.Refused):
+                phone.parsed(issue)
+            self.assertLess(time.process_time() - began, 2, repr(text[:60]))
+
+    def test_odd_answers_do_not_stop_the_issues_behind(self):
+        self.issue(text=body("nulls"), editors=["user"])["userContentEdits"]["nodes"][0] = None
+        self.issues["I1"]["timelineItems"]["nodes"] = [None]
+        self.issues["I1"]["comments"]["nodes"] = [None]
+        self.issue(text=body("half \ud83d")), self.issue(title="half \ud83d"), self.issue(text=body("last"))
+        result = phone.import_notes()
+        self.assertEqual(([s["issue"] for s in result["saved"]], [r["issue"] for r in result["refused"]]), ([1, 4], [2, 3]))
+        self.assertTrue(store.from_others(store.load().entries[result["saved"][0]["id"]]))
+
+    def test_a_failure_later_in_the_run_still_reports_what_was_saved(self):
+        self.issue(text=body("first")), self.issue(text=body("second"))
+        real = self.read
+
+        def away(query, values):
+            if values.get("id") == "I2":
+                raise RuntimeError("GitHub is away.")
+            return real(query, values)
+        with patch.object(self, "read", away):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["phone_import", "--json"]), 1)
+            result = json.loads(out.getvalue())
+            self.assertEqual(([s["issue"] for s in result["saved"]], result["stopped"], result["more"]), ([1], "GitHub is away.", True))
+            with self.assertRaisesRegex(RuntimeError, "away"):
+                phone.import_notes()
+
+    def test_an_issue_that_was_handled_after_the_list_was_read_is_left_alone(self):
+        for changed in (dict(state="CLOSED"), None):
+            issue, real = self.issue(), self.read
+
+            def late(query, values):
+                answer = real(query, values)
+                if "node(id:" in query:
+                    answer["data"]["node"] = changed and {**answer["data"]["node"], **changed}
+                return answer
+            with patch.object(self, "read", late):
+                self.assertEqual(phone.import_notes()["saved"], [])
+            self.assertEqual((self.log, self.said(issue)), ([], []))
 
     def test_a_cut_at_any_step_is_finished_by_the_next_run_with_one_note_and_one_comment(self):
         for step in ("createCommitOnBranch", "addComment", "closeIssue"):
@@ -336,7 +425,8 @@ class StartTest(PhoneTest):
         phone.command(on=True, allow=["friend"])
         with patch.dict(os.environ, BRAIN_REPO="user/other"):
             self.assertEqual(phone.settings(), dict(at_start=False, allow=[]))
-        for text in ("{", "[]", '{"at_start": 1, "allow": []}', '{"at_start": true, "allow": [1]}'):
+        for text in ("{", "[]", '{"at_start": 1, "allow": []}', '{"at_start": true, "allow": [1]}',
+                     '{"at_start": true, "allow": "abc"}'):
             phone.settings_path().write_text(text)
             self.assertEqual(phone.settings(), dict(at_start=False, allow=[]))
         with self.assertRaisesRegex(ValueError, "logins"):
@@ -346,7 +436,7 @@ class StartTest(PhoneTest):
         phone.command(on=True)
         with patch.object(store, "api", side_effect=RuntimeError("SECRET-DETAIL")):
             said = self.started()
-        self.assertIn("were not imported (RuntimeError)", said)
+        self.assertIn("stopped (RuntimeError)", said)
         self.assertNotIn("SECRET-DETAIL", said)
         with patch.dict(os.environ):
             del os.environ["BRAIN_REPO"]
