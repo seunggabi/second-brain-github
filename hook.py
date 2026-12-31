@@ -15,6 +15,7 @@ if __name__ == "__main__":
     sys.path[:] = [HERE, *(p for p in sys.path if os.path.isabs(p)
                            and os.path.realpath(p).startswith(tuple(installed)))]
 
+import contextlib
 import hashlib
 import json
 import re
@@ -683,6 +684,11 @@ def save(client, job):
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
     found = []
+    for file in (home() / "hooks").glob("*.saving"):
+        # shortcut: a program that stopped while saving gives the capture back after 10 minutes. Use a lock if saves get slower.
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - file.stat().st_mtime > 600:
+                os.replace(file, file.with_suffix(".review"))
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
@@ -699,20 +705,29 @@ def settle(key, text=None):
     if not item:
         raise ValueError("This capture was already saved or discarded.")
     claim = home() / "hooks" / f"{key}.saved"
+    review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
     if text is not None:
         if item["excluded"]:
             raise ValueError("This project is excluded, so the capture can only be discarded.")
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
+    try:
+        # Only one window can take the file. Its new time starts the 10 minutes of waiting().
+        os.utime(review)
+        os.replace(review, saving)
+    except FileNotFoundError:
+        raise ValueError("This capture is being saved or discarded in another window.") from None
+    if text is not None:
         try:
             save(item["client"], dict(text=text.strip(), project=item["project"], key=key))
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.
             claim.write_text("waiting", "utf-8")
+            os.replace(saving, review)
             raise
     else:
         claim.write_text("discarded", "utf-8")
-    claim.with_suffix(".review").unlink(missing_ok=True)
+    saving.unlink(missing_ok=True)
 
 
 # ---- entry point ----

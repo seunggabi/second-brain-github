@@ -291,6 +291,19 @@ class ActionTest(RepositoryTest):
         self.call("keep", id=old, expected=expected[1])
         self.assertEqual(self.load()["review"], [])
 
+    def test_a_digest_with_a_changed_source_needs_a_look(self):
+        source = brain.remember("the roof is fixed", "a")["id"]
+        found = brain.digest("a")
+        key = brain.save_digest("a", "roof done", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+        brain.append(source, "or not")
+        self.assertEqual(self.load()["review"], [])
+        brain.set_status(key, "active")
+        [row] = self.load()["review"]
+        self.assertEqual((row["id"], row["reasons"]), (key, ["sources_changed"]))
+        self.call("keep", id=key, expected={k: row[k] for k in ("revision", "text", "project")})
+        self.assertEqual(self.load()["review"], [])
+        self.assertIn(key, [r["id"] for r in brain.recall("roof")["results"]])
+
     def test_requests_need_the_token_of_this_run(self):
         for value in ("", "wrong", dashboard.TOKEN[:-1], "\xff"):
             response = self.client.post("/api", json=dict(action="model"),
