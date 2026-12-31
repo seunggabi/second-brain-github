@@ -635,15 +635,26 @@ REASON_CHARS, CLIENT_CHARS = 500, 60
 UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
 
 
+def plain(text):
+    """Return text in one line, without the characters that hide text or change its order."""
+    return " ".join("".join(" " if UNSEEN.match(c) or guard.unseen(c) else c for c in text).split())
+
+
+def unsafe(*texts):
+    """Tell whether one of these looks like a secret or like orders. Pass a text as given and as stored: each can hide what the other shows."""
+    return any(guard.find(t) or digest.passages(dict(text=t)) for t in texts)
+
+
 def signature(message, reason=""):
     """Return the fields of SIGNED for a change by whoever runs this call, or refuse its reason."""
     import proposals
 
     if len(reason.strip()) > REASON_CHARS:
         raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
-    guard.check(reason)
+    given, reason = reason, plain(reason)
+    guard.check(given, reason)
     client, program = WRITER.get() == CLIENT, activity.program()
-    if client and digest.passages(dict(text=reason)):
+    if client and unsafe(given, reason):
         raise ValueError(REFUSED)
     if client:
         by = "http_api" if program == "http_api" else "brain"
@@ -651,7 +662,7 @@ def signature(message, reason=""):
         by = "phone"
     else:
         by = program if program in ("dashboard", "cli", "hook") else ""
-    found = dict(by=by, client=proposals.client_name() if client else "", reason=" ".join(UNSEEN.sub(" ", reason).split()))
+    found = dict(by=by, client=proposals.client_name() if client else "", reason=reason)
     return {k: v for k, v in found.items() if v}
 
 
@@ -660,15 +671,20 @@ def is_signature(entry):
     by, client, reason = (entry.get(k) for k in SIGNED)
     return ((by is None or isinstance(by, str) and by in activity.NAMES)
             and (client is None or by == "brain" and isinstance(client, str)
-                 and bool(re.fullmatch(rf"[\w .()-]{{1,{CLIENT_CHARS}}}", client)))
-            and (reason is None or isinstance(reason, str) and 0 < len(reason) <= REASON_CHARS and not UNSEEN.search(reason)
-                 and reason == " ".join(reason.split())))
+                 and client == plain(client) and bool(re.fullmatch(rf"[\w .()-]{{1,{CLIENT_CHARS}}}", client)))
+            and (reason is None or isinstance(reason, str) and 0 < len(reason) <= REASON_CHARS and reason == plain(reason)))
 
 
 def signer(entry):
     """Name in words who made a change, or return "" for one that does not say it."""
-    name = activity.NAMES.get(entry.get("by"), "")
+    # A file can also be changed outside this program.
+    name = activity.NAMES.get(entry.get("by"), "") if is_signature(entry) else ""
     return f'{name} "{entry["client"]}"' if name and entry.get("client") else name
+
+
+def why(entry):
+    """Return the reason of a change, or ""."""
+    return entry.get("reason", "") if is_signature(entry) else ""
 
 
 def signed(row, before, fields):
@@ -745,7 +761,7 @@ def mutate(change, message="Update memories", reason="", **way):
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
-                return proposals.instead(snapshot, written, files, result, message, reason)
+                return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True

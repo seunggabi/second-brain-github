@@ -88,6 +88,44 @@ class HistoryTest(HistoryCase):
                     self.ai(name, **given, reason=reason)
         self.assertEqual(self.github.files, before)
 
+    def test_a_reason_is_checked_as_it_is_stored(self):
+        """What hides a secret or orders from the check is taken out before the text is stored, so the rest counts."""
+        [key] = self.notes("one")
+        provider, bearer = "gh" + "p_" + "a1B2" * 10, "a1B2" * 6
+        secrets = [provider[:12] + "\u200b" + provider[12:], "bearer\x01" + bearer, "api\x01key: " + "abcd" + "1234", "api\u3164key: " + "abcd" + "1234"]
+        before = dict(self.github.files)
+        for reason in secrets:
+            for who in (self.user, lambda action, *a, **k: self.ai("append", id=a[0], addition=a[1], **k)):
+                with self.subTest(repr(reason[:12])), self.assertRaisesRegex(Exception, "looks like it contains"):
+                    who(brain.append, key, "x", reason=reason)
+        for reason in (ORDERS.replace(" ", "\x01"), ORDERS.replace(" ", "\u200b"), ORDERS[:4] + "\u200b" + ORDERS[4:]):
+            with self.subTest(repr(reason[:12])), self.assertRaisesRegex(Exception, "reads like orders"):
+                self.ai("append", id=key, addition="x", reason=reason)
+        self.assertEqual(self.github.files, before)
+        for name in secrets:
+            with self.named(name):
+                self.assertEqual(proposals.client_name(), "", repr(name[:12]))
+        with self.named("Cur\u3164\u200bsor"):
+            self.ai("append", id=key, addition="x", reason="a\u3164\x01 b\u00ad\n c ")
+        self.assertEqual((self.last(key)["client"], self.last(key)["reason"]), ("Cur sor", "a b c"))
+
+    def test_a_pull_request_shows_the_reason_that_is_stored(self):
+        proposals.switch(True)
+        self.tag(self.notes("one", "two"), reason="They\x01belong\n together\u200b")
+        self.assertIn("```text\nThey belong together\n```", self.github.pulls[0]["body"])
+
+    def test_a_signature_that_nobody_could_have_written_is_not_shown(self):
+        [key] = self.notes("one")
+        brain.append(key, "two")
+        for fields in (dict(by=["cli"]), dict(by="brain", client='x" · Dashboard'), dict(by="cli", reason="a\u202eb"), dict(reason=7)):
+            row = self.row(key)
+            row["history"][-1].update(dict(by="brain", client="Cursor", reason="why") | fields)
+            self.github.files[store.entry_path(key)] = store.dump(row)
+            self.github.commits += 1
+            with self.subTest(fields):
+                for shown in (brain.history(key)[0], dashboard.detail(key)["history"][0]):
+                    self.assertFalse({"by", "reason"} & set(shown), shown)
+
     def test_a_refused_reason_stays_out_of_an_undo_too(self):
         [key] = self.notes("one")
         brain.append(key, "two")

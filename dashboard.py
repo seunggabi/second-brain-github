@@ -220,7 +220,7 @@ def detail(key):
         # An older change does not say who made it, but the log of this computer may.
         if by := store.signer(row["history"][place]) or programs.get(place):
             change["by"] = by
-        if reason := row["history"][place].get("reason"):
+        if reason := store.why(row["history"][place]):
             change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):

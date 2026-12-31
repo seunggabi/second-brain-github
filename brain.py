@@ -1008,7 +1008,7 @@ def history(id: str) -> list[dict]:
     row = pick(snapshot, id, trashed=True, held=True)
     return [shown(snapshot, row, dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                                       **(dict(by=by) if (by := store.signer(h)) else {}),
-                                      **(dict(reason=h["reason"]) if h.get("reason") else {}), **store.mark(row)))
+                                      **(dict(reason=reason) if (reason := store.why(h)) else {}), **store.mark(row)))
             for h in reversed(row["history"])]
 
 
