@@ -495,11 +495,12 @@ const shorten = (text, size = 400) => text.length > size ? text.slice(0, size) +
 // A file edited by hand can hold any text as a date.
 const dated = (at, how) => isNaN(new Date(at)) ? 'date unknown' : new Date(at).toLocaleString('en-US', how)
 const show = date => dated(date.length === 10 ? date + 'T00:00' : date, {year:'numeric', month:'short', day:'numeric'})
-/* The time of a due date is kept with its zone, such as "14:00 Asia/Seoul". The zone shows only when it is not the one here. */
+/* The time of a due date is kept with its zone, such as "14:00 Asia/Seoul". The zone shows only when clocks here read another time. */
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const timeOf = note => /^\d\d:\d\d(?= \S+$)/.exec(note.due_time)?.[0] || ''
 const zoneOf = note => timeOf(note) && note.due_time.slice(6)
-const showDue = note => show(note.due) + (timeOf(note) && `, ${timeOf(note)}` + (zoneOf(note) === HERE ? '' : ` (${zoneOf(note)})`))
+const sameClock = note => note.due_at ? new Date(note.due_at).toLocaleString('sv-SE').startsWith(`${note.due} ${timeOf(note)}`) : zoneOf(note) === HERE
+const showDue = note => show(note.due) + (timeOf(note) && `, ${timeOf(note)}` + (sameClock(note) ? '' : ` (${zoneOf(note)})`))
 const clock = (time, note = {}) => time && `${time} ${zoneOf(note) || note.repeat?.timezone || HERE}`
 // The day here, which can be another one than in the zone of the note.
 const dueDay = note => note.due_at ? new Date(note.due_at).toLocaleDateString('sv-SE') : note.due
@@ -1826,7 +1827,7 @@ function plan() {
   const press = (name, text, note, onclick) => el('button', {type:'button', data:{press:name}, aria:{label:`${text}: ${shorten(note.text, 60)}`}, onclick}, text)
   const swap = (a, b) => picks.map(p => p.id === a ? picks.find(x => x.id === b) : p.id === b ? picks.find(x => x.id === a) : p)
   const row = (note, ...controls) => el('article', {className:'note', data:{row:note.id}},
-    el('div', {}, note.due && el('time', {dateTime:note.due_at || note.due}, showDue(note))),
+    el('div', {}, note.due && el('time', {dateTime:note.due_at || note.due}, [show(note.due), timeOf(note)].filter(Boolean).join(', '))),
     el('div', {}, item(note), labels(note, true, day), el('div', {className:'row'}, controls), upkeep(note, 'plan')))
   const add = n => press('add', 'Add to today', n, () => change({picks:[...picks, {id:n.id, day}]}, n.id, 'remove'))
   const part = (title, notes, render) => {

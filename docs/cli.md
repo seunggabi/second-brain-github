@@ -304,6 +304,24 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
 
+## Due dates with a time
+
+```sh
+.venv/bin/python cli.py remember "Call the bank" --when 2026-06-15T14:00
+.venv/bin/python cli.py remember "Call the office" --when "2026-06-15T14:00 America/New_York"
+.venv/bin/python cli.py update ID --when 2026-06-16
+```
+
+`when` of `remember`, `append` and `update` takes a day, or a day with a time. Hours go from 00 to 23, and seconds are dropped.
+
+- Without a zone the time is in the zone that the note has already, or else in that of this computer. Windows does not tell its name, so write it there. With an offset, such as `2026-06-15T18:00Z`, the same moment is stored in that zone.
+- `due` stays the day. `due_time` holds the time with its zone, such as `14:00 Asia/Seoul`, and `due_at` in an answer is the moment with its offset.
+- A task is overdue only after its moment. An event passes when its day ends in the zone of its time.
+- A new day without a time keeps the time. To remove it, empty **Due time** in the dashboard, or use `resolve ID clear_date` and set the day again.
+- A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time.
+- `valid_from`, `valid_until`, a snooze, the review date of a decision and the form for a phone take days only.
+- Older versions show the day and keep the time, but refuse the note when they import an export file.
+
 ## Tasks that repeat
 
 ```sh
@@ -316,7 +334,8 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
 
-- Due dates are days without a time. The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer.
+- The time zone decides when a day of a task ends, also when clocks change. An event passes by the clock of the computer, or with a [time](#due-dates-with-a-time) in the zone of that time.
+- A due date with a time keeps the time on every date, also when clocks change. `set_repeat --timezone` does not change the zone of the time. `edit --when` takes a day only, because another time would count for all dates.
 - A monthly task on day 31 falls on the last day of shorter months and returns to 31 after them.
 - The date in the call is `repeat.occurrence`. Sending the same call again changes nothing, so a scheduler may deliver it twice.
 - `edit` changes one occurrence. The dates after it stay as they were.
@@ -332,11 +351,11 @@ The task needs a due date, which is the first occurrence. `done` and `skip` move
 .venv/bin/python cli.py calendar ~/tasks.ics --redact
 ```
 
-This writes every task with a due date as an all-day event. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
+This writes every task with a due date as an all-day event, or at its time if it has one. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
 
 - Each task keeps its event ID, so a calendar that supports updates moves the event instead of adding another one.
 - Finished and deleted tasks are marked as cancelled. A task that lost its due date, or whose project `hooks.json` excludes, is not in the file, so remove its event yourself.
-- A repeating task is one event with a rule, starting at its current date. All-day events have no time zone in this format, so the zone of the task is only added as `X-SECOND-BRAIN-TIMEZONE`.
+- A repeating task is one event with a rule, starting at its current date. All-day events have no time zone in this format, so the zone of the task is only added as `X-SECOND-BRAIN-TIMEZONE`. With a time the event names its zone, such as `Asia/Seoul`, without the rules of that zone.
 - `--redact` writes `Task` instead of titles and leaves out notes. Titles of deleted tasks are never written.
 - An existing file is replaced only if this command made it.
 

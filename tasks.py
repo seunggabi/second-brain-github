@@ -57,6 +57,7 @@ def due_of(when, row=None, name="when"):
     if place and zone(place) and place not in available_timezones():
         raise ValueError("Unknown time zone. Use a name such as Asia/Seoul.")
     place = place or place_of(row or {})
+    zone(place)
     try:
         at = datetime.fromisoformat(f"{day}T{clock}{(offset or '').upper()}")
         at = at.astimezone(zone(place)) if offset else at
@@ -115,7 +116,7 @@ def said(row):
 
 def due_fields(row):
     """Return the due date of a note for a list that names only some fields."""
-    return {k: row[k] for k in ("due", "due_time") if row.get(k) and (k == "due" or due_at(row))}
+    return {k: v for k, v in brain.view(row).items() if k in ("due", "due_time", "due_at")}
 
 
 # ---- repeating tasks ----

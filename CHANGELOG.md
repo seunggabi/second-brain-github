@@ -10,6 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- A due date can have a time of day with its time zone: `when` takes `2026-06-15T14:00`, and the dashboard has **Due time**. Such a task is overdue only after that moment and reminds once more then. `brief`, reminders as GitHub issues, session hooks and the calendar file show the time. `when_kind` takes `wake`.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
 - The dashboard speaks Korean when you choose it in **Settings**. English stays the default.
 - **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
@@ -20,7 +21,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recall`, `list_recent`, `brief` and the other tools that read one project say when the project does not exist, and name the known ones.
 - `update` with `valid_from` or `valid_until` set to `none` removes that date from a note.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions, only events or only other notes.
-- A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date. A date with a time of day is refused, and the answer says so.
+- A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
 - Words such as "yesterday", "last week" or "지난주" in a question put notes of these days first in `recall`. The answer names the days and marks the results from other days.
 - `recall` says in `may_be_outdated` why a result may no longer be true, and with a project it brings up one standing instruction whose trigger is in the question.
 - `connections` says when each link was made and with which program or AI client, also for links from before this version, as far as the history of the note shows it. A link that a merge or `undo` brings back has the time and the program of that change.

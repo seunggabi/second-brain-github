@@ -8,9 +8,11 @@ Get one desktop notification when notes are due today or overdue. Nothing runs u
 
 The notification shows only how many notes are due, because it can appear on a locked screen. To include the first line of up to three notes, add `--show-text`. Other users of a shared computer may be able to read that text while the notification command runs.
 
+A task with a [time](cli.md#due-dates-with-a-time) is announced on its day and once more by the first run after its time, so with the hourly schedule up to an hour later. An event with a time is announced only on its day.
+
 The same notes are not announced twice. A new one that becomes due, a changed due date or a finished snooze brings one new notification. Done, trashed and deprecated notes are left out.
 
-A date can be the day of an event instead of a day to finish something by: `remember`, `append` and `update` take `when_kind` with `event`, and the dashboard offers both for a date in the text. An event is announced on its day as an event, is never overdue and passes by itself. An event that repeats is then shown and announced on its next date. A decision cannot be an event. The note keeps the tag `when:event`, so that every version of this program, exports and imports keep it. Versions without this feature treat the date as a due date. `when_kind` with `valid_until` stores the date as the end of what the note says. A date has no time of day: `when` with a time is refused, and so is the kind `wake` of the original server.
+A date can be the day of an event instead of a day to finish something by: `remember`, `append` and `update` take `when_kind` with `event`, and the dashboard offers both for a date in the text. An event is announced on its day as an event, is never overdue and passes by itself. An event that repeats is then shown and announced on its next date. A decision cannot be an event. The note keeps the tag `when:event`, so that every version of this program, exports and imports keep it. Versions without this feature treat the date as a due date. `when_kind` with `valid_until` stores the date as the end of what the note says. The kind `wake` of the original server, a plain reminder, is stored as a due date, because the original treats the two alike.
 
 ## Run it every hour
 
@@ -90,7 +92,7 @@ GitHub Actions can run the same jobs in your private notes repository. It is off
 
 | Job | What the workflow does |
 | --- | --- |
-| Due notes | Opens one issue for each due date of a note. It closes the issue after you resolve, move, snooze or delete the note. |
+| Due notes | Opens one issue for each due date of a note. A task with a time gets a second one after its time, which replaces the first. It closes the issue after you resolve, move, snooze or delete the note. |
 | Weekly review | Opens one issue that says how many notes wait and how many projects need a digest. Which ones is under **This week** in the dashboard. It writes no digest, because that needs a model. |
 | Notes from a phone | Saves the notes that you sent [as an issue](cli.md#notes-from-a-phone), comments on the issue and closes it. A note that is already due gets its own issue in the same run. |
 | Daily check | Only counts. The dashboard shows the result after the next `reminders.py` run on your computer. |

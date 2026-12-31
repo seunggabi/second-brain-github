@@ -28,6 +28,7 @@ import brain
 import dates
 import decisions
 import hook
+import jobs
 import limits
 import operations
 import organize
@@ -115,13 +116,17 @@ def settle_held(data):
     return dict(id=data["id"], revision=data["revision"] + 1)
 
 
-def due_text(data):
-    """Return the due date of a form with its time, checked. A page that was opened before an update sends no time."""
-    if data.get("due_time") and not data["due"]:
+def due_text(data, row=None):
+    """Return the due date of a form with its time. A page that was opened before an update sends no time."""
+    clock, _, place = (data.get("due_time") or "").partition(" ")
+    if not clock:
+        return data["due"]
+    if not data["due"]:
         raise ValueError("A time needs a due date.")
-    text = f"{data['due']}T{data['due_time']}" if data.get("due_time") else data["due"]
-    tasks.due_of(text, dict(due_time="00:00 UTC"), "Due date")
-    return text
+    # Without a zone in the note this computer names it. A browser can use an old name that other systems do not have.
+    if not (row or {}).get("due_time") and jobs.zone_name()[0] not in "+-":
+        place = ""
+    return f"{data['due']}T{clock} {place}"
 
 
 def save(data):
@@ -510,13 +515,14 @@ def edit(data):
                   status=known(data["status"], STATUSES),
                   task=known(data["task"], (None, *brain.TASKS)))
 
-    when = due_text(data)
 
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
-        # The form shows the time, so an empty one was removed there.
-        fields.update({"due_time": None} if data.get("due_time") == "" else {}, **tasks.due_of(when, row, "Due date"))
+        # A time that comes back as it was stays, also in a zone that this computer does not know. An empty one was removed.
+        same = data.get("due_time") and data["due_time"] == row.get("due_time")
+        fields["due_time"] = row.get("due_time") if same or "due_time" not in data else None
+        fields.update(tasks.due_of(data["due"] if same else due_text(data, row), row, "Due date"))
         fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):

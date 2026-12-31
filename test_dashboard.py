@@ -440,7 +440,13 @@ class ActionTest(RepositoryTest):
     def test_the_time_of_a_due_date(self):
         send = lambda expect=200, **more: self.call("save", expect, **{**dict(text="call", project="a", tags=[], due="2030-06-15", task=False), **more})
         self.assertIn("needs a due date", send(400, due="", due_time="14:00 Asia/Seoul")["error"])
-        key = send(due_time="14:00 America/New_York")["id"]
+        # The browser may call the zone of this computer by an old name. Without a name here, that of the browser counts.
+        for here, sent, kept in (("Asia/Kolkata", "Asia/Calcutta", "Asia/Kolkata"), ("+0530", "Asia/Kolkata", "Asia/Kolkata")):
+            with patch.object(dashboard.jobs, "zone_name", return_value=here):
+                made = send(text=here, due_time=f"14:00 {sent}")["id"]
+                self.assertEqual(store.load().entries[made]["due_time"], f"14:00 {kept}")
+        with patch.object(dashboard.jobs, "zone_name", return_value="America/New_York"):
+            key = send(due_time="14:00 America/New_York")["id"]
         times = lambda: {k: v for k, v in self.call("detail", id=key)["note"].items() if k.startswith("due")}
         self.assertEqual(times(), dict(due="2030-06-15", due_time="14:00 America/New_York", due_at="2030-06-15T14:00:00-04:00"))
         # A page that was opened before an update knows no time.
@@ -453,8 +459,15 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("detail", id=key)["history"][0]["facts"]["due_time"], "14:00 America/New_York")
         self.assertNotIn("due_at", self.call("detail", id=key)["history"][0]["facts"])
         note = self.edit(note, due_time="09:00 Asia/Seoul")
-        self.edit(note, due="", due_time="")
+        self.assertEqual(self.edit(note, due="", due_time="").get("due_time"), None)
         self.assertEqual(times(), {})
+        # A zone that only another computer knows stays when the form sends it back, and never becomes the one here.
+        row = dict(store.load().entries[key], due="2030-06-15", due_time="14:00 Mars/Base")
+        self.github.files[store.entry_path(key)] = store.dump(row)
+        self.github.commits += 1
+        note = self.edit(row, text="call again")
+        self.assertEqual((note["text"], note["due_time"]), ("call again", "14:00 Mars/Base"))
+        self.assertIn("Unknown time zone", self.edit(note, 400, due_time="15:00 Mars/Base")["error"])
 
     def test_the_edit_form_does_not_end_a_repeating_task(self):
         key = self.save("water", due="2026-01-01", task=True)
