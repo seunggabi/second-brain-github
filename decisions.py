@@ -103,6 +103,15 @@ def additions(row, since=None):
     return [new[len(old) + 2:] for old, new in pairs if new.startswith(f"{old}\n\n") and new[len(old) + 2:] in row["text"]]
 
 
+def added(words, row, since):
+    """Tell whether a change put these words below the text after the reader saw it."""
+    texts = [*(h["before"]["text"] for h in row["history"]), row["text"]]
+    if since not in texts and words in row["text"]:
+        raise store.Unconfirmed("This note changed too much since you read it, so these words may or may not have been saved. "
+                                "Read the note before you try again.")
+    return since in texts and words in map(undated, additions(row, since))
+
+
 def undated(line):
     return re.sub(r"^\[\d{4}-\d\d-\d\d\] ", "", line)
 
@@ -125,7 +134,7 @@ def resolve(id, outcome, notes="", check=None, since=None):
         text, said = row["text"], notes.strip()
         words = f"Outcome {outcome}: {said}"
         line = f"[{brain.today()}] {words}"
-        noted = line in additions(row) or since is not None and words in map(undated, additions(row, since))
+        noted = said and (line in additions(row) or since is not None and added(words, row, since))
         written = tag(row, "outcome") == outcome and (not said or noted)
         # A retry of a save that went through changes nothing, so it comes before the check of the version.
         if written and row.get("task") == "done":
@@ -181,7 +190,7 @@ def review(id, days, notes="", since=None):
         if since is None:
             written = row.get("due") == due and f"{row['text']}\n\n".endswith(f"\n\n{line}\n\n")
         else:
-            written = words in map(undated, additions(row, since))
+            written = added(words, row, since)
         # A retry of a save that went through changes nothing, also when the decision got an outcome since.
         if written:
             return dict(brain.view(row), changed=False), {}

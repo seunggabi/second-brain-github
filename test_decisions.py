@@ -101,6 +101,24 @@ class DecisionTest(RepositoryTest):
                 brain.update(item["id"], content=item["text"] + "\n\nwithout a date")
                 self.assertTrue(save(item["id"], item["text"]))
 
+    def test_a_save_whose_start_is_gone_from_the_history_is_not_guessed(self):
+        for name, save in (("review", lambda key, seen: decisions.review(key, 30, "no news", seen)),
+                           ("resolve", lambda key, seen: decisions.resolve(key, "right", "held", since=seen))):
+            with self.subTest(name):
+                item = decisions.record_decision(f"Ships {name}", 70, "2030-03-01", "a")
+                save(item["id"], item["text"])
+
+                def fill(snapshot):
+                    row = snapshot.entries[item["id"]]
+                    for _ in range(52):
+                        row = store.revise(row, "status")
+                    return None, {item["id"]: row}
+                store.mutate(fill)
+                text = brain.get(item["id"])["text"]
+                with patch.object(brain, "today", lambda: "2999-01-01"), self.assertRaisesRegex(store.Unconfirmed, "may or may not"):
+                    save(item["id"], item["text"])
+                self.assertEqual(brain.get(item["id"])["text"], text)
+
     def test_a_preview_of_instructions_agrees_with_the_tool_and_writes_nothing(self):
         every = decisions.add_standing_instruction("Answer in Korean", "a")["id"]
         ship = decisions.add_standing_instruction("Run the checks", "a", ["ship", "release"])["id"]

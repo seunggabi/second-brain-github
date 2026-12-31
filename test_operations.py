@@ -73,6 +73,34 @@ class OperationTest(RepositoryTest):
         self.assertTrue(failed and "saved already" in text and key in text, text)
         self.assertEqual(brain.get(key)["text"].count("is green"), 1)
 
+    def test_a_record_of_an_earlier_version_of_the_program_still_counts(self):
+        key = brain.remember("The roof", project="p")["id"]
+        first = self.call("a", "append", id=key, addition="is green")
+        real = store.commit
+
+        def lost(*args):
+            real(*args)
+            raise RuntimeError("no network")
+        with patch.object(store, "commit", lost):
+            self.call("b", "append", id=key, addition="is wide")
+        records = json.loads(operations.path().read_text())
+        for row in records.values():
+            row["notes"] = {k: tries[0][1] for k, tries in row.pop("tries").items()}
+            del row["head"], row["resumes"]
+        operations.path().write_text(json.dumps(records))
+        self.assertEqual(self.call("a", "append", id=key, addition="is green"), first)
+        self.assertIn("saved already", self.call("b", "append", id=key, addition="is wide")[1])
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("is green", "is wide")], [1, 1])
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
+    def test_a_client_that_asks_for_the_guarantee_gets_an_error_without_a_record(self):
+        key = brain.remember("The roof", project="p")["id"]
+        folder = operations.path().parent
+        self.addCleanup(folder.chmod, 0o700)
+        folder.chmod(0o500)
+        self.assertTrue(self.call("a", "append", id=key, addition="is green")[0])
+        self.assertNotIn("green", brain.get(key)["text"])
+
     def test_a_move_that_was_cut_off_goes_on_with_the_same_id(self):
         def move():
             return self.call("m", "move_project", source="old", target="new", apply=True)

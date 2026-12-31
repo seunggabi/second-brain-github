@@ -386,6 +386,7 @@ def perform(data):
     if not data.get("operation"):
         return ACTIONS[data["action"]](data)
     operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k != "operation"})
+    operation.optional = True
     with LOCK:
         if operation.key in RUNNING:
             raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")
@@ -397,7 +398,7 @@ def perform(data):
         return ACTIONS[data["action"]](data)
     except operations.Repeated as error:
         # The page then asks `landed`, which also tells whether something followed.
-        raise store.Unconfirmed("An earlier try may or may not have been saved. Read the note before you try again.") from error
+        raise store.Unconfirmed("An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.") from error
     finally:
         with LOCK:
             RUNNING.discard(operation.key)
@@ -406,7 +407,7 @@ def perform(data):
 def landed(data):
     """Tell whether a try whose answer was lost was saved: True with the note, False, or None when nobody can know.
 
-    None stands for a try that may still arrive, still runs, or is older than the records. latest: whether the try is
+    None stands for a try that may still arrive, still runs, has no record, or is older than the records or the history. latest: whether the try is
     still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
     """
     operation = operations.Operation(data["try"])
@@ -415,11 +416,13 @@ def landed(data):
         running = operation.key in RUNNING
     snapshot = store.load()
     row = brain.pick(snapshot, data["id"])
+    if operation.key in operations.UNRECORDED:
+        return dict(saved=None, note=None, latest=False)
     found = operation.landed(snapshot)
     saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
         f"] {data['text']}" in row["text"][len(data["was"]):])
     # A running one tries again when another device was faster.
-    failed = not running and operation.failed(snapshot)
+    failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or data["text"] not in row["text"])
     return dict(saved=True if saved else False if failed else None,
                 note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
 
