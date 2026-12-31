@@ -460,6 +460,12 @@ class ActionTest(RepositoryTest):
         self.assertEqual((found["projects"], found["about"]["new"]["description"]), (["b", "new"], "Trips"))
         self.call("undo_changes", items=made["undo"], apply=True)
         self.assertEqual(self.load()["projects"], ["b"])
+        # The description is optional, and a name follows the rules of a first note.
+        bare = self.call("set_project", project="bare", create=True, **dict(fields, description=""))
+        self.assertEqual((self.load()["projects"], len(bare["undo"])), (["b", "bare"], 1))
+        for name in (" ", "x" * 201, "password: abcd1234"):
+            self.call("save", 400, text="first", project=name, tags=[], due="", task=None)
+            self.call("set_project", 400, project=name, create=True, **fields)
         hook.configure(exclude="client")
         self.assertIn("leave this project out", self.call("set_project", 400, project="client", create=True, **fields)["error"])
 

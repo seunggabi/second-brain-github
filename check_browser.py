@@ -2980,6 +2980,8 @@ def library_map(page):
     near = shown()
     assert near[0] < middle[0], (middle, near)
     expect(box.locator("svg text")).to_have_count(5)
+    # A finger moves the map and not the page.
+    assert box.locator("svg").evaluate("map => getComputedStyle(map).touchAction") == "none"
     box.locator("svg").scroll_into_view_if_needed()
     area = box.locator("svg").bounding_box()
     page.mouse.move(area["x"] + 200, area["y"] + 100)
