@@ -478,7 +478,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 
 - `behind` means that GitHub has newer notes. The next read gets them, so this is not damage.
 - Every read already compares each text in the copy with its checksum and fetches a changed one again. A read that was interrupted goes on with the files that it already has.
-- Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE.vectors` next to it, one file for each account. A damaged, older or foreign file of vectors is made again by the next search by meaning.
+- Word search reads this copy. The vectors for search by meaning are in `OWNER__REPO.CODE.vectors` next to it, one file for each account and each version of the packages that make them. Programs that save at the same time keep the results of all, and a file that no program used for 30 days is deleted. A damaged, older or foreign file of vectors is made again by the next search by meaning.
 - Without an answer from GitHub nothing is read from the copy. The error says when your notes were last read.
 
 ## Space on this computer

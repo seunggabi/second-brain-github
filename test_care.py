@@ -74,7 +74,7 @@ class DiskTest(BulkCase):
                 os.utime(path, (old, old))
         (root / "obsidian").mkdir()
         (root / "obsidian" / "undo.json").write_text("undo", "utf-8")
-        vectors = memo.file()[1]
+        vectors = memo.file("one")[1]
         vectors.write_text("of the same notes", "utf-8")
         half_vectors = root / "tmpdddddddd"
         half_vectors.write_text('{"vectors": 1, "repo": "user/notes"', "utf-8")
