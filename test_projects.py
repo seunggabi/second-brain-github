@@ -1,4 +1,5 @@
 import contextlib
+import random
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +13,10 @@ import projects
 import store
 import trash
 from test_brain import RepositoryTest
+
+
+# Runs with random stops. Each takes about a tenth of a second.
+SEEDS = 8
 
 
 class ProjectsCase(RepositoryTest):
@@ -256,6 +261,9 @@ class DeleteTest(ProjectsCase):
         k["about"] = next(r["id"] for r in store.load().entries.values() if brain.PROFILE in r["tags"])
         k["gone"] = brain.remember("in the trash", "a")["id"]
         brain.forget(k["gone"])
+        k["gone from c"] = brain.remember("was in c, now in the trash", "c")["id"]
+        brain.update(k["gone from c"], project="a")
+        brain.forget(k["gone from c"])
         k["added and gone"] = brain.remember("of b, in the trash", "b", tags=["in-project:a"])["id"]
         brain.forget(k["added and gone"])
         k["rule"] = decisions.add_standing_instruction("Be short", "a")["id"]
@@ -278,7 +286,7 @@ class DeleteTest(ProjectsCase):
         self.assertEqual((before[k["digest"]]["hidden"], before[k["rule"]]["approved"]), (None, True))
         plan = projects.delete("a", "b")
         self.assertEqual({n: plan[n] for n in ("count", "in_trash", "held", "standing", "added", "same_titles", "same_slots", "applied", "refused") if n in plan},
-                         dict(count=8, in_trash=1, held=1, standing=1, added=2, same_titles=1, same_slots=[], applied=False))
+                         dict(count=8, in_trash=2, held=1, standing=1, added=2, same_titles=1, same_slots=[], applied=False))
         self.assertEqual((plan["about"]["description"], plan["about"]["aliases"], self.github.commits), ("About a", ["alpha", "elder"], commits))
         for size in (500, 3, 1):
             with self.subTest(size), patch.object(store, "FILES_PER_COMMIT", size):
@@ -287,7 +295,7 @@ class DeleteTest(ProjectsCase):
                 self.assertNotIn("stopped", done)
                 self.assertEqual(set(after), set(before))
                 self.assertEqual([n for n in k if n != "about" and after[k[n]]["project"] != "b"], [])
-                self.assertEqual({n for n in k if after[k[n]]["gone"]}, {"about", "gone", "added and gone"})
+                self.assertEqual({n for n in k if after[k[n]]["gone"]}, {"about", "gone", "gone from c", "added and gone"})
                 self.assertEqual({n: after[key]["text"] for n, key in k.items()}, {n: before[key]["text"] for n, key in k.items()})
                 self.assertEqual(({p["project"] for p in brain.list_projects()}, brain.named_project(store.load(), "alpha"), brain.named_project(store.load(), "elder")), ({"b"}, "alpha", "elder"))
                 self.assertEqual({n: (after[key]["links"], after[key]["status"]) for n, key in k.items()}, {n: (before[key]["links"], before[key]["status"]) for n, key in k.items()})
@@ -414,7 +422,8 @@ class DeleteTest(ProjectsCase):
         real, count = store.commit, []
         with patch.object(store, "FILES_PER_COMMIT", 4):
             with patch.object(store, "commit", lambda *args: (count.append(1), real(*args))[1]):
-                projects.undelete(self.deleted()["undo"])
+                undo = self.deleted()["undo"]
+            projects.undelete(undo)
             for at, after in ((n, after) for n in range(len(count)) for after in (False, True)):
                 with self.subTest(at=at, after=after):
                     tries, late = [], []
@@ -443,6 +452,200 @@ class DeleteTest(ProjectsCase):
         for name in ("a", "alpha"):
             key = brain.remember("new " + name, name)["id"]
             self.assertEqual((store.load().entries[key]["project"], name in brain.about_projects(store.load())), (name, False))
+
+    def digests(self):
+        """Fill a, b and c with digests in every state. Return {name: ID}."""
+        def note(text, project="a"):
+            return brain.remember(text, project)["id"]
+
+        def digest_of(*sources, project="a", status="active"):
+            found, rows = brain.digest(project), store.load().entries
+            key = brain.save_digest(project, f"of {sources}", found["start"], found["end"], [brain.Source(id=k, revision=rows[k]["revision"]) for k in sources])["id"]
+            if status != "draft":
+                brain.set_status(key, status)
+            return key
+        d = dict(good=digest_of(note("one"), note("two")), waits=digest_of(note("three"), status="draft"))
+        away, edited, binned, back = note("away"), note("edited"), note("binned"), note("back", "b")
+        d["moved"], d["edited"], d["binned"] = digest_of(away, note("stays")), digest_of(edited), digest_of(binned, note("four"))
+        # A digest of b whose source went to a. The delete brings that source back.
+        d["back"] = digest_of(back, project="b")
+        # Notes with the same words have the same mark. Only one of these two is put away.
+        same, other = note("same"), store.new_entry("same", "a")
+        twin = other["id"]
+        self.github.files[store.entry_path(twin)] = store.dump(other)
+        self.github.commits += 1
+        d["twins"], d["moved and edited"] = digest_of(same, twin), digest_of(away, edited)
+        d["elsewhere"], d["in the trash"], d["bin and bin"] = digest_of(note("five")), digest_of(note("six")), digest_of(gone := note("seven"))
+        # One source fits now, and the other one fits only after its move.
+        half, whole = note("half", "b"), note("whole", "b")
+        d["half"] = digest_of(half, whole, project="b")
+        for key in (away, twin):
+            brain.update(key, project="b")
+        brain.append(edited, "more")
+        for key in (binned, d["in the trash"], d["bin and bin"], gone):
+            brain.forget(key)
+        for key in (back, half):
+            brain.update(key, project="a")
+        brain.update(d["elsewhere"], project="c")
+        brain.update(d["half"], project="a")
+        return d
+
+    def readable(self, d):
+        snapshot = store.load()
+        return {n for n, k in d.items() if not snapshot.entries[k].get("deleted_at") and not digest.hidden_reason(snapshot, snapshot.entries[k])}
+
+    @contextlib.contextmanager
+    def watched(self, d, rnd, seen):
+        """Commit with random faults, and note after each commit which digests can be read."""
+        # Without a stop, one undo holds a digest and all its sources.
+        real, faults = store.commit, rnd.choice([["ok"], ["ok", "ok", "lost", "landed"]])
+
+        def commit(*args):
+            how = rnd.choice(faults)
+            if how == "lost":
+                raise store.Unconfirmed("no answer")
+            made = real(*args)
+            seen.append(self.readable(d))
+            if how == "landed":
+                raise store.Unconfirmed("no answer")
+            return made
+        with patch.object(store, "commit", commit), patch.object(store, "FILES_PER_COMMIT", rnd.choice([1, 2, 4, 500])):
+            yield
+
+    def test_no_state_of_a_delete_or_its_undo_shows_a_digest_that_was_hidden(self):
+        d = self.digests()
+        times = lambda: {k: store.load().entries[k].get("updated_at") for k in d.values()}
+        before, first, dated = self.rows(), self.readable(d), times()
+        self.assertEqual(first, {"good", "elsewhere"})
+        for seed in range(3, 3 + SEEDS):
+            with self.subTest(seed):
+                rnd, seen, undos = random.Random(seed), [], []
+                with self.watched(d, rnd, seen):
+                    while any(r["project"] == "a" for r in store.load().entries.values()):
+                        with contextlib.suppress(store.Unconfirmed):
+                            undos.append(self.deleted()["undo"])
+                    # One of c lost its source, as after every move.
+                    self.assertEqual(self.readable(d), {"good"})
+                    while undos:
+                        with contextlib.suppress(store.Unconfirmed):
+                            if "stopped" not in projects.undelete(undos[-1]):
+                                undos.pop()
+                self.assertEqual([s - first for s in seen if s - first], [])
+                self.assertEqual((self.rows(), times()), (before, dated))
+
+    def test_the_undo_keeps_the_marks_of_a_commit_without_an_answer_and_puts_them_back_last(self):
+        d = self.digests()
+        before, first, real, seen = self.rows(), self.readable(d), store.commit, []
+
+        def commit(*args):
+            made = real(*args)
+            seen.append(self.readable(d) - first)
+            return made
+        with patch.object(store, "FILES_PER_COMMIT", 1):
+            for stop in (True, False):
+                with self.subTest(stop=stop):
+                    undos = []
+                    # One of these runs changes only the marks of a digest of b.
+                    for _ in range(5 * stop):
+                        with self.commits("landed"):
+                            undos.append(projects.delete("a", "b", True, projects.delete("a", "b")["seen"])["undo"])
+                    undos.append(self.deleted()["undo"])
+                    with patch.object(store, "commit", commit):
+                        for undo in reversed(undos):
+                            projects.undelete(undo)
+                    self.assertEqual(self.rows(), before)
+        self.assertEqual([s for s in seen if s], [])
+
+    def test_a_merge_shows_no_digest_that_was_hidden(self):
+        d = self.digests()
+        first, files = self.readable(d), dict(self.github.files)
+        for seed in range(3, 3 + SEEDS):
+            with self.subTest(seed):
+                self.github.files = dict(files)
+                self.github.commits += 1
+                seen = []
+                with self.watched(d, random.Random(seed), seen):
+                    while any(r["project"] == "a" for r in store.load().entries.values()):
+                        with contextlib.suppress(RuntimeError):
+                            brain.move_project("a", "b", apply=True)
+                self.assertEqual((self.readable(d), [s - first for s in seen if s - first]), ({"good"}, []))
+                # A digest waits for its source in the trash as before.
+                brain.undo(next(k for k, r in self.rows().items() if r["text"] == "binned"))
+                self.assertEqual(self.readable(d), {"good", "binned"})
+                entries = store.load().entries
+                self.assertEqual({entries[c["id"]]["text"].split("\n")[0] for c in digest.source_changes(store.load(), entries[d["moved and edited"]])}, {"away", "edited"})
+                self.assertEqual([entries[c["id"]]["text"] for c in digest.source_changes(store.load(), entries[d["moved"]])], ["away"])
+
+    def test_an_earlier_merge_is_not_taken_for_the_start_of_this_one(self):
+        for binned in (False, True):
+            with self.subTest(binned=binned):
+                self.github.files = {"README.md": "x"}
+                self.github.commits += 1
+                source = brain.remember("the source", "a")["id"]
+                brain.remember("b", "b"), brain.remember("c", "c")
+                found = brain.digest("a")
+                key = brain.save_digest("a", "a summary", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+                brain.set_status(key, "active")
+                if not binned:
+                    brain.update(key, project="c")
+                brain.move_project("a", "b", apply=True)
+                # Then one of the two goes back to a by hand, and the digest is outdated.
+                brain.update(source if binned else key, project="a")
+                if binned:
+                    brain.forget(source)
+                self.assertEqual(self.readable(dict(d=key)), set())
+                self.deleted()
+                if binned:
+                    brain.undo(source)
+                self.assertEqual(({store.load().entries[k]["project"] for k in (source, key)}, self.readable(dict(d=key))), ({"b"}, set()))
+
+    def test_an_exclusion_that_is_set_during_the_delete_stops_it(self):
+        self.library()
+        real, calls = store.commit, []
+
+        def commit(*args):
+            made = real(*args)
+            calls.append(1)
+            hook.configure(exclude="a")
+            return made
+        with patch.object(store, "FILES_PER_COMMIT", 3), patch.object(store, "commit", commit):
+            done = self.deleted()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("they would no longer do so", done["stopped"])
+
+    def test_the_undo_adds_no_note_to_the_capsule(self):
+        key = brain.remember("for b", "a", tags=["capsule:project:b", "capsule-slot:decisions"])["id"]
+        brain.remember("b", "b")
+        projects.undelete(self.deleted()["undo"])
+        self.assertEqual(set(store.load().entries[key]["tags"]), {"capsule:project:b", "capsule-slot:decisions"})
+
+    def test_notes_that_another_computer_moved_first_are_named(self):
+        for at, moved in ((0, 0), (1, 3)):
+            with self.subTest(at):
+                self.github.files = {"README.md": "x"}
+                self.github.commits += 1
+                for i in range(5):
+                    brain.remember(f"note {i}", "a")
+                brain.remember("b", "b")
+                real, calls = store.commit, []
+
+                def commit(*args):
+                    calls.append(1)
+                    if len(calls) == at + 1:
+                        with patch.object(store, "commit", real), patch.object(store, "FILES_PER_COMMIT", 500):
+                            brain.move_project("a", "z", apply=True)
+                    return real(*args)
+                with patch.object(store, "FILES_PER_COMMIT", 3), patch.object(store, "commit", commit):
+                    done = self.deleted()
+                self.assertEqual((done["elsewhere"], [r["project"] for r in self.rows().values()].count("b")), ({"z": 5 - moved}, moved + 1))
+
+    def test_an_undo_takes_only_what_the_delete_moved(self):
+        keys = [brain.remember(t, "secret")["id"] for t in ("one", "two")]
+        brain.remember("o", "open")
+        forged = dict(project="open", target="secret", notes=[dict(id=k, tags=[], drop=[]) for k in keys], added=keys, marks=[], about=[], archived=False)
+        before = self.rows()
+        self.assertEqual(projects.undelete(forged), dict(count=0, kept=2))
+        self.assertEqual(self.rows(), before)
 
     def test_wrong_targets_and_programs(self):
         brain.remember("one", "a")

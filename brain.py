@@ -1325,11 +1325,99 @@ def rejoin(row, source, target):
     return dict(row, tags=tags, revision=row["revision"] + 1, history=past)
 
 
+def arrived(row):
+    """Return the change that brought a note into its project, or None when its history shows none."""
+    return next((h for h in reversed(row["history"]) if h["before"]["project"] != row["project"]), None)
+
+
+def remarked(snapshot, source, target, stays=()):
+    """Return ({digest ID: its new source field}, the same for digests that must stay outdated) for a move of source to target.
+
+    The marks follow only the sources that were as the digest knew them when the move began, so the others still count as
+    changed. A move never makes an outdated digest current. Where it would, because a source comes back, the marks go.
+    stays: IDs of notes that do not move.
+    """
+    follow, spoilt, size = {}, {}, digests.MARK_CHARS
+    for key, row in snapshot.entries.items():
+        if not digests.is_digest(row):
+            continue
+        start = digests.MARK.fullmatch(row["source"]).start(4)
+        parts = lambda source: [source[i:i + size] for i in range(start, len(source), size)]
+        marks = parts(row["source"])
+        rows, came = [snapshot.entries.get(k) for k in digests.drawn_from(row)], arrived(row)
+        if len(marks) != len(rows) or not all(rows):
+            continue
+        under = lambda s, project: digests.fingerprint(dict(s, project=project))
+        fits = lambda s: digests.fingerprint(s) in marks
+        leaves = lambda s: s["project"] == source and s["id"] not in stays
+
+        def went(s):
+            # An earlier commit of this move took it. By hand it is another action, and then the digest is outdated.
+            how = arrived(s)
+            return bool(s["project"] == target and how and how["action"] == "move" and how["before"]["project"] == source
+                        and not (came and came["at"] > how["at"]) and under(s, source) in marks)
+
+        def follows(s):
+            # The digest went in an earlier commit of this move, and this source in the trash goes after it.
+            how = arrived(s)
+            return bool(s.get("deleted_at") and row["project"] == target and came and came["action"] == "move"
+                        and came["before"]["project"] == source and under(s, source) in parts(came["before"].get("source", ""))
+                        and not (how and how["at"] > came["at"]))
+        own = row["project"] == source
+        known = [fits(s) or own and went(s) for s in rows]
+        new = {under(s, source): under(s, target) for s, ok in zip(rows, known) if own and ok and (leaves(s) or not fits(s))}
+        made = [new.get(m, m) for m in marks]
+        # Up to date only by the move: while it runs, with the old marks, or at its end.
+        if not all(known) and (all(fits(s) or leaves(s) and under(s, target) in marks and not follows(s) for s in rows)
+                               or own and all((under(s, target) if leaves(s) else digests.fingerprint(s)) in made for s in rows)):
+            spoilt[key] = row["source"][:start] + "a" * len("".join(marks))
+        elif new:
+            follow[key] = row["source"][:start] + "".join(made)
+    return follow, spoilt
+
+
+def stepped(row):
+    """Return the next revision of a note after a move. Its times stay, because a move is not an edit of the content."""
+    if row.get("deleted_at"):
+        return dict(row, revision=row["revision"] + 1)
+    return dict(row, **{k: v for k, v in store.revise(row, "move").items() if k in ("revision", "history")})
+
+
+def with_marks(row, source):
+    """Return a digest with other marks. A restore from the trash reads the state before it went there, so that one gets them too."""
+    if row.get("deleted_at") and row["history"]:
+        last = row["history"][-1]
+        row = dict(row, history=[*row["history"][:-1], dict(last, before=dict(last["before"], source=source))])
+    return dict(row, source=source)
+
+
+def carried(snapshot, source, target, stays=(), joins=""):
+    """Return {note ID: note} for all that a move of source to target changes, in the order in which it must be saved.
+
+    joins: the project to which notes of others that were added to source belong then, or "" for only their own.
+    """
+    follow, spoilt = remarked(snapshot, source, target, stays)
+    # What must stay outdated goes before the sources. The other digests go after them, but before those in the trash,
+    # whose history does not show the move.
+    order = lambda r: 0 if r["id"] in spoilt else 2 if digests.is_digest(r) else 3 if r.get("deleted_at") else 1
+    out = {}
+    for key, row in sorted(snapshot.entries.items(), key=lambda pair: order(pair[1])):
+        if key in stays:
+            continue
+        if row["project"] == source:
+            out[key] = moved(snapshot, row, source, target)
+        elif in_project(row, source):
+            out[key] = rejoin(row, source, joins or row["project"])
+        elif key in spoilt:
+            out[key] = stepped(row)
+        if new := spoilt.get(key) or follow.get(key):
+            out[key] = with_marks(out[key], new)
+    return out
+
+
 def moved(snapshot, row, source, target):
     """Return a note under its new project name. Its times stay, because a move is not an edit of the content."""
-    pairs = [(dict(s, project=source), dict(s, project=target)) for k in digests.drawn_from(row)
-             if (s := snapshot.entries.get(k)) and s["project"] in (source, target)]
-    out = store.renamed(row, target, pairs)
+    out = store.renamed(row, target)
     out["tags"] = rejoined(out, source, target)
     if PROFILE in out["tags"]:
         # The old name and, after a merge, the old project ID keep leading to these notes.
@@ -1347,7 +1435,7 @@ def moved(snapshot, row, source, target):
         # undo restores a trashed note from its last recorded state, which must not lead back to the old name.
         past = list(row["history"])
         if past and past[-1]["before"]["project"] == source:
-            past[-1] = dict(past[-1], before=store.renamed(past[-1]["before"], target, pairs))
+            past[-1] = dict(past[-1], before=store.renamed(past[-1]["before"], target))
         return dict(out, revision=row["revision"] + 1, history=past)
     revised = store.revise(row, "move")
     return dict(out, revision=revised["revision"], history=revised["history"])
@@ -1420,12 +1508,7 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
 
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""
-        rows = {r["id"]: r for r in snapshot.entries.values() if r["project"] == source}
-        # Digests go last. Their sources have then moved, and no digest has to be written twice.
-        order = sorted(rows.values(), key=digests.is_digest)
-        changed = {r["id"]: moved(snapshot, r, source, target) for r in order}
-        changed.update({r["id"]: rejoin(r, source, target) for r in snapshot.entries.values()
-                        if r["project"] != source and in_project(r, source)})
+        changed = carried(snapshot, source, target, joins=target)
         if len(target) > 128 - len(MEMBER) and any(target in tagged(r, MEMBER) for r in changed.values()):
             raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
                              "Use a name of up to 117 characters.")

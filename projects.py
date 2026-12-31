@@ -2,7 +2,7 @@
 while its notes move to another one."""
 import contextlib
 import hashlib
-from dataclasses import replace
+from collections import Counter
 from datetime import date, timedelta
 
 import brain
@@ -208,25 +208,17 @@ def with_tags(row, change):
 
 
 def leaving(snapshot, name, target):
-    """Return ({note ID: the note in the target}, {note ID: the tags that moving it back would not restore}, {note ID: a note of another
-    project that is no longer in this one too}, the notes that describe the project)."""
+    """Return ({note ID: note} of all that changes, in the order to save it, {ID of a note that moves: the tags that moving it back would
+    leave out, and those that it would add}, the IDs of notes of other projects that were in this one too, the notes that describe it)."""
     own = {k: r for k, r in snapshot.entries.items() if r["project"] == name}
     about = {k: r for k, r in own.items() if brain.PROFILE in r["tags"]}
-    # The description stays behind, so a digest that was drawn from it does not follow it.
-    here = replace(snapshot, entries={k: r for k, r in snapshot.entries.items() if k not in about})
-    moved, tags, others = {}, {}, {}
-    # As in move_project, digests go last, because their sources have moved by then.
-    for key, row in sorted(own.items(), key=lambda pair: digest.is_digest(pair[1])):
-        if key not in about:
-            # Another name of the project must not lead to the target.
-            moved[key] = with_tags(brain.moved(here, row, name, target), lambda tags: [t for t in tags if not t.startswith(brain.ALIAS)])
-            back = brain.moved(here, moved[key], target, name)["tags"]
-            tags[key] = [t for t in row["tags"] if t not in back]
-    for key, row in snapshot.entries.items():
-        if key not in own and brain.in_project(row, name):
-            # The new name is that of its own project, to which no note is added, so the tag only goes.
-            others[key] = brain.rejoin(row, name, row["project"])
-    return moved, tags, others, about
+    changed, tags = brain.carried(snapshot, name, target, stays=about), {}
+    for key in changed.keys() & own:
+        # Another name of the project must not lead to the target.
+        changed[key] = with_tags(changed[key], lambda tags: [t for t in tags if not t.startswith(brain.ALIAS)])
+        had, back = own[key]["tags"], brain.moved(snapshot, changed[key], target, name)["tags"]
+        tags[key] = [t for t in had if t not in back], [t for t in back if t not in had]
+    return changed, tags, {k for k in changed.keys() - own if brain.in_project(snapshot.entries[k], name)}, about
 
 
 def exposed(snapshot, name, target, changed):
@@ -271,7 +263,7 @@ def delete(project, target="default", apply=False, seen=None):
         target = exact(first, target)
     if target == name:
         raise ValueError("Choose another project for the notes.")
-    moved, _, others, about = leaving(first, name, target)
+    changed, moved, others, about = leaving(first, name, target)
     described = {k: r for k, r in about.items() if not r.get("deleted_at")}
     if not moved and not described and not others:
         raise ValueError(f"There is no project {name} any more. Nothing was changed.")
@@ -284,11 +276,10 @@ def delete(project, target="default", apply=False, seen=None):
                   same_titles=sum(organize.title(r) in starts for r in live if not digest.is_held(r)), same_slots=sorted(slots(name) & slots(target)),
                   target_archived=bool(brain.about_projects(first).get(target, {}).get("archived")), linked=sum(any(e["target"] in described for e in r["links"]) for r in brain.live(first)), settings=settings, readers=readers, damaged=len(first.skipped),
                   seen=hashlib.sha256(" ".join([target, *sorted(moved), *sorted(described), *sorted(others)]).encode()).hexdigest())
-    undo = dict(project=name, target=target, notes=[], added=[], about=[], archived=bool(report["about"].get("archived")))
+    undo = dict(project=name, target=target, notes=[], added=[], marks=[], about=[], archived=bool(report["about"].get("archived")))
 
     def change(snapshot):
-        moved, tags, others, about = leaving(snapshot, name, target)
-        changed = {**moved, **others}
+        changed, tags, others, about = leaving(snapshot, name, target)
         if found := exposed(snapshot, name, target, changed):
             raise ValueError(found[0])
         if not changed:
@@ -299,8 +290,9 @@ def delete(project, target="default", apply=False, seen=None):
                 undo["about"] = [dict(id=k, revision=r["revision"], to=r["revision"] - 1) for k, r in changed.items()]
         else:
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
-            undo["notes"] += [dict(id=k, tags=tags[k]) for k in changed if k in moved]
+            undo["notes"] += [dict(id=k, tags=tags[k][0], drop=tags[k][1]) for k in changed if k in tags]
             undo["added"] += [k for k in changed if k in others]
+            undo["marks"] += [[k, old, r["source"]] for k, r in changed.items() if (old := snapshot.entries[k].get("source")) != r.get("source")]
         return bool(changed), changed
 
     try:
@@ -308,10 +300,10 @@ def delete(project, target="default", apply=False, seen=None):
         limit = brain.lost_exclusion(name, target)
         if "exclusion" in limit:
             raise ValueError(limit["exclusion"])
-        if found := exposed(first, name, target, {**moved, **others}):
+        if found := exposed(first, name, target, changed):
             report["blocking"] = [dict(id=k, title=organize.title(digest.masked(first.entries[k])), **store.mark(first.entries[k])) for k in found[1]]
             raise ValueError(found[0])
-        store.prepared(first, {**moved, **others}, owns=brain.MOVED)
+        store.prepared(first, changed, owns=brain.MOVED)
     except ValueError as error:
         if apply:
             raise
@@ -320,21 +312,30 @@ def delete(project, target="default", apply=False, seen=None):
     if not apply or seen != report["seen"]:
         return report
     error = steps(change, "Move project")
-    if error and not undo["notes"] and not undo["added"] and not undo["about"]:
+    if error and not any(undo[k] for k in ("notes", "added", "marks", "about")):
         raise error
-    # A note that was saved into the project meanwhile moved too, because the run ends only when it finds none.
-    return dict(report, applied=True, undo=undo, late=len({n["id"] for n in undo["notes"]} - set(moved)), **(dict(stopped=str(error)) if error else {}))
+    # The run ends only when the project is empty, so a note that was saved into it meanwhile moved too. One that another computer
+    # moved away is in neither. The undo also names notes of a commit that was refused, so the notes themselves tell.
+    now = {}
+    with contextlib.suppress(ValueError, RuntimeError):
+        now = store.load().entries
+    late = {n["id"] for n in undo["notes"]} - set(moved)
+    return dict(report, applied=True, undo=undo, late=sum(k in now and now[k]["project"] == target for k in late),
+                elsewhere=dict(Counter(now[k]["project"] for k in {*moved, *described} if k in now and now[k]["project"] not in (name, target))),
+                **(dict(stopped=str(error)) if error else {}))
 
 
 def undelete(undo):
     """Take a deleted project back. When it stops on the way, stopped says why, and the same call goes on.
 
-    A note keeps what was changed in it since then. One that went to a third project, or for good, stays where it is.
+    A note keeps what was changed in it since then. One that went to a third project, or for good, stays where it is, and so
+    does one whose history does not show that a move brought it from the deleted project.
     """
     trash.user_only()
     name, target = undo["project"], undo["target"]
-    tags, added = {n["id"]: list(n["tags"]) for n in undo["notes"]}, set(undo["added"])
-    if not all(isinstance(t, str) for t in (name, target, *added, *(t for given in tags.values() for t in given))) or not name or name == target:
+    tags, added = {n["id"]: (list(n["tags"]), list(n["drop"])) for n in undo["notes"]}, set(undo["added"])
+    if (not all(isinstance(t, str) for t in (name, target, *added, *(t for given in tags.values() for more in given for t in more), *(t for m in undo["marks"] for t in m)))
+            or not name or name == target or any(len(m) != 3 for m in undo["marks"])):
         raise ValueError("Unknown choice.")
     # First, so that an archived project is archived again before its notes are back.
     now = store.load().entries
@@ -343,16 +344,29 @@ def undelete(undo):
     snapshot = store.load()
     if undo["archived"] and not brain.about_projects(snapshot).get(name, {}).get("archived"):
         raise ValueError(f"{name} was archived, and its description did not come back from the trash, so its notes stay where they are.")
-    put = lambda more: lambda tags: list(dict.fromkeys([*tags, *more]))
+    put = lambda more, drop=(): lambda tags: list(dict.fromkeys([*(t for t in tags if t not in drop), *more]))
+
+    def came(row):
+        # The history of a note that was in the trash during the delete shows no move, so one that ever was there counts.
+        how = brain.arrived(row)
+        return how and how["action"] == "move" and how["before"]["project"] == name or any(h["action"] == "forget" for h in row["history"])
+
+    def left(row):
+        return any(h["action"] == "forget" or h["action"] == "move" and brain.in_project(h["before"], name) for h in row["history"])
 
     def change(snapshot):
-        here, changed = replace(snapshot, entries={k: r for k, r in snapshot.entries.items() if k in tags}), {}
-        for key, row in sorted(here.entries.items(), key=lambda pair: digest.is_digest(pair[1])):
-            if row["project"] == target:
-                changed[key] = with_tags(brain.moved(here, row, target, name), put(tags[key]))
-        for key in added & set(snapshot.entries):
-            if not brain.in_project(row := snapshot.entries[key], name):
-                changed[key] = with_tags(dict(row, revision=row["revision"] + 1) if row.get("deleted_at") else store.revise(row, "move"), put([brain.MEMBER + name]))
+        changed = {}
+        for key in tags:
+            if (row := snapshot.entries.get(key)) and row["project"] == target and came(row):
+                changed[key] = with_tags(brain.moved(snapshot, row, target, name), put(*tags[key]))
+        for key in added & snapshot.entries.keys():
+            if not brain.in_project(row := snapshot.entries[key], name) and left(row):
+                changed[key] = with_tags(brain.stepped(row) if row.get("deleted_at") else store.revise(row, "move"), put([brain.MEMBER + name]))
+        # The marks come last. Before that, a digest could be up to date with only some of its sources back.
+        for key, old, new in () if changed else reversed(undo["marks"]):
+            row = snapshot.entries.get(key)
+            if row and row.get("source") == new and digest.MARK.fullmatch(old) and any(h["action"] == "forget" or h["before"].get("source") == old for h in row["history"]):
+                changed[key] = brain.with_marks(brain.stepped(row), old)
         changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         return bool(changed), changed
     error = steps(change, "Move project")

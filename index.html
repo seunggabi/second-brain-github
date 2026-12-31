@@ -1657,6 +1657,8 @@ async function deleteProject(name, target, box) {
     still.length > 0 && `These settings of this computer name the project and stay as they are: ${still.join(', ')}`,
     unsent > 0 && `Texts in this browser that are not saved yet and name the project: ${unsent}. Saving one makes a new project.`,
     r.damaged > 0 && `${r.damaged} damaged files do not move.`].filter(Boolean)
+  // The button that had the focus goes, so the new preview gets it.
+  const again = async () => { await deleteProject(name, target, box); box.tabIndex = -1; box.focus() }
   const apply = button('Delete the project', async () => {
     apply.disabled = true
     say('Saving…')
@@ -1664,18 +1666,19 @@ async function deleteProject(name, target, box) {
       const made = await write('delete_project', {project:name, target, seen:r.seen, apply:true})
       if (!made.undo) {
         say('Nothing was changed, because the project has other notes now. Read the new preview.')
-        return deleteProject(name, target, box)
+        return again()
       }
       const all = halves[name] = [...halves[name] || [], made.undo], undo = () => undelete(name, all)
       if (made.stopped) {
         say(`The project is only partly moved. ${worded(made.stopped)} Delete it again to go on.`, undo)
         await load()
-        return deleteProject(name, target, box)
+        return again()
       }
       delete halves[name]
       if ($('in-project').value === name) $('in-project').value = ''
       $('projectbook').open = false
-      say(`Deleted the project ${name}. Its notes are in ${target}.` + (made.late ? ` Also moved, because they were saved meanwhile: ${made.late}.` : ''), undo)
+      const away = Object.entries(made.elsewhere || {}).map(([p, n]) => `${p} (${n})`).join(', ')
+      say((away ? `The project ${name} is gone, but not all its notes are in ${target}. Another computer moved some meanwhile, to: ${away}.` : `Deleted the project ${name}. Its notes are in ${target}.`) + (made.late ? ` Also moved, because they were saved meanwhile: ${made.late}.` : ''), undo)
     } catch (error) {
       apply.disabled = false
       say(failed('changed', error))
@@ -1702,7 +1705,7 @@ async function undelete(name, all) {
     }
     delete halves[name]
     if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.`, () => undelete(name, left))
-    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again or are gone.` : ''))
+    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again, are gone or no longer show the move in their history.` : ''))
   } catch (error) { say(failed('changed', error), () => undelete(name, left)) }
   await load()
   refocus()
@@ -3725,12 +3728,12 @@ async function capsule() {
   if (box.key === key) return
   box.key = key
   const others = n => n.from_others && el('small', {}, 'Written by someone else')
-  const fill = slot => button('Write this note', () => {
+  const fill = slot => el('button', {type:'button', aria:{label:`Write this note: ${SLOTS[slot]}`}, onclick:() => {
     $('tags').value = [...split($('tags').value).filter(t => !/^capsule(-slot)?:/.test(t)), 'capsule:core', 'capsule-slot:' + slot].join(', ')
     $('capture').querySelector('details').open = true
     say('The tags are set. Save the note, then open it and set its status to Confirmed.')
     $('text').focus()
-  })
+  }}, 'Write this note')
   const lost = box.contains(document.activeElement)
   box.replaceChildren(...[el('h2', {id:'capsule-title', tabIndex:-1}, 'Core capsule'),
     el('p', {className:'hint'}, 'Notes that AI clients can load before anything else, one for each slot. Open one to edit it.'),

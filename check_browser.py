@@ -3721,6 +3721,7 @@ def delete_project(page):
         box.get_by_role("button", name="Delete the project").click()
         expect(toast).to_contain_text("The project is only partly moved. GitHub did not confirm the change. Delete it again to go on.")
         expect(box).to_contain_text("Moves 2 memories to home.")
+        assert page.evaluate("document.activeElement.textContent").startswith("Moves 2 memories to home.")
         box.get_by_role("button", name="Delete the project").click()
         expect(toast).to_contain_text("Deleted the project barn. Its notes are in home.")
     assert page.evaluate("keptQueue().map(d => d.project)") == ["shed"]
@@ -3741,6 +3742,18 @@ def delete_project(page):
         expect(toast).to_contain_text("Also moved, because they were saved meanwhile: 1.")
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("The project barn is back with 5 memories.")
+    # Another computer renames the project first. The page names the place where the notes are.
+    plan("home")
+
+    def renamed(*args):
+        store.commit = real
+        brain.move_project("barn", "stable", apply=True)
+        return real(*args)
+    with patch.object(store, "commit", renamed):
+        box.get_by_role("button", name="Delete the project").click()
+        expect(toast).to_contain_text("The project barn is gone, but not all its notes are in home. Another computer moved some meanwhile, to: stable (6).")
+    brain.move_project("stable", "barn", apply=True)
+    page.reload()
     # An archived project says why its notes cannot go where they would show, and which ones these are.
     organize.set_project("barn", archived=True, apply=True)
     page.get_by_role("button", name="Refresh").click()
@@ -3780,7 +3793,7 @@ def core_capsule(page):
     page.keyboard.press("Escape")
     page.get_by_text("Project, tags and dates").click()
     page.fill("#tags", "mine, capsule-slot:identity")
-    slot("principles").get_by_role("button", name="Write this note").click()
+    slot("principles").get_by_role("button", name="Write this note: How you decide").click()
     expect(page.locator("#text")).to_be_focused()
     expect(page.locator("#tags")).to_have_value("mine, capsule:core, capsule-slot:principles")
     page.fill("#text", "Reversible first")
