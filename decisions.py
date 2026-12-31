@@ -80,7 +80,7 @@ def record_decision(prediction: str, confidence: int, review_on: str, project: s
 def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unknown"], notes: str = "") -> dict:
     """Record how a decision turned out, on the user's word. Calling it again corrects the outcome.
 
-    Repeating the same outcome and notes changes nothing, so a call can be retried when its answer was lost.
+    A retry with the same outcome and notes is safe only on the same day, in the time zone of the server's computer.
     """
     return resolve(id, outcome, notes)[0]
 
