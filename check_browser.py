@@ -4425,6 +4425,21 @@ def change_projects(page):
     box.get_by_role("button", name="Apply").click()
     expect(page.locator("#toast")).to_contain_text("1 memory moved to home.")
     assert note_with("Morning walks")["project"] == "home"
+    # Another name of the project is excluded, and a merge takes that name along.
+    import hook
+    import organize
+    brain.remember("Prune the pear tree", "orchard")
+    organize.set_project("orchard", aliases=["client"], apply=True)
+    (hook.home() / "hooks.json").write_text('{"exclude": ["client"]}')
+    page.reload()
+    page.click("#projectbook summary")
+    box.locator("select").first.select_option("orchard")
+    for target, times in (("grove", 0), ("home", 1)):
+        box.get_by_label("New name").fill(target)
+        box.get_by_role("button", name="Preview the move").click()
+        expect(box).to_contain_text(f"from orchard to {target}.")
+        expect(box.get_by_text("so the notes that the target has already are left out too")).to_have_count(times)
+    expect(box.get_by_role("button", name="Apply")).to_be_enabled()
 
 
 def backup_file(page):
