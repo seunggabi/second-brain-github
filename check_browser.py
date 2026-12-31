@@ -2157,8 +2157,17 @@ def formatted(page):
                           (r"https://evil.example\@bank.example/", r"https://evil.example\@bank.example/ (evil.example)"),
                           ("[**bank.example**](https://evil.example/)", "bank.example (evil.example)"),
                           ("[https://Example.org/b](https://example.org/a)", "https://Example.org/b"),
-                          ("https://example.org/a?b=1", "https://example.org/a?b=1")):
-        assert page.evaluate("t => formatted(t).querySelector('a').textContent", source) == words, source
+                          ("https://example.org/a?b=1", "https://example.org/a?b=1"),
+                          ("[https://evil.example/\u202emoc.elpmaxe.knab](https://evil.example/)", "https://evil.example/\u202emoc.elpmaxe.knab (evil.example)")):
+        assert page.evaluate("t => [...formatted(t).querySelectorAll('a')].map(a => a.textContent)", source) == [words], source
+    # Text cannot turn the letters of that site around: its first letter stays left of its last one.
+    for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)"):
+        assert page.evaluate("""t => {
+            const shown = formatted(t); document.body.append(shown)
+            const site = shown.querySelector('a bdi:last-of-type').firstChild
+            const left = i => { const r = document.createRange(); r.setStart(site, i); r.setEnd(site, i + 1); return r.getBoundingClientRect().left }
+            const ok = site.data === 'evil.example' && left(0) < left(site.length - 1)
+            shown.remove(); return ok }""", source), source
     # Above the limits the source is shown.
     wide = "|a" * 1500 + "|\n" + "|-" * 1500 + "|\n" + "|b|\n" * 10
     count = page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('td,th').length, d.textContent] }", wide)
