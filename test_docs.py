@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
@@ -128,6 +129,72 @@ class DocumentTest(unittest.TestCase):
                          ["keep: revision"])
         self.assertEqual(broken_links(ROOT / "README.md", "[a](docs/gone.md) [b](docs/cli.md#gone)"),
                          ["README.md: docs/gone.md", "README.md: docs/cli.md#gone"])
+
+
+def launcher():
+    """Return the commands and options that lib/cli.js accepts."""
+    source = read("lib/cli.js")
+    commands = re.search(r"const COMMANDS = \{(.*?)\};", source, re.DOTALL)[1]
+    options = re.search(r"options: \{(.*?)\} \}\);", source, re.DOTALL)[1]
+    return ({part.split(":")[0].strip() for part in commands.split(",")},
+            {"--" + name for name in re.findall(r'"?([a-z-]+)"?: (?:flag|text)', options)})
+
+
+def wrong_launcher_uses(text):
+    """Check every launcher command line, and every option that the install and command sections of README name."""
+    commands, options = launcher()
+    wrong = []
+    for rest in re.findall(r"second-brain-github\.js([^`|\n]*)", text):
+        words = rest.split()
+        if words and not words[0].startswith("-") and words[0] not in commands:
+            wrong.append(words[0])
+        wrong += [w for w in words if w.startswith("--") and w not in options]
+    for section in re.findall(r"^## (?:Install|Commands)\n(.*?)^## ", text, re.MULTILINE | re.DOTALL):
+        for span in re.findall(r"`(--[^`]*)`", section):
+            wrong += [w for w in re.findall(r"--[a-z-]+", span) if w not in options]
+    return wrong
+
+
+class LauncherTest(unittest.TestCase):
+    def test_documented_launcher_commands_and_options_exist(self):
+        self.assertEqual({p.name: w for p in DOCS if (w := wrong_launcher_uses(p.read_text("utf-8")))}, {})
+
+    def test_a_renamed_option_or_command_is_caught(self):
+        readme = read("README.md")
+        self.assertIn("--no-capture", readme)
+        self.assertIn("--without-capture", wrong_launcher_uses(readme.replace("--no-capture", "--without-capture")))
+        self.assertEqual(wrong_launcher_uses("`node bin/second-brain-github.js remove`"), ["remove"])
+
+
+class ExampleRunTest(RepositoryTest):
+    def test_command_line_examples_run_on_the_fake_repository(self):
+        ids = dict(SOURCE_ID=brain.remember("first note", "old name")["id"],
+                   TARGET_ID=brain.remember("holiday plans", "home")["id"])
+        ids["ID"] = ids["SOURCE_ID"]
+        ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        vault = Path(folder.name, "Vault")
+        (vault / "Projects" / "Private").mkdir(parents=True)
+        for name in ("Projects/plan.md", "Projects/Private/diary.md", "ideas.md"):
+            (vault / name).write_text(f"An idea from {name}", "utf-8")
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(folder.name)
+        examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
+        with patch.dict(os.environ, HOME=folder.name):
+            for words in examples:
+                if "--help" in words:
+                    continue
+                words = [ids.get(w, os.path.expanduser(w)) for w in words]
+                if words == ["import", "notes.json"]:
+                    # The guide loads the file into another repository. Rollback needs notes that the import added.
+                    self.github.files = {"README.md": "x"}
+                    self.github.commits += 1
+                problems = io.StringIO()
+                with self.subTest(" ".join(words)), patch("sys.stdin", io.StringIO("a note from standard input")), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(problems):
+                    self.assertEqual(cli.main(words), 0, problems.getvalue())
 
 
 class SetupStepsTest(RepositoryTest):
