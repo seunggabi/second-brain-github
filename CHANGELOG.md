@@ -26,6 +26,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py disk` shows the space used on this computer, and `--clear` clears the copy of the current repository after a preview.
 - `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works.
 - `BRAIN_PROFILE` selects a profile with its own repository, account, local copy and settings. `cli.py profile_add` creates one.
+- A server or dashboard that still runs after `uninstall` stops answering and does not write its local copy again.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
 - The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.

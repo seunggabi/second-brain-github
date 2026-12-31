@@ -11,6 +11,25 @@ NAME = r"[a-z0-9][a-z0-9-]{0,39}"
 SETTINGS = ("BRAIN_REPO", "BRAIN_GH_USER")
 
 
+REMOVED = ("second-brain-github was removed from this computer, so this program has stopped answering. "
+           "Close it, or restart it after a new setup.")
+_file = Path(__file__).resolve()
+# Setup copies the program to ~/.second-brain-github/versions/VERSION. A source checkout has no such folder above it.
+_setup = _file.parents[2] / "config.json" if len(_file.parents) > 2 and _file.parents[1].name == "versions" and (
+    _file.parents[2].name == ".second-brain-github") else None
+_removed = False
+
+
+def removed():
+    """Say whether uninstall ran since this process started. It keeps saying so, also after a new setup.
+
+    An update replaces files or adds a version, but never takes away the settings of setup.
+    """
+    global _removed
+    _removed = _removed or bool(_setup) and not _file.exists() and not _setup.exists()
+    return _removed
+
+
 def base():
     return Path.home() / ".second-brain-github"
 
