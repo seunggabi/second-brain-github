@@ -40,6 +40,10 @@
     "id": {
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "volatility": {
      "anyOf": [
       {
@@ -59,6 +63,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -408,6 +428,10 @@
    "properties": {
     "id": {
      "type": "string"
+    },
+    "reason": {
+     "default": "",
+     "type": "string"
     }
    },
    "required": [
@@ -630,6 +654,22 @@
      "default": false,
      "type": "boolean"
     },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "task",
+        "decision",
+        "note"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "n": {
      "default": 10,
      "type": "integer"
@@ -771,6 +811,22 @@
      "default": 0,
      "type": "integer"
     },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "task",
+        "decision",
+        "note"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "project": {
      "default": "",
      "type": "string"
@@ -895,6 +951,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -1252,6 +1324,10 @@
     "id": {
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "status": {
      "enum": [
       "active",
@@ -1327,11 +1403,24 @@
  "undo": {
   "input": {
    "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
     "expected_revision": {
      "default": 0,
      "type": "integer"
     },
+    "group": {
+     "default": "",
+     "type": "string"
+    },
     "id": {
+     "default": "",
+     "type": "string"
+    },
+    "reason": {
+     "default": "",
      "type": "string"
     },
     "to_revision": {
@@ -1339,9 +1428,6 @@
      "type": "integer"
     }
    },
-   "required": [
-    "id"
-   ],
    "type": "object"
   },
   "output": null
@@ -1420,6 +1506,10 @@
      "default": "",
      "type": "string"
     },
+    "reason": {
+     "default": "",
+     "type": "string"
+    },
     "tags": {
      "anyOf": [
       {
@@ -1461,6 +1551,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [

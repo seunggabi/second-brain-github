@@ -142,6 +142,9 @@ def library(page):
     page.select_option("#in-tag", "decision")
     expect(page.locator("#list article")).to_have_count(1)
     page.select_option("#in-tag", "")
+    page.select_option("#in-kind", "decision")
+    expect(page.locator("#list article")).to_have_count(1)
+    page.select_option("#in-kind", "")
     page.select_option("#in-project", "home")
     expect(page.locator("#status")).to_have_text("3 of 42 memories")
     page.select_option("#mode", "keyword")
@@ -164,11 +167,20 @@ def library(page):
     expect(page.locator("#detail")).to_be_hidden()
 
 
+def no_date(page, field):
+    """Empty a date with the keyboard, as a person does. In WebKit a date that a script empties blocks its form."""
+    field.click(position=dict(x=16, y=22))
+    for _ in range(3):
+        page.keyboard.press("Backspace")
+        page.keyboard.press("ArrowRight")
+    expect(field).to_have_value("")
+
+
 def edit(page):
     open_note(page, "Renew the library card")
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("Renew the museum card")
-    page.get_by_label("Due date").last.fill("")
+    no_date(page, page.get_by_label("Due date").last)
     page.locator("#sheet").get_by_label("Status").select_option("draft")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("Saved.")
@@ -273,6 +285,39 @@ def copy(page):
         page.evaluate(f"void (navigator.clipboard.writeText = () => {reply})")
         page.get_by_role("button", name="Copy text").click()
         expect(page.locator("#toast")).to_contain_text(text)
+
+
+def trash_for_good(page):
+    """A note leaves the trash for good only after a question, and the retention period is off until it is chosen."""
+    import trash as rubbish
+
+    keys = [brain.remember(f"Rubbish {n} {SCRIPT}", "home")["id"] for n in (1, 2)]
+    for key in keys:
+        brain.forget(key)
+    page.reload()
+    page.click("nav a[href='#trash']")
+    asked, answers = [], [False, True, False, True]
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept() if answers.pop(0) else d.dismiss()))
+    delete = page.locator("#bin article").filter(has_text="Rubbish 1").get_by_role("button", name="Delete for good")
+    delete.click()
+    assert "Git history" in asked[0] and "cannot be restored" in asked[0], asked
+    assert keys[0] in store.load().entries
+    delete.click()
+    expect(page.locator("#toast")).to_contain_text("Deleted for good")
+    expect(page.locator("#bin")).not_to_contain_text("Rubbish 1")
+    assert keys[0] not in store.load().entries and keys[1] in store.load().entries
+    choice = page.get_by_label("Delete notes in the trash for good")
+    expect(choice).to_have_value("0")
+    choice.select_option("30")
+    expect(choice).to_have_value("0")
+    assert rubbish.days() is None and "None is that old now" in asked[2], asked
+    choice.select_option("30")
+    expect(page.locator("#toast")).to_contain_text("Saved. Deleted for good: 0.")
+    page.reload()
+    expect(choice).to_have_value("30")
+    choice.select_option("0")
+    expect(page.locator("#toast")).to_contain_text("Notes stay in the trash")
+    assert rubbish.days() is None and keys[1] in store.load().entries and not answers
 
 
 def trash(page):
@@ -841,13 +886,13 @@ def undo_elsewhere(page):
 
 
 def refused(page):
-    """When the note shows that nothing was stored, the page says so."""
+    """When the note shows that an edit was not stored, the page says so. An update that never arrived may still be on its way."""
     open_note(page, "Morning walks")
     page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] in ("append", "edit")
                else r.continue_())
     page.fill("#sheet textarea[data-draft=add]", "never sent")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
+    expect(page.locator("#sheet .error")).to_contain_text("It may have been saved.")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("never sent either")
@@ -994,7 +1039,7 @@ def appended_twice(page):
         action = route.request.post_data_json["action"]
         if action == "append":
             route.fetch()
-        route.abort() if action in ("append", "detail") else route.continue_()
+        route.abort() if action in ("append", "detail", "landed") else route.continue_()
     open_note(page, "Use one commit")
     page.route("**/api", answer_lost)
     page.fill("#sheet textarea[data-draft=add]", "DISCARDED")
@@ -1355,6 +1400,58 @@ def deleting(page):
     assert not asked, asked
 
 
+def same_update_elsewhere(page):
+    """An update is told by its try, not by its text, when another device adds or removes the same words."""
+    key = note_with("Morning walks")["id"]
+    text = lambda: note_with("Morning walks")["text"]
+    toast, error, add = page.locator("#toast"), page.locator("#sheet .error"), page.get_by_role("button", name="Add update")
+
+    def other_first(route):
+        """This try never arrives, and another device adds the same words. Nobody can know that it will not arrive later."""
+        if route.request.post_data_json["action"] == "append":
+            brain.append(key, "SAME")
+            route.abort()
+        else:
+            route.continue_()
+    open_note(page, "Morning walks")
+    page.route("**/api", other_first)
+    page.fill(UPDATE, "SAME")
+    add.click()
+    expect(error).to_contain_text("It may have been saved.")
+    page.unroute("**/api")
+
+    def not_saved(route):
+        """GitHub gives this try no answer and does not save it, and another device adds the same words."""
+        if route.request.post_data_json["action"] == "append":
+            with patch.object(store, "commit", side_effect=store.Unconfirmed("no answer")):
+                route.fetch()
+            brain.append(key, "OTHER")
+            route.abort()
+        else:
+            route.continue_()
+    page.route("**/api", not_saved)
+    page.fill(UPDATE, "OTHER")
+    add.click()
+    expect(error).to_contain_text("This try saved nothing.")
+    page.unroute("**/api")
+    page.fill(UPDATE, "SAME")
+
+    def other_removes(route):
+        """This try is saved, its answer is lost, and another device takes out the older one."""
+        if route.request.post_data_json["action"] == "append":
+            route.fetch()
+            brain.update(key, content=text().replace(f"\n\n[{brain.today()}] SAME", "", 1))
+            route.abort()
+        else:
+            route.continue_()
+    page.route("**/api", other_removes)
+    add.click()
+    expect(toast).to_contain_text("Added.")
+    expect(toast.get_by_role("button", name="Undo")).to_have_count(0)
+    page.unroute("**/api")
+    assert text().count("SAME") == 1, text()
+
+
 def update_after_outcome(page):
     """An update whose answer was lost is stored once, also when an outcome redrew the note in between."""
     key = open_decision(page, "The launch slips")
@@ -1363,7 +1460,7 @@ def update_after_outcome(page):
         action = route.request.post_data_json["action"]
         if action == "append":
             route.fetch()
-        route.abort() if action in ("append", "detail") else route.continue_()
+        route.abort() if action in ("append", "detail", "landed") else route.continue_()
     page.route("**/api", answer_lost)
     page.fill(UPDATE, "ONCE")
     page.get_by_role("button", name="Add update").click()
@@ -2563,9 +2660,9 @@ def dates_in_text(page):
     expect(part.locator("li")).to_have_count(2)
     expect(part.locator("li").first).to_contain_text("“Return the <b>ladder</b> by")
     expect(part.locator("li").last).to_contain_text("Which one is it?")
-    expect(part.locator("li").last.get_by_role("button")).to_have_count(2)
+    expect(part.locator("li").last.get_by_role("button")).to_have_count(4)
     assert "due" not in store.load().entries[key]
-    part.locator("li").last.get_by_role("button").last.click()
+    part.locator("li").last.get_by_role("button", name="Due ").last.click()
     expect(page.locator("#toast")).to_contain_text("Due date set to Apr 3")
     assert store.load().entries[key]["due"] == f"{year}-04-03"
     expect(part).to_have_count(0)
@@ -2575,6 +2672,25 @@ def dates_in_text(page):
     part.get_by_role("button").first.click()
     expect(page.locator("#toast")).to_contain_text("changed")
     assert "due" not in store.load().entries[key]
+    # The day of an event is never late, and nothing has to be marked as done.
+    page.keyboard.press("Escape")
+    today = date.today().isoformat()
+    talk = brain.remember("The talk", "home", when="2020-01-01", when_kind="event", task=True)["id"]
+    brain.remember("The concert", "home", when="2020-01-01", when_kind="event")
+    brain.remember("The dentist", "home", when=today, when_kind="event")
+    page.reload()
+    for name in ("The talk", "The concert", "The dentist"):
+        expect(article(page, name).locator(".due")).to_contain_text("Event ")
+        expect(article(page, name).locator(".late,.tag")).to_have_count(0)
+    expect(article(page, "The concert").locator(".upkeep")).to_have_count(0)
+    expect(article(page, "The talk").locator(".upkeep")).to_have_count(1)
+    expect(page.locator("#home section").first).not_to_contain_text("The ")
+    expect(page.locator("#home section").nth(1)).to_contain_text("The dentistEvent ")
+    page.click("nav a[href='#today']")
+    titles = lambda part: page.locator(f"#plan h2:has-text('{part}') + div .item").all_inner_texts()
+    assert titles("Events") == ["The dentist"]
+    assert "The talk" in titles("Later or without a date") and "The talk" not in titles("Due, not planned")
+    assert store.load().entries[talk]["task"] == "todo"
 
 
 def refused_draft(page):
@@ -3301,7 +3417,7 @@ def proposed_changes(page):
     expect(box).to_have_count(0)
 
 
-CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+CHECKS = dict(trash_for_good=trash_for_good, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
@@ -3317,17 +3433,23 @@ CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, we
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
-              upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
+              upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
               outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
 
+# Safari does not go to buttons with Tab unless the user asks for it, and only Chromium has a CDP session.
+# kept_for_later and small_screen: a toast takes the first Escape, or lies over the search field at 320 by 256.
+CHROMIUM_ONLY = {"keyboard", "upkeep", "large_library", "kept_for_later", "small_screen"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checks", nargs="*", metavar="check", help=", ".join(CHECKS))
     parser.add_argument("--shots", type=Path)
+    parser.add_argument("--browser", default="chromium", choices=("chromium", "webkit"))
     args = parser.parse_args()
     if unknown := set(args.checks) - set(CHECKS):
         parser.error(f"unknown check: {', '.join(unknown)}")
@@ -3345,8 +3467,8 @@ def main():
         import hook
         # The projects that hooks leave out must not come from the home of this computer.
         with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
-            for name in args.checks or CHECKS:
+            browser = getattr(playwright, args.browser).launch()
+            for name in args.checks or [c for c in CHECKS if args.browser == "chromium" or c not in CHROMIUM_ONLY]:
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
                 Path(cache, "example__notes.json").unlink(missing_ok=True)

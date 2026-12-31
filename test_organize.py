@@ -227,6 +227,48 @@ class ProjectTest(BulkCase):
         self.assertEqual(self.listed()["work"]["aliases"], ["office"])
         self.assertEqual(len(brain.list_recent(project=key)), 4)
 
+    def test_a_read_of_an_unknown_project_names_the_known_ones(self):
+        brain.remember("Paint the fence", "garden", ["yard"])
+        brain.remember("The invoice number", "work")
+        organize.set_project("work", aliases=["office"], apply=True)
+        brain.forget(brain.remember("Gone", "trashed plan")["id"])
+        waiting = brain.save_memory("Wait", "held plan")["id"]
+        store.mutate(lambda s: (None, {waiting: digest.hold(s.entries[waiting], "burst")}), owns=store.ANY)
+        said = "There is no project '{}'. Known projects: 'garden', 'work'."
+        reads = (lambda p: brain.recall("fence", project=p), lambda p: brain.list_recent(project=p), brain.brief, brain.digest,
+                 brain.review_stale, brain.review_held, brain.suggest_links, brain.suggest_merges, tasks.blocked_tasks,
+                 organize.list_tags, organize.check_links, decisions.list_decisions, decisions.calibration)
+        for number, read in enumerate(reads):
+            with self.subTest(number):
+                for name in ("garden", "office"):
+                    read(name)
+                for name in ("gardn", "trashed plan"):
+                    with self.assertRaises(ValueError) as caught:
+                        read(name)
+                    self.assertEqual(str(caught.exception), said.format(name))
+        # A search says no more about a project with only held notes. The two reads that count or list them do.
+        self.assertRaisesRegex(ValueError, "There is no project 'held plan'", brain.recall, "wait", project="held plan")
+        self.assertEqual((brain.brief("held plan")["waiting"]["held"], len(brain.review_held("held plan")["items"])), (1, 1))
+        self.assertEqual([r["text"] for r in brain.list_recent(project="trashed plan", in_trash=True)], ["Gone"])
+        self.assertEqual(brain.list_recent(project="garden", in_trash=True), [])
+        # The original tool keeps its answer, and a write still makes a project.
+        self.assertEqual(brain.search_memories("fence", "gardn"), [])
+        brain.remember("First note", "new plan")
+
+    def test_an_unknown_project_when_there_are_none_or_many(self):
+        self.assertRaisesRegex(ValueError, "There is no project 'x'. No project exists yet.", brain.recall, "a", project="x")
+        rows = [store.new_entry("note", f"p{i:02}") for i in range(32)]
+        store.mutate(lambda s: (None, {r["id"]: r for r in rows}))
+        self.assertRaisesRegex(ValueError, "'p29' and 2 more, see list_projects.$", brain.recall, "a", project="x")
+
+    def test_a_project_that_the_hooks_leave_out_is_not_named(self):
+        for project in ("garden", "secret"):
+            brain.remember("Paint the fence", project, ["yard"])
+        with patch.object(organize, "left_out", return_value={"secret"}):
+            for read in (organize.list_tags, organize.check_links, tasks.blocked_tasks):
+                self.assertRaisesRegex(ValueError, "Known projects: 'garden'.$", read, "gardn")
+                read("secret")
+
     def test_aliases_that_could_mean_two_projects(self):
         for name in ("App", "app", "b"):
             brain.remember("note of " + name, project=name)

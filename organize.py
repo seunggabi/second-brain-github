@@ -442,8 +442,9 @@ def list_tags(project: str = "") -> list[dict]:
     Tags with a special meaning, such as standing or capsule:, are left out.
     """
     counts, alike, snapshot = {}, {}, store.load()
-    project = brain.named_project(snapshot, project)
-    for row in permitted(snapshot).values():
+    notes = permitted(snapshot).values()
+    project = brain.known_project(snapshot, project, notes)
+    for row in notes:
         for tag in row["tags"] if brain.in_project(row, project) else ():
             if not digests.RESERVED.match(fold(tag)):
                 counts[tag] = counts.get(tag, 0) + 1
@@ -509,8 +510,8 @@ def check_links(project: str = "", limit: int = 50) -> dict:
     if not 1 <= limit <= 200:
         raise ValueError("Limit must be between 1 and 200.")
     snapshot = store.load()
-    project = brain.named_project(snapshot, project)
     notes, hidden, named = permitted(snapshot), left_out(snapshot), {}
+    project = brain.known_project(snapshot, project, notes.values())
     for row in notes.values():
         for name in names_of(row):
             named.setdefault((row["project"], name), []).append(row["id"])

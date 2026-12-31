@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import unittest
@@ -88,8 +89,9 @@ class FakeGitHub:
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
             state = values.get("state", "OPEN")
             if state != "OPEN":
-                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=False, headRef=(
-                    dict(id=p["headRefName"]) if p["headRefName"] in self.refs else None)) for p in self.pulls if p["state"] == state]
+                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=p.get("isCrossRepository", False), headRef=(
+                    dict(id=p["headRefName"], target=dict(oid=self.refs[p["headRefName"]])) if p["headRefName"] in self.refs else None))
+                    for p in self.pulls if p["state"] == state]
                 return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
                                             pullRequests=dict(nodes=nodes)))
             nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
@@ -132,6 +134,7 @@ class FakeGitHub:
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
             self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
             self.commits += 1
+            pull["headRefOid"] = data["expectedHeadOid"]
             pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True))
         elif action == "closePullRequest":
             pull["state"], answer = "CLOSED", dict(pullRequest=dict(closed=True))
@@ -587,6 +590,18 @@ class LifecycleTest(RepositoryTest):
         for bad in ("2026-02-30", "soon"):
             self.assertRaises(ValueError, brain.remember, "x", when=bad)
 
+    def test_update_removes_the_end_date(self):
+        key = brain.remember("lives in Boston", valid_from="2018", valid_until="2020-06")["id"]
+        self.assertRaisesRegex(ValueError, "Nothing to change", brain.update, key, valid_until="")
+        self.assertRaisesRegex(ValueError, "valid_until must be a real date", brain.update, key, valid_until="never")
+        row = brain.update(key, valid_until="none")
+        self.assertEqual((row.get("valid_until"), row["valid_from"], row["revision"]), (None, "2018-01-01", 2))
+        self.assertEqual(len(brain.recall("boston")["results"]), 1)
+        self.assertEqual(brain.undo(key)["valid_until"], "2020-06-01")
+        # With an end date before it, the new start would be refused.
+        row = brain.update(key, valid_from="2021", valid_until="none")
+        self.assertEqual((row["valid_from"], "valid_until" in row), ("2021-01-01", False))
+
     def test_a_date_range_limits_recall_and_lists(self):
         made = {}
         for text, at in (("rent may", "2026-05-31T12:00:00"), ("rent june", "2026-06-01T00:00:00"),
@@ -655,6 +670,71 @@ class LifecycleTest(RepositoryTest):
         brain.move_task(task, "done")
         found = brain.brief()
         self.assertEqual([len(found[k]) for k in ("overdue", "upcoming", "open_tasks")], [0, 1, 0])
+
+    def test_an_event_is_never_overdue(self):
+        def on(days):
+            return (date.fromisoformat(brain.today()) + timedelta(days=days)).isoformat()
+
+        def agenda():
+            found = brain.brief()
+            return [[r["text"] for r in found[k]] for k in ("overdue", "upcoming", "open_tasks")]
+        brain.remember("pay", when=on(-1), when_kind="due")
+        brain.remember("concert", when=on(-1), when_kind="event")
+        brain.remember("talk", when=on(-1), when_kind="event", task=True)
+        brain.remember("dentist", when=on(0), when_kind="event")
+        self.assertEqual(agenda(), [["pay"], ["dentist"], ["talk"]])
+        # A decision has a review date, whatever its tags say.
+        self.tagged("choice", "decision", "when:event", when=on(-1))
+        self.assertEqual(sorted(agenda()[0]), ["choice", "pay"])
+
+    def test_the_kind_of_a_date(self):
+        def client(name, **arguments):
+            return asyncio.run(brain.server.call_tool(name, arguments))
+        event = ["home", "when:event"]
+        key = brain.remember("dentist", when="2030-01-02", when_kind="event", tags=["home"])["id"]
+        self.assertEqual((self.tags(key), brain.get(key)["due"]), (event, "2030-01-02"))
+        # A date that moves keeps its kind, also when the tags are replaced or the same text is saved again.
+        brain.update(key, when="2030-01-03", tags=["home"])
+        client("update", id=key, tags=["home"])
+        brain.append(key, "bring the card", when="2030-01-04")
+        brain.update(key, content="dentist")
+        brain.remember("dentist", when="2030-01-05")
+        self.assertEqual((self.tags(key), brain.get(key)["due"]), (event, "2030-01-05"))
+        for change in (lambda: client("update", id=key, when="2030-01-05", when_kind="due"),
+                       lambda: client("append", id=key, addition="x", when="2030-01-05", when_kind="due"),
+                       lambda: client("remember", content="dentist", when="2030-01-05", when_kind="due"),
+                       lambda: client("resolve", id=key, action="clear_date")):
+            change()
+            self.assertEqual(self.tags(key), ["home"])
+            brain.undo(key)
+            self.assertEqual((self.tags(key), brain.get(key)["due"]), (event, "2030-01-05"))
+        # The kind goes with its date, also when an earlier version of this program cleared only the date.
+        store.mutate(lambda s: (None, {key: {k: v for k, v in s.entries[key].items() if k != "due"}}))
+        client("append", id=key, addition="x")
+        brain.update(key, when="2030-02-01")
+        self.assertEqual(self.tags(key), ["home"])
+
+        for change in (lambda: brain.update(key, when="2030-03-01", when_kind="valid_until"),
+                       lambda: brain.append(key, "x", when="2030-03-01", when_kind="valid_until")):
+            row = change()
+            self.assertEqual((row["valid_until"], row["due"]), ("2030-03-01", "2030-02-01"))
+            brain.undo(key)
+        # Only when_kind makes an event, not a tag beside a date.
+        for kind in (None, "due"):
+            made = client("remember", content=f"rent {kind}", when="2030", when_kind=kind, tags=["home", "when:event"])
+            self.assertEqual(self.tags(json.loads(made[0].text)["id"]), ["home"])
+        row = brain.get(brain.remember("offer", when="2030-03", when_kind="valid_until")["id"])
+        self.assertEqual((row["valid_until"], row.get("due"), row.get("tags")), ("2030-03-01", None, None))
+        commits = self.github.commits
+        for bad, call in (("needs when", lambda: brain.remember("a", when_kind="event")),
+                          ("needs when", lambda: brain.update(key, when_kind="event")),
+                          ("not both", lambda: brain.remember("a", when="2030", when_kind="valid_until", valid_until="2031")),
+                          ("not both", lambda: brain.update(key, when="2030", when_kind="valid_until", valid_until="none")),
+                          ("after valid_from", lambda: brain.append(row["id"], "x", when="2029", when_kind="valid_until")
+                           if brain.update(row["id"], valid_from="2029-06") else None)):
+            with self.subTest(bad):
+                self.assertRaisesRegex(ValueError, bad, call)
+        self.assertEqual(self.github.commits, commits + 1, "only the new start was saved")
 
     def tagged(self, text, *tags, **fields):
         """Save a note with tags that only a tool sets, as an import or another version does."""
@@ -736,7 +816,7 @@ class LifecycleTest(RepositoryTest):
             return asyncio.run(brain.server.call_tool(name, arguments))
         key = brain.remember("The plan costs 20", tags=["phone"], volatility="state", owed_by="Robin")["id"]
         plain = brain.remember("plain")["id"]
-        for tag in ("volatility:durable", "owed-by:Sam", "owed-to:Sam", "# Owed-By:Sam", "VOLATILITY:x"):
+        for tag in ("volatility:durable", "owed-by:Sam", "owed-to:Sam", "# Owed-By:Sam", "VOLATILITY:x", "when:event"):
             for name, given in (("remember", dict(content="new")), ("update", dict(id=plain)), ("update", dict(id=key))):
                 with self.subTest(tag=tag, name=name), self.assertRaisesRegex(Exception, "reserved"):
                     call(name, tags=[tag], **given)
@@ -786,6 +866,7 @@ class LifecycleTest(RepositoryTest):
         listed = self.tagged("came in a burst", "review:burst", project="p")
         self.assertEqual((brain.brief("p")["waiting"]["held"], len(brain.review_held("p")["items"])), (2, 2))
         brain.forget(listed)
+        brain.save_memory("elsewhere", "q")
         self.assertEqual((brain.brief("p")["waiting"]["held"], brain.brief("q")["waiting"]["held"]), (1, 0))
 
     def test_brief_counts_what_ai_tools_changed_this_week(self):
@@ -795,6 +876,7 @@ class LifecycleTest(RepositoryTest):
             brain.forget(gone)
         with patch.object(sys, "argv", ["dashboard.py"]):
             brain.remember("typed by hand", project="p")
+            brain.remember("typed elsewhere", project="q")
         self.assertEqual([brain.brief(p)["changed_by_ai"] for p in ("", "p", "q")], [2, 2, 0])
         path = store.activity_path()
         rows = [dict(r, at="2020-01-01T00:00:00+00:00") if b in r["ids"] else r for r in activity.read(path)]
@@ -1523,6 +1605,17 @@ class ModelTest(unittest.TestCase):
         fetch.assert_not_called()
         loader.assert_called_once_with(folder)
 
+    def test_two_first_searches_load_it_once(self):
+        self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        # Without a lock the second caller arrives while the first one is still loading.
+        with self.loader(side_effect=lambda folder: time.sleep(0.2) or Mock()) as loader:
+            threads = [threading.Thread(target=brain.embedding_model) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(loader.call_count, 1)
+
     def test_other_or_partial_revision_downloads_the_pinned_one(self):
         self.cache("0" * 40, "model.safetensors", "tokenizer.json", "config.json")
         self.cache(brain.MODEL_REVISION, "tokenizer.json", "config.json")
@@ -1610,6 +1703,21 @@ class RankingTest(unittest.TestCase):
             self.assertEqual(brain.rank(rows, "car", "a", "hybrid")[0]["text"], "car")
             self.assertEqual(brain.rank(rows, "", "", "semantic"), rows)
             self.assertEqual(model.return_value.encode.call_count, 2)
+
+    def test_a_short_identifier_comes_before_longer_ones(self):
+        import numpy as np
+
+        texts = [f"Release v2.{n} is out" for n in range(19, 9, -1)] + ["The notes of v2.1.", "Release v12.1"]
+        rows = [dict(text=t, project="a") for t in texts]
+        self.assertEqual([r["text"] for r in brain.rank(rows, "v2.1", "", "keyword")], ["The notes of v2.1.", *texts[:10]])
+        self.assertEqual(brain.rank(rows, "2.1", "", "keyword")[0]["text"], "The notes of v2.1.")
+        with patch.object(brain, "embedding_model") as model:
+            # By meaning the note that is wanted comes last.
+            model.return_value.encode.return_value = np.array([*([[1, 0]] * 10), [0, 1], [0, 1], [1, 0]])
+            self.assertEqual(brain.rank(rows, "v2.1", "", "hybrid")[0]["text"], "The notes of v2.1.")
+        # A longer number is still found, for the same reason as before.
+        self.assertEqual(brain.evidence(rows[0], "v2.1")["reason"], "words as typed")
+        self.assertEqual([r["why"]["words"] for r in brain.rank(rows, "v2.1", "", "keyword", explain=True)][:2], [2, 1])
 
     def test_decomposed_korean_matches(self):
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]

@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import json
 import os
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -70,6 +72,108 @@ class OperationTest(RepositoryTest):
         failed, text, _ = self.call("a", "append", id=key, addition="is green")
         self.assertTrue(failed and "saved already" in text and key in text, text)
         self.assertEqual(brain.get(key)["text"].count("is green"), 1)
+
+    def test_a_move_that_was_cut_off_goes_on_with_the_same_id(self):
+        def move():
+            return self.call("m", "move_project", source="old", target="new", apply=True)
+        places = lambda: sorted(r["project"] for r in store.load().entries.values() if r["text"] != "kept")
+        real = store.commit
+        for i in range(5):
+            brain.save_memory(f"note {i}", "old")
+        # In the trash and added to the project from another one: such a note keeps its times too.
+        added = brain.save_memory("kept", "other")["id"]
+        brain.update(added, tags=["in-project:old"])
+        brain.forget(added)
+        with patch.object(store, "commit", side_effect=RuntimeError("no network")):
+            self.assertTrue(move()[0])
+        self.assertEqual(places(), ["old"] * 5)
+
+        def once(*args):
+            result = real(*args)
+            # The program ends right after its first commit.
+            stopped.start()
+            return result
+        stopped = patch.object(store, "load", side_effect=store.Offline("no network"))
+        with patch.object(store, "FILES_PER_COMMIT", 2):
+            with patch.object(store, "commit", once):
+                self.assertIn("stopped after 2 notes", move()[1])
+            stopped.stop()
+            self.assertEqual(places(), ["new"] * 2 + ["old"] * 3)
+            self.assertFalse(move()[0])
+        self.assertEqual(places(), ["new"] * 5)
+        commits = self.github.commits
+        self.assertFalse(move()[0])
+        self.assertEqual(self.github.commits, commits)
+
+    def test_a_move_says_saved_already_only_when_nothing_is_left(self):
+        def move(key):
+            return self.call(key, "move_project", source="old", target="new", apply=True)
+        places = lambda: sorted(r["project"] for r in store.load().entries.values())
+        real = store.commit
+        for i in range(5):
+            brain.save_memory(f"note {i}", "old")
+        for landed in range(4):
+            with self.subTest(landed=landed), patch.object(store, "FILES_PER_COMMIT", 2):
+                left = [landed]
+
+                def commit(*args):
+                    if left[0]:
+                        left[0] -= 1
+                        real(*args)
+                        if left[0] or landed < 3:
+                            return
+                    raise RuntimeError("no network")
+                with patch.object(store, "commit", commit):
+                    self.assertTrue(move(str(landed))[0])
+                self.assertEqual(places().count("new"), min(5, 2 * landed))
+                failed, text, _ = move(str(landed))
+                self.assertEqual((failed, "saved already" in text), (landed == 3,) * 2, text)
+                self.assertEqual(places(), ["new"] * 5)
+            brain.move_project("new", "old", apply=True)
+        # One note went back since then, so this is not true for every note any more.
+        with patch.object(store, "commit", side_effect=lambda *args: [real(*args), self.fail("lost")]):
+            move("back")
+        brain.update(next(iter(store.load().entries)), project="old")
+        self.assertFalse(move("back")[0])
+        self.assertEqual(places(), ["new"] * 5)
+
+    def test_a_move_in_the_original_format_is_known_by_the_project(self):
+        self.legacy("one", "two")
+
+        def move():
+            return self.call("m", "move_project", source="a", target="b", apply=True)
+        with patch.object(store, "commit", side_effect=RuntimeError("no network")):
+            self.assertTrue(move()[0])
+        real = store.commit
+
+        def lost(*args):
+            real(*args)
+            raise RuntimeError("no network")
+        with patch.object(store, "commit", lost):
+            self.assertIn("no network", move()[1])
+        self.assertIn("saved already", move()[1])
+
+    def test_two_programs_that_write_at_the_same_moment_keep_both_records(self):
+        both, real = threading.Barrier(2), operations.read
+
+        def read():
+            found = real()
+            # Without a lock both read before one of them writes.
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both.wait(0.5)
+            return found
+
+        def write(key):
+            operation = operations.Operation(key, "append")
+            operation.tries = {}
+            operation.write(None)
+        with patch.object(operations, "read", read):
+            threads = [threading.Thread(target=write, args=(key,)) for key in "ab"]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(len(operations.read()), 2)
 
     def test_old_records_go_and_the_file_goes_with_the_local_copy(self):
         self.call("a", "save_memory", text="The zebra", project="p")

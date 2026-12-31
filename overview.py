@@ -14,7 +14,7 @@ import portability
 import store
 
 # The dashboard and the command line are the user's own hands.
-AI_TOOLS = dict(brain="AI client", hook="Session hook", http_api="Program over HTTP")
+AI_TOOLS = {k: activity.NAMES[k] for k in activity.AI_PROGRAMS}
 DAYS, GROUPS, NOTES = 30, 20, 100
 # Writes of one program belong together until it is quiet for this long.
 PAUSE = timedelta(minutes=30)
@@ -81,9 +81,13 @@ def matched(note, rows):
 def programs(note):
     """Return {position in the history: program} for changes made on this computer. -1 stands for the creation."""
     log = [(place, row) for place, row in enumerate(log_of_writes()) if note["id"] in row["ids"]]
-    names, actors = dict(AI_TOOLS, dashboard="Dashboard", cli="Command line"), dict(log)
+    names, actors = activity.NAMES, dict(log)
     return {i: names[actors[place]["actor"]] for place, found in matched(note, log).items() for i in found
             if actors[place]["actor"] in names}
+
+
+def later(note):
+    return "It was moved to the trash since then." if note.get("deleted_at") else "It changed again since then."
 
 
 def state(note, changes):
@@ -95,7 +99,7 @@ def state(note, changes):
     if before and all(note.get(k) == before.get(k) for k in SAME) or not before and note.get("deleted_at"):
         return None, "It is already as it was before."
     if set(changes) != set(range(first, len(history))):
-        return None, "It changed again since then."
+        return None, later(note)
     return before["revision"] if before else 0, None
 
 
@@ -142,20 +146,66 @@ def changes(snapshot, project=""):
     return dict(days=DAYS, groups=out[:GROUPS], more=max(0, len(out) - GROUPS))
 
 
-def undo_changes(items, apply=False):
+LATEST = "latest"
+NOT_AI = "The user made this change, so only the user can take it back as a group, in the dashboard or on the command line."
+
+
+def undo_group(group, apply=False, reason=""):
+    """Take back a group of changes: LATEST, or those with this time in the history. Notes that cannot go back are kept."""
+    snapshot, items, kept, hidden = store.load(), [], [], 0
+    if snapshot.format == 1:
+        raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
+    if group == LATEST:
+        if not (groups := changes(snapshot)["groups"]):
+            raise ValueError(f"No AI client changed a memory on this computer in the last {DAYS} days.")
+        hidden = groups[0]["not_shown"] + groups[0]["omitted"]
+        found = [(snapshot.entries[n["id"]], n.get("to"), n.get("kept")) for n in groups[0]["notes"]]
+    else:
+        # bulk and undo_changes give all their changes the same time.
+        places = {k: own for k, r in snapshot.entries.items() if (own := [i for i, h in enumerate(r["history"]) if h["at"] == group])}
+        if not places:
+            raise ValueError("There is no such group of changes.")
+        allowed = may_show(snapshot)
+        shown = {k: own for k, own in places.items() if allowed(snapshot.entries[k])}
+        hidden = len(places) - len(shown)
+        found = [(snapshot.entries[k], *state(snapshot.entries[k], own)) for k, own in shown.items()]
+    for note, to, why in found:
+        own = [h for h in note["history"] if h["before"]["revision"] >= (to or 0)]
+        if not why and store.WRITER.get() == store.CLIENT and any(h.get("by") in ("dashboard", "cli", "phone") for h in own):
+            why = NOT_AI
+        about = dict(id=note["id"], title=organize.title(note), **store.mark(note), **(
+            dict(by=by) if own and (by := store.signer(own[-1])) else {}))
+        if why:
+            kept.append(dict(about, why=why))
+        else:
+            items.append(dict(id=note["id"], revision=note["revision"], to=to))
+            about.pop("title")
+    made = dict(applied=False, count=0, notes=[], kept=[])
+    if items:
+        made = undo_changes(items, apply, reason, store.FILES_PER_COMMIT)
+        names = {n["id"]: store.signer(n["history"][-1]) for n, _, _ in found if n["history"]}
+        made["notes"] = [dict(n, **(dict(by=by) if (by := names.get(n["id"])) else {})) for n in made["notes"]]
+        made.pop("undo")
+    kept = [*made["kept"], *kept]
+    if not made["count"] and not items:
+        raise ValueError("Nothing can be taken back. " + (" ".join(dict.fromkeys(k["why"] for k in kept)) or "These memories may not be shown."))
+    return dict(made, applied=made["applied"] and bool(made["count"]), kept=kept, not_shown=hidden)
+
+
+def undo_changes(items, apply=False, reason="", most=NOTES):
     """Return several notes to earlier revisions in one commit. Read-only without apply.
 
     items: dicts with id, revision (the one that was seen) and to (the one to return to, 0 for "it did not exist"). A
     note that has another revision by now is kept. undo in the result takes this change back in the same way.
     """
     items = [dict(id=i["id"], revision=i["revision"], to=i["to"]) for i in items]
-    if not 1 <= len({i["id"] for i in items}) == len(items) <= NOTES or any(type(i[k]) is not int for i in items for k in ("revision", "to")):
-        raise ValueError(f"Choose 1 to {NOTES} memories, each once.")
+    if not 1 <= len({i["id"] for i in items}) == len(items) <= most or any(type(i[k]) is not int for i in items for k in ("revision", "to")):
+        raise ValueError(f"Choose 1 to {most} memories, each once.")
 
     def change(snapshot):
         if snapshot.format == 1:
             raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
-        named = lambda row: dict(title=brain.digests.HELD_TEXT if brain.digests.is_held(row) else organize.title(row), **store.mark(row))
+        named = lambda row: dict(title=organize.title(brain.digests.masked(row)), **store.mark(row))
         now, changed, notes, kept, back, stamp = snapshot, {}, [], [], [], store.now()
         for item in items:
             key, before = item["id"], snapshot.entries.get(item["id"])
@@ -164,7 +214,7 @@ def undo_changes(items, apply=False):
                 continue
             try:
                 if before["revision"] != item["revision"]:
-                    raise ValueError("It changed again since then.")
+                    raise ValueError(later(before))
                 if item["to"]:
                     new = brain.undoing(key, item["to"])(now)[1]
                 else:
@@ -176,15 +226,19 @@ def undo_changes(items, apply=False):
                 continue
             changed.update(new)
             now = replace(now, entries={**now.entries, **new})
-            notes.append(dict(named(new[key]), id=key, project=new[key]["project"],
+            notes.append(dict(named(new[key]), id=key, project=brain.digests.masked(new[key])["project"],
                               result="trash" if new[key].get("deleted_at") else "restored" if before.get("deleted_at") else "earlier"))
             back.append(dict(id=key, to=before["revision"]))
         if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
             raise ValueError("These are too many notes for one commit. Undo them one at a time.")
+        # One time for all of them, by which undo_group finds the group.
+        for key, row in changed.items():
+            new = row["revision"] - snapshot.entries[key]["revision"]
+            changed[key] = dict(row, updated_at=stamp, history=[*row["history"][:-new], *(dict(h, at=stamp) for h in row["history"][-new:])])
         # A link can change a note again after its own turn.
         back = [dict(b, revision=changed[b["id"]]["revision"]) for b in back]
-        return dict(applied=apply, count=len(notes), notes=notes, kept=kept, undo=back), changed
-    return store.mutate(change, "Undo a group of changes", **brain.UNDO) if apply else change(store.load())[0]
+        return dict(applied=apply, count=len(notes), notes=notes, kept=kept, undo=back, **(dict(group=stamp) if apply and changed else {})), changed
+    return store.mutate(change, "Undo a group of changes", reason, **brain.UNDO) if apply else change(store.load())[0]
 
 
 # ---- statistics ----

@@ -155,7 +155,7 @@ class RepeatTest(TaskCase):
         self.github.commits += 1
         brain.append(key, "more")
         self.assertEqual(self.row(key)["repeat"], dict(every="yearly", more=1))
-        self.assertEqual(portability.note_problem(self.row(key), {key}), "missing or invalid repeat")
+        self.assertEqual(portability.note_problem(self.row(key)), "missing or invalid repeat")
 
 
 class DependencyTest(TaskCase):
@@ -168,6 +168,7 @@ class DependencyTest(TaskCase):
         brain.link(paint, wall, "depends_on")
         brain.link(paint, buy, "depends_on")
         self.assertEqual(self.waiting(), {"paint": (["wall", "buy"], True, False)})
+        brain.remember("elsewhere", "q")
         self.assertEqual(self.waiting(project="q"), {})
         brain.resolve(wall, "done")
         brain.resolve(buy, "done")
