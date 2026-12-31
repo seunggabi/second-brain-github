@@ -246,8 +246,10 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     entries = store.load().entries
 
     def note_id(name):
-        parts = "\0".join(("obsidian", nfc(vault.name), project, name))
-        return hashlib.sha256(parts.encode("utf-8", "surrogateescape")).hexdigest()[:32]
+        # Earlier imports hashed a decomposed project name as it was given.
+        key, old = (hashlib.sha256("\0".join(("obsidian", nfc(vault.name), form, name)).encode(
+            "utf-8", "surrogateescape")).hexdigest()[:32] for form in (project, unicodedata.normalize("NFD", project)))
+        return old if old in entries and key not in entries else key
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}

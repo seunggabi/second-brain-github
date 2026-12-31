@@ -75,6 +75,7 @@ Check these yourself:
 - A note in another project can be tagged `capsule:project:old name`. It is not changed. The report counts such notes as `capsule_notes_in_other_projects`.
 - **Notes that the session hooks leave out stay out.** If `~/.second-brain-github/hooks.json` excludes the old project and not the new one, the report says so under `exclusion` and names the entry to add. `--apply` is refused until you add it, and also while that file cannot be read. A project counts as excluded by its name, by the path of its folder, or through `projects`. An excluded parent folder such as `~/work` is not linked to the projects inside it, so check that yourself.
 - **Every computer has its own `hooks.json`.** The command checks only the one it runs on. Add the new name on your other computers **before** you move the notes.
+- An Obsidian note keeps the ID it got under the old name. If you import the vault again under the new name, a file that changed since comes in as a new note.
 - `hooks.json` itself is never changed. Update its `projects` if it gives a folder the old name.
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
