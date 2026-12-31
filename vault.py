@@ -77,6 +77,8 @@ def export_vault(folder):
     # A link could lead the files somewhere else than the name says.
     if folder.is_symlink() or folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         raise ValueError("Choose a new or empty folder.")
+    if not folder.exists() and not folder.parent.is_dir():
+        raise ValueError(f"The folder {folder.parent} does not exist.")
     folders, taken, paths = {}, {"": {fold(MANIFEST)}}, {}
     titles = {r["id"]: organize.title(r).lstrip("# ") or "note" for r in rows}
     for row in rows:

@@ -199,7 +199,7 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 - File names work on macOS, Linux and Windows. Characters that they do not allow become spaces, and equal names get a number.
 - `export.json` lists each file with its ID and checksum. `lost` names what the file cannot hold: earlier versions, the approval of a standing instruction, links to notes outside the export, other line ends or space around the text. For a complete backup, use `export`.
 - `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
-- A file that you edited is listed under `changed` and is not written back. Copy the edit with `update`.
+- A file whose text, fields or links differ from the note is listed under `changed` and is not written back. Copy the edit with `update`.
 
 ## Check links
 
@@ -355,6 +355,7 @@ The first command only shows what would happen. The second one writes.
 
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
+- `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
 - There is no size limit. The whole file is read into memory.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.

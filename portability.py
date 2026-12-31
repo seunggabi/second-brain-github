@@ -40,6 +40,8 @@ def export_notes(path, overwrite=False):
     document = dict(format=KIND, version=VERSION, count=len(notes),
                     sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
     path = Path(path)
+    if not path.parent.is_dir():
+        raise ValueError(f"The folder {path.parent} does not exist.")
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
@@ -309,6 +311,10 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                 found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
                 pending.append(key)
         rows = {key: dict(relink(notes[key], targets), id=targets[key]) for key in pending}
+        # Circles come from another repository or an edited file. They harm no read, so they are named and not refused.
+        merged = {**snapshot.entries, **{row["id"]: row for row in rows.values()}}
+        if circles := [k for k, row in rows.items() if brain.tasks.in_cycle(merged, row["id"])]:
+            found["dependency_cycles"] = circles
         found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
         for key, row in written.items():
             # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
@@ -343,7 +349,8 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True):
                                "Run the same import again to finish it, or roll it back.") from error
     if apply and not copy_conflicts:
         # Another computer can write between commits. The last plan lists every note that was not written here.
-        found = dict(latest, new=added, removed_links=found["removed_links"])
+        first = {k: found[k] for k in ("removed_links", "dependency_cycles") if k in found}
+        found = dict(latest, new=added, **first)
     summary = ", ".join(f"{len(found[k])} {k}" for k in ("new", "identical", "conflicting", "refused"))
     return dict(found, summary=summary, imported=len(written),
                 status="done" if apply else "preview, nothing was written. Pass --apply to import")

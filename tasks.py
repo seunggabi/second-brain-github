@@ -153,12 +153,18 @@ def prerequisites(row):
 
 def refuse_cycle(entries, key):
     """Refuse a state in which a task would wait for itself. The path is not named, as part of it may be private."""
+    if in_cycle(entries, key):
+        raise ValueError("This task would wait for itself, directly or through other tasks.")
+
+
+def in_cycle(entries, key):
     seen, edge = set(), prerequisites(entries[key])
     while edge:
         if key in edge:
-            raise ValueError("This task would wait for itself, directly or through other tasks.")
+            return True
         seen.update(edge)
         edge = [t for k in edge if k in entries for t in prerequisites(entries[k]) if t not in seen]
+    return False
 
 
 def is_open(row):
@@ -263,6 +269,8 @@ def export_calendar(path, redact=False):
         with path.open("rb") as file:
             return file.read(len(head)) == head
 
+    if not path.parent.is_dir():
+        raise ValueError(f"The folder {path.parent} does not exist.")
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(handle, "wb") as file:
