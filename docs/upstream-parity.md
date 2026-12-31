@@ -54,7 +54,7 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. Missing: estimate, replay of later changes before a rollback |
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
 | Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. `history` names the program, the AI client and the reason of a change |
-| Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. Missing: a retention period, permanent delete |
+| Forget, undo and restore | partial | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. `trash.purge` and `trash.retention` delete for good, only for the user |
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
 | Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Missing: chunks, stored index, filter by kind |
@@ -235,7 +235,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/share` | missing | - |
 | `/status` | implemented | `POST /status` |
 | `/tags` | replaced | `organize.list_tags`, and the tag filter of the dashboard |
-| `/trash` | partial | `GET /trash` with pages. No retention period |
+| `/trash` | partial | `GET /trash` with pages. The retention period is set in the dashboard or with `cli.py retention` |
 | `/undo` | implemented | `POST /undo`. The argument is `to_revision`, not `to_version` |
 | `/undo/group` | replaced | `overview.undo_changes`, **Preview undo** in the Overview, `group` in `POST /undo`, and `organize.undo_bulk` |
 
@@ -370,7 +370,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `team.js` | missing | - |
 | `theme.js` | implemented | Theme choice (`index.html:2447`) |
 | `toast.js` | implemented | `say` in `index.html`, short messages with undo |
-| `trash.js` | partial | List and restore. No permanent delete or retention |
+| `trash.js` | implemented | List, restore, delete for good after a question, and a retention period that is off by default |
 | `ui-chat.js` | partial | `markdown` and `inline` in `index.html` show a formatted note. No written answers to show |
 | `undo.js` | implemented | `undo` and `takeBack` in `index.html` |
 | `update-banner.js` | missing | - |
@@ -412,7 +412,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `integrations` | partial | `obsidian.py` only |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
-| `memory` | partial | Status, trash, history, validity, volatility and an undo of groups. No kind or retention |
+| `memory` | partial | Status, trash, history, validity, volatility and an undo of groups and a retention period. No kind |
 | `migration` | partial | `store.migrate`. No stored embeddings to rebuild |
 | `oauth` | missing | - |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |

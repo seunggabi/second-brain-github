@@ -40,6 +40,9 @@ def export_notes(path, overwrite=False):
     notes = sorted(snapshot.entries.values(), key=note_order)
     document = dict(format=KIND, version=VERSION, count=len(notes),
                     sha256=hashlib.sha256(canonical(notes)).hexdigest(), notes=notes)
+    # A note can still name one that was deleted for good. Without this list the import would take it for a damaged note.
+    if gone := {e["target"] for n in notes for s in states(n) for e in s["links"]} - set(snapshot.entries):
+        document["gone"] = sorted(gone)
     path = Path(path)
     if not path.parent.is_dir():
         raise ValueError(f"The folder {path.parent} does not exist.")
@@ -174,7 +177,8 @@ def read(path, compose=True):
         intact = False
     if not intact:
         raise ValueError("The checksum does not match. The file is damaged or was changed.")
-    found, notes, refused = {}, {}, {}
+    found, notes, refused, gone = {}, {}, {}, document.get("gone", [])
+    gone = {k for k in gone if isinstance(k, str)} if isinstance(gone, list) else set()
     for number, row in enumerate(rows, 1):
         key = row.get("id") if isinstance(row, dict) else None
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or key in found:
@@ -182,7 +186,7 @@ def read(path, compose=True):
         else:
             found[key] = row
     for key, row in found.items():
-        reason = note_problem(row, found)
+        reason = note_problem(row, gone | set(found))
         if not reason:
             notes[key] = unapproved(row)
             reason = refusal(row)

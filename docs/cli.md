@@ -239,6 +239,27 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - An AI client can take back only what AI clients changed. Your own bulk changes are yours to undo, here or in the dashboard. Changes from before the history named the program are not told apart.
 - `not_shown` counts notes that may not be named, such as held ones and those of projects that `hooks.json` excludes.
 
+## Empty the trash
+
+```sh
+.venv/bin/python cli.py list_page --in_trash
+.venv/bin/python cli.py purge ID:REVISION
+.venv/bin/python cli.py retention 90
+.venv/bin/python cli.py retention 90 --apply
+.venv/bin/python cli.py retention 0 --apply
+```
+
+Notes stay in the trash until you delete them for good. `purge` deletes the notes you name, and `retention` all that have been there for a number of days. Both only show the notes without `--apply`. The Trash view of the dashboard has the same.
+
+**This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow GitHub's guide on [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+
+- The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`.
+- Only you can do this. AI clients and programs over HTTP have no tool or route for it.
+- A note goes only if it is still in the trash with the revision you saw. If one of the named notes changed or was restored, none is deleted. The retention period skips a restored note, and one whose dates cannot be read or are in the future.
+- Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
+- `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
+- Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
+
 ## Who changed a note, and why
 
 `history` and the dashboard name the program that made each change: an AI client, a program over HTTP, a session hook, the dashboard, the command line or the phone import.

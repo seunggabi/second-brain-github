@@ -29,6 +29,7 @@ import portability
 import proposals
 import store
 import tasks
+import trash
 import weekly
 
 HOST = "127.0.0.1"
@@ -177,7 +178,7 @@ def load(data):
         # A damaged or unloadable model must not take exact word search down with it.
         rows, used = brain.search(wanted, query, data["project"], "keyword", explain=data.get("explain") is True)
         broken = True
-    trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
+    deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
@@ -189,7 +190,8 @@ def load(data):
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
+        trash_days=trash.days())
 
 
 def facts(snapshot, version):
@@ -476,6 +478,8 @@ ACTIONS = dict(
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
+    purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
+    retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
@@ -595,4 +599,5 @@ if __name__ == "__main__":
     # The token sits in the fragment, which the browser never sends and the server never logs.
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
+    trash.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

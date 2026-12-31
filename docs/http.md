@@ -108,6 +108,7 @@ An MCP client can do the same with `second-brain-github/operation-id` in the `_m
 | `/migration/*`, `/vectorize-pending`, `/classify-pending` | Belong to Cloudflare storage and AI |
 | `PATCH /config`, `DELETE /config/*` | Settings come from environment variables |
 | `/export`, `/import` | Use `cli.py`, which writes private files |
+| Permanent delete and the retention period of the trash | Only you can do this, in the dashboard or with [`cli.py purge` and `cli.py retention`](cli.md#empty-the-trash) |
 | `/` | The dashboard is a separate program |
 | `/count`, `/tags`, `/stats/activity`, `/stats/graph`, `/stats/night`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
 | `/decisions*`, `/standing*`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [stale notes](digests.md). |
