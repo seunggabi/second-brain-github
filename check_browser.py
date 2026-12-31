@@ -4583,6 +4583,7 @@ def change_projects(page):
 def large_changes(page):
     """An import, a merge and a delete made here can be taken back after a reload, each alone and after a preview."""
     import dashboard
+    import organize
     import portability
     import projects
     box, toast = page.locator("#large-changes"), page.locator("#toast")
@@ -4593,6 +4594,9 @@ def large_changes(page):
         data = Path(folder, "notes.json").read_bytes()
     world.github = FakeGitHub()
     brain.remember("Only here", "home")
+    # Of the checks before this one.
+    for record in projects.records():
+        projects.dropped(record["key"])
     page.reload()
     page.click("nav a[href='#overview']")
     expect(box).to_contain_text("Nothing here can be undone.")
@@ -4627,12 +4631,19 @@ def large_changes(page):
     page.keyboard.press("Enter")
     merge.get_by_role("button", name="Undo in").click()
     expect(toast).to_contain_text("changed back. 1 memory stayed: It moved again since then.")
-    expect(box.locator(".changed > li")).to_have_count(2)
+    expect(merge).to_have_count(0)
+    expect(change("Undid a change: notes went from home to journal")).to_be_visible()
     assert page.evaluate("document.activeElement.textContent") == "Overview"
-    assert {k for k, r in state().items() if r[0] == "journal"} == {k for k, r in imported.items() if r[0] == "journal"} - {away}
+    back = {k for k, r in imported.items() if r[0] == "journal"} - {away}
+    assert {k for k, r in state().items() if r[0] == "journal"} == back
+    # The undo has an Undo of its own, and that one too.
+    for there in (set(), back):
+        toast.get_by_role("button", name="Undo").click()
+        expect(toast).to_contain_text("changed back.")
+        assert {k for k, r in state().items() if r[0] == "journal"} == there
     change("Deleted the project travel").get_by_role("button", name="Preview undo").click()
     change("Deleted the project travel").get_by_role("button", name="Undo in").click()
-    expect(box.locator(".changed > li")).to_have_count(1)
+    expect(change("Deleted the project travel")).to_have_count(0)
     assert {k: r for k, r in state().items() if k != away} == {k: r for k, r in imported.items() if k != away}
     change("Import of 43 memories").get_by_role("button", name="Preview undo").click()
     expect(box).to_contain_text("would go to the trash.")
@@ -4646,6 +4657,18 @@ def large_changes(page):
     expect(toast).to_contain_text("moved to the trash.")
     kept = {r[2] for r in state().values() if not r[3]}
     assert "Only here" in kept and len(kept) < 8, kept
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("changed back.")
+    assert len({r[2] for r in state().values() if not r[3]}) > 30
+    # A project in the archive is not named until it is chosen.
+    organize.set_project("home", description="x", archived=True, apply=True)
+    page.reload()
+    page.click("nav a[href='#overview']")
+    expect(box).to_contain_text("Not named here, because a project of it is archived")
+    expect(box).not_to_contain_text("to home")
+    page.locator("#overview-project").select_option("home")
+    expect(box).to_contain_text("home")
+    fits(page)
 
 
 def backup_file(page):
