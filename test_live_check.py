@@ -34,6 +34,8 @@ class GuardTest(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
         spec.loader.exec_module(module)
+        # Left to the garbage collector, it warns on stderr during a later test.
+        self.addCleanup(module.TEMPORARY.cleanup)
         return module
 
     def api(self, path, payload=None):
