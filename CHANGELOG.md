@@ -24,6 +24,10 @@ Nothing has been released yet. This is what the first version holds so far.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions, only events or only other notes.
 - A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
 - Words such as "yesterday", "last week" or "지난주" in a question put notes of these days first in `recall`. The answer names the days and marks the results from other days.
+- A date that a question writes out, such as "June 5", "around June 5", "6월 5일" or "2026년 6월", does the same.
+- `recall`, `list_recent` and the library page can show only lasting facts (`fact`): notes that you marked as `durable`, or whose words say so. The answer names the second as a guess.
+- Among equal matches, `recall` puts your own words before text by others and session captures, then the last change first. The reason names the origin.
+- `recall` guesses from the words that a price, a plan or a version is `likely_to_change`. It finds a standing instruction by meaning too when the search model is ready, and without a project it looks at those of the project `default`.
 - `recall` says in `may_be_outdated` why a result may no longer be true, and with a project it brings up one standing instruction whose trigger is in the question.
 - `connections` says when each link was made and with which program or AI client, also for links from before this version, as far as the history of the note shows it. A link that a merge or `undo` brings back has the time and the program of that change.
 - The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.

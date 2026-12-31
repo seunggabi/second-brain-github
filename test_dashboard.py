@@ -579,6 +579,10 @@ class ActionTest(RepositoryTest):
             self.save(f"roof tile {i}", "c")
         found = self.call("ask", question="roof", project="c")
         self.assertEqual((len(found["evidence"]), found["more"]), (10, 2))
+        # Equal matches come in the order of recall, so the newest text by someone else is last.
+        own = self.save("fence", "d")
+        theirs = brain.save_approved("fence of them", "d", source="chat:1")["id"]
+        self.assertEqual([n["id"] for n in self.call("ask", question="fence", project="d")["evidence"]], [own, theirs])
 
     def test_the_newest_release_is_asked_for_without_anything_about_the_user(self):
         def answer(value):

@@ -666,6 +666,7 @@
         "task",
         "decision",
         "event",
+        "fact",
         "note"
        ],
        "type": "string"
@@ -824,6 +825,7 @@
         "task",
         "decision",
         "event",
+        "fact",
         "note"
        ],
        "type": "string"
