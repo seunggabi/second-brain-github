@@ -1,5 +1,6 @@
 import json
 import os
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -38,6 +39,12 @@ class PrivacyTest(RepositoryTest):
         self.assertFalse(any(query.startswith("mutation") for _, query in calls))
         self.assertTrue(all(path == "graphql" or path.startswith("repos/user/notes/") for path, _ in calls))
         self.assertEqual(list(Path(os.environ["BRAIN_CACHE_DIR"]).iterdir()), [])
+
+    def test_a_long_line_without_spaces_is_fast(self):
+        started = time.process_time()
+        self.assertEqual(privacy.kinds("a" * 100_000), [])
+        self.assertLess(time.process_time() - started, 3)
+        self.assertEqual(privacy.kinds("write to first.last+x@example.com"), ["email address"])
 
     def test_the_original_format_and_a_clean_note(self):
         self.legacy("Walk every morning", f"my key {SECRET}")

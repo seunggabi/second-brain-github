@@ -6,7 +6,7 @@ import guard
 import store
 
 # Identifiers that are fine to save on purpose, so guard does not refuse them, but worth a look.
-EXTRA = {"email address": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
+EXTRA = {"email address": re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
          "phone number": re.compile(r"(?<![\w-])(?:\+\d{1,3}[ -]?)?0?\d{2}[ -]\d{3,4}[ -]\d{4}(?![\w-])")}
 # Keys and file names that the program itself writes. Anything else could be a title or a name.
 KEYS = ("id", "project", "text", "tags", "source", "history", "before", "links", "target", "task", "action")
