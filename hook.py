@@ -30,6 +30,7 @@ from pathlib import Path
 
 import guard
 import profiles
+import sources
 import store
 
 CLIENTS = dict(claude="Claude Code", codex="Codex", cursor="Cursor", gemini="Gemini CLI", copilot="VS Code Copilot",
@@ -626,6 +627,8 @@ def end(client, payload, folders):
     if sum(map(len, messages)) < SESSION_MINIMUM:
         return
     project = project_for(folders[0])
+    if not sources.allowed(client, project, sources.rules()):
+        return
     text = f"Last messages from a {CLIENTS[client]} session on {date.today()}:\n" + "\n".join(f"- {m}" for m in messages)
     if guard.find(text) or guard.find(project):
         return
@@ -660,6 +663,9 @@ def save(client, job):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
+            return None, {}
+        # Read again for each attempt, because the rules can change after the session ended.
+        if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
         import digest
 
@@ -736,7 +742,7 @@ def record(client, event, error):
     """Log where a failure happened. Only messages written in this project are kept, since others may quote input."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
     where = Path(frame.filename).name
-    ours = type(error) in (RuntimeError, ValueError, store.Conflict) and where in ("hook.py", "store.py", "guard.py")
+    ours = type(error) in (RuntimeError, ValueError, store.Conflict) and where in ("hook.py", "store.py", "guard.py", "sources.py")
     detail = f": {error}" if ours else ""
     write_log(client, event, f"{type(error).__name__} at {where}:{frame.lineno}{detail}")
 

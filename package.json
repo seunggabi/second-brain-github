@@ -45,6 +45,7 @@
     "portability.py",
     "privacy.py",
     "profiles.py",
+    "sources.py",
     "reminders.py",
     "search_text.py",
     "store.py",

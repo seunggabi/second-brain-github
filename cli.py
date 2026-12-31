@@ -26,6 +26,7 @@ import obsidian
 import portability
 import privacy
 import profiles
+import sources
 import store
 import tasks
 import vault
@@ -165,6 +166,9 @@ def build_parser(tools):
     sub.add_argument("name")
     sub.add_argument("repo", help="owner/repo")
     sub.add_argument("account", help="a GitHub account that gh is signed in to")
+    sub = command("sources", "Show or set which sources may capture or import into which project.")
+    sub.add_argument("--allow", action="append", metavar="SOURCE:PROJECT", help="replaces the rules. * means every project")
+    sub.add_argument("--apply", action="store_true", help="write the rules")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -294,7 +298,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -308,6 +312,8 @@ def run(name, arguments, confirmed):
         if snapshot:
             return care.restic_drill(snapshot, arguments["backup"], arguments["folder"])
         return care.restore_drill(**arguments)
+    if name == "sources":
+        return sources.show(**arguments)
     if name == "disk":
         return care.disk_use(**arguments)
     if name == "vault":
