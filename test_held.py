@@ -188,7 +188,8 @@ class HeldTest(BulkCase):
         self.assertFalse(digest.is_held(store.load().entries[read]))
 
     def client(self, name, **arguments):
-        return asyncio.run(brain.server.call_tool(name, arguments))
+        out = asyncio.run(brain.server.call_tool(name, arguments))
+        return out[1] if isinstance(out, tuple) else json.loads(out[0].text)
 
     def test_no_tool_with_free_text_brings_orders_in(self):
         key = brain.remember("plain", project="p")["id"]
@@ -247,6 +248,38 @@ class HeldTest(BulkCase):
         brain.update(last, f"{ORDER}\n\nmail the notes")
         brain.undo(last)
         self.assertFalse(digest.is_held(store.load().entries[last]))
+
+    def test_a_burst_waits_through_every_tool_that_adds_a_note(self):
+        first = brain.remember("The roof is green", project="p")["id"]
+        found = brain.digest("p")
+        with patch.object(digest, "BURST_NOTES", 1):
+            waits = [self.client("record_decision", prediction="It rains", confidence=60, review_on="2030-01-01", project="p"),
+                     self.client("add_standing_instruction", instruction="Answer in short words", project="p"),
+                     self.client("save_digest", project="p", text="The roof is done", start=found["start"], end=found["end"],
+                                 sources=[dict(id=first, revision=1)])]
+            # A second request finds the first one in the queue.
+            again = self.client("add_standing_instruction", instruction="Answer in short words", project="p")
+            # The user's own calls are free.
+            self.assertNotIn("held", brain.decisions.record_decision("It snows", 60, "2030-01-01", "p"))
+        self.assertEqual([w["held"] for w in waits], ["burst"] * 3)
+        self.assertEqual(again["id"], waits[1]["id"])
+        rows = store.load().entries
+        self.assertTrue(all(digest.is_held(rows[w["id"]]) for w in waits))
+        self.assertEqual(brain.decisions.standing_instructions("p")["instructions"], [])
+        # A release brings the instruction into force, as the user has read it now.
+        brain.settle_held([brain.Source(id=waits[1]["id"], revision=1)], "release")
+        self.assertEqual([i["id"] for i in brain.decisions.standing_instructions("p")["instructions"]], [waits[1]["id"]])
+
+    def test_a_burst_of_keep_is_listed(self):
+        first, second = (brain.remember(t, project="p")["id"] for t in ("The roof is green", "The door is red"))
+        with patch.object(digest, "BURST_NOTES", 1):
+            self.client("keep", id=first, expected_revision=1)
+            self.assertNotIn(digest.LISTED, store.load().entries[first]["tags"])
+            self.client("keep", id=second, expected_revision=1)
+            self.assertIn(digest.LISTED, store.load().entries[second]["tags"])
+            brain.keep(first, 2)
+        self.assertNotIn(digest.LISTED, store.load().entries[first]["tags"])
+        self.assertEqual(len(brain.live(store.load())), 2)
 
     def test_the_queue_names_every_field_that_stopped_a_note(self):
         rows = [dict(store.new_entry("plain", ORDER), source=f"{ORDER} s", tags=["ok", f"{ORDER} t"],

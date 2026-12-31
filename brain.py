@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 import pydantic
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import TextContent
 from pydantic import ValidationError
 
 # Clients start this file with python -I, which leaves its folder out of the import path.
@@ -24,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import activity
 import guard
 import memo
+import operations
 import store
 from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
@@ -39,9 +41,36 @@ class Server(FastMCP):
     async def call_tool(self, name, arguments, by_user=False):
         token = store.WRITER.set(store.USER if by_user else store.CLIENT)
         try:
-            return await self.checked_call(name, arguments)
+            key = None
+            # The ID is no argument, so the tools keep theirs. Only a request of the MCP server has a context.
+            with contextlib.suppress(LookupError, ValueError, AttributeError):
+                key = self.get_context().request_context.meta.model_extra.get(operations.META)
+            if key is None:
+                key = operations.CURRENT.get()
+            if key is None:
+                return await self.checked_call(name, arguments)
+            return await self.once(key, name, arguments)
         finally:
             store.WRITER.reset(token)
+
+    async def once(self, key, name, arguments):
+        """Run a change once for each operation ID, and answer a repeated request with the first result."""
+        try:
+            operation = operations.Operation(key, name, arguments)
+            if known := operation.earlier():
+                texts = [TextContent(type="text", text=t) for t in known["texts"]]
+                return texts if known["data"] is None else (texts, known["data"])
+        except (RuntimeError, ValueError) as error:
+            raise ToolError(f"Error executing tool {name}: {error}") from error
+        token = operations.CURRENT.set(operation)
+        try:
+            result = await self.checked_call(name, arguments)
+        finally:
+            operations.CURRENT.reset(token)
+        texts, data = result if isinstance(result, tuple) else (result, None)
+        if isinstance(texts, list):
+            operation.finish(dict(texts=[c.text for c in texts], data=data))
+        return result
 
     async def checked_call(self, name, arguments):
         tool = self._tool_manager.get_tool(name)

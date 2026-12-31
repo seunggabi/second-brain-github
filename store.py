@@ -655,6 +655,8 @@ def mutate(change, message="Update memories", **way):
                 result = result(rows)
             if not files:
                 return result
+            if operation := operations.CURRENT.get():
+                operation.begin({k: rows.get(k) for k in changed})
             try:
                 commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
                 entry["wrote"] = True
@@ -847,3 +849,6 @@ def restore(apply):
                 digests_left_out=sum(not from_others(r) for r in live.values()) - len(kept),
                 from_others_left_out=sum(map(from_others, live.values())),
                 deprecated_active_again=sum(r["status"] == "deprecated" for r in kept))
+
+
+import operations  # noqa: E402  it uses this module

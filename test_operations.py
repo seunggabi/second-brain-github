@@ -1,0 +1,114 @@
+import asyncio
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from mcp.shared.memory import create_connected_server_and_client_session
+from starlette.testclient import TestClient
+
+import brain
+import digest
+import feedback
+import http_api
+import operations
+import store
+from test_brain import RepositoryTest
+
+
+class OperationTest(RepositoryTest):
+    def call(self, key, name, **arguments):
+        """Call a tool the way a client of the MCP server does, with the ID beside the arguments."""
+        from mcp import types
+
+        async def run():
+            async with create_connected_server_and_client_session(brain.server._mcp_server) as session:
+                meta = types.RequestParams.Meta(**{operations.META: key}) if key else None
+                request = types.CallToolRequest(method="tools/call", params=types.CallToolRequestParams(name=name, arguments=arguments, _meta=meta))
+                return await session.send_request(types.ClientRequest(request), types.CallToolResult)
+        found = asyncio.run(run())
+        return found.isError, found.content[0].text if found.content else "", found.structuredContent
+
+    def test_a_repeated_request_writes_once_and_gets_the_first_answer(self):
+        key = brain.remember("The roof", project="p")["id"]
+        for name, arguments in (("append", dict(id=key, addition="is green")), ("save_memory", dict(text="new", project="p")),
+                                ("record_decision", dict(prediction="It rains", confidence=60, review_on="2030-01-01", project="p"))):
+            with self.subTest(name):
+                first, commits = self.call(name, name, **arguments), self.github.commits
+                self.assertFalse(first[0], first[1])
+                self.assertEqual((self.call(name, name, **arguments), self.github.commits), (first, commits))
+        self.assertEqual(brain.get(key)["text"].count("is green"), 1)
+        failed, text, _ = self.call("append", "append", id=key, addition="is red")
+        self.assertTrue(failed and "used for another request" in text, text)
+        # Without an ID each request counts, as before.
+        self.call(None, "append", id=key, addition="is wide")
+        self.call(None, "append", id=key, addition="is wide")
+        self.assertEqual(brain.get(key)["text"].count("is wide"), 2)
+        self.assertEqual(os.stat(operations.path()).st_mode & 0o777, 0o600)
+
+    def test_a_request_that_wrote_nothing_can_run_again(self):
+        key = brain.remember("The roof", project="p")["id"]
+        self.assertTrue(self.call("a", "append", id="none", addition="x")[0])
+        self.assertFalse(self.call("a", "append", id=key, addition="x")[0])
+        with patch.object(store, "commit", side_effect=RuntimeError("no network")):
+            self.assertTrue(self.call("b", "append", id=key, addition="is new")[0])
+        self.assertFalse(self.call("b", "append", id=key, addition="is new")[0])
+        self.assertEqual(brain.get(key)["text"].count("is new"), 1)
+
+    def test_a_lost_answer_does_not_write_again(self):
+        key = brain.remember("The roof", project="p")["id"]
+        real = store.commit
+
+        def lost(*args):
+            real(*args)
+            raise RuntimeError("no network")
+        with patch.object(store, "commit", lost):
+            self.assertTrue(self.call("a", "append", id=key, addition="is green")[0])
+        brain.append(key, "later")
+        failed, text, _ = self.call("a", "append", id=key, addition="is green")
+        self.assertTrue(failed and "saved already" in text and key in text, text)
+        self.assertEqual(brain.get(key)["text"].count("is green"), 1)
+
+    def test_no_caller_chooses_the_account(self):
+        given = dict(text="new", project="p")
+        self.assertFalse(self.call(None, "save_memory", **given, actor="someone", account="someone", owner="someone")[0])
+        [row] = store.load().entries.values()
+        self.assertNotIn("someone", str(self.github.files) + str(row) + Path(store.activity_path()).read_text())
+        for name, arguments in (("remember", dict(content="x")), ("append", dict(id=row["id"], addition="x"))):
+            for field in ("actor", "account", "repository"):
+                failed, text, _ = self.call(None, name, **arguments, **{field: "someone"})
+                self.assertTrue(failed and "Unknown" in text, text)
+        with self.web() as web:
+            answer = web.post("/append", json=dict(id=row["id"], addition="x", actor="someone"))
+            self.assertEqual(answer.status_code, 400)
+        self.assertEqual(brain.get(row["id"])["text"], "new")
+
+    def web(self):
+        return TestClient(http_api.create_app("token", "127.0.0.1:8899"), base_url="http://127.0.0.1:8899",
+                          headers=dict(authorization="Bearer token"))
+
+    def test_an_account_without_access_gets_nothing_that_is_stored_here(self):
+        key = brain.remember("The zebra roof", project="p")["id"]
+        self.call("a", "append", id=key, addition="is green")
+        with self.web() as web:
+            def post():
+                return web.post("/append", json=dict(id=key, addition="is wide"), headers={"Idempotency-Key": "k"})
+            self.assertEqual(post().status_code, 200)
+            self.assertEqual(post().headers["Idempotency-Replayed"], "true")
+            with patch.object(store, "graphql", side_effect=store.NotFound("Repository not found, or this account cannot read it.")):
+                answers = [self.call("a", "append", id=key, addition="is green")[1], post().text, *(web.get(p).text for p in ("/list", "/trash", "/brief", f"/entry?id={key}"))]
+                # This one reads the local copy without asking, and gives no text back.
+                answers.append(str(feedback.preview("zebra")))
+                for ask in (store.load, lambda: brain.recall("zebra")):
+                    with self.assertRaises(ValueError) as problem:
+                        ask()
+                    answers.append(str(problem.exception))
+            self.assertNotIn("zebra", "".join(answers))
+        # After a restart of the server the same key is still known.
+        with self.web() as web:
+            self.assertEqual(web.post("/append", json=dict(id=key, addition="is wide"), headers={"Idempotency-Key": "k"}).status_code, 200)
+        self.assertEqual(brain.get(key)["text"].count("is wide"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
