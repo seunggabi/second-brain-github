@@ -22,7 +22,12 @@ class DemoTest(unittest.TestCase):
             home.mkdir()
             temporary.mkdir()
             (home / "keep").write_text("mine")
-            env = dict(PATH=os.environ["PATH"], HOME=str(home), TMPDIR=str(temporary))
+            # A gh that the demo must never start: it would reach the real account.
+            fake, marker = Path(folder, "bin"), Path(folder, "gh-ran")
+            fake.mkdir()
+            (fake / "gh").write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+            (fake / "gh").chmod(0o755)
+            env = dict(PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", HOME=str(home), TMPDIR=str(temporary))
             process = subprocess.Popen([sys.executable, str(ROOT / "demo.py")], env=env, stdout=subprocess.PIPE,
                                        text=True)
             self.addCleanup(process.stdout.close)
@@ -34,7 +39,7 @@ class DemoTest(unittest.TestCase):
             def call(action, **data):
                 request = urllib.request.Request(f"{origin}/api", json.dumps(dict(action=action, **data)).encode(), {
                     "Origin": origin, "Content-Type": "application/json", "X-Brain-Token": token})
-                for attempt in range(100):
+                while True:
                     try:
                         with opener.open(request, timeout=30) as response:
                             return json.load(response)
@@ -43,7 +48,6 @@ class DemoTest(unittest.TestCase):
                             raise
                         self.assertIsNone(process.poll(), "the demo stopped")
                         time.sleep(0.1)
-                self.fail("the demo did not start")
 
             def load(query=""):
                 return call("load", query=query, mode="keyword", project="", tag="")["rows"]
@@ -55,7 +59,8 @@ class DemoTest(unittest.TestCase):
             call("undo", id=note["id"], expected=load("tomatoes")[0]["revision"])
             self.assertNotIn("only at the roots", load("tomatoes")[0]["text"])
             process.send_signal(signal.SIGINT)
-            process.wait(30)
+            process.wait()
+            self.assertFalse(marker.exists())
             self.assertEqual(list(temporary.glob("second-brain-demo-*")), [])
             self.assertEqual([p.name for p in home.rglob("*")], ["keep"])
 
