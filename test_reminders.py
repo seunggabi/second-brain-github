@@ -95,7 +95,7 @@ class ReminderTest(RepositoryTest):
     def test_the_weekly_review_is_announced_once_a_week(self):
         # day(0) is a Monday.
         self.assertEqual(reminders.remind_weekly(), 0)
-        brain.set_status(brain.remember("secret summary", "a", source="digest:2026-06-01/2026-06-08:")["id"], "draft")
+        brain.set_status(brain._save("secret summary", "a", source="digest:2026-06-01/2026-06-08:")["id"], "draft")
         self.run_mock.side_effect = subprocess.CalledProcessError(1, "osascript")
         with self.assertRaises(subprocess.CalledProcessError):
             reminders.remind_weekly()
@@ -213,6 +213,30 @@ class ReminderTest(RepositoryTest):
         for name in ("GH_CONFIG_DIR", "BRAIN_CACHE_DIR"):
             with patch.dict(os.environ, {name: "relative-dir"}):
                 self.assertIn(os.path.abspath("relative-dir"), reminders.schedule())
+
+    def test_two_profiles_have_two_schedules(self):
+        for system in ("darwin", "linux", "win32"):
+            texts = []
+            for name in ("", "work", "home"):
+                with patch.object(reminders.sys, "platform", system), patch.dict(os.environ, BRAIN_PROFILE=name):
+                    texts.append(reminders.schedule())
+            with self.subTest(system):
+                if system == "darwin":
+                    found = [plistlib.loads(t[t.index("<?xml"):t.index("</plist>") + 8].encode()) for t in texts]
+                    self.assertEqual([f["Label"].rpartition(".")[2] for f in found], ["reminders", "reminders-work", "reminders-home"])
+                    self.assertEqual([f["EnvironmentVariables"].get("BRAIN_PROFILE") for f in found], [None, "work", "home"])
+                    self.assertIn("LaunchAgents/local.second-brain.reminders-work.plist", texts[1])
+                elif system == "linux":
+                    self.assertIn("BRAIN_PROFILE=work ", texts[1])
+                else:
+                    self.assertIn("/TN SecondBrainReminders-work", texts[1])
+                    self.assertIn("--profile work", texts[1])
+                    # Windows variables count for every task, so one profile must not set the repository of all.
+                    self.assertNotIn("BRAIN_REPO", texts[1])
+                    self.assertIn("/TN SecondBrainReminders ", texts[0])
+        with contextlib.redirect_stderr(io.StringIO()) as problem:
+            self.assertEqual(reminders.main(["--profile=work"]), 1)
+        self.assertIn("--profile NAME", problem.getvalue())
 
     def test_setup_only_prints(self):
         with patch.dict(os.environ, BRAIN_CACHE_DIR="/a b/100%"):

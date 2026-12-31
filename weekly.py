@@ -5,6 +5,7 @@ Everything is worked out from one snapshot when the page asks. No note changes u
 import hashlib
 import re
 from collections import Counter
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import activity
@@ -118,27 +119,27 @@ def patterns(snapshot, project, on):
     return sorted(out, key=lambda p: (-len(p["notes"]), p["words"]))[:PATTERNS]
 
 
-def shareable(rows):
-    """Leave out text by other people and projects that hooks.json excludes: nobody asked to see these notes now."""
-    names = {name for r in rows for name in brain.projects_of(r)}
-    try:
-        closed = {name for name in names if True in hook.project_exclusion(name)}
-    except (RuntimeError, OSError):
-        # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
-        return []
-    return [r for r in rows if not store.from_others(r) and not closed.intersection(brain.projects_of(r))]
-
-
 def older(rows, on):
-    """Choose one confirmed note that nobody touched for a long time. It stays the same for the whole week."""
+    """Choose one confirmed note that nobody touched for a long time. It stays the same for the whole week.
+
+    Nobody asked to see it now, so text by other people and projects that hooks.json excludes are left out.
+    """
     day = date.fromisoformat(on)
     monday, before = (day - timedelta(days=day.weekday())).isoformat(), (day - timedelta(days=OLDER_DAYS)).isoformat()
-    rows = shareable([r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
-                      and brain.is_current(r, on) and digest.changed_on(r) < before])
-    if not rows:
-        return None
-    row = min(rows, key=lambda r: key(monday, r["id"]))
-    return dict(id=row["id"], text=row["text"][:300], project=row["project"], on=digest.changed_on(row), key=key(monday, row["id"]))
+    rows = [r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
+            and not store.from_others(r) and brain.is_current(r, on) and digest.changed_on(r) < before]
+    closed = {}
+    for row in sorted(rows, key=lambda r: key(monday, r["id"])):
+        for name in brain.projects_of(row):
+            if name not in closed:
+                try:
+                    closed[name] = True in hook.project_exclusion(name)
+                except (RuntimeError, OSError):
+                    # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
+                    return None
+        if not any(closed[name] for name in brain.projects_of(row)):
+            return dict(id=row["id"], text=row["text"][:300], project=row["project"], on=digest.changed_on(row), key=key(monday, row["id"]))
+    return None
 
 
 def dated(snapshot, rows, on):
@@ -161,13 +162,16 @@ def dated(snapshot, rows, on):
 def digests_due(snapshot, names, on):
     """List the projects with enough changed notes since their last digest, and the period to give the digest tool."""
     out, end = [], (date.fromisoformat(on) + timedelta(days=1)).isoformat()
+    notes = {}
+    for row in digest.kept(snapshot):
+        notes.setdefault(row["project"], {})[row["id"]] = row
     for name in names:
+        own = replace(snapshot, entries=notes.get(name, {}))
         # A proposal counts: the project waits for a yes then, not for another digest.
-        past = [r for r in snapshot.entries.values() if digest.is_digest(r) and r["project"] == name and not r.get("deleted_at")
-                and r["status"] != "deprecated" and not digest.MARK.fullmatch(r["source"])[1] and not KEPT.match(r["text"])]
+        past = [r for r in own.entries.values() if digest.is_digest(r) and r["status"] != "deprecated" and not digest.MARK.fullmatch(r["source"])[1] and not KEPT.match(r["text"])]
         last = max(past, key=lambda r: r["created_at"], default=None)
         start = local_day(last["created_at"]) if last else (date.fromisoformat(on) - timedelta(days=DIGEST_DAYS)).isoformat()
-        changed = [r for r in digest.eligible(snapshot, name, "", start, end)
+        changed = [r for r in digest.eligible(own, name, "", start, end)
                    if not last or (r.get("updated_at") or r["created_at"]) > last["created_at"]]
         if len(changed) >= DIGEST_NOTES:
             out.append(dict(project=name, changed=len(changed), last=start if last else "", start=start, end=end,

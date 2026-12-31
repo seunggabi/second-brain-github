@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import brain
 import hook
+import obsidian
 import portability
 import sources
 import store
@@ -32,6 +33,37 @@ class SourceTest(BulkCase):
         self.assertEqual(sources.rules(), [("claude", "A"), ("import", "*")])
         change, = sources.show(["claude:a", "claude:b", "import:*"])["flows"]
         self.assertEqual(change, dict(source="claude", project="b", now=False, then=True))
+
+    def test_an_excluded_name_in_the_rules_is_never_shown(self):
+        brain.remember("note", project="a")
+        self.exclude("closed")
+        # No note is in this project, and the rule spells it in another way.
+        sources.write([("claude", "CLOSED"), ("claude", "a")])
+        self.assertNotIn("closed", json.dumps(sources.show(["import:Closed", "import:a"])).lower())
+        self.assertEqual(sources.show()["rules"], ["claude:a"])
+
+    def test_every_project_of_an_imported_note_must_be_allowed(self):
+        now, before, fine = (dict(store.new_entry(t, "a")) for t in ("now", "before", "fine"))
+        now["tags"] = ["in-project:b"]
+        before = store.revise(dict(before, tags=["in-project:b"]), "update", tags=[])
+        store.mutate(lambda s: (None, {r["id"]: r for r in (now, before, fine)}))
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "notes.json")
+            portability.export_notes(file)
+            for provider in ("import", "obsidian"):
+                self.github.files, self.github.commits = {"README.md": "x"}, self.github.commits + 1
+                sources.write([(provider, "a")])
+                report = portability.import_notes(file, apply=True, provider=provider)
+                self.assertEqual({r["id"] for r in report["refused"]}, {now["id"], before["id"]})
+                self.assertEqual(set(store.load().entries), {fine["id"]})
+
+    def test_a_vault_file_cannot_join_a_project_that_is_not_allowed(self):
+        sources.write([("obsidian", "a")])
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "in.md").write_text("---\ntags: [in-project:b]\n---\nplain", "utf-8")
+            Path(folder, "ok.md").write_text("fine", "utf-8")
+            obsidian.import_vault(folder, project="a", apply=True)
+        self.assertEqual([r["text"] for r in store.load().entries.values()], ["fine"])
 
     def test_unknown_sources_and_damaged_files_allow_nothing(self):
         for rule in ("gmail:a", "claude", "claude:", "claude:x*", "*:a"):

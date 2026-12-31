@@ -669,10 +669,11 @@ def save(client, job):
             return None, {}
         import digest
 
-        reason = digest.hold_reason(job["text"], snapshot)
         row = {**store.new_entry(job["text"], job["project"], source=source),
-               "tags": ["auto-capture", *([digest.HELD + reason] if reason else [])],
+               "tags": ["auto-capture"],
                "status": "draft"}
+        if reason := digest.hold_reason(row, snapshot):
+            row = digest.hold(row, reason)
         return None, {row["id"]: row}
 
     try:

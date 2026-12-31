@@ -383,9 +383,9 @@ class HiddenEverywhereTest(DigestCase):
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
-    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
+    FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
              "check_cache", "disk", "drill", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
-             "chats", "github_capture", "save_page", "vote", "walkthrough", "feed", "sources"}
+             "sources", "chats", "github_capture", "save_page", "vote", "walkthrough", "feed"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -412,7 +412,7 @@ class HiddenEverywhereTest(DigestCase):
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
             activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
-             suggest_merges=[["a"]], review_held=[[]])
+            suggest_merges=[["a"]], review_held=[[]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

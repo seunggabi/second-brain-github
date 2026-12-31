@@ -18,6 +18,8 @@ The same notes are not announced twice. A new one that becomes due, a changed du
 
 This prints the launchd, cron or Task Scheduler setup for your system. It installs nothing. Add `--show-text` to schedule that variant.
 
+Each [profile](cli.md#profiles-for-several-accounts) has its own schedule. Run `setup` once for each, with `BRAIN_PROFILE` set.
+
 Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects have enough changes for a new digest. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
 
 Add `--maintain` to also run the [daily check](#daily-check). The flags can be combined, for example `reminders.py setup --weekly --maintain`.
@@ -40,11 +42,11 @@ A computer that is asleep or switched off shows nothing. The next run announces 
 .venv/bin/python maintenance.py
 ```
 
-This counts what waits for you: links, patterns and summaries to confirm, notes that may be out of date, notes that name a day, and projects that need a digest. It also says how many of them are new today. **This week** in the dashboard uses the last run.
+This counts what waits for you: links, patterns and summaries to confirm, notes that may be out of date, notes that name a day, notes [held for review](cli.md#review-held-notes) and projects that need a digest. It also says how many of them are new today. A plus sign after a number means that there can be more, because the lists have a limit. **This week** in the dashboard uses the last run.
 
 - It changes no note and confirms nothing. Proposals stay out of search and recall until you say yes.
-- It keeps one small file beside the local copy of your notes, with codes, days and counts. The file holds no text and no names.
-- Running it again on the same day changes nothing unless your notes changed. On the first run nothing counts as new.
+- It keeps one small file beside the local copy of your notes, one for each profile, with codes, days and counts. The file holds no text and no names.
+- Running it again on the same day changes nothing unless your notes changed. On the first run nothing counts as new. A proposal that was gone for up to 30 days is not new again.
 - With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it. It shows no notification.
 
 ## Dates in the text of a note
