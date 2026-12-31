@@ -204,7 +204,7 @@ def show(names=None):
     for row in found["jobs"]:
         if names is None:
             print(f"{row['job']}: {row['state']}, last success {local(row['success'])}, next {local(row['next'])}, "
-                  f"count {row['count']}, failed {row['failed']} of {row['retries']}" + f", last problem: {row['error']}" * bool(row["error"]))
+                  f"count {row['count']}, failed {row['failed']}" + f" of {row['retries']}" * (row["job"] not in jobs.NOTICES) + f", last problem: {row['error']}" * bool(row["error"]))
         elif row["job"] in names:
             print(f"{row['key']}: " + ("would run" if row["state"] == "due" else f"{row['state']}, next {local(row['next'])}"))
 

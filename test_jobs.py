@@ -8,7 +8,7 @@ import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 import brain
@@ -108,21 +108,22 @@ class JobTest(RepositoryTest):
         self.assertEqual(self.go(), "ran", "a new day has a new budget")
 
     def test_a_job_that_fails_all_night_still_runs_in_the_morning(self):
-        # A Monday, then every hour for a week. Only from 9 to 12 o'clock it can work, as when a screen has to be on.
+        # A Monday, then every hour for a week. Only from 7 to 10 o'clock it can work, as when a screen has to be on.
         start, ran, tries = utc(2026, 6, 15), dict(weekly=[], maintain=[], index=[]), dict(weekly=0, maintain=0, index=0)
         for hour in range(7 * 24):
             self.at = start + timedelta(hours=hour)
             for job in ran:
                 def action():
                     tries[job] += 1
-                    if not 9 <= self.at.hour < 12:
+                    self.at += timedelta(seconds=20)
+                    if not 7 <= self.at.hour < 10:
                         raise ValueError
                     return True, 1
                 with contextlib.suppress(ValueError):
                     if jobs.attempt(job, action) == "ran":
                         ran[job].append(self.at.day)
         self.assertEqual(ran, dict(weekly=[15], maintain=list(range(15, 22)), index=list(range(15, 22))))
-        self.assertEqual(tries["weekly"], 10, "a notice is tried on every call")
+        self.assertEqual(tries["weekly"], 8, "a notice is tried on every call")
         self.assertLess(tries["maintain"], 7 * 8, "the limit still saves most of the tries")
 
     def test_a_run_across_midnight_leaves_the_new_day_to_do(self):
@@ -232,6 +233,24 @@ class RunTest(RepositoryTest):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = reminders.main(list(args))
         return code, out.getvalue(), err.getvalue()
+
+    def test_a_program_that_was_removed_leaves_no_file(self):
+        path, state = jobs.state_path(), jobs.read()
+        # Removed after the path was read, which is the check of store.repository().
+        with patch.object(jobs, "state_path", return_value=path), patch.object(jobs.profiles, "removed", return_value=True):
+            jobs.write(state)
+        self.assertEqual([p.name for p in path.parent.iterdir() if p.is_file()], [])
+        jobs.write(state)
+        self.assertTrue(path.exists())
+
+    def test_status_names_the_limit_only_where_there_is_one(self):
+        for job in ("weekly", "maintain"):
+            for _ in range(4):
+                with contextlib.suppress(ValueError):
+                    jobs.attempt(job, Mock(side_effect=ValueError))
+        out = self.main("--status")[1]
+        self.assertRegex(out, r"weekly: due.* failed 4, last problem: failed\n")
+        self.assertRegex(out, r"maintain: waiting.* failed 3 of 3, last problem: failed\n")
 
     def test_status_and_dry_run_change_nothing_and_show_no_text(self):
         brain.remember("secret plan", "secret project", when=brain.today())
