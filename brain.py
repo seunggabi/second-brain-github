@@ -1567,7 +1567,7 @@ def agenda(rows, on):
     # What is left to do for an event that has passed is an open task, but it is not late.
     late = {r["id"] for r in due if tasks.late(r, on)}
     passed = {r["id"] for r in due if r["id"] in late and is_event(r)}
-    return dict(overdue=[view(r) for r in due if r["id"] in late - passed],
+    return dict(overdue=[view(r) for r in due if r["id"] in late and r["id"] not in passed],
                 upcoming=[view(r) for r in due if r["id"] not in late and tasks.day_here(r) <= soon],
                 open_tasks=[view(r) for r in waiting if r.get("task") and (not r.get("due") or tasks.day_here(r) > soon or r["id"] in passed)],
                 owed_to_you=owed(waiting, OWED_BY), you_owe=owed(waiting, OWED_TO))
