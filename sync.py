@@ -10,6 +10,7 @@ import re
 from collections import ChainMap
 
 import brain
+import digest as digests
 import guard
 import store
 
@@ -105,20 +106,42 @@ def checksum(text):
     return digest(text).translate(str.maketrans("0123456789", "ghijklmnop"))
 
 
+def encodable(*values):
+    """A lone surrogate cannot be written, and would stop this page and every later one."""
+    try:
+        for value in values:
+            str(value).encode()
+    except UnicodeError:
+        return False
+    return True
+
+
 def trusted(row):
     """Tell whether the user promoted or approved the note, so that new text from outside must not replace it."""
     return row["status"] == "canonical" or "approved" in row or any(
         t == "standing" or t.startswith("capsule:") for t in row["tags"])
 
 
+def held(text, counts):
+    """Return the tag that sends synced text to the review queue. The preview replaces the check for bursts."""
+    reason = digests.hold_reason(text)
+    if not reason:
+        return []
+    counts["held"] += 1
+    return [digests.HELD + reason]
+
+
 def plan(snapshot, name, state, items, earlier):
     """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed."""
     counts, changed = dict.fromkeys(
-        ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope"), 0), {}
+        ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope", "held"), 0), {}
     entries = ChainMap(changed, earlier, snapshot.entries)
     for item in items:
         if item["scope"] not in state["scopes"]:
             counts["out_of_scope"] += 1
+            continue
+        if not encodable(item["id"], item["scope"], item.get("text")):
+            counts["refused"] += 1
             continue
         source = f"sync:{name}:{item['id']}"
         key = digest(source)[:32]
@@ -143,14 +166,16 @@ def plan(snapshot, name, state, items, earlier):
                 changed[key] = store.revise(row, "forget", deleted_at=store.now())
         elif row:
             counts["updated"] += 1
-            changed[key] = store.revise(row, "update", text=text, source_checksum=checksum(text))
+            # A held note keeps its tag, so that new text cannot release it.
+            tags = row["tags"] if digests.is_held(row) else [*row["tags"], *held(text, counts)]
+            changed[key] = store.revise(row, "update", text=text, tags=tags, source_checksum=checksum(text))
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])
                  for other in entries.values()):
             counts["echoes"] += 1
         else:
             counts["added"] += 1
             changed[key] = dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
-                                id=key, tags=[tag(name, item["scope"])])
+                                id=key, tags=[tag(name, item["scope"]), *held(text, counts)])
     return counts, changed
 
 
