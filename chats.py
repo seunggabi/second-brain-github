@@ -5,6 +5,7 @@ import zlib
 from pathlib import Path
 
 import brain
+import digest
 import guard
 import store
 
@@ -96,6 +97,8 @@ def chats(path, thread="", omit=None, project="default", apply=False):
     source = f"chat:{thread}"[:200]
     for row in store.load().entries.values():
         if row.get("source") == source:
-            return dict(saved=False, id=row["id"], reason="this thread was imported before")
-    result = brain.remember(note, project, tags=["imported-chat"], source=source)
-    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept))
+            waits = brain.tagged(row, digest.HELD) if not row.get("deleted_at") else []
+            return dict(saved=False, id=row["id"], reason="this thread was imported before", **digest.held_result(", ".join(waits)))
+    result = brain.save_approved(note, project, tags=["imported-chat"], source=source)
+    return dict(saved=result["created"], id=result["id"], omitted=len(rows) - len(kept),
+                **digest.held_result(result.get("held")))

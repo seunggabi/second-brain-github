@@ -51,9 +51,11 @@ def patterns(snapshot, project, on):
         for word in digest.words(row["text"]):
             if not word.isdigit():
                 found.setdefault(word, []).append(row)
+    # A pattern that was saved is no proposal any more, until its summary is deleted.
+    saved = {frozenset(digest.drawn_from(r)) for r in brain.stored(snapshot) if digest.is_digest(r) and r["status"] in ("active", "canonical")}
     groups = {}
     for word, notes in found.items():
-        if len(notes) >= ENOUGH:
+        if len(notes) >= ENOUGH and {r["id"] for r in notes} not in saved:
             groups.setdefault(tuple(r["id"] for r in notes), (notes, []))[1].append(word)
     out = [dict(key=key(*ids), project=project, words=sorted(words)[:5], start=start, end=end,
                 notes=[dict(id=r["id"], revision=r["revision"], text=r["text"][:300], **store.mark(r)) for r in notes])

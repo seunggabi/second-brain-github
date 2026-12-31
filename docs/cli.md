@@ -150,7 +150,7 @@ Some notes wait for you before any search, digest, link view, recall or session 
 
 A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
 
-`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. `save_memory`, edits and the original format are never held.
+`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. `save_memory`, the walkthrough, edits and the original format are never held.
 
 `settle_held` releases notes or moves them to the trash, all in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions do not know the queue and show these notes.
 

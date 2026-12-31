@@ -255,6 +255,9 @@ class ActionTest(RepositoryTest):
         self.assertTrue(all(l["added"] for l in near["links"]))
         self.assertEqual(ids(found(depth=3)), {a: 0, b: 1, c: 1, far: 2})
         self.assertEqual(ids(found(depth=3, project=True)), {a: 0, b: 1})
+        import organize
+        organize.bulk_edit([c], add_projects=["a"], apply=True)
+        self.assertEqual(ids(found(depth=3, project=True)), {a: 0, b: 1, c: 1, far: 2})
         for depth in (0, 4, "2"):
             self.call("graph", 400, id=a, depth=depth, project=False)
         self.call("graph", 410, id=d, depth=1, project=False)

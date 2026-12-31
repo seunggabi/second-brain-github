@@ -56,12 +56,19 @@ class WeekTest(RepositoryTest):
         recalled = lambda: saved["id"] in {r["id"] for r in brain.live(store.load())}
         self.assertTrue(recalled())
         # Neither a summary nor a pattern is a source of the next pattern.
+        self.assertEqual(self.week()["patterns"], [])
+        brain.forget(saved["id"])
         self.assertEqual(self.week()["patterns"], [pattern])
+        brain.undo(saved["id"])
         brain.update(keys[0], "something else")
         self.assertFalse(recalled())
         self.assertEqual(self.week()["patterns"], [])
         with self.assertRaisesRegex(ValueError, "A source changed"):
             keep()
+
+    def test_recent_text_by_other_people_is_marked(self):
+        mine, theirs = self.save("mine"), self.save("theirs", source="github-thread:1")
+        self.assertEqual({r["id"]: "from_others" in r for r in self.week()["recent"]}, {mine: False, theirs: True})
 
     def test_text_by_other_people_is_in_no_pattern(self):
         for word in ("paint", "gate"):
