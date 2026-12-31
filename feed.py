@@ -54,13 +54,12 @@ def current(projects):
     about = brain.about_projects(snapshot)
 
     unknown, found, unsure = set(), {}, set()
-    with hook.read_once():
-        for name in {p for own in map(brain.projects_of, rows) if not set(projects).isdisjoint(own) for p in own} - set(projects):
-            try:
-                if hook.left_out(name, about):
-                    closed.add(hook.folded(name))
-            except PermissionError:
-                unknown.add(name)
+    for name in {p for own in map(brain.projects_of, rows) if not set(projects).isdisjoint(own) for p in own} - set(projects):
+        try:
+            if hook.left_out(name, about):
+                closed.add(hook.folded(name))
+        except PermissionError:
+            unknown.add(name)
     for row in rows:
         own = brain.projects_of(row)
         inside = [name for name in own if name in projects]
