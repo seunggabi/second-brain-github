@@ -117,9 +117,13 @@ def embed(model, query, texts, compute):
         found.update(new)
 
     def stored():
-        made_with, saved = read(place)
-        # Vectors of another length cannot be compared, whatever the file says about itself.
-        return saved if made_with == rule and all(len(row) == 4 * len(wanted) for row in saved.values()) else {}
+        # Until the file of this rule is there, the one of an earlier version can hold the same vectors.
+        for path in (place[1], place[1].with_name(place[1].name.rsplit("-", 1)[0] + ".vectors")):
+            made_with, saved = read((place[0], path))
+            # Vectors of another length cannot be compared, whatever the file says about itself.
+            if made_with == rule and all(len(row) == 4 * len(wanted) for row in saved.values()):
+                return saved
+        return {}
 
     wanted = None
     if place:
@@ -150,6 +154,9 @@ def embed(model, query, texts, compute):
 def drop_unused(repo):
     """Delete the files that no program used for a long time, so that updates do not leave one after the other."""
     for path in files(repo):
+        # An earlier version does not note that it uses its file, which has no rule in its name.
+        if "-" not in path.suffixes[-2]:
+            continue
         with contextlib.suppress(OSError):
             if time.time() - path.stat().st_mtime > UNUSED_DAYS * 86_400:
                 path.unlink()

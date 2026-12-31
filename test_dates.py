@@ -58,11 +58,14 @@ class DatesTest(unittest.TestCase):
         self.assertEqual([days for _, days in self.found("pay May 3 and June 5")], [["2027-05-03"], ["2027-06-05"]])
 
     def test_a_date_beside_other_words_is_offered(self):
-        for text in ("June 5, last year he forgot", "dentist:2027-06-05", "Lunch, dentist:2027-06-05", "bday party June 5", "b-day dinner on June 5", "6월 5일생일파티", "6월 5일생일 선물 사기",
+        for text in ("dentist:2027-06-05", "Lunch, dentist:2027-06-05", "bday party June 5", "b-day dinner on June 5", "6월 5일생일파티", "6월 5일생일 선물 사기",
                      "Read USA Today on June 5", "Call Kim on June 5 about report.pdf"):
             with self.subTest(text):
                 self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])
         self.assertEqual(self.found("tomorrow, last year he forgot"), [("tomorrow", ["2026-12-31"])])
+        # A written day beside "last year" is one of that year.
+        for text in ("June 5, last year we had the dentist", "Dentist June 5, last year I was late"):
+            self.assertEqual(self.found(text), [])
         # Nobody looks at a day that is set, so one that could also be a version stays an offer.
         self.assertIsNone(dates.certain("dentist:2027-06-05", "2027-01-01"))
         for text in ("dentist: 2027-06-05", "party:June 5"):
@@ -128,6 +131,14 @@ class DatesTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertIsNone(day(text))
 
+    def test_a_day_beside_last_year_is_not_set_and_one_after_some_days_is(self):
+        day = lambda text: (dates.certain(text, "2027-01-01") or {}).get("date")
+        for text in ("Call mum tomorrow, last year we forgot", "Dentist on June 5, we missed it last year", "6월 5일 치과, 작년에는 놓침", "6월 5일 뒤에 책 반납", "금요일 후에 책 반납"):
+            with self.subTest(text):
+                self.assertIsNone(day(text))
+        for text in ("10일 뒤에 책 반납", "10일 후 책 반납"):
+            self.assertEqual(day(text), "2027-01-11")
+
     def test_the_sentences_written_before_the_words(self):
         for half in ("work", "measured"):
             right, of, wrong, _ = sentences.result("due", half)
@@ -180,6 +191,12 @@ class DatesTest(unittest.TestCase):
                 found = dates.asked(text, "2026-12-30")
                 self.assertEqual(((found["after"], found["before"]), found["rest"]), (days, rest))
         self.assertEqual(dates.asked("last month costs", "2027-01-31")["after"], "2026-12-01")
+
+    def test_a_short_word_with_an_apostrophe_opens_no_quote(self):
+        for text in ("'twas last week when the dogs' food came", "’Twas last week when the dogs’ food came"):
+            self.assertEqual(dates.asked(text, "2027-01-01")["words"], "last week")
+        for text in ("the song 'last week'", "'notes from last week' as a title"):
+            self.assertIsNone(dates.asked(text, "2027-01-01"))
 
     def test_notes_from_a_day(self):
         yesterday = "2026-12-29", "2026-12-30"
