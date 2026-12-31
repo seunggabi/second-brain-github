@@ -47,7 +47,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "trash.py": {"purge"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -81,7 +81,8 @@ class GateCase(test_digest.DigestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name).resolve()
-        for item in (patch.dict(os.environ, HOME=str(self.home)), patch.object(store, "api", self.api)):
+        for item in (patch.dict(os.environ, HOME=str(self.home)), patch.object(store, "api", self.api),
+                     patch.object(dashboard.urllib.request, "urlopen", side_effect=OSError)):
             item.start()
             self.addCleanup(item.stop)
 
@@ -182,7 +183,7 @@ class GateCase(test_digest.DigestCase):
             load=dict(query="", mode="hybrid", tag="", project=""), model={}, check=dict(text="x", project="p", tags=[]), detail=dict(id=k["job"]),
             graph=dict(id=k["job"], depth=2, project=False), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
             settle_held=dict(id=k["held"], revision=1, how="reject"), edit=dict(view, text="new", project="p", tags=[], due="", status="active", task=None),
-            append=dict(id=k["plain"], text="new"), move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
+            append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
             finish=dict(id=k["task"], occurrence=k["on"]), accept=view, captures={}, set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
             keep_pattern=dict(project="p", start=k["start"], end=k["end"], sources=[dict(id=k[n], revision=1) for n in ("plain", "other")]),
             configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"),
@@ -194,8 +195,8 @@ class GateCase(test_digest.DigestCase):
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
             move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
-            most_recalled=dict(project=""), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
-            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), import_progress=dict(run="none"))
+            most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
+            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
 
     def tools(self):
         return {t.name: t.inputSchema for t in asyncio.run(brain.server.list_tools())}
@@ -227,7 +228,7 @@ class InTest(GateCase):
 
     def test_the_usual_call_of_each_tool_that_writes_does_write(self):
         """Without this, a call that fails for another reason would pass the test above."""
-        for name in test_digest.HiddenEverywhereTest.WRITES - {"settle_held", "undo_bulk"}:
+        for name in test_digest.HiddenEverywhereTest.WRITES - {"undo_bulk", "settle_held", "purge", "retention"}:
             with self.subTest(name):
                 given, commits = self.arguments(self.library())[name], self.github.commits
                 result, error = self.client(name, given)
@@ -319,7 +320,7 @@ class Commands:
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"],
-            check_cache=[], disk=[], drill=[f"{file}.json", f"{file}-drill"], sources=[])
+            check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[])
 
 
 class OutTest(GateCase):
@@ -381,7 +382,7 @@ class OutTest(GateCase):
                         result = {a: b for a, b in result.items() if a not in ("filters",)}
                     if name != "export" and self.judge(name, result):
                         marked.add(name)
-        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled"}, marked)
+        self.assertLessEqual({"load", "detail", "graph", "receipt", "week", "statistics", "library_map", "bulk", "instructions", "most_recalled", "ask"}, marked)
         k = self.library()
         items = [dict(id=k[n], revision=self.revision(k[n]), to=9) for n in ("theirs", "held")]
         self.judge("undo_changes", overview.undo_changes(items))
@@ -394,7 +395,7 @@ class OutTest(GateCase):
         paths = {r.path for r in gate.app.routes}
         reads = {"/recall": dict(query="roof"), "/entry": "theirs", "/entry/history": "theirs", "/projects": {}, "/connections": "job", "/brief": {},
                  "/prompt-capsules/core": {}, "/prompt-capsules/project": dict(project="p"), "/health": {}, "/config": {}, "/quota": {},
-                 "/stats/recalled": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
+                 "/stats": {}, "/stats/recalled": {}, "/digest": dict(project="p"), "/list": {}, "/trash": {}}
         writes = {path: name for method, path, name, _ in http_api.ROUTES if method == "POST"}
         self.assertEqual(paths, {"/mcp", *reads, *writes})
         with TestClient(gate, base_url="http://" + address, headers=dict(authorization="Bearer token")) as web:
@@ -404,8 +405,7 @@ class OutTest(GateCase):
                 self.assertEqual(answer.status_code, 200, answer.text)
                 found = answer.json()
                 if path == "/trash":
-                    self.assertEqual([r["hidden_from_recall"] for r in found["entries"] if HELD in r["text"]], ["held for review"])
-                    found["entries"] = [r for r in found["entries"] if HELD not in r["text"]]
+                    self.assertEqual([r["text"] for r in found["entries"] if r.get("hidden_from_recall") == "held for review"], [digest.HELD_TEXT])
                 self.judge(path, found)
             for path, name in writes.items():
                 for argument, value in texts(self.tools()[name]):

@@ -24,12 +24,13 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 import brain
 import dashboard
 import operations
+import overview
 import store
 from cli import Parser
 
@@ -170,6 +171,19 @@ def most_recalled(limit="10", project=""):
     return brain.most_recalled(int(limit), project)
 
 
+def stats(project="", period="days"):
+    snapshot = store.load()
+    return overview.statistics(snapshot, brain.named_project(snapshot, project), period)
+
+
+def conditional(request, body):
+    """Answer with an ETag, or with 304 and no body when the client has this answer already."""
+    # The whole answer counts: which slots are empty can change while the text stays.
+    tag = f'"{hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}"'
+    known = [t.strip().removeprefix("W/") for t in ",".join(request.headers.getlist("if-none-match")).split(",")]
+    return Response(status_code=304, headers={"ETag": tag}) if {tag, "*"} & set(known) else JSONResponse(body, headers={"ETag": tag})
+
+
 def check_names(given, allowed):
     # A misspelled project filter must not quietly return every project. The name itself is not repeated.
     if set(given) - set(allowed):
@@ -209,7 +223,8 @@ def tool_route(method, path, name, fixed):
     async def read(request):
         async def work():
             return await run_tool(name, await arguments(query(request)))
-        return JSONResponse(*await answer(request, work))
+        body, status = await answer(request, work)
+        return conditional(request, body) if name == "get_prompt_capsule" and status == 200 else JSONResponse(body, status)
 
     async def write(request):
         request_id, raw = request.state.request_id, await request.body()
@@ -265,11 +280,16 @@ def tool_route(method, path, name, fixed):
 
 
 def plain_route(path, function, *names):
+    def as_client(given):
+        # The thread has its own copy of the context, so this ends with the request.
+        store.WRITER.set(store.CLIENT)
+        return function(**given)
+
     async def read(request):
         async def work():
             given = query(request)
             check_names(given, names)
-            return await run_in_threadpool(function, **given)
+            return await run_in_threadpool(as_client, given)
         return JSONResponse(*await answer(request, work))
     return Route(path, read, methods=["GET"])
 
@@ -310,6 +330,7 @@ def create_app(token, address, on_stop=lambda: None):
         plain_route("/health", lambda: dict(status="ok")),
         plain_route("/config", config),
         plain_route("/quota", quota),
+        plain_route("/stats", stats, "project", "period"),
         plain_route("/stats/recalled", most_recalled, "limit", "project"),
         plain_route("/list", lambda **given: list_entries(False, **given), *paging),
         plain_route("/trash", lambda **given: list_entries(True, **given), *paging),

@@ -24,6 +24,8 @@ TEMPORARY = re.compile(r"(?=[tncf오내이다현당임])(?:\b(?:today|tomorrow|t
                        r"|오늘|내일|이번 ?(?:주|달)|다음 ?(?:주|달)|현재|당분간|임시)", re.IGNORECASE)
 WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Restore the source or write a new digest.]"
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
+# The due date of a note is the day of an event, not a day to finish something by. A tag, so every version keeps it.
+EVENT = "when:event"
 # How long a fact holds, as the user said. A tag, so every version keeps it. None: age alone never makes it stale.
 VOLATILITY, VOLATILE_DAYS = "volatility:", dict(durable=None, state=180, volatile=30)
 
@@ -62,7 +64,7 @@ STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
 RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:", "phone:")
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
-RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
+RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
                       r"|volatility|owed-by|owed-to):|review:burst$")
 OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
@@ -123,8 +125,25 @@ def screened_fields(row):
     """Return (field, text) for all text of a note that a reader can pass to an AI."""
     repeat = row.get("repeat")
     fields = [("text", row["text"]), ("project", row.get("project")), ("source", row.get("source")),
-              *(("tag", t) for t in row.get("tags", [])), ("repeat note", repeat.get("note") if isinstance(repeat, dict) else None)]
+              ("client", row.get("client")), ("reason", row.get("reason")), *(("tag", t) for t in row.get("tags", [])), ("repeat note", repeat.get("note") if isinstance(repeat, dict) else None)]
     return [(name, value) for name, value in fields if isinstance(value, str)]
+
+
+# Where a screened field has another name than its key in the note.
+KEYS = {"tag": "tags", "repeat note": "repeat"}
+
+
+def masked(row):
+    """Return a note for a list, a link or the answer to a change. A held one loses all text that an AI could follow.
+
+    Every screened field goes. A client needs the project and the marks of the hold, so these stay if they are no orders.
+    """
+    if not is_held(row):
+        return row
+    plain = lambda text: not passages(dict(text=text))
+    gone = {"history", "part", *(KEYS.get(name, name) for name, _ in screened_fields(row))}
+    out = dict({k: v for k, v in row.items() if k not in gone}, text=HELD_TEXT, tags=[t for t in row["tags"] if queue_tag(t) and plain(t)])
+    return dict(out, project=row["project"] if plain(row["project"]) else HELD_TEXT) if "project" in row else out
 
 
 def readings(text):
@@ -208,7 +227,9 @@ def new_orders(row, before=None):
 
 
 def earlier_orders(row):
-    return [h["before"] for h in row.get("history", []) if passages(h["before"])]
+    # The name of a client and the reason of a change are text too, and a file can bring any.
+    states = ({**h["before"], **{k: h[k] for k in ("client", "reason") if k in h}} for h in row.get("history", []))
+    return [state for state in states if passages(state)]
 
 
 def matched(row):
@@ -265,13 +286,18 @@ def kept_in_burst(snapshot):
                for r in snapshot.entries.values() if r["history"]) >= BURST_NOTES
 
 
+def kind_of(row):
+    """Return "decision", "task" or "note", from what a note already holds, so that nothing has to be stored for it."""
+    # First, because a decision with an outcome is also a finished task.
+    return "decision" if "decision" in row["tags"] else "task" if row.get("task") else "note"
+
+
 def origin(row):
     """Classify a note from what it already holds, so that nothing has to be stored for it."""
     source = row.get("source") or ""
     came = ("session capture" if "auto-capture" in row["tags"] else "Obsidian" if source.startswith("obsidian/")
             else "other" if source else "not recorded")
-    kind = "task" if row.get("task") else "decision" if "decision" in row["tags"] else "note"
-    return dict(origin=came, kind=kind, temporary=bool(TEMPORARY.search(row["text"])), **(dict(source=source) if source else {}))
+    return dict(origin=came, kind=kind_of(row), temporary=bool(TEMPORARY.search(row["text"])), **(dict(source=source) if source else {}))
 
 
 def is_digest(row):
@@ -464,7 +490,7 @@ def cited(snapshot, row):
     for key in drawn_from(row):
         source, item = snapshot.entries.get(key), dict(id=key, change=changes.get(key))
         if item["change"] not in ("trashed", "missing") and is_held(source):
-            item.update(text=HELD_TEXT, revision=source["revision"], exact=False)
+            item.update(text=masked(source)["text"], revision=source["revision"], exact=False)
         elif item["change"] not in ("trashed", "missing"):
             versions = [source, *(h["before"] for h in reversed(source["history"]))]
             found = next((v for v in versions if fingerprint(v) in known), None)

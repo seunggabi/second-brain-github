@@ -6,11 +6,30 @@ Notable changes to this project. Versions follow [Semantic Versioning](https://s
 
 Nothing has been released yet. This is what the first version holds so far.
 
+**Update all computers that use the same repository together.** An older version cannot import its own export of notes that a newer version changed: it refuses each note whose history names the program, the AI client or a reason. The notes in the repository are not affected, and the newer version imports such a file.
+
 ### Added
 
+- The dashboard speaks Korean when you choose it in **Settings**. English stays the default.
+- **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
+- **Settings** in the dashboard says how to connect a client, check an installation and update it. It can tell you about newer versions, which is off until you turn it on.
+- **Show formatted** makes links only of http and https addresses. A `mailto:` address stays text.
+- **Today** in the dashboard lists what others owe you and what you owe, with the name and the due date.
+- A note can link to a person or a project: `link` has the types `about_person` and `part_of_project`, and the dashboard finds or makes the note that stands for them.
+- `recall`, `list_recent`, `brief` and the other tools that read one project say when the project does not exist, and name the known ones.
+- `update` with `valid_until` set to `none` removes the end date of a note.
+- `recall`, `list_recent` and the library page can show only tasks, only decisions or only other notes.
+- A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
+- The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.
+- `undo` takes a `group`: what a bulk change returned, or `latest` for the latest changes by AI clients. Notes that changed since then stay, with the reason.
+- Notes in the trash can be deleted for good, in the dashboard or with `cli.py purge`, or after a number of days with `cli.py retention`. It is off until you set it. AI clients cannot do it, and Git history keeps the text.
+- `GET /stats` returns the numbers of the Overview over HTTP. The capsule routes send an `ETag` and answer 304 when nothing changed.
 - `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue. It also saves the notes that you sent from a phone.
 - A change can carry an operation ID: `Idempotency-Key` over HTTP, also after a restart, or `second-brain-github/operation-id` in the `_meta` of an MCP call. A repeated request does not write twice.
 - Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
+- Search by meaning reads long notes in parts, so the end of a long note is found too.
+- The vectors for search by meaning are kept in a private file next to the local copy, so a new process does not compute them again. `cli.py disk --clear --apply` and `uninstall` remove it.
+- An interrupted read of your notes goes on where it stopped, and changed text in the local copy is fetched again. Without an answer from GitHub, the error says when your notes were last read.
 - `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
 - `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
 - `cli.py phone_form` adds an issue form to your private data repository, and `cli.py phone_import` turns the issues you write with it on a phone into notes and closes them. `--on` does this whenever the dashboard or an AI client starts.

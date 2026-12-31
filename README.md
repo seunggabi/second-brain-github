@@ -106,7 +106,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `bulk_edit`, `rename_tag`, `move_project`, `link`, `save_digest` | With [review](docs/cli.md#review-large-changes-as-pull-requests) on, their large changes wait for you as a pull request. |
 | `identity` | Name the repository, GitHub account and profile that saves go to. |
 | `suggest_merges` | Preview pairs of notes that say nearly the same, with their origin. Writes nothing. |
-| `forget`, `undo` | Move a memory to the trash, or restore it. |
+| `forget`, `undo` | Move a memory to the trash, or restore it. `undo` also [takes back a group of changes](docs/cli.md#take-back-a-group-of-changes) by AI clients after a preview. |
 | `link`, `unlink`, `connections` | Connect related memories. |
 | `brief`, `resolve`, `move_task` | Follow due dates, tasks and [who owes what](docs/cli.md#who-owes-what-to-whom). `brief` also counts what waits for your decision. |
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
@@ -121,6 +121,10 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 
 The **Today** view of the dashboard lists open tasks and due notes. Choose when your day starts, pick priorities and put them in order. The order stays in your browser, for each account and repository. A priority that you do not finish stays for the next day, and a snooze never changes the due date.
 
+The dashboard speaks English. Choose Korean under **Settings**, and this browser remembers it. Your notes are never translated. A few messages of the server stay English.
+
+**Ask** in the dashboard takes a question about one project and shows the notes that may answer it, each with its ID, or says that there is none. No model writes an answer, and nothing leaves your computer. It also shows notes of projects that you excluded from the session hooks, because this is your own page.
+
 **Tasks** in the dashboard has filters for words, project and tag, and a field below each column for a new task.
 
 **Overview** in the dashboard shows:
@@ -131,7 +135,7 @@ The **Today** view of the dashboard lists open tasks and due notes. Choose when 
 
 **Settings** in the dashboard has the theme, unsaved changes, the capture of sessions, projects and **Backup**: download all notes as one file, and bring them back from it after a preview. **Undo this import** takes back only what that import saved. The file is [not encrypted](docs/cli.md#export).
 
-In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
+In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code, and links that begin with http or https. HTML in a note stays text, and pictures are named and not loaded.
 
 More ways to use your notes:
 
@@ -151,11 +155,12 @@ A repository in the original format accepts plain notes only and has no trash, s
 - Your data repository must be private. The server checks this on every read.
 - **A deleted note stays in Git history.** Anyone who can read the repository can read that history. The server rejects text that looks like a secret, but do not rely on it.
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
-- A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
+- A copy of your notes, and the vectors that the search model makes from them, are cached in `~/.cache/second-brain-github`. Uninstall removes both.
 - The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form or under **Settings**. Do not leave it on in a browser that others use.
 - When GitHub cannot be reached, you can choose **Keep in this browser and send later** for a new note or an update. The draft stays until you send or discard it, and the page shows how old it is. A draft that is refused as a secret when you send it is removed from the browser. Drafts are only for that account and repository. A draft is never sent by itself: you see it first, together with the memory it belongs to, and confirm.
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
 - Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, dismissed proposals and hints, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
+- **Tell me about newer versions** in **Settings** is off. When you turn it on, your computer asks GitHub once a day for the newest release of this program. It sends no account, no version and no note, but GitHub sees your network address.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ### When GitHub limits requests
@@ -189,22 +194,22 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 
 | Measure | Upstream, measured here | Published by upstream, not measured here | This project | Better |
 | --- | --- | --- | --- | --- |
-| LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.897 | here |
-| LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.833 | - |
+| LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.907 | here |
+| LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.859 | - |
 | Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.500 | upstream |
 | Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | upstream |
 | Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
 | Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
 | Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
-| Search among 1,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
-| Search among 10,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Search among 1,000 notes, p95 | not measured | - | 5.0 ms (worst of 5 runs 5.4 ms) | - |
+| Search among 10,000 notes, p95 | not measured | - | 39.0 ms (worst of 5 runs 47.0 ms) | - |
 | Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
 | Accounts | Cloudflare | - | GitHub | same |
 | Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
 
 <!-- /benchmark -->
 
-Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
 
 ## Development
 

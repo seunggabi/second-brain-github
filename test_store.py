@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import limits
 import portability
 import store
 from test_brain import REAL_API, RepositoryTest
@@ -167,6 +169,112 @@ class CacheTest(StoreTest):
             path.write_text(json.dumps({**base, **extra}), "utf-8")
             with self.subTest(extra):
                 self.assertEqual(len(brain.list_recent()), 1)
+
+
+    def texts(self):
+        return {r["text"] for r in store.load().entries.values()}
+
+    def test_a_changed_text_is_read_again_and_never_sent_back(self):
+        key, _ = brain.remember("Garden plan")["id"], brain.remember("other")
+        path, name = store.cache_path("user/notes"), store.entry_path(key)
+        path.write_text(path.read_text("utf-8").replace("Garden", "Gxrden"), "utf-8")
+        reads = self.github.blob_reads
+        brain.append(key, "more")
+        self.assertIn("Garden plan", self.github.files[name])
+        self.assertEqual(self.github.blob_reads, reads + 1)
+
+    def test_an_empty_text_in_the_copy_is_read_again_and_one_from_github_is_named_once(self):
+        key = brain.remember("Garden plan")["id"]
+        path, name = store.cache_path("user/notes"), store.entry_path(key)
+        cached = json.loads(path.read_text("utf-8"))
+        cached["blobs"][name][1] = ""
+        path.write_text(json.dumps(cached), "utf-8")
+        self.assertEqual(self.texts(), {"Garden plan"})
+        # GitHub answers with an empty text for a file that is not empty.
+        path.unlink()
+        real, raw = self.github.api, []
+
+        def api(where, payload=None):
+            if "/git/blobs/" in where:
+                raw.append(where)
+                return dict(content="")
+            answer = real(where, payload)
+            if "isTruncated" in str(payload):
+                for blob in answer["data"]["repository"].values():
+                    blob["text"] = "" if "Garden" in blob["text"] else blob["text"]
+            return answer
+        for _ in range(2):
+            out = io.StringIO()
+            with patch.object(store, "api", api), contextlib.redirect_stderr(out):
+                self.assertEqual(store.load().skipped, (name,))
+            self.assertIn(f"Skipped a broken note file: {name}", out.getvalue())
+        self.assertEqual(len(raw), 1)
+
+    def test_a_copy_of_another_repository_or_version_is_not_used(self):
+        brain.remember("one")
+        path = store.cache_path("user/notes")
+        good = json.loads(path.read_text("utf-8"))
+        foreign = dict(good, blobs={store.entry_path("a" * 32): ["x", "theirs"]})
+        for copy in (dict(foreign, repo="user/other"), dict(foreign, version=0), dict(foreign, version=2)):
+            path.write_text(json.dumps(copy), "utf-8")
+            self.assertEqual(self.texts(), {"one"})
+            self.assertEqual(json.loads(path.read_text("utf-8")), good)
+
+    def test_a_forced_push_replaces_the_copy(self):
+        brain.remember("one")
+        before = dict(self.github.files)
+        brain.remember("two")
+        self.assertEqual(self.texts(), {"one", "two"})
+        # Back to an older commit, with another note on top.
+        row = dict(store.new_entry("three", "p"), id="a" * 32)
+        self.github.files = {**before, store.entry_path(row["id"]): store.dump(row)}
+        self.github.commits = 90
+        self.assertEqual(self.texts(), {"one", "three"})
+
+    def test_an_interrupted_read_keeps_the_old_copy_and_goes_on(self):
+        brain.remember("one")
+        path = store.cache_path("user/notes")
+        for first in (False, True):
+            with self.subTest(first=first):
+                if first:
+                    path.unlink()
+                old = store.read_cache("user/notes") or dict(head="", blobs={})
+                for i in range(300):
+                    row = dict(store.new_entry(f"new {first} {i}", "p"), id=f"{i + 1000 * first:032x}")
+                    self.github.files[store.entry_path(row["id"])] = store.dump(row)
+                self.github.commits += 1
+                real, asked = self.github.api, []
+
+                def api(path, payload=None):
+                    if "isTruncated" in str(payload):
+                        asked.append(payload)
+                        if len(asked) == 2:
+                            raise store.Offline("GitHub did not respond in time.")
+                    return real(path, payload)
+                if not first:
+                    os.utime(path, (1_700_000_000, 1_700_000_000))
+                with patch.object(store, "api", api), self.assertRaises(store.Offline) as caught:
+                    store.load()
+                self.assertEqual("last read from GitHub at 2023-11-1" in str(caught.exception), not first)
+                self.assertEqual("last read" in str(caught.exception), not first)
+                copy = store.read_cache("user/notes")
+                self.assertEqual((copy["head"], copy["blobs"], len(copy["pending"])), (old["head"], old["blobs"], 250))
+                missing, reads = len(self.github.files) - 1 - len(old["blobs"]) - 250, self.github.blob_reads
+                self.assertEqual(len(store.load().entries), len(self.github.files) - 2)
+                self.assertEqual(self.github.blob_reads - reads, missing)
+                self.assertEqual(store.read_cache("user/notes")["pending"], {})
+
+    def test_no_answer_and_a_limit_say_how_old_the_copy_is(self):
+        brain.remember("one")
+        for error in (store.Offline("GitHub did not respond in time."), limits.RateLimited(2_000_000_000)):
+            for _ in range(2):
+                with patch.object(store, "api", side_effect=error), self.assertRaises(type(error)) as caught:
+                    brain.search_memories("one")
+                self.assertRegex(str(caught.exception), r"last read from GitHub at \d{4}-\d\d-\d\d .*was not used\.$")
+                self.assertEqual(str(caught.exception).count("last read"), 1)
+        store.cache_path("user/notes").unlink()
+        with patch.object(store, "api", side_effect=store.Offline("No answer.")), self.assertRaisesRegex(store.Offline, "^No answer.$"):
+            brain.search_memories("one")
 
 
 class ConversionTest(StoreTest):

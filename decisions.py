@@ -57,8 +57,10 @@ def decision(row):
 
 
 def decisions(project, snapshot=None):
+    # The page passes its own snapshot, and a project that it still shows can be gone by now.
+    find = brain.named_project if snapshot else brain.known_project
     snapshot = snapshot or store.load()
-    project = brain.named_project(snapshot, project)
+    project = find(snapshot, project)
     return [decision(r) for r in brain.live(snapshot)
             if "decision" in r["tags"] and r["status"] != "deprecated" and brain.in_project(r, project)]
 
@@ -85,8 +87,33 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
     """Record how a decision turned out, on the user's word. Calling it again corrects the outcome.
 
     A retry with the same outcome and notes is safe only on the same day, in the time zone of the server's computer.
+    To retry safely at any time within a day, send an operation ID: second-brain-github/operation-id in _meta of the call.
     """
     return resolve(id, outcome, notes)[0]
+
+
+def additions(row, since=None):
+    """Return what changes put below the text and what is still there, from the last version with the text `since` on.
+
+    Only the history tells where an addition ends, because it can hold empty lines and brackets itself.
+    """
+    texts = [*(h["before"]["text"] for h in row["history"]), row["text"]]
+    start = len(texts) - 1 - texts[::-1].index(since) if since in texts else 0
+    pairs = zip(texts[start:], texts[start + 1:])
+    return [new[len(old) + 2:] for old, new in pairs if new.startswith(f"{old}\n\n") and new[len(old) + 2:] in row["text"]]
+
+
+def added(words, row, since):
+    """Tell whether a change put these words below the text after the reader saw it."""
+    texts = [*(h["before"]["text"] for h in row["history"]), row["text"]]
+    if since not in texts and words in row["text"]:
+        raise store.Unconfirmed("This note changed too much since you read it, so these words may or may not have been saved. "
+                                "Read the note before you try again.")
+    return since in texts and words in map(undated, additions(row, since))
+
+
+def undated(line):
+    return re.sub(r"^\[\d{4}-\d\d-\d\d\] ", "", line)
 
 
 def resolve(id, outcome, notes="", check=None, since=None):
@@ -105,11 +132,9 @@ def resolve(id, outcome, notes="", check=None, since=None):
             raise ValueError(brain.digests.WITHHELD)
         tags = [t for t in row["tags"] if not t.startswith("outcome:")]
         text, said = row["text"], notes.strip()
-        line = f"[{brain.today()}] Outcome {outcome}: {said}"
-        noted = f"{line}\n\n[" in f"{text}\n\n["
-        if said and since is not None:
-            same = re.compile(rf"\[\d{{4}}-\d\d-\d\d\] {re.escape(f'Outcome {outcome}: {said}')}(?=\n\n\[|\Z)")
-            noted = noted or len(same.findall(text)) > len(same.findall(since))
+        words = f"Outcome {outcome}: {said}"
+        line = f"[{brain.today()}] {words}"
+        noted = said and (line in additions(row) or since is not None and added(words, row, since))
         written = tag(row, "outcome") == outcome and (not said or noted)
         # A retry of a save that went through changes nothing, so it comes before the check of the version.
         if written and row.get("task") == "done":
@@ -165,8 +190,7 @@ def review(id, days, notes="", since=None):
         if since is None:
             written = row.get("due") == due and f"{row['text']}\n\n".endswith(f"\n\n{line}\n\n")
         else:
-            same = re.compile(rf"\n\n\[\d{{4}}-\d\d-\d\d\] {re.escape(words)}(?=\n\n\[|\Z)")
-            written = len(same.findall(row["text"])) > len(same.findall(since))
+            written = added(words, row, since)
         # A retry of a save that went through changes nothing, also when the decision got an outcome since.
         if written:
             return dict(brain.view(row), changed=False), {}

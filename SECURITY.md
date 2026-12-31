@@ -6,8 +6,8 @@ Only the latest version on `main` receives fixes.
 
 ## Good to know
 
-- Notes live in your own private GitHub repository. By default, a local cache in `~/.cache/second-brain-github` holds a copy.
+- Notes live in your own private GitHub repository. By default, a local cache in `~/.cache/second-brain-github` holds a copy, and next to it a file of numbers (vectors) that the search model made from the text. Treat that file as private too: such numbers can reveal what a text is about.
 - GitHub CLI keeps your credentials. This project does not write GitHub tokens to disk. The optional [local HTTP server](docs/http.md) keeps its own temporary token in a private file while it runs.
 - Saving rejects common secret formats, but no detector finds everything. Do not save secrets.
-- Deleting a note does not erase its text. Copies remain in the repository's Git history and may remain in its trash and the local cache. If a secret was saved, revoke it.
-- If this computer loses access to the repository, the local copy stays on disk. Notes are not read from it. To remove it, delete `OWNER__REPO.json` (lowercase) in `~/.cache/second-brain-github`, or in the folder set by `BRAIN_CACHE_DIR`. The error message gives its full path. Also delete the `obsidian` folder next to it, which can hold note text from Obsidian imports. All repositories share that folder, so deleting it also removes the files that undo imports into other repositories.
+- Deleting a note does not erase its text, not even a [permanent delete](docs/cli.md#empty-the-trash). Copies remain in the repository's Git history and may remain in its trash and the local cache. If a secret was saved, revoke it.
+- If this computer loses access to the repository, the local copy stays on disk. Notes are not read from it. To remove it, delete `OWNER__REPO.json` and the files `OWNER__REPO.CODE.vectors` (lowercase) in `~/.cache/second-brain-github`, or in the folder set by `BRAIN_CACHE_DIR`. The error message gives its full path. Also delete the `obsidian` folder next to it, which can hold note text from Obsidian imports. All repositories share that folder, so deleting it also removes the files that undo imports into other repositories.

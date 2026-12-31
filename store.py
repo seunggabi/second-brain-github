@@ -231,26 +231,46 @@ def cache_path(repo):
     return Path(root) / (repo.replace("/", "__").casefold() + ".json")
 
 
+# Kept for a file that GitHub has but that is no readable text, so that it is named as broken and not asked for each time.
+UNREADABLE = "This file is not readable text."
+
+
+def whole(sha, text):
+    """Say whether a text is what GitHub has under this hash."""
+    try:
+        return text == UNREADABLE or blob_sha(text) == sha
+    except UnicodeEncodeError:
+        return False
+
+
 def read_cache(repo):
+    """Return {head, blobs: {path: [sha, text]}, pending: {sha: text}}. head is empty before the first complete read."""
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
         usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
-                  and all(isinstance(sha, str) and isinstance(text, str) for sha, text in cached["blobs"].values()))
+                  and all(isinstance(sha, str) and isinstance(text, str) for sha, text in [
+                      *cached["blobs"].values(), *cached.setdefault("pending", {}).items()]))
         return cached if usable else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
-def write_cache(repo, head, blobs):
-    path = cache_path(repo)
+def write_cache(repo, head, blobs, pending=None):
+    """pending: files of a newer commit that an interrupted read already has."""
+    write_file(cache_path(repo), json.dumps(dict(version=1, repo=repo, head=head, blobs=blobs, **(
+        dict(pending=pending) if pending else {})), ensure_ascii=False).encode())
+
+
+def write_file(path, data):
+    """Replace a private file of this computer in one step, so that a stopped run leaves the old one."""
     if profiles.removed():
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, temporary = tempfile.mkstemp(dir=path.parent)
         try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
+            with os.fdopen(handle, "wb") as file:
+                file.write(data)
             os.replace(temporary, path)
             if profiles.removed():
                 # Uninstall ran while this file was written, so it may have missed it.
@@ -266,10 +286,13 @@ STATE = """query($owner:String!,$name:String!){repository(owner:$owner,name:$nam
 visibility defaultBranchRef{name target{oid}}}}"""
 
 
-def fetch_blobs(repo, sizes):
-    """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests."""
+def fetch_blobs(repo, sizes, found=None):
+    """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
+
+    found: a dict to fill, so that the caller has what came before an error.
+    """
     owner, name = repo.split("/")
-    found = {}
+    found = {} if found is None else found
     batches, used = [[]], 0
     for sha, size in sorted(sizes.items()):
         if len(batches[-1]) == 250 or batches[-1] and used + size > 2_000_000:
@@ -283,14 +306,13 @@ def fetch_blobs(repo, sizes):
                        owner=owner, name=name)["repository"]
         for i, sha in enumerate(batch):
             blob = data[f"b{i}"]
-            if not blob or blob["isTruncated"] or blob["text"] is None:
+            if not blob or blob["isTruncated"] or blob["text"] is None or not whole(sha, blob["text"]):
                 raw = api(f"repos/{repo}/git/blobs/{sha}")
                 try:
                     blob = dict(text=base64.b64decode(raw["content"]).decode())
                 except UnicodeDecodeError:
-                    # Not text, so parse reports the file as broken.
-                    blob = dict(text="")
-            found[sha] = blob["text"]
+                    blob = dict(text=UNREADABLE)
+            found[sha] = blob["text"] if whole(sha, blob["text"]) else UNREADABLE
     return found
 
 
@@ -318,19 +340,53 @@ def repository_info(repo):
 def load():
     """Read the current notes. Access and visibility are checked with GitHub on every call."""
     repo = repository()
+    try:
+        return read_notes(repo)
+    except (Offline, limits.RateLimited) as error:
+        # Nothing is read from the copy without a check of the access, but its age says what may be missing elsewhere.
+        if not (copy := read_cache(repo)) or not copy["head"]:
+            raise
+        with contextlib.suppress(OSError):
+            last = datetime.fromtimestamp(cache_path(repo).stat().st_mtime).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+            note = f"Your notes were last read from GitHub at {last}. The copy on this computer was not used."
+            # Reads that share a request also share its error.
+            if note not in str(error):
+                error.args = (f"{error} {note}",)
+        raise
+
+
+def read_notes(repo):
     info = repository_info(repo)
     branch, head = info["defaultBranchRef"]["name"], info["defaultBranchRef"]["target"]["oid"]
-    cached = read_cache(repo) or dict(head=None, blobs={})
-    blobs = cached["blobs"]
-    if cached["head"] != head:
+    cached = read_cache(repo) or dict(head="", blobs={}, pending={})
+    # A copy can be damaged and still be valid JSON. An edit would then send the damage to GitHub.
+    blobs = {path: blob for path, blob in cached["blobs"].items() if whole(*blob)}
+    if cached["head"] == head and len(blobs) == len(cached["blobs"]):
+        # The time of the file says when the notes were last read.
+        with contextlib.suppress(OSError):
+            os.utime(cache_path(repo))
+    else:
         tree = api(f"repos/{repo}/git/trees/{head}?recursive=1")
         if tree.get("truncated"):
             raise ValueError("The repository has too many files. Use a dedicated repository.")
         wanted = {f["path"]: f["sha"] for f in tree["tree"] if f["type"] == "blob"
                   and tracked(f["path"])}
-        known = {sha: text for sha, text in blobs.values()}
+        known = {sha: text for sha, text in [*cached["pending"].items(), *blobs.values()] if whole(sha, text)}
         sizes = {f["sha"]: f.get("size", 0) for f in tree["tree"] if f["type"] == "blob"}
-        known.update(fetch_blobs(repo, {sha: sizes[sha] for sha in wanted.values() if sha not in known}))
+        fresh = {}
+        try:
+            fetch_blobs(repo, {sha: sizes[sha] for sha in wanted.values() if sha not in known}, fresh)
+        except BaseException:
+            # The old copy may be the last one, so it stays whole. The next read goes on with what came so far.
+            if fresh:
+                last = cache_path(repo).stat() if cached["head"] else None
+                write_cache(repo, cached["head"], cached["blobs"], {**cached["pending"], **fresh})
+                if last:
+                    # This was no complete read.
+                    with contextlib.suppress(OSError):
+                        os.utime(cache_path(repo), ns=(last.st_atime_ns, last.st_mtime_ns))
+            raise
+        known.update(fresh)
         blobs = {path: [sha, known[sha]] for path, sha in wanted.items()}
         write_cache(repo, head, blobs)
     snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
@@ -609,7 +665,8 @@ def keep_reserved(row, before, writer, strict, owns):
         return digest.queue_tag(tag) or (
             writer == CLIENT and digest.has_own_tool(tag) and not digest.fold(tag).startswith(owns))
 
-    have = [t for t in before["tags"] if fixed(t)] if before else []
+    undated = before and before.get("due") and not row.get("due")
+    have = [t for t in before["tags"] if fixed(t) and not (undated and t == digest.EVENT)] if before else []
     if wrong := next((t for t in row["tags"] if fixed(t) and t not in have), None):
         raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
     source = row.get("source") or ""
@@ -623,6 +680,82 @@ def keep_reserved(row, before, writer, strict, owns):
         return row
     owned = [t for t in row["tags"] if digest.fold(t).startswith(owns)]
     return dict(row, tags=[*(t for t in row["tags"] if t not in owned), *lost, *owned])
+
+
+# ---- who made a change, and why ----
+
+# Optional fields of an entry in the history. by comes from a fixed list and client is a name that the client chose itself,
+# so they stay apart: no client can call itself the user.
+SIGNED = ("by", "client", "reason")
+REASON_CHARS, CLIENT_CHARS = 500, 60
+# Control characters, and characters that hide text or change its order.
+UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
+
+
+def plain(text):
+    """Return text in one line, without the characters that hide text or change its order."""
+    return " ".join("".join(" " if UNSEEN.match(c) or guard.unseen(c) else c for c in text).split())
+
+
+def unsafe(*texts):
+    """Tell whether one of these looks like a secret or like orders. Pass a text as given and as stored: each can hide what the other shows."""
+    return any(guard.find(t) or digest.passages(dict(text=t)) for t in texts)
+
+
+def signature(message, reason=""):
+    """Return the fields of SIGNED for a change by whoever runs this call, or refuse its reason."""
+    import proposals
+
+    if len(reason.strip()) > REASON_CHARS:
+        raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
+    given, reason = reason, plain(reason)
+    guard.check(given, reason)
+    client, program = WRITER.get() == CLIENT, activity.program()
+    if client and unsafe(given, reason):
+        raise ValueError(REFUSED)
+    if client:
+        by = "http_api" if program == "http_api" else "brain"
+    elif message == "Import from phone":
+        by = "phone"
+    else:
+        by = program if program in ("dashboard", "cli", "hook") else ""
+    found = dict(by=by, client=proposals.client_name() if client else "", reason=reason)
+    return {k: v for k, v in found.items() if v}
+
+
+def only_for_user(entries):
+    """Tell whether an AI client runs this call and one of these changes was made by the user, who alone takes it back."""
+    return WRITER.get() == CLIENT and any(h.get("by") in ("dashboard", "cli", "phone") for h in entries)
+
+
+def is_signature(entry):
+    """Tell whether the fields of SIGNED in an entry are ones that signature could have written."""
+    by, client, reason = (entry.get(k) for k in SIGNED)
+    return ((by is None or isinstance(by, str) and by in activity.NAMES)
+            and (client is None or by in ("brain", "http_api") and isinstance(client, str)
+                 and client == plain(client) and bool(re.fullmatch(rf"[\w .()-]{{1,{CLIENT_CHARS}}}", client)))
+            and (reason is None or isinstance(reason, str) and 0 < len(reason) <= REASON_CHARS and reason == plain(reason)))
+
+
+def signer(entry):
+    """Name in words who made a change, or return "" for one that does not say it."""
+    # A file can also be changed outside this program.
+    name = activity.NAMES.get(entry.get("by"), "") if is_signature(entry) else ""
+    return f'{name} "{entry["client"]}"' if name and entry.get("client") else name
+
+
+def why(entry):
+    """Return the reason of a change, or ""."""
+    return entry.get("reason", "") if is_signature(entry) else ""
+
+
+def signed(row, before, fields):
+    """Add the fields to what this change adds to the history of a note. A new note brings its own history, if any."""
+    if not row or not before or not fields:
+        return row
+    # A project move rewrites the last entry of a note in the trash, and that is no new one.
+    known = {(h["action"], h["at"]) for h in before["history"]}
+    return dict(row, history=[h if (h["action"], h["at"]) in known else {**h, **fields} for h in row["history"]])
 
 
 def admitted(snapshot, changed, **way):
@@ -663,17 +796,20 @@ def mutate(change, message="Update memories", reason="", **way):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
 
     A third value, {path: text}, is written in the same commit. A large change by an AI client becomes a pull request
-    instead when the user wants to review those, with the reason that the client gave. way: how the change comes in, see
+    instead when the user wants to review those. reason: why, for the history and the pull request. way: how the change comes in, see
     admit. The check can change a note, so a result that depends on the saved notes is a function of {id: entry}.
     """
     import proposals
 
     with activity.recorded(activity_path(), message) as entry:
+        # The notes of a proposal are signed already, and the user who picks some did not write them.
+        fields = {} if message == "Apply chosen notes" else signature(message, reason)
         for attempt in range(RETRIES):
             snapshot = load()
             result, changed, *extra = change(snapshot)
             if not changed:
                 return result
+            changed = {k: signed(r, snapshot.entries.get(k), fields) for k, r in changed.items()}
             entry["ids"] = list(changed)
             files, rows = prepared(snapshot, changed, **way)
             if callable(result):
@@ -682,12 +818,12 @@ def mutate(change, message="Update memories", reason="", **way):
                 return result
             files = {**files, **(extra[0] if extra else {})}
             if operation := operations.CURRENT.get():
-                operation.begin({k: rows.get(k) for k in changed})
+                operation.begin({k: rows.get(k) for k in changed}, snapshot)
             # Here, because a retry can change more notes than the first try, and no tool can leave this out.
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
-                return proposals.instead(snapshot, written, files, result, message, reason)
+                return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True
@@ -730,6 +866,9 @@ def revise(entry, action, **fields):
     before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
+    if entry.get("due") and not row.get("due") and digest.EVENT in row["tags"]:
+        # The kind goes with its date, so that a later date does not become an event by itself.
+        row["tags"] = [t for t in row["tags"] if t != digest.EVENT]
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
         row.pop("approved", None)

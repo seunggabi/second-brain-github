@@ -25,8 +25,11 @@ def spaced(term):
 
 
 def exact_match(query):
-    """Score folded fields: 2 when every word appears as typed, 1 without particles or spacing, else 0."""
+    """Score folded fields: 2 when every word appears as typed, 1 without particles or spacing or in a longer number, else 0."""
     words = query.split()
+    # v2.1 is also the beginning of v2.10, which is another version.
+    numbers = [re.compile((r"(?<!\d)" if word[0].isdecimal() else "") + re.escape(word) + (r"(?!\d)" if word[-1].isdecimal() else ""))
+               for word in words if word[0].isdecimal() or word[-1].isdecimal()]
     terms = [(term, spaced(term)) for term in (PARTICLE.sub("", word) for word in words)]
 
     def score(fields):
@@ -37,6 +40,9 @@ def exact_match(query):
             if word not in text:
                 break
         else:
+            for number in numbers:
+                if number.search(text) is None:
+                    return 1
             return 2
         for term, pattern in terms:
             if term not in text and (pattern is None or pattern.search(text) is None):
@@ -114,6 +120,21 @@ def snippet(query, text, size=200):
         first = bisect_right(range(len(line)), first, key=lambda end: len(fold(line[:end]))) - 1
     start = max(0, min(first - size // 4, len(line) - size))
     return line[start:start + size].strip()
+
+
+# The model reads about 512 tokens and ignores the rest, which Korean text reaches at about 1,500 letters.
+PART = 1000
+
+
+def parts(text, size=PART):
+    """Split a long note for the model, at the end of a line or else of a word. Joined, the parts are the note."""
+    out, start = [], 0
+    while len(text) - start > size:
+        middle, end = start + size // 2, start + size
+        cut = text.rfind("\n", middle, end) + 1 or text.rfind(" ", middle, end) + 1 or end
+        out.append(text[start:cut])
+        start = cut
+    return [*out, text[start:]]
 
 
 def prepare(text, tokenizer):

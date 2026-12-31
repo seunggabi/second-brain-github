@@ -172,7 +172,10 @@ class LifecycleTest(RepositoryTest):
         alive = set(model.alive())
         for project in PROJECTS:
             expected = {k for k in alive if model.notes[k]["now"][1] == project}
-            self.assertEqual({r["id"] for r in brain.list_recent(100, project)}, expected, where)
+            if expected:
+                self.assertEqual({r["id"] for r in brain.list_recent(100, project)}, expected, where)
+            else:
+                self.assertRaisesRegex(ValueError, "There is no project", brain.list_recent, 100, project)
             self.assertEqual({r["id"] for r in brain.search_memories("", project, 100)}, expected, where)
         for key in alive if versioned else ():
             self.assertLessEqual({n["id"] for n in brain.connections(key)}, alive, f"{where}: link to the trash")

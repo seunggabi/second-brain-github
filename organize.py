@@ -338,13 +338,14 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
 def undo_bulk(group: str, apply: bool = False) -> dict:
     """Take back a bulk change by the group it returned: tags and projects return to what they were. Read-only without apply.
 
-    A memory that changed again since then keeps its later state and is listed under kept. The undo is a group too.
+    A memory that changed again since then keeps its later state, and a change that the user made stays. Both are listed
+    under kept. The undo is a group too.
     """
     def plan(snapshot, notes):
         found = {k: r for k, r in notes.items() if any((h["action"], h["at"]) == ("bulk", group) for h in r["history"])}
         if not found:
             raise ValueError("There is no such bulk change.")
-        last = {k: r["history"][-1] for k, r in found.items() if r["history"][-1]["at"] == group}
+        last = {k: r["history"][-1] for k, r in found.items() if r["history"][-1]["at"] == group and not store.only_for_user(r["history"][-1:])}
         return dict(kept=[k for k in found if k not in last]), {
             k: dict(tags=h["before"]["tags"], project=h["before"]["project"]) for k, h in last.items()}
     return bulk(plan, apply, "Undo a bulk change")
@@ -442,8 +443,9 @@ def list_tags(project: str = "") -> list[dict]:
     Tags with a special meaning, such as standing or capsule:, are left out.
     """
     counts, alike, snapshot = {}, {}, store.load()
-    project = brain.named_project(snapshot, project)
-    for row in permitted(snapshot).values():
+    notes = permitted(snapshot).values()
+    project = brain.known_project(snapshot, project)
+    for row in notes:
         for tag in row["tags"] if brain.in_project(row, project) else ():
             if not digests.RESERVED.match(fold(tag)):
                 counts[tag] = counts.get(tag, 0) + 1
@@ -509,8 +511,8 @@ def check_links(project: str = "", limit: int = 50) -> dict:
     if not 1 <= limit <= 200:
         raise ValueError("Limit must be between 1 and 200.")
     snapshot = store.load()
-    project = brain.named_project(snapshot, project)
     notes, hidden, named = permitted(snapshot), left_out(snapshot), {}
+    project = brain.known_project(snapshot, project)
     for row in notes.values():
         for name in names_of(row):
             named.setdefault((row["project"], name), []).append(row["id"])

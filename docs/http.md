@@ -51,7 +51,7 @@ Any program running under your user account can read the token file, just as it 
 | `POST /update` | `update` |
 | `POST /status` | `set_status` |
 | `POST /forget` | `forget` |
-| `POST /undo` | `undo`; also restores from the trash, as upstream `/restore` does |
+| `POST /undo` | `undo`; also restores from the trash, as upstream `/restore` does, and takes back a `group`, as `/undo/group` does |
 | `POST /link`, `POST /unlink` | `link`, `unlink` |
 | `POST /loops/resolve` | `resolve`; covers upstream `/due/snooze` and `/due/clear` |
 | `POST /loops/move` | `move_task` |
@@ -61,10 +61,15 @@ Routes without an MCP tool:
 | Route | Result |
 | --- | --- |
 | `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, also in the trash, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /stats` | Counts of notes by day and source, projects, open tasks, links and the most linked notes, as in the Overview of the dashboard. Optional: `project`, `period` (`days`, `weeks` or `months`). Notes that are held or belong to excluded projects are left out. |
 | `GET /stats/recalled` | The notes that `recall` returned most often on this computer. Optional: `limit` (1 to 100, default 10), `project`. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
 | `GET /config` | Repository, search model state and limits. Read only. |
 | `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |
+
+### Ask again for a capsule
+
+Both `/prompt-capsules` routes send an `ETag`. Send it back in `If-None-Match`, and an unchanged capsule answers with 304 and no body. The tag covers the whole answer, not only the text. The token and access to the repository are checked each time.
 
 ### Errors
 
@@ -103,6 +108,7 @@ An MCP client can do the same with `second-brain-github/operation-id` in the `_m
 | `/migration/*`, `/vectorize-pending`, `/classify-pending` | Belong to Cloudflare storage and AI |
 | `PATCH /config`, `DELETE /config/*` | Settings come from environment variables |
 | `/export`, `/import` | Use `cli.py`, which writes private files |
+| Permanent delete and the retention period of the trash | Only you can do this, in the dashboard or with [`cli.py purge` and `cli.py retention`](cli.md#empty-the-trash) |
 | `/` | The dashboard is a separate program |
-| `/count`, `/tags`, the other `/stats*`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, `/undo/group`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
+| `/count`, `/tags`, `/stats/activity`, `/stats/graph`, `/stats/night`, `/graph`, `/loops`, `/due`, `/patterns*`, `/insights/*`, `/extract/*`, `/resurface/*`, `/chat`, changes to `/projects` | Not built, or only part of another tool or the dashboard. See the [status list](upstream-parity.md#status). |
 | `/decisions*`, `/standing*`, `/stale`, `/stale/keep` | No REST route. Use the MCP tools for [decisions and standing instructions](decisions.md) and for [stale notes](digests.md). |

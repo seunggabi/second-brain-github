@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import brain
+import memo
 import operations
 import portability
 import store
@@ -24,7 +25,7 @@ def check_cache(repair=False):
     repo = store.repository()
     head = store.repository_info(repo)["defaultBranchRef"]["target"]["oid"]
     cached = store.read_cache(repo)
-    if not cached:
+    if not cached or not cached["head"]:
         return dict(status="no usable copy", next_step="The next read of your notes makes a new one.")
     # An older copy is not damaged. The next read brings it up to date, so it is compared with its own commit.
     tree = store.api(f"repos/{repo}/git/trees/{cached['head']}?recursive=1")
@@ -43,7 +44,7 @@ def check_cache(repair=False):
         written = store.read_cache(repo)
         if not written or written["blobs"].keys() != wanted.keys():
             raise RuntimeError("The local copy could not be written.")
-    # Search reads this copy, and its vectors live only in memory, so there is no other index to compare.
+    # The file of vectors is not compared: a damaged one is made again by the next search.
     return dict(status="repaired" if broken and repair else "differs" if broken else "intact",
                 files_on_github=len(wanted), files_here=len(blobs), behind=cached["head"] != head, **found)
 
@@ -70,7 +71,7 @@ def leftover(path):
         if time.time() - os.lstat(path).st_mtime < 3600:
             return False
         with path.open("rb") as file:
-            return file.read(23) == b'{"version": 1, "repo": '
+            return file.read(23) in (b'{"version": 1, "repo": ', b'{"vectors": 1, "repo": ')
     except OSError:
         return False
 
@@ -88,7 +89,7 @@ def disk_use(clear=False, apply=False):
     copy = store.cache_path(store.repository())
     root = copy.parent
     copies = {p.stem.replace("__", "/", 1): size_of(p) for p in sorted(root.glob("*__*.json"))}
-    report = dict(folder=str(root), note_copies=copies,
+    report = dict(folder=str(root), note_copies=copies, vectors=sum(size_of(p) for p in root.glob("*__*.vectors")),
                   browser="Drafts, unsaved changes, saved searches and templates of the dashboard are in your browser. "
                           "They cannot be measured from here.",
                   import_undo_files=size_of(root / "obsidian"), pending_captures=size_of(hook.home() / "hooks"),
@@ -104,8 +105,8 @@ def disk_use(clear=False, apply=False):
         # It may be the last copy of a deleted repository, so GitHub has to answer for it first.
         store.repository_info(store.repository())
         chosen.append(copy)
-        # The answers of repeated requests hold text of the same notes.
-        chosen += [p for p in [operations.path()] if p.is_file() and not p.is_symlink()]
+        # The answers of repeated requests hold text of the same notes, and vectors are made from it.
+        chosen += [p for p in [operations.path(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
     freed = sum(map(size_of, chosen))
     if apply:
         for path in chosen:

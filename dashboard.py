@@ -1,11 +1,17 @@
 import html
 import contextlib
+import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
+import tomllib
+import urllib.error
+import urllib.request
 from collections import Counter
 from pathlib import Path
 from typing import get_args
@@ -22,6 +28,7 @@ import dates
 import decisions
 import hook
 import limits
+import operations
 import organize
 import overview
 import phone
@@ -29,6 +36,7 @@ import portability
 import proposals
 import store
 import tasks
+import trash
 import weekly
 
 HOST = "127.0.0.1"
@@ -41,10 +49,30 @@ STATUSES = brain.digests.STATUSES
 TOKEN = secrets.token_urlsafe(32)
 # The largest real request is an edit in the original format: a 950 KB note sent twice.
 BODY_LIMIT = 2 * 1024 * 1024
+# The keys of changes that are being written now.
+RUNNING, LOCK = set(), threading.Lock()
+VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["project"]["version"]
+RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
+
+
+def in_korean(page):
+    """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
+    try:
+        words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
+        said = "const SAID = " + json.dumps(dict(words["server"]), ensure_ascii=False)
+        # Longest first, so that a sentence wins over a word at its start.
+        listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
+        return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        # Without its words the page still has to open, or nobody could change the language back.
+        return page
 
 
 async def index(request):
-    page = PAGE.read_text("utf-8").replace("__MIGRATE__", html.escape(store.MIGRATE))
+    page = PAGE.read_text("utf-8")
+    if request.cookies.get("brain_lang") == "ko":
+        page = in_korean(page)
+    page = page.replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
@@ -154,10 +182,29 @@ def rename_tag(data):
     return dict(organize.rename_tag(data["source"], data["target"], "", data.get("apply") is True), searches=using)
 
 
+# The first batch of the list. A quote takes the model about a millisecond, and a library can hold many long notes.
+QUOTED = 30
+
+
+def quoted(row, query):
+    """Quote the place of a long note that matched, when the start of the note, which the list shows, does not hold it."""
+    quote = brain.evidence(row, query)["snippet"] if "part" in row else ""
+    return dict(quote=quote) if quote and quote not in " ".join(row["text"][:400].split()) else {}
+
+
 def waits(snapshot, row):
     """Return the tasks that this one waits for, and whether each still holds it up. The rules are those of blocked_tasks."""
     found = [snapshot.entries.get(key) for key in tasks.prerequisites(row)]
     return [dict(id=r["id"], **brain.glimpse(r), open=tasks.is_open(r)) for r in found if r and not r.get("deleted_at")]
+
+
+def searched(rows, query, project, mode, **more):
+    """Return the notes, the mode that was used, and whether the model is broken."""
+    try:
+        return *brain.search(rows, query, project, mode, **more), False
+    except Exception:
+        # A damaged or unloadable model must not take exact word search down with it.
+        return *brain.search(rows, query, project, "keyword", **more), True
 
 
 def load(data):
@@ -165,19 +212,16 @@ def load(data):
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, query, parts, wrong = narrow(snapshot, [r for r in notes if not tag or tag in r["tags"]], query)
+    # A page that was opened before an update sends no kind.
+    kind = known(data.get("kind") or None, (None, *get_args(brain.KINDS)))
+    wanted, query, parts, wrong = narrow(
+        snapshot, [r for r in notes if (not tag or tag in r["tags"]) and brain.of_kind(r, kind)], query)
     # As in organize.find_memories: an archived project shows only when it is named.
     shown = brain.unarchived(snapshot, notes)
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
         wanted = brain.unarchived(snapshot, wanted)
-    broken = False
-    try:
-        rows, used = brain.search(wanted, query, data["project"], mode, explain=data.get("explain") is True)
-    except Exception:
-        # A damaged or unloadable model must not take exact word search down with it.
-        rows, used = brain.search(wanted, query, data["project"], "keyword", explain=data.get("explain") is True)
-        broken = True
-    trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
+    rows, used, broken = searched(wanted, query, data["project"], mode, explain=data.get("explain") is True)
+    deleted = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
@@ -185,11 +229,56 @@ def load(data):
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
-        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), **(quoted(r, query) if i < QUOTED else {})) for i, r in enumerate(rows)],
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
         agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
-        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
+        trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
+        trash_days=trash.days())
+
+
+EVIDENCE = 10
+
+
+def ask(data):
+    """Return the notes of one project that may answer a question: those that recall finds, but not counted as a recall.
+
+    No model writes an answer, so neither the question nor a note leaves this computer.
+    """
+    question, project = data["question"].strip(), data["project"].strip()
+    if not question or not project:
+        raise ValueError("Choose a project and enter a question.")
+    snapshot, on = store.load(), brain.today()
+    rows = [r for r in brain.live(snapshot) if brain.is_current(r, on) and brain.in_project(r, project)]
+    # As in recall: between equal matches a reviewed note comes first.
+    rows.sort(key=lambda r: r["status"] == "draft")
+    found, used, _ = searched(rows, question, project, "hybrid", drop_weak=True)
+    by_id = brain.named(rows, question) is not None
+    return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), evidence=[
+        dict({k: brain.view(r).get(k) for k in ("id", "status", "created_at")}, title=organize.title(r),
+             **brain.evidence(r, question, by_id and i == 0), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
+
+
+def newest(data):
+    """Return the number of the newest release, or "" before the first one. The page asks only while the user wants it.
+
+    This does not go through store.api, which would send the account of the user.
+    """
+    request = urllib.request.Request(RELEASE, headers={"User-Agent": "second-brain-github", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            # Only a number reaches the page, whatever the answer holds.
+            found = re.fullmatch(r"v?(\d{1,6}\.\d{1,6}\.\d{1,6})", json.loads(answer.read(2_000_000))["tag_name"])
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return dict(version="")
+        found = None
+    except (OSError, http.client.HTTPException, RuntimeError, ValueError, KeyError, TypeError):
+        # The demo refuses every connection with a RuntimeError.
+        found = None
+    if not found:
+        raise ValueError("GitHub did not say which release is the newest. Nothing else is affected.")
+    return dict(version=found[1])
 
 
 def facts(snapshot, version):
@@ -215,18 +304,21 @@ def detail(key):
                  saved=h["before"].get("updated_at") or h["before"]["created_at"], **store.mark(row)) for h in reversed(row["history"])]
     programs = overview.programs(row)
     for change, place in zip(past, reversed(range(len(past)))):
-        if place in programs:
-            change["by"] = programs[place]
+        # An older change does not say who made it, but the log of this computer may.
+        if by := store.signer(row["history"][place]) or programs.get(place):
+            change["by"] = by
+        if reason := store.why(row["history"][place]):
+            change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
+    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
-    if -1 in programs:
-        out["created_by"] = programs[-1]
+    if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
+        out["created_by"] = by
     out["dates"] = named_dates(snapshot, row)
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
@@ -287,6 +379,52 @@ def resolve(data):
     row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
                                      data.get("since", expected["text"]))
     return dict(row, changed=changed)
+
+
+def perform(data):
+    """Run an action. operation: a random key that the page gives to one change and sends again with a retry of it."""
+    if not data.get("operation"):
+        return ACTIONS[data["action"]](data)
+    operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k != "operation"})
+    operation.optional = True
+    with LOCK:
+        if operation.key in RUNNING:
+            raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")
+        RUNNING.add(operation.key)
+    try:
+        operation.earlier()
+        # The thread has its own copy of the context, so this ends with the request.
+        operations.CURRENT.set(operation)
+        return ACTIONS[data["action"]](data)
+    except operations.Repeated as error:
+        # The page then asks `landed`, which also tells whether something followed.
+        raise store.Unconfirmed("An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.") from error
+    finally:
+        with LOCK:
+            RUNNING.discard(operation.key)
+
+
+def landed(data):
+    """Tell whether a try whose answer was lost was saved: True with the note, False, or None when nobody can know.
+
+    None stands for a try that may still arrive, still runs, has no record, or is older than the records or the history. latest: whether the try is
+    still the latest change of the note. was: the text before the try, and text: what it added. The original format keeps no history, so there they decide.
+    """
+    operation = operations.Operation(data["try"])
+    # Asked first, because a run that ends in between has written what is read next.
+    with LOCK:
+        running = operation.key in RUNNING
+    snapshot = store.load()
+    row = brain.pick(snapshot, data["id"])
+    if operation.key in operations.UNRECORDED:
+        return dict(saved=None, note=None, latest=False)
+    found = operation.landed(snapshot)
+    saved = row["id"] in found or snapshot.format == 1 and "was" in data and row["text"].startswith(data["was"]) and (
+        f"] {data['text']}" in row["text"][len(data["was"]):])
+    # A running one tries again when another device was faster.
+    failed = not running and operation.failed(snapshot) and (snapshot.format == 2 or data["text"] not in row["text"])
+    return dict(saved=True if saved else False if failed else None,
+                note=brain.view(row) if saved else None, latest=found.get(row["id"], False))
 
 
 def annotate(data):
@@ -371,8 +509,9 @@ def accept(data):
 
 
 def set_project(data):
-    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes."""
-    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], data["archived"] is True,
+    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes. None changes nothing."""
+    archived = None if data["archived"] is None else data["archived"] is True
+    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], archived,
                                            data.get("apply") is True, data.get("create") is True)
     return dict(found, undo=undo)
 
@@ -428,7 +567,7 @@ def import_file(data):
         run.update(written=0, total=0)
     RUNS[key] = run
     kinds = ("new", "identical", "conflicting", "refused")
-    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
+    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])), removed_links=found["removed_links"],
                 added=len(run["wrote"]), run=key)
 
 
@@ -446,6 +585,7 @@ def take_back_import(data):
 
 ACTIONS = dict(
     load=load,
+    ask=ask, newest=newest,
     model=lambda d: brain.model_state(),
     # Without a network. The browser asks before it keeps a draft, so that it never holds a secret.
     check=lambda d: brain.guard.check(d["text"], d["project"], *d["tags"]) or {},
@@ -456,12 +596,14 @@ ACTIONS = dict(
     settle_held=settle_held,
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
+    landed=landed,
     move=lambda d: brain.move_task(d["id"], known(d["state"], brain.TASKS)),
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     captures=captures,
-    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"]),
+    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"],
+                                   when_kind=known(d.get("kind"), (None, "due", "event"))),
     week=lambda d: weekly.week(store.load(), d["project"]),
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
@@ -473,6 +615,8 @@ ACTIONS = dict(
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
+    purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
+    retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
@@ -540,7 +684,7 @@ async def api(request):
         # A tab that still shows one repository must not write into the one a restarted server uses.
         if data.get("repo") not in (None, os.environ.get("BRAIN_REPO")):
             return JSONResponse(dict(error="The dashboard now uses another repository.", kind="repo"), 409)
-        return JSONResponse(await run_in_threadpool(import_file if backup else ACTIONS[data["action"]], data))
+        return JSONResponse(await run_in_threadpool(import_file if backup else perform, data))
     except Exception as error:
         if type(error) is ValueError and str(error) == "Memory not found.":
             try:
@@ -592,4 +736,5 @@ if __name__ == "__main__":
     # The token sits in the fragment, which the browser never sends and the server never logs.
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
+    trash.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
