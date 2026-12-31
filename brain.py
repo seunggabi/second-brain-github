@@ -1159,6 +1159,8 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         total = len(changed)
         if snapshot.format == 2 and not proposals.active():
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+        if operation := operations.CURRENT.get():
+            operation.unfinished = len(changed) < total
         return (report(snapshot), len(changed), total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project", reason, owns=MOVED)

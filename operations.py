@@ -31,11 +31,19 @@ def read():
         return {}
 
 
-def times(row):
-    return {r.get("updated_at") or r["created_at"] for r in (row, *(h["before"] for h in row["history"]))} if row else {None}
+def version(row, format):
+    """Tell one state of a note from every other. A move keeps the times, and the original format has no revisions."""
+    return [row["revision"] if format == 2 else row["project"], row.get("updated_at") or row["created_at"]] if row else None
+
+
+def versions(row, format):
+    return [version(r, format) for r in (row, *(h["before"] for h in row["history"]))] if row else [None]
 
 
 class Operation:
+    # Set while a change of several commits has more to write. It is no saved request yet, so a repeat goes on with the rest.
+    unfinished = False
+
     def __init__(self, key, *request):
         if not isinstance(key, str) or not 1 <= len(key) <= 200:
             raise ValueError("An operation ID must have 1 to 200 characters.")
@@ -49,17 +57,17 @@ class Operation:
             return None
         if known["request"] != self.request:
             raise ValueError("This operation ID was used for another request.")
-        rows = store.load().entries
+        snapshot = store.load()
         if known["result"] is not None:
             return known["result"]
-        landed = [k for k, at in known["notes"].items() if at in times(rows.get(k))]
+        landed = [k for k, saved in known["notes"].items() if saved in versions(snapshot.entries.get(k), snapshot.format)]
         if landed:
             raise Repeated(f"This request was saved already. Read the memories instead of sending it again: {', '.join(landed[:10])}")
         return None
 
-    def begin(self, rows):
+    def begin(self, rows, format):
         """Remember what is about to be written."""
-        self.notes = {k: (r.get("updated_at") or r["created_at"]) if r else None for k, r in list(rows.items())[:10]}
+        self.notes = {} if self.unfinished else {k: version(r, format) for k, r in list(rows.items())[:10]}
         self.write(None)
 
     def finish(self, result):
