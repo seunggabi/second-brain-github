@@ -142,7 +142,9 @@ async def serve_http(files=None, rest=False):
             process = subprocess.Popen([sys.executable, str(ROOT / "http_api.py"), "--port", "0"], env=env,
                                        cwd=folder, stdout=subprocess.PIPE, stderr=log, text=True)
         try:
-            printed = dict(process.stdout.readline().strip().split(": ", 1) for _ in range(3))
+            # Nothing may block the event loop: the other servers close connections that stay idle meanwhile.
+            lines = [await asyncio.to_thread(process.stdout.readline) for _ in range(3)]
+            printed = dict(line.strip().split(": ", 1) for line in lines)
             token = Path(printed["Token file"]).read_text()
             make = (lambda client: Rest(client, state, printed["REST"], token)) if rest else (
                 lambda client: Server(client, state))
@@ -152,7 +154,7 @@ async def serve_http(files=None, rest=False):
                     yield server
         finally:
             process.terminate()
-            process.wait(timeout=20)
+            await asyncio.to_thread(process.wait, timeout=20)
             process.stdout.close()
 
 
@@ -178,10 +180,15 @@ class Server:
         return {t.name: dict(input=strip(t.inputSchema), output=strip(t.outputSchema))
                 for t in (await self.client.list_tools()).tools}
 
-    async def call(self, name, /, **arguments):
-        """Return the result as a client sees it, or the error message as a string starting with Error."""
+    async def raw(self, name, arguments):
+        """Call a tool, log the whole result and return it."""
         reply = await self.client.call_tool(name, arguments)
         self.log.append([name, arguments, reply.model_dump(mode="json", by_alias=True)])
+        return reply
+
+    async def call(self, name, /, **arguments):
+        """Return the result as a client sees it, or the error message as a string starting with Error."""
+        reply = await self.raw(name, arguments)
         if reply.isError:
             return reply.content[0].text
         texts = [json.loads(c.text) for c in reply.content]
@@ -207,12 +214,16 @@ class Rest(Server):
         self.url, self.token = url, token
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
+    async def raw(self, name, arguments):
+        reply = await super().raw(name, arguments)
+        # Not made over REST, so there is nothing to compare.
+        self.log[-1] = None
+        return reply
+
     async def call(self, name, /, **arguments):
         route = route_of(name, arguments)
         if route is None:
-            value = await super().call(name, **arguments)
-            self.log[-1] = None
-            return value
+            return await super().call(name, **arguments)
         method, path = route
         sent = {k: v for k, v in arguments.items() if not (path.endswith(f"/{v}") and k == "kind")}
         url, body = self.url + path, None
@@ -222,9 +233,12 @@ class Rest(Server):
             body = json.dumps(sent).encode()
         request = urllib.request.Request(url, body, {"Authorization": f"Bearer {self.token}",
                                                      "Content-Type": "application/json"}, method=method)
-        try:
+        def send():
             with self.opener.open(request, timeout=30) as reply:
-                value = json.load(reply)
+                return json.load(reply)
+
+        try:
+            value = await asyncio.to_thread(send)
             self.log.append([name, arguments, dict(isError=False, value=value)])
             return value
         except urllib.error.HTTPError as error:
@@ -381,6 +395,9 @@ class SchemaTest(Contract):
 
 
 class TransportContract(Contract):
+    def setUp(self):
+        self.called = set()
+
     async def compare(self, scenario, files=None, transports=TRANSPORTS):
         """Run one scenario on each transport. Its own checks must pass and the whole results must match."""
         async def run(transport):
@@ -394,6 +411,7 @@ class TransportContract(Contract):
                 raise AssertionError(f"the scenario failed over {transport}") from result
         returned = [result for result, _ in done]
         logs = {transport: log for transport, (_, log) in zip(transports, done)}
+        self.called.update(name for name, _, _ in logs["stdio"])
         self.assertEqual(normalised(logs["mcp"]), normalised(logs["stdio"]), "/mcp differs from stdio")
         if "rest" in logs:
             self.assertEqual(len(logs["rest"]), len(logs["stdio"]))
@@ -408,189 +426,6 @@ MCP_ONLY = ("stdio", "mcp")
 
 def row(key, text, project, **extra):
     return dict(id=key, text=text, project=project, created_at="<time>", **extra)
-
-
-class OriginalToolsTest(TransportContract):
-    """Calls that worked against c82e33c, with the results it returned."""
-
-    async def old_calls(self, server):
-        ok = self.expect
-        a = (await ok(server, dict(id="id1", created=True), "save_memory",
-                      text="  Buy oat milk  ", project="home"))["id"]
-        await ok(server, dict(id="id1", created=False), "save_memory", text="Buy oat milk", project="home")
-        b = (await ok(server, dict(id="id2", created=True), "save_memory", text="Car service notes"))["id"]
-        milk, car = row("id1", "Buy oat milk", "home"), row("id2", "Car service notes", "default")
-        await ok(server, [car, milk], "search_memories")
-        await ok(server, [milk], "search_memories", query="OAT", project="home", limit=1, mode="keyword")
-        await ok(server, [], "search_memories", query="milk car")
-        edit = dict(memory_id=a, text="Buy soy milk", project="home", expected_text="Buy oat milk",
-                    expected_project="home")
-        await ok(server, True, "update_memory", **edit)
-        await ok(server, "This memory changed elsewhere.", "update_memory", **dict(edit, text="Buy rice milk"))
-        await ok(server, "This memory already exists.", "update_memory",
-                 **dict(edit, text="Car service notes", project="default"))
-        await ok(server, "Memory not found.", "update_memory", **dict(edit, memory_id="0" * 32, text="Other"))
-        await ok(server, True, "delete_memory", memory_id=b)
-        await ok(server, False, "delete_memory", memory_id=b)
-        await ok(server, "Enter both text and project.", "save_memory", text="  ")
-        await ok(server, "Limit must be between 1 and 100.", "search_memories", limit=0)
-        await ok(server, [row("id1", "Buy soy milk", "home", updated_at="<time>")], "search_memories")
-
-    async def test_new_repository(self):
-        # The original tools have no REST route.
-        await self.compare(self.old_calls, transports=MCP_ONLY)
-
-    async def test_repository_in_the_original_format(self):
-        async def scenario(server):
-            await self.old_calls(server)
-            stored = json.loads(server.files()["memories.json"])
-            self.assertEqual([set(r) for r in stored], [{"id", "project", "text", "created_at", "updated_at"}])
-
-        await self.compare(scenario, files={"memories.json": "[]\n"}, transports=MCP_ONLY)
-
-    async def test_note_written_by_the_old_server(self):
-        note = dict(id="f" * 32, project="home", text="Old note", created_at="2026-12-30T00:00:00+00:00")
-
-        async def scenario(server):
-            await self.expect(server, [row("id1", "Old note", "home")], "search_memories", query="old")
-            await self.expect(server, True, "update_memory", memory_id=note["id"], text="Kept note",
-                              project="home", expected_text="Old note", expected_project="home")
-
-        await self.compare(scenario, files={"memories.json": json.dumps([note])}, transports=MCP_ONLY)
-
-    async def test_fixture_matches_c82e33c(self):
-        source = subprocess.run(["git", "show", "c82e33c:brain.py"], cwd=ROOT, capture_output=True)
-        if source.returncode:
-            self.skipTest("commit c82e33c is not in this clone")
-        with tempfile.TemporaryDirectory() as folder:
-            script = Path(folder) / "brain.py"
-            script.write_bytes(source.stdout)
-            async with serve(script) as server:
-                self.assertEqual(await server.contract(), json.loads(LEGACY.read_text()))
-                await self.old_calls(server)
-
-
-class CurrentResultsTest(TransportContract):
-    async def test_memory_lifecycle(self):
-        async def scenario(server):
-            ok = self.expect
-            a = (await ok(server, dict(id="id1", created=True), "remember", content="Renew passport",
-                          project="home", tags=["#travel"], source="chat", when="2000-01-01", task=True,
-                          valid_from="2000", valid_until="2999-06"))["id"]
-            full = dict(id="id1", revision=1, project="home", text="Renew passport", tags=["travel"],
-                        status="active", source="chat", due="2000-01-01", task="todo", valid_from="2000-01-01",
-                        valid_until="2999-06-01", created_at="<time>")
-            await ok(server, full, "get", id=a)
-            await ok(server, dict(full, revision=2, text="Renew passport\n\n[<day>] photo taken"), "append",
-                     id=a, addition="photo taken")
-            await ok(server, dict(revision=3, text="Renew the passport", project="home"), "update", id=a,
-                     content="Renew the passport", expected_revision=2)
-            await ok(server, "This memory changed elsewhere.", "update", id=a, content="x", expected_revision=2)
-            await ok(server, "Nothing to change.", "update", id=a)
-            await ok(server, dict(text="Renew passport", revision=1, id="id1"), "get", id=a, revision=1)
-            await ok(server, [dict(action="update", at="<time>", revision=2),
-                              dict(action="append", at="<time>", revision=1, text="Renew passport")],
-                     "history", id=a)
-            await ok(server, dict(status="draft", revision=4), "set_status", id=a, status="draft")
-            await ok(server, dict(status="active", revision=5), "undo", id=a, expected_revision=4)
-
-            b = (await ok(server, dict(id="id2", created=True), "remember", content="Passport office hours",
-                          project="home"))["id"]
-            await ok(server, dict(created=True), "link", source_id=a, target_id=b, type="follows")
-            await ok(server, dict(created=False), "link", source_id=a, target_id=b, type="follows")
-            await ok(server, [dict(id="id2", type="follows", direction="outgoing", status="active",
-                                   text="Passport office hours")], "connections", id=a)
-            found = await ok(server, dict(mode="keyword", results=[dict(id="id1"), dict(id="id2", linked=True)]),
-                             "recall", query="renew", hops=1)
-            self.assertIn(found["semantic_model"], ("missing", "downloading", "failed"))
-            await ok(server, dict(results=[]), "recall", query="renew", tag="other", as_of="2001", topK=1)
-            await ok(server, dict(removed=1), "unlink", source_id=a, target_id=b)
-            # Without the model only words are matched. Finding nothing that way is an error, not an empty list.
-            for mode in ("semantic", "hybrid"):
-                await ok(server, "The search model is not ready", "search_memories", query="travel document",
-                         mode=mode)
-                matched = await ok(server, [dict(id="id2")], "search_memories", query="office", mode=mode)
-                self.assertNotIn("similarity", matched[0])
-                await ok(server, [], "search_memories", query="office", project="empty", mode=mode)
-            await ok(server, [], "search_memories", query="travel document")
-
-            await ok(server, [dict(project="home", memories=2)], "list_projects")
-            await ok(server, dict(status="active", id="id2"), "forget", id=b)
-            await ok(server, "Memory not found.", "get", id=b)
-            await ok(server, [dict(id="id2", deleted_at="<time>")], "list_recent", in_trash=True)
-            await ok(server, dict(id="id2"), "undo", id=b)
-            await ok(server, [dict(id="id2"), dict(id="id1")], "list_recent", n=2, project="home")
-
-        await self.compare(scenario)
-
-    async def test_tasks(self):
-        async def scenario(server):
-            ok = self.expect
-            a = (await server.call("remember", content="Pay the fee", when="2000-01-01"))["id"]
-            await server.call("remember", content="Plan the trip", task=True)
-            await ok(server, dict(overdue=[dict(text="Pay the fee")], upcoming=[],
-                                  open_tasks=[dict(text="Plan the trip", task="todo")]), "brief")
-            await ok(server, dict(overdue=[], upcoming=[], open_tasks=[]), "brief", project="other")
-            await ok(server, dict(task="blocked"), "move_task", id=a, state="blocked")
-            await ok(server, "Snooze needs a future date.", "resolve", id=a, action="snooze", until="2000-01-01")
-            await ok(server, dict(snoozed_until="2999-01-01"), "resolve", id=a, action="snooze", until="2999")
-            await ok(server, dict(task="done"), "resolve", id=a, action="done")
-            await ok(server, dict(task="todo"), "resolve", id=a, action="reopen")
-            for action, gone in (("clear_date", "due"), ("not_a_task", "task")):
-                self.assertNotIn(gone, await ok(server, dict(id="id1"), "resolve", id=a, action=action))
-
-        await self.compare(scenario)
-
-    async def test_prompt_capsule(self):
-        async def scenario(server):
-            async def note(text, *tags, status="canonical", target="capsule:core"):
-                key = (await server.call("remember", content=text, tags=[target, *tags]))["id"]
-                await server.call("set_status", id=key, status=status)
-
-            # Saved out of order: the capsule has a fixed slot order.
-            await note("Likes short answers", "capsule-slot:preferences")
-            await note("Is a developer", "capsule-slot:identity")
-            await note("No meetings", "capsule-slot:constraints")
-            await note("No calls", "capsule-slot:constraints")
-            await note("Two slots", "capsule-slot:principles", "capsule-slot:identity")
-            await note("Draft principle", "capsule-slot:principles", status="draft")
-            await note("No slot", "capsule-slot", "slot:principles")
-            text = "## identity\nIs a developer\n\n## preferences\nLikes short answers"
-            await self.expect(server, dict(text=text, omitted=["constraints", "principles"], complete=False,
-                                           sha256=hashlib.sha256(text.encode()).hexdigest()),
-                              "get_prompt_capsule", kind="core")
-
-            await note("Shipping", "capsule-slot:current-state", target="capsule:project:site")
-            await self.expect(server, dict(text="## current-state\nShipping",
-                                           omitted=["decisions", "open-questions"], complete=False),
-                              "get_prompt_capsule", kind="project", project="site")
-            await self.expect(server, "Enter a project.", "get_prompt_capsule", kind="project")
-
-        await self.compare(scenario)
-
-    def test_download_state_is_not_compared(self):
-        def reply(state, **extra):
-            found = dict(mode="keyword", semantic_model=state, results=[], **extra)
-            return [dict(text=json.dumps(found, indent=2), structured=found)]
-
-        self.assertEqual(normalised(reply("failed", semantic_help=brain.MODEL_FAILED.format("OSError"))),
-                         normalised(reply("downloading")))
-
-    async def test_tool_lists(self):
-        listed = []
-        for transport in MCP_ONLY:
-            async with TRANSPORTS[transport]() as server:
-                listed.append((await server.client.list_tools()).model_dump(mode="json", by_alias=True))
-        self.assertEqual(*listed)
-
-    async def test_unknown_argument(self):
-        for transport in TRANSPORTS:
-            async with TRANSPORTS[transport]() as server:
-                result = await server.call("brief", projet="x")
-            if transport == "rest":
-                self.assertIn("Unknown parameter.", result)
-            else:
-                self.assertEqual(result, dict(overdue=[], upcoming=[], open_tasks=[]))
 
 
 def kind(schema):
@@ -645,7 +480,8 @@ def transports(current):
         "test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token) and REST. It compares the "
         "whole result of each call, and the whole tool list of stdio and `/mcp`. Only IDs, times, dates, "
         "`request_id` and the state of the search model download are normalised. A tool without a route is called "
-        "through `/mcp` in the REST run and is not compared there.", "",
+        "through `/mcp` in the REST run and is not compared there. Every registered tool is called, and the test fails "
+        "when a new one is not.", "",
         "| | stdio | `/mcp` | REST | Reason |", "|---|---|---|---|---|",
         f"| Tools | all {len(current)} | same list and schemas | {len(routed)} with a route | REST follows upstream "
         "paths where one exists |",
@@ -709,7 +545,241 @@ BROKEN = {"memories.json": '{"format": 2}', f"entries/aa/{BROKEN_ID}.json": json
     history=[], created_at="2000-01-01T00:00:00+00:00"))}
 
 
-class UpstreamTest(TransportContract):
+class ScenarioTest(TransportContract):
+    """test_scenarios runs every scenario_ method."""
+
+    # The calls that worked against c82e33c, with the results it returned.
+    async def old_calls(self, server):
+        ok = self.expect
+        a = (await ok(server, dict(id="id1", created=True), "save_memory",
+                      text="  Buy oat milk  ", project="home"))["id"]
+        await ok(server, dict(id="id1", created=False), "save_memory", text="Buy oat milk", project="home")
+        b = (await ok(server, dict(id="id2", created=True), "save_memory", text="Car service notes"))["id"]
+        milk, car = row("id1", "Buy oat milk", "home"), row("id2", "Car service notes", "default")
+        await ok(server, [car, milk], "search_memories")
+        await ok(server, [milk], "search_memories", query="OAT", project="home", limit=1, mode="keyword")
+        await ok(server, [], "search_memories", query="milk car")
+        edit = dict(memory_id=a, text="Buy soy milk", project="home", expected_text="Buy oat milk",
+                    expected_project="home")
+        await ok(server, True, "update_memory", **edit)
+        await ok(server, "This memory changed elsewhere.", "update_memory", **dict(edit, text="Buy rice milk"))
+        await ok(server, "This memory already exists.", "update_memory",
+                 **dict(edit, text="Car service notes", project="default"))
+        await ok(server, "Memory not found.", "update_memory", **dict(edit, memory_id="0" * 32, text="Other"))
+        await ok(server, True, "delete_memory", memory_id=b)
+        await ok(server, False, "delete_memory", memory_id=b)
+        await ok(server, "Enter both text and project.", "save_memory", text="  ")
+        await ok(server, "Limit must be between 1 and 100.", "search_memories", limit=0)
+        await ok(server, [row("id1", "Buy soy milk", "home", updated_at="<time>")], "search_memories")
+
+    async def scenario_new_repository(self):
+        # The original tools have no REST route.
+        await self.compare(self.old_calls, transports=MCP_ONLY)
+
+    async def scenario_original_format(self):
+        async def scenario(server):
+            await self.old_calls(server)
+            stored = json.loads(server.files()["memories.json"])
+            self.assertEqual([set(r) for r in stored], [{"id", "project", "text", "created_at", "updated_at"}])
+
+        await self.compare(scenario, files={"memories.json": "[]\n"}, transports=MCP_ONLY)
+
+    async def scenario_old_note(self):
+        note = dict(id="f" * 32, project="home", text="Old note", created_at="2026-12-30T00:00:00+00:00")
+
+        async def scenario(server):
+            await self.expect(server, [row("id1", "Old note", "home")], "search_memories", query="old")
+            await self.expect(server, True, "update_memory", memory_id=note["id"], text="Kept note",
+                              project="home", expected_text="Old note", expected_project="home")
+
+        await self.compare(scenario, files={"memories.json": json.dumps([note])}, transports=MCP_ONLY)
+
+    async def scenario_other_tools(self):
+        """The tools that the other scenarios do not need. Those without a REST route go through /mcp there."""
+        async def scenario(server):
+            ok = self.expect
+
+            async def remember(content, **more):
+                return (await server.call("remember", content=content, project="ops", **more))["id"]
+
+            a = await remember("Rotate the deploy key monthly")
+            await remember("Deploy key rotation checklist")
+            await ok(server, dict(mode="keyword", compared=2,
+                                  suggestions=[dict(type="relates_to", shared_words=["deploy", "key"])]),
+                     "suggest_links", project="ops")
+            found = await ok(server, dict(project="ops", omitted=0, saved=[]), "digest", project="ops")
+            sources = [dict(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+            self.assertEqual(len(sources), 2)
+            await ok(server, dict(created=True, status="draft", confirmed=False), "save_digest", project="ops",
+                     text="The deploy key is rotated monthly.", start=found["start"], end=found["end"],
+                     sources=sources)
+
+            old = await remember("The old runner is in use", valid_until="2000-01-01")
+            await ok(server, dict(items=[dict(revision=1, reasons=["expired"])], omitted=0),
+                     "review_stale", project="ops")
+            await ok(server, dict(revision=2), "keep", id=old, expected_revision=1)
+
+            decided = (await ok(server, dict(confidence=80, outcome=None), "record_decision", project="ops",
+                                prediction="The new runner is faster", confidence=80, review_on="2999-01-01"))["id"]
+            await ok(server, [dict(outcome=None)], "list_decisions", project="ops")
+            await ok(server, dict(outcome="right"), "resolve_decision", id=decided, outcome="right", notes="Measured")
+            await ok(server, dict(left_out=0), "calibration", project="ops")
+
+            rule = (await ok(server, dict(created=True), "add_standing_instruction", project="ops",
+                             instruction="Answer briefly", triggers=["deploy"]))["id"]
+            await ok(server, dict(instructions=[dict(text="Answer briefly")]), "standing_instructions",
+                     project="ops", prompt="deploy now")
+            await ok(server, dict(status="deprecated"), "set_standing_instruction", id=rule, action="stop")
+
+            # Its text is for a person, so it is not the JSON of the structured content that call() expects.
+            for arguments in (dict(project="ops"), dict(id=a)):
+                self.assertFalse((await server.raw("explore_memory", arguments)).isError)
+
+        await self.compare(scenario)
+
+    async def test_scenarios(self):
+        scenarios = [getattr(self, n) for n in dir(self) if n.startswith("scenario_")]
+        done = await asyncio.gather(*(scenario() for scenario in scenarios), return_exceptions=True)
+        for scenario, result in zip(scenarios, done):
+            with self.subTest(scenario.__name__):
+                if isinstance(result, BaseException):
+                    raise AssertionError(f"{scenario.__name__} failed") from result
+        async with serve() as server:
+            registered = {t.name for t in (await server.client.list_tools()).tools}
+        self.assertEqual(sorted(registered - self.called), [], "No scenario_ method calls these tools")
+
+    async def test_fixture_matches_c82e33c(self):
+        source = subprocess.run(["git", "show", "c82e33c:brain.py"], cwd=ROOT, capture_output=True)
+        if source.returncode:
+            self.skipTest("commit c82e33c is not in this clone")
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "brain.py"
+            script.write_bytes(source.stdout)
+            async with serve(script) as server:
+                self.assertEqual(await server.contract(), json.loads(LEGACY.read_text()))
+                await self.old_calls(server)
+
+    async def scenario_lifecycle(self):
+        async def scenario(server):
+            ok = self.expect
+            a = (await ok(server, dict(id="id1", created=True), "remember", content="Renew passport",
+                          project="home", tags=["#travel"], source="chat", when="2000-01-01", task=True,
+                          valid_from="2000", valid_until="2999-06"))["id"]
+            full = dict(id="id1", revision=1, project="home", text="Renew passport", tags=["travel"],
+                        status="active", source="chat", due="2000-01-01", task="todo", valid_from="2000-01-01",
+                        valid_until="2999-06-01", created_at="<time>")
+            await ok(server, full, "get", id=a)
+            await ok(server, dict(full, revision=2, text="Renew passport\n\n[<day>] photo taken"), "append",
+                     id=a, addition="photo taken")
+            await ok(server, dict(revision=3, text="Renew the passport", project="home"), "update", id=a,
+                     content="Renew the passport", expected_revision=2)
+            await ok(server, "This memory changed elsewhere.", "update", id=a, content="x", expected_revision=2)
+            await ok(server, "Nothing to change.", "update", id=a)
+            await ok(server, dict(text="Renew passport", revision=1, id="id1"), "get", id=a, revision=1)
+            await ok(server, [dict(action="update", at="<time>", revision=2),
+                              dict(action="append", at="<time>", revision=1, text="Renew passport")],
+                     "history", id=a)
+            await ok(server, dict(status="draft", revision=4), "set_status", id=a, status="draft")
+            await ok(server, dict(status="active", revision=5), "undo", id=a, expected_revision=4)
+
+            b = (await ok(server, dict(id="id2", created=True), "remember", content="Passport office hours",
+                          project="home"))["id"]
+            await ok(server, dict(created=True), "link", source_id=a, target_id=b, type="follows")
+            await ok(server, dict(created=False), "link", source_id=a, target_id=b, type="follows")
+            await ok(server, [dict(id="id2", type="follows", direction="outgoing", status="active",
+                                   text="Passport office hours")], "connections", id=a)
+            found = await ok(server, dict(mode="keyword", results=[dict(id="id1"), dict(id="id2", linked=True)]),
+                             "recall", query="renew", hops=1)
+            self.assertIn(found["semantic_model"], ("missing", "downloading", "failed"))
+            await ok(server, dict(results=[]), "recall", query="renew", tag="other", as_of="2001", topK=1)
+            await ok(server, dict(removed=1), "unlink", source_id=a, target_id=b)
+            # Without the model only words are matched. Finding nothing that way is an error, not an empty list.
+            for mode in ("semantic", "hybrid"):
+                await ok(server, "The search model is not ready", "search_memories", query="travel document",
+                         mode=mode)
+                matched = await ok(server, [dict(id="id2")], "search_memories", query="office", mode=mode)
+                self.assertNotIn("similarity", matched[0])
+                await ok(server, [], "search_memories", query="office", project="empty", mode=mode)
+            await ok(server, [], "search_memories", query="travel document")
+
+            await ok(server, [dict(project="home", memories=2)], "list_projects")
+            await ok(server, dict(status="active", id="id2"), "forget", id=b)
+            await ok(server, "Memory not found.", "get", id=b)
+            await ok(server, [dict(id="id2", deleted_at="<time>")], "list_recent", in_trash=True)
+            await ok(server, dict(id="id2"), "undo", id=b)
+            await ok(server, [dict(id="id2"), dict(id="id1")], "list_recent", n=2, project="home")
+
+        await self.compare(scenario)
+
+    async def scenario_tasks(self):
+        async def scenario(server):
+            ok = self.expect
+            a = (await server.call("remember", content="Pay the fee", when="2000-01-01"))["id"]
+            await server.call("remember", content="Plan the trip", task=True)
+            await ok(server, dict(overdue=[dict(text="Pay the fee")], upcoming=[],
+                                  open_tasks=[dict(text="Plan the trip", task="todo")]), "brief")
+            await ok(server, dict(overdue=[], upcoming=[], open_tasks=[]), "brief", project="other")
+            await ok(server, dict(task="blocked"), "move_task", id=a, state="blocked")
+            await ok(server, "Snooze needs a future date.", "resolve", id=a, action="snooze", until="2000-01-01")
+            await ok(server, dict(snoozed_until="2999-01-01"), "resolve", id=a, action="snooze", until="2999")
+            await ok(server, dict(task="done"), "resolve", id=a, action="done")
+            await ok(server, dict(task="todo"), "resolve", id=a, action="reopen")
+            for action, gone in (("clear_date", "due"), ("not_a_task", "task")):
+                self.assertNotIn(gone, await ok(server, dict(id="id1"), "resolve", id=a, action=action))
+
+        await self.compare(scenario)
+
+    async def scenario_prompt_capsule(self):
+        async def scenario(server):
+            async def note(text, *tags, status="canonical", target="capsule:core"):
+                key = (await server.call("remember", content=text, tags=[target, *tags]))["id"]
+                await server.call("set_status", id=key, status=status)
+
+            # Saved out of order: the capsule has a fixed slot order.
+            await note("Likes short answers", "capsule-slot:preferences")
+            await note("Is a developer", "capsule-slot:identity")
+            await note("No meetings", "capsule-slot:constraints")
+            await note("No calls", "capsule-slot:constraints")
+            await note("Two slots", "capsule-slot:principles", "capsule-slot:identity")
+            await note("Draft principle", "capsule-slot:principles", status="draft")
+            await note("No slot", "capsule-slot", "slot:principles")
+            text = "## identity\nIs a developer\n\n## preferences\nLikes short answers"
+            await self.expect(server, dict(text=text, omitted=["constraints", "principles"], complete=False,
+                                           sha256=hashlib.sha256(text.encode()).hexdigest()),
+                              "get_prompt_capsule", kind="core")
+
+            await note("Shipping", "capsule-slot:current-state", target="capsule:project:site")
+            await self.expect(server, dict(text="## current-state\nShipping",
+                                           omitted=["decisions", "open-questions"], complete=False),
+                              "get_prompt_capsule", kind="project", project="site")
+            await self.expect(server, "Enter a project.", "get_prompt_capsule", kind="project")
+
+        await self.compare(scenario)
+
+    def test_download_state_is_not_compared(self):
+        def reply(state, **extra):
+            found = dict(mode="keyword", semantic_model=state, results=[], **extra)
+            return [dict(text=json.dumps(found, indent=2), structured=found)]
+
+        self.assertEqual(normalised(reply("failed", semantic_help=brain.MODEL_FAILED.format("OSError"))),
+                         normalised(reply("downloading")))
+
+    async def test_tool_lists(self):
+        listed = []
+        for transport in MCP_ONLY:
+            async with TRANSPORTS[transport]() as server:
+                listed.append((await server.client.list_tools()).model_dump(mode="json", by_alias=True))
+        self.assertEqual(*listed)
+
+    async def test_unknown_argument(self):
+        for transport in TRANSPORTS:
+            async with TRANSPORTS[transport]() as server:
+                result = await server.call("brief", projet="x")
+            if transport == "rest":
+                self.assertIn("Unknown parameter.", result)
+            else:
+                self.assertEqual(result, dict(overdue=[], upcoming=[], open_tasks=[]))
+
     def test_table_is_current(self):
         upstream = json.loads(UPSTREAM.read_text())
         self.assertEqual(len(upstream["tools"]), 21)
@@ -786,7 +856,7 @@ class UpstreamTest(TransportContract):
                          ({"text", "omitted", "complete", "sha256"}, "## identity\nI"))
         return {"capsule-null-tags"}
 
-    async def test_cases_on_every_transport(self):
+    async def scenario_upstream_cases(self):
         expected = {c["id"] for c in json.loads(UPSTREAM.read_text())["cases"]}
         ran = await self.compare(lambda server: self.run_cases(server.call))
         broken = await self.compare(lambda server: self.broken_tags(server.call), files=BROKEN)
