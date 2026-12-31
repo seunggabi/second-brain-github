@@ -385,10 +385,10 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | partial | `hook.py`, recall only. Upstream also captures |
+| `devin-hooks` | partial | `hook.py` with `setup --recall-in devin --capture-in devin`. Tested with events built from the documentation, not with Devin |
 | `gemini-cli-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 | `ios-shortcuts` | partial | `phone.py` imports notes that were written on a phone as GitHub issues. No shortcuts for text, voice or sharing |
-| `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode`, recall only. Upstream also captures, and recalls again after a compaction |
+| `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode --capture-in opencode`, and recall again after a compaction. Tested with events built from the documentation, not with OpenCode |
 | `vscode-copilot-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 
 ### src

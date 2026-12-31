@@ -10,6 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `setup --capture-in devin,opencode` saves a short extract of a finished session in Devin and OpenCode, off until you turn it on. Recall there also comes back after a compaction. Tested with events built from the documentation, not with the programs.
 - `cli.py calendar_import` saves events of an exported `.ics` file as notes, without connecting an account.
 - A due date can have a time of day with its time zone: `when` takes `2026-06-15T14:00`, and the dashboard has **Due time**. Such a task is overdue only after that moment and reminds once more then. `brief`, reminders as GitHub issues, session hooks and the calendar file show the time. `none` after the day, as in `"2026-06-15 none"`, removes only the time. `when_kind` takes `wake`.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.

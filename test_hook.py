@@ -1129,5 +1129,122 @@ class OtherClientsTest(HookTest):
         self.assertEqual(self.github.commits, commits)
 
 
+
+class CaptureWithoutTranscriptTest(HookTest):
+    """Devin and OpenCode. The events are built from their documentation, not recorded with the programs."""
+
+    def devin(self, event, folder=None, **fields):
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder or self.project)):
+            if event == "end":
+                return self.finish("devin", hook_event_name="SessionEnd", reason="exit", **fields)
+            return self.call("devin", event, dict(session_id="s1", prompt_id="p", **fields))
+
+    def kept(self):
+        return [p.read_text("utf-8") for p in (self.home / ".second-brain-github" / "hooks").glob("*.prompts")]
+
+    def saved(self):
+        return [r for r in store.load().entries.values() if "auto-capture" in r["tags"]]
+
+    def rows(self, *texts, folder=None):
+        return [dict(type="user", cwd=str(folder or self.project), message=dict(content=t)) for t in texts]
+
+    def test_devin_keeps_only_the_extract_and_drops_it_after_the_session(self):
+        long = "The long plan " + "x" * 600 + " the tail"
+        for text in ("First of four messages", ONE, f"my key is {KEY}", long, TWO):
+            self.assertEqual(self.devin("prompt", prompt=text), "")
+        [kept] = self.kept()
+        for left in ("First of four", KEY, "the tail"):
+            self.assertNotIn(left, kept)
+        self.devin("end")
+        [row] = self.saved()
+        self.assertEqual((row["project"], row["status"], row["source"].split(":")[0]), ("acme", "draft", "devin-session"))
+        self.assertTrue(row["text"].startswith("Last messages from a Devin session on "))
+        for text in (ONE, TWO):
+            self.assertIn(text, row["text"])
+        self.assertEqual((self.kept(), self.log()), ([], ""))
+        # A session that goes on after it was saved keeps nothing more.
+        self.devin("prompt", prompt=ONE)
+        self.assertEqual(self.kept(), [])
+
+    def test_devin_keeps_the_extract_only_while_a_save_can_be_tried_again(self):
+        self.devin("prompt", prompt="too short")
+        self.devin("end")
+        self.assertEqual((self.kept(), self.saved()), ([], []))
+        self.devin("prompt", prompt=ONE + TWO)
+        with patch.object(store, "mutate", side_effect=RuntimeError("no network")):
+            self.devin("end")
+        self.assertEqual((len(self.kept()), self.saved()), (1, []))
+        self.devin("end")
+        self.assertEqual((self.kept(), len(self.saved())), ([], 1))
+
+    def test_devin_and_an_excluded_or_other_folder(self):
+        other = self.repository("work/other")
+        self.config(json.dumps(dict(exclude=["secret-work"])))
+        self.devin("prompt", other, prompt="Typed in the other project " * 5)
+        self.devin("prompt", prompt=ONE + TWO)
+        self.devin("end")
+        [row] = self.saved()
+        self.assertNotIn("other project", row["text"])
+        hidden = self.repository("work/secret-work")
+        for folder, text in ((self.project, ONE + TWO), (hidden, "hidden words"), (self.project, ONE + TWO)):
+            with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
+                self.call("devin", "prompt", dict(session_id="s2", prompt=text))
+        self.assertEqual(self.kept(), [])
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)):
+            self.finish("devin", session_id="s2")
+        self.assertEqual(len(self.saved()), 1)
+
+    def test_devin_drops_abandoned_messages_and_respects_the_sources(self):
+        self.devin("prompt", prompt=ONE)
+        [file] = (self.home / ".second-brain-github" / "hooks").glob("*.prompts")
+        os.utime(file, (0, 0))
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)):
+            self.call("devin", "prompt", dict(session_id="new", prompt=TWO))
+        [kept] = self.kept()
+        self.assertIn(TWO, str(json.loads(kept)))
+        file = self.home / ".second-brain-github" / "sources.json"
+        file.write_text('{"allow": ["opencode:acme"]}')
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)):
+            self.call("devin", "prompt", dict(session_id="third", prompt="not allowed here"))
+        self.assertNotIn("not allowed", str(self.kept()))
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual(len(self.saved()), 1)
+
+    def test_devin_recalls_at_the_first_prompt_after_a_compaction(self):
+        brain.remember("We chose PostgreSQL", "acme")
+        self.assertEqual(self.devin("again", prompt="hello"), "")
+        self.assertEqual(self.devin("compact", hook_event_name="PostCompaction", summary=None), "")
+        found = json.loads(self.devin("again", prompt="hello"))["hookSpecificOutput"]
+        self.assertEqual(found["hookEventName"], "UserPromptSubmit")
+        self.assertIn("PostgreSQL", found["additionalContext"])
+        self.assertEqual(self.devin("again", prompt="hello"), "")
+        self.assertEqual(self.kept(), [], "recall alone keeps no message")
+
+    def test_opencode_saves_the_messages_that_its_plugin_sends(self):
+        self.finish("opencode", messages=[*self.rows("Other folder " * 20, folder=self.repository("work/other")),
+                                          *self.rows(ONE, f"my key is {KEY}", "<system>added</system>", TWO), dict(type="user")])
+        [row] = self.saved()
+        self.assertEqual((row["project"], row["source"].split(":")[0]), ("acme", "opencode-session"))
+        self.assertIn(f"- {ONE}\n- {TWO}", row["text"])
+        for left in ("Other folder", KEY, "added"):
+            self.assertNotIn(left, row["text"])
+        self.finish("opencode", messages=self.rows(ONE + TWO + " later"))
+        self.assertEqual(len(self.saved()), 1)
+
+    def test_opencode_saves_nothing_from_an_excluded_folder_or_a_wrong_shape(self):
+        self.config(json.dumps(dict(exclude=["secret-work"])))
+        self.finish("opencode", messages=self.rows("Hidden words " * 20, folder=self.repository("work/secret-work")) + self.rows(ONE + TWO))
+        self.finish("opencode", messages="text")
+        self.finish("opencode")
+        self.assertEqual(self.saved(), [])
+
+    def test_a_reviewed_capture_waits_here(self):
+        self.config('{"review": true}')
+        self.devin("prompt", prompt=ONE + TWO)
+        self.devin("prompt", prompt=f"my key is {KEY}")
+        self.devin("end")
+        [item] = hook.waiting()
+        self.assertEqual((item["client"], item["secrets"], self.kept(), self.saved()), ("devin", 1, [], []))
+
 if __name__ == "__main__":
     unittest.main()
