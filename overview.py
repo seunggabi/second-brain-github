@@ -63,7 +63,10 @@ def matched(note, rows):
     reverses the change of someone else.
     """
     events = [(-1, "created", note["created_at"])] + [(i, h["action"], h["at"]) for i, h in enumerate(note["history"])]
-    events, taken, found = [(i, kind, datetime.fromisoformat(at).astimezone()) for i, kind, at in events], set(), {}
+    try:
+        events, taken, found = [(i, kind, datetime.fromisoformat(at).astimezone()) for i, kind, at in events], set(), {}
+    except (ValueError, OverflowError):  # Edited by hand. Without a readable time nobody can say who wrote what.
+        return {}
     for place, row in rows:
         end = written(row)
         near = [(i, kind) for i, kind, at in events if i not in taken and end - COMMIT <= at <= end]
@@ -73,6 +76,14 @@ def matched(note, rows):
             found[place] = [i for i, kind in near if i == own[0] or kind in brain.DERIVED and i > own[0]]
         taken |= {i for i, _ in near}
     return found
+
+
+def programs(note):
+    """Return {position in the history: program} for changes made on this computer. -1 stands for the creation."""
+    log = [(place, row) for place, row in enumerate(log_of_writes()) if note["id"] in row["ids"]]
+    names, actors = dict(AI_TOOLS, dashboard="Dashboard", cli="Command line"), dict(log)
+    return {i: names[actors[place]["actor"]] for place, found in matched(note, log).items() for i in found
+            if actors[place]["actor"] in names}
 
 
 def state(note, changes):
