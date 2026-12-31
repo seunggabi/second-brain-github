@@ -108,7 +108,8 @@ MODEL = "minishlab/potion-multilingual-128M"
 # A fixed commit, so a change to the model's main branch never reaches users unreviewed.
 MODEL_REVISION = "73908c3438cf03b6a01bcb9611d62b23d0726f08"
 TASKS = ("todo", "in_progress", "in_review", "blocked", "done")
-LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "drawn_from", "depends_on"]
+LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "drawn_from", "depends_on",
+                "about_person", "part_of_project"]
 CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles"),
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
@@ -1242,7 +1243,8 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to", reason: str
 
     The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
     its last 50 changes no longer show the earlier status. Use set_status then. depends_on: the source task waits
-    for the target task.
+    for the target task. about_person: the target is a memory about that person. part_of_project: the target is the
+    memory that describes the project, whose ID list_projects returns.
     """
     if source_id == target_id:
         raise ValueError("A memory cannot link to itself.")

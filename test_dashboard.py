@@ -313,6 +313,21 @@ class ActionTest(RepositoryTest):
         self.assertEqual((ids(shown), shown["links"]), ({one: 0, two: 1}, []))
         self.assertEqual({shown["suggested"][0]["source"], shown["suggested"][0]["target"]}, {one, two})
 
+    def test_a_note_links_to_a_project_and_a_person(self):
+        note, kim = self.save("The fence is done", "a"), self.save("Kim", "a", ["person"])
+        self.save("a note", "b")
+        self.assertNotIn("id", self.load()["about"]["b"])
+        about = self.call("set_project", project="b", description="", aliases=None, archived=None, apply=True)["after"]
+        self.call("link", id=note, target=about["id"], type="part_of_project")
+        self.call("link", id=note, target=kim, type="about_person")
+        links = {n["type"]: n for n in self.call("detail", id=note)["links"]}
+        self.assertEqual((links["part_of_project"]["project"], links["about_person"]["text"]), ("b", "Kim"))
+        self.assertEqual(self.load()["about"]["b"]["id"], about["id"])
+        self.assertEqual([n["type"] for n in brain.connections(kim, "about_person")], ["about_person"])
+        # A project that got archived in the meantime stays archived.
+        self.call("set_project", project="b", description="", aliases=[], archived=True, apply=True)
+        self.assertFalse(self.call("set_project", project="b", description="", aliases=None, archived=None, apply=True)["changed"])
+
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]
         old = brain.remember("old price", "a", valid_until="2020-01-01")["id"]

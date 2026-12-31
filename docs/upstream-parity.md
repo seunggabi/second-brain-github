@@ -156,9 +156,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `get` | implemented | `brain.get`. The argument is `revision`, not `version` |
 | `forget` | implemented | `brain.forget` |
 | `undo` | partial | `brain.undo`, `organize.undo_bulk` for one bulk change. A group that an AI tool changed is undone in the dashboard only. `to_revision` instead of `to_version` |
-| `link` | partial | `brain.link`. No person or project links |
-| `unlink` | partial | `brain.unlink`. No person or project links |
-| `connections` | partial | `brain.connections` with a filter by type. No person or project links, no date or origin of a link |
+| `link` | partial | `brain.link`, also to a person or a project |
+| `unlink` | partial | `brain.unlink`, also of a person or a project |
+| `connections` | partial | `brain.connections` with a filter by type. No date or origin of a link |
 
 ### src/routes/admin.ts
 
@@ -352,7 +352,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
 | `ledger.js` | implemented | `decided`, `calibration` and `outcomeForm` in `index.html` |
-| `loops.js` | partial | Open tasks, each with who owes it to whom. No separate lists for what you owe and what others owe you |
+| `loops.js` | implemented | Open tasks, each with who owes it to whom. **Today** lists what others owe you and what you owe |
 | `memory-crud.js` | implemented | Add, edit, append, delete, compare after a conflict, held notes |
 | `nav.js` | implemented | Project and tag filters, `tagbook` renames and merges tags |
 | `notifications.js` | missing | - |

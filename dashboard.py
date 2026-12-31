@@ -222,7 +222,7 @@ def detail(key):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
+    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if -1 in programs:
@@ -371,8 +371,9 @@ def accept(data):
 
 
 def set_project(data):
-    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes."""
-    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], data["archived"] is True,
+    """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes. None changes nothing."""
+    archived = None if data["archived"] is None else data["archived"] is True
+    found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], archived,
                                            data.get("apply") is True, data.get("create") is True)
     return dict(found, undo=undo)
 

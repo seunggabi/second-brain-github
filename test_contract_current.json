@@ -236,7 +236,9 @@
         "follows",
         "supersedes",
         "drawn_from",
-        "depends_on"
+        "depends_on",
+        "about_person",
+        "part_of_project"
        ],
        "type": "string"
       },
@@ -532,7 +534,9 @@
       "follows",
       "supersedes",
       "drawn_from",
-      "depends_on"
+      "depends_on",
+      "about_person",
+      "part_of_project"
      ],
      "type": "string"
     }
@@ -1383,7 +1387,9 @@
         "follows",
         "supersedes",
         "drawn_from",
-        "depends_on"
+        "depends_on",
+        "about_person",
+        "part_of_project"
        ],
        "type": "string"
       },

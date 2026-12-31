@@ -178,7 +178,7 @@ def edit(page):
     page.get_by_label("Add an update").fill("Bring a photo")
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#sheet .text")).to_contain_text("Bring a photo")
-    page.get_by_text("Link to another memory").click()
+    page.get_by_text("Link to a memory, a person or a project").click()
     page.get_by_label("Find the other memory").fill("tires")
     page.get_by_role("button", name="Find", exact=True).click()
     page.get_by_role("button", name="Link to this").click()
@@ -2551,6 +2551,51 @@ def owed_tasks(page):
     both = article(page, "Swap the keys")
     expect(both).to_contain_text("Kim owes you this · You owe this to Lee")
     expect(both.locator(".tag")).to_have_text(["#volatility:constructor"])
+    # Today lists the same tasks by who owes them.
+    page.click("nav a[href='#today']")
+    owed = page.locator("#owed")
+    expect(owed.locator("h2")).to_have_text(["Owed to you (2)", "You owe (1)"])
+    expect(owed.locator("[data-row]").filter(has_text="Send the contract <script>")).to_contain_text("Kim · work")
+    expect(owed.locator("[data-row]").last).to_contain_text("Lee · work")
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    owed.get_by_role("button").last.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#sheet .text")).to_have_text("Swap the keys")
+    page.locator("#sheet .upkeep").get_by_role("button", name="Done").click()
+    expect(owed.locator("h2")).to_have_text(["Owed to you (1)"])
+    assert not page.evaluate("window.hacked")
+
+
+def people_and_projects(page):
+    """A note is linked to a project by its name and to a person, also when neither has a note yet."""
+    page.reload()
+    open_note(page, "Morning walks")
+    sheet = page.locator("#sheet")
+    more = lambda: page.get_by_text("Link to a memory, a person or a project").click()
+    more()
+    sheet.locator("label").filter(has_text="This memory").locator("select").select_option("part_of_project")
+    expect(page.get_by_label("Find the other memory")).to_be_hidden()
+    sheet.locator("label:not([hidden])").filter(has_text=re.compile("^Project")).locator("select").select_option("home")
+    page.set_viewport_size(dict(width=320, height=900))
+    fits(page)
+    page.get_by_role("button", name="Link to this project").focus()
+    page.keyboard.press("Enter")
+    expect(sheet).to_contain_text("Part of the project: home")
+    walks, home = note_with("Morning walks"), brain.about_projects(store.load())["home"]["profile"]
+    assert walks["links"] == [dict(target=home["id"], type="part_of_project")], walks["links"]
+    more()
+    sheet.locator("label").filter(has_text="This memory").locator("select").select_option("about_person")
+    page.get_by_label("Find the other memory").fill("Kim <b>Lee</b>")
+    page.keyboard.press("Enter")
+    page.get_by_role("button", name="Save “Kim <b>Lee</b>” as a person and link").click()
+    expect(sheet).to_contain_text("About the person")
+    kim = note_with("Kim <b>Lee</b>")
+    assert (kim["project"], kim["tags"]) == ("journal", ["person"]), kim
+    # The person names every note about them.
+    sheet.get_by_role("button", name="Kim <b>Lee</b>").click()
+    expect(sheet.locator(".text")).to_have_text("Kim <b>Lee</b>")
+    expect(sheet).to_contain_text("Person in")
 
 
 def dates_in_text(page):
@@ -3301,7 +3346,7 @@ def proposed_changes(page):
     expect(box).to_have_count(0)
 
 
-CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+CHECKS = dict(people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,

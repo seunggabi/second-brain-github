@@ -33,9 +33,9 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `get` | partial | read | missing arguments: version; own arguments: revision; behavior: missing-id |
 | `forget` | partial | destructive; author or admin | behavior: missing-id |
 | `undo` | partial | write; author or admin for shared entries | missing arguments: to_version, group; own arguments: expected_revision, to_revision; id: required differs |
-| `link` | partial | write | own arguments: reason; type lacks about_person, part_of_project; adds depends_on; behavior: missing-id |
-| `unlink` | partial | write | type lacks about_person, part_of_project; adds depends_on |
-| `connections` | partial | read | type lacks about_person, part_of_project; adds depends_on |
+| `link` | partial | write | own arguments: reason; type adds depends_on; behavior: missing-id |
+| `unlink` | partial | write | type adds depends_on |
+| `connections` | partial | read | type adds depends_on |
 
 Value types and defaults are compared. Limits such as lengths and ranges are not.
 
