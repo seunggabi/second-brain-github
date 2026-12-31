@@ -1,0 +1,351 @@
+import base64
+import contextlib
+import copy
+import io
+import json
+import os
+import re
+import tempfile
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import actions
+import brain
+import jobs
+import maintenance
+import reminders
+import store
+from test_brain import FakeGitHub, RepositoryTest
+
+COMMIT = "a" * 40
+
+
+class Cloud(FakeGitHub):
+    """The fake repository with a second branch and issues."""
+
+    def __init__(self):
+        super().__init__()
+        self.text, self.version, self.issues, self.denied, self.lost, self.after_read = None, 0, [], set(), set(), None
+        self.published = True
+
+    def api(self, path, payload=None):
+        if path.startswith(f"repos/{actions.SOURCE}/"):
+            if not self.published and "/contents/" in path:
+                raise RuntimeError("GitHub request failed.")
+            return dict(sha=COMMIT)
+        if path.endswith("/git/trees"):
+            self.tree = payload["tree"][0]["content"]
+            return dict(sha="t")
+        if path.endswith("/git/commits"):
+            assert payload["parents"] == []
+            return dict(sha="c")
+        if path.endswith("/git/refs"):
+            self.text = self.tree
+            return {}
+        query, values = (payload or {}).get("query", ""), (payload or {}).get("variables", {})
+        name = next((n for n in ("createIssue", "closeIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
+        if name in self.denied:
+            raise RuntimeError("GitHub request failed. SECRET TEXT")
+        given = values.get("input", {})
+        if name == "createIssue":
+            self.issues.append(dict(given, id=f"i{len(self.issues)}", state="OPEN"))
+        elif name == "closeIssue":
+            next(i for i in self.issues if i["id"] == given["issueId"])["state"] = "CLOSED"
+        elif name == "deleteRef":
+            self.text = None
+        elif name == "issues(first":
+            start = int(values["after"] or 0)
+            return dict(data=dict(repository=dict(id="r", visibility=self.visibility, owner=dict(id="u"), issues=dict(
+                nodes=copy.deepcopy(self.issues[start:start + 2]),
+                pageInfo=dict(endCursor=str(start + 2), hasNextPage=start + 2 < len(self.issues))))))
+        elif name == "jobs.json":
+            ref = self.text is not None and dict(id="ref", target=dict(oid=f"j{self.version}", file=dict(object=dict(text=self.text))))
+            if self.after_read:
+                hook, self.after_read = self.after_read, None
+                hook()
+            return dict(data=dict(repository=dict(id="r", visibility=self.visibility, hasIssuesEnabled=True, ref=ref or None)))
+        elif given.get("branch", {}).get("branchName") == jobs.BRANCH:
+            if given["expectedHeadOid"] != f"j{self.version}" or self.text is None:
+                raise store.Conflict("changed")
+            self.text, self.version = base64.b64decode(given["fileChanges"]["additions"][0]["contents"]).decode(), self.version + 1
+            name = "put"
+        else:
+            if any(a["path"].startswith(".github") for a in given.get("fileChanges", {}).get("additions", [])) and "workflow" in self.denied:
+                raise RuntimeError("GitHub request failed.")
+            return super().api(path, payload)
+        if name in self.lost:
+            self.lost.discard(name)
+            raise store.Unconfirmed("no answer")
+        return dict(data={})
+
+
+class ActionsTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        self.github, self.at = Cloud(), datetime.now(timezone.utc)
+        for item in (patch.object(store, "api", self.github.api), patch.object(jobs, "now", lambda: self.at),
+                     patch.object(brain, "today", lambda: self.at.astimezone().date().isoformat()), patch.object(jobs.clock, "sleep"),
+                     patch.object(reminders.subprocess, "run"), patch.object(reminders.sys, "platform", "darwin"),
+                     patch.object(jobs, "RUNNER", "computer"), patch.dict(os.environ, TZ="Europe/Berlin")):
+            item.start()
+            self.addCleanup(item.stop)
+        time.tzset()
+        self.addCleanup(time.tzset)
+        self.shown = reminders.subprocess.run
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.other = folder.name
+
+    def call(self, work, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return work(*args), out.getvalue()
+
+    def on(self, answer="yes"):
+        with patch("builtins.input", side_effect=[answer]):
+            return self.call(actions.main, ["on"])
+
+    def cloud(self):
+        """A run on another machine: its own folder."""
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=self.other), patch.object(jobs, "RUNNER", "actions"):
+            return self.call(actions.main, ["run"])
+
+    def here(self, *flags):
+        return self.call(reminders.main, list(flags))
+
+    def row(self, job="reminders"):
+        return json.loads(self.github.text)["jobs"][job]
+
+    def test_the_file_is_shown_and_written_only_after_yes(self):
+        for answer in ("", "no"):
+            code, out = self.on(answer)
+            self.assertEqual((code, self.github.commits, self.github.text), (1, 0, None))
+        with patch("builtins.input", side_effect=EOFError):
+            self.assertEqual(self.call(actions.main, ["on"])[0], 1)
+        self.assertIn("contents: write", out)
+        self.assertEqual(self.on()[0], 0)
+        text = self.github.files[actions.PATH]
+        self.assertIn(text, out)
+        self.assertIn("\npermissions: {}\n", text)
+        self.assertEqual(re.findall(r"^      (\w+): (?:write|read)$", text, re.M), ["contents", "issues"])
+        uses = re.findall(r"uses: (\S+)", text)
+        self.assertEqual(len(uses), 2)
+        for action in uses:
+            self.assertRegex(action, "@[0-9a-f]{40}$")
+        self.assertIn(f"ref: {COMMIT}\n", text)
+        self.assertIn("TZ: Europe/Berlin\n", text)
+        brain.remember("a note")
+        self.assertEqual(self.call(actions.main, ["off"])[0], 0)
+        self.assertEqual((actions.PATH in self.github.files, self.github.text), (False, None))
+        self.assertEqual(len(store.load().entries), 1)
+        self.assertEqual(self.call(actions.main, ["off"])[0], 0)
+
+    def test_setup_that_is_refused_leaves_nothing(self):
+        self.github.visibility = "PUBLIC"
+        self.assertIn("Only private", self.on()[1])
+        self.github.visibility, self.github.published = "PRIVATE", False
+        self.assertIn("could not be found", self.on()[1])
+        self.github.published, self.github.denied = True, {"workflow"}
+        code, out = self.on()
+        self.assertEqual((code, self.github.text, self.github.commits), (1, None, 0))
+        self.assertIn("--scopes workflow", out)
+        self.github.denied = set()
+        with patch.object(jobs, "zone_name", return_value="+0100"):
+            self.assertIn("TZ=", self.on()[1])
+        self.assertIsNone(self.github.text)
+
+    def test_one_issue_for_each_due_date_and_closed_when_resolved(self):
+        self.on()
+        key = brain.remember("secret plan", "secret project", when=brain.today(), task=True)["id"]
+        brain.remember("later", when=(self.at + timedelta(days=5)).date().isoformat())
+        others = [brain.remember(f"other {n}", when=brain.today())["id"] for n in range(3)]
+        code, out = self.cloud()
+        self.assertEqual((code, len(self.github.issues)), (0, 4), out)
+        issue = next(i for i in self.github.issues if key in i["body"])
+        self.assertEqual((issue["title"], issue["assigneeIds"]), ("1 note is due or overdue.", ["u"]))
+        self.assertNotIn("secret", out + json.dumps(self.github.issues) + self.github.text)
+        self.at += timedelta(hours=1)
+        self.cloud()
+        self.assertEqual(len(self.github.issues), 4)
+        brain.resolve(key, "done")
+        brain.update(others[0], when=(self.at + timedelta(days=1)).date().isoformat())
+        brain.forget(others[1])
+        self.at += timedelta(hours=1)
+        self.assertEqual(self.cloud()[0], 0)
+        self.assertEqual([i["state"] for i in self.github.issues if others[2] in i["body"]], ["OPEN"])
+        self.assertEqual([i["state"] for i in self.github.issues].count("CLOSED"), 3)
+        self.at += timedelta(days=1)
+        self.cloud()
+        self.assertEqual(len([i for i in self.github.issues if others[0] in i["body"]]), 2, "a new due date is a new issue")
+
+    def test_a_cut_between_the_issue_and_the_list(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        real = jobs.release
+        with patch.object(jobs, "release", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.cloud()
+        self.assertEqual((len(self.github.issues), bool(self.row()["lease"])), (1, True))
+        self.assertIs(jobs.release, real)
+        self.assertIn("reminders: running", self.cloud()[1])
+        self.at += timedelta(hours=1)
+        self.assertIn("reminders: ran", self.cloud()[1])
+        self.assertEqual((len(self.github.issues), self.row()["lease"]), (1, None))
+        # The issue was opened, but the answer was lost.
+        brain.remember("call", when=brain.today())
+        self.github.lost = {"createIssue"}
+        self.at += timedelta(hours=1)
+        self.assertEqual(self.cloud()[0], 1)
+        self.at += timedelta(hours=1)
+        self.assertEqual((self.cloud()[0], len(self.github.issues)), (0, 2))
+
+    def test_both_runners_at_the_same_moment(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        said = []
+        # The other runner takes the job between the read and the write of this one.
+        self.github.after_read = lambda: said.append(self.cloud()[1])
+        self.assertEqual(self.here()[0], 0)
+        self.assertIn("reminders: ran", said[0])
+        self.assertEqual((len(self.github.issues), self.shown.call_count), (1, 0))
+        self.at += timedelta(hours=1)
+        self.here()
+        self.assertEqual(self.shown.call_count, 1)
+        self.assertIn("reminders: done", self.cloud()[1])
+        self.assertEqual(self.here()[0], 0, "a call by hand still works on the computer that took the hour")
+        self.assertEqual(self.row()["by"], "computer")
+
+    def test_a_day_is_shared_with_its_counts(self):
+        brain.remember("paint the fence by March 5")
+        self.here("--maintain")
+        self.on()
+        self.assertIn("maintain: done", self.cloud()[1])
+        self.at += timedelta(days=1)
+        self.assertIn("maintain: ran", self.cloud()[1])
+        with patch.object(maintenance, "run") as run:
+            self.here("--maintain", "--index")
+            run.assert_not_called()
+        self.assertEqual(maintenance.summary()["day"], brain.today())
+        self.assertEqual(jobs.status()["shared"], "Europe/Berlin")
+        self.assertNotIn("index", json.loads(self.github.text)["jobs"])
+        self.assertNotIn("fence", self.github.text)
+        self.call(actions.main, ["off"])
+        with patch.object(maintenance, "run") as run:
+            self.here("--maintain")
+            run.assert_not_called()
+        self.assertEqual(jobs.status()["shared"], "")
+
+    def test_a_list_that_cannot_be_read_runs_nothing(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        good = self.github.text
+        for text in ("{", "[]", json.dumps(dict(json.loads(good), zone="Nowhere/Here")), json.dumps(dict(json.loads(good), jobs={}))):
+            with self.subTest(text[:20]):
+                self.github.text = text
+                self.assertEqual((self.here()[0], self.cloud()[0], self.shown.call_count, self.github.issues), (1, 1, 0, []))
+        self.assertEqual(self.on()[0], 0)
+        self.assertEqual((self.here()[0], self.shown.call_count), (0, 1))
+        self.github.denied = {"jobs.json"}
+        self.at += timedelta(hours=1)
+        brain.remember("call", when=brain.today())
+        self.assertEqual((self.here()[0], self.cloud()[0], self.shown.call_count, self.github.issues), (1, 1, 1, []))
+        self.github.denied, self.github.text = set(), None
+        self.assertEqual((self.cloud()[0], self.github.issues), (1, []), "a run after turning off does nothing")
+
+    def test_a_repository_that_becomes_public(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        self.github.visibility = "PUBLIC"
+        self.assertEqual((self.cloud()[0], self.github.issues), (1, []))
+        # Between the first check and the issue.
+        self.github.visibility = "PRIVATE"
+        with patch.object(reminders, "due_notes", side_effect=lambda real=reminders.due_notes: (real(), setattr(self.github, "visibility", "PUBLIC"))[0]):
+            self.assertEqual((self.cloud()[0], self.github.issues), (1, []))
+
+    def test_a_missing_permission_and_no_text_in_the_log(self):
+        self.on()
+        key = brain.remember("secret plan", when=brain.today(), task=True)["id"]
+        self.github.denied = {"createIssue"}
+        code, out = self.cloud()
+        self.assertEqual((code, self.github.issues, self.row()["error"]), (1, [], "failed"))
+        self.assertIn("reminders: failed (RuntimeError). Check", out)
+        self.assertIn("maintain: ran", out, "one failure does not hold back another job")
+        self.github.denied = set()
+        self.at += timedelta(hours=1)
+        self.cloud()
+        brain.resolve(key, "done")
+        self.github.denied = {"closeIssue"}
+        code, more = self.cloud()
+        self.assertEqual((code, "close: failed" in more), (1, True))
+        with patch.object(reminders, "due_notes", side_effect=ValueError("secret plan")):
+            self.at += timedelta(hours=1)
+            more += self.cloud()[1]
+        self.assertNotRegex(out + more, "(?i)secret")
+
+    def test_two_time_zones(self):
+        self.at = datetime(2026, 6, 16, 23, tzinfo=timezone.utc)
+        os.environ["TZ"] = "Asia/Seoul"
+        time.tzset()
+        self.on()
+        self.assertEqual(self.here("--maintain")[0], 0)
+        self.assertEqual(self.row("maintain")["done"], "maintain@2026-06-17")
+        # The laptop travels, and the runner keeps the time zone of the list.
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+        with patch.object(maintenance, "run") as run:
+            self.here("--maintain")
+            self.at += timedelta(hours=6)
+            self.here("--maintain")
+            run.assert_not_called()
+        os.environ["TZ"] = "Asia/Seoul"
+        time.tzset()
+        self.assertIn("maintain: done", self.cloud()[1])
+        self.at += timedelta(hours=12)
+        self.assertIn("maintain: ran", self.cloud()[1])
+
+    def test_a_computer_east_of_the_list_does_not_run_its_day_twice(self):
+        self.at = datetime(2026, 6, 16, 16, tzinfo=timezone.utc)
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+        self.on()
+        self.assertIn("maintain: ran", self.cloud()[1])
+        # Already the 17th there.
+        os.environ["TZ"] = "Asia/Seoul"
+        time.tzset()
+        self.here("--maintain")
+        self.assertEqual((self.row("maintain")["by"], self.row("maintain")["done"]), ("actions", "maintain@2026-06-16"))
+        shown = {row["job"]: row for row in jobs.status()["jobs"]}["maintain"]
+        self.assertEqual((shown["key"], shown["state"]), ("maintain@2026-06-16", "done"))
+
+    def test_a_lost_answer_for_the_list(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        self.github.lost = {"put"}
+        self.assertEqual((self.here()[0], self.shown.call_count, self.row()["lease"]), (0, 1, None))
+
+    def test_the_weekly_review_names_what_is_due_and_writes_none(self):
+        self.on()
+        self.assertIn("weekly: ran", self.cloud()[1])
+        self.assertEqual((self.github.issues, self.row("weekly")["done"]), ([], ""))
+        due = [dict(project="garden", start="2026-06-01", end="2026-06-08", last="2026-05-01")]
+        commits = self.github.commits
+        with patch.object(reminders, "review", return_value=(0, due, "Weekly review: 1 project has enough changes for a new digest.")):
+            self.at += timedelta(hours=1)
+            self.cloud()
+        self.assertEqual((len(self.github.issues), self.github.commits), (1, commits))
+        self.assertIn("- garden: 2026-06-01 to 2026-06-08", self.github.issues[0]["body"])
+        self.at += timedelta(days=7)
+        self.cloud()
+        self.assertEqual(self.github.issues[0]["state"], "CLOSED")
+
+    def test_without_the_workflow_nothing_changes(self):
+        brain.remember("pay", when=brain.today())
+        commits = self.github.commits
+        self.assertEqual(self.here("--weekly", "--maintain")[0], 0)
+        self.assertEqual((self.github.text, self.github.commits, self.shown.call_count), (None, commits, 1))
+        self.assertEqual(jobs.status()["shared"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

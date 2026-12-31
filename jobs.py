@@ -3,18 +3,22 @@
 The file holds job names, times and counts, never note text. Nothing here starts by itself: reminders.py calls it from the
 scheduler that the user set up. A job key is JOB@PERIOD. It depends only on the job, the moment and the time zone, so
 another runner that is given the same time zone gets the same key.
+
+While jobs also run in GitHub Actions (actions.py), the truth is a file on its own branch of the data repository, written
+only if nobody else wrote since it was read. The file here is then a copy for --status.
 """
+import base64
 import json
 import os
+import random
 import re
-import tempfile
+import time as clock
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import limits
-import profiles
+import maintenance
 import store
 
 # How often each job has to succeed. Reminders run on every call, because they remember themselves what they announced.
@@ -25,8 +29,15 @@ LEASE = timedelta(minutes=30)
 RETRIES = 3
 LONGEST_WAIT = timedelta(days=1)
 ERRORS = ("", "offline", "limited", "failed", "stopped")
+# index repairs a file of this computer, so every computer needs its own run.
+SHARE = ("reminders", "weekly", "maintain")
+BRANCH, FILE = "second-brain-jobs", "jobs.json"
+# "computer" or "actions". Each announces in its own way.
+RUNNER = "computer"
+SHARED = """query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id visibility hasIssuesEnabled
+ref(qualifiedName:"refs/heads/%s"){id target{oid ... on Commit{file(path:"%s"){object{... on Blob{text}}}}}}}}""" % (BRANCH, FILE)
 # done is the key of the last success, and tried the local day that failed counts for.
-EMPTY = dict(done="", tried="", success="", next="", wait="", failed=0, count=0, error="", lease=None)
+EMPTY = dict(done="", tried="", success="", next="", wait="", failed=0, count=0, error="", by="", lease=None)
 
 
 def now():
@@ -77,7 +88,7 @@ def usable(job, row):
         return value == "" or found == job and (EVERY[job] == "hour" or date.fromisoformat(when).isoformat() == when)
     try:
         lease = row["lease"]
-        return (set(row) == set(EMPTY) and known(row["done"]) and (row["tried"] == "" or date.fromisoformat(row["tried"])) and row["error"] in ERRORS
+        return (set(row) == set(EMPTY) and known(row["done"]) and (row["tried"] == "" or date.fromisoformat(row["tried"])) and row["error"] in ERRORS and row["by"] in ("", "computer", "actions")
                 and all(moment(row[k]) for k in ("success", "next", "wait"))
                 and all(type(row[k]) is int and row[k] >= 0 for k in ("failed", "count"))
                 and (lease is None or bool(re.fullmatch("[0-9a-f]{32}", lease["owner"]) and lease["until"] and moment(lease["until"]))))
@@ -89,23 +100,11 @@ def read():
     """Return {zone, jobs}. A damaged part counts as never run: each job also remembers itself what it announced."""
     try:
         state = json.loads(state_path().read_text("utf-8"))
-        rows, zone = state["jobs"], state["zone"]
-        return dict(zone=zone if isinstance(zone, str) else "",
+        rows, names = state["jobs"], {name: state.get(name) for name in ("zone", "shared")}
+        return dict({name: value if isinstance(value, str) else "" for name, value in names.items()},
                     jobs={job: rows[job] if usable(job, rows.get(job)) else dict(EMPTY) for job in EVERY})
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        return dict(zone="", jobs={job: dict(EMPTY) for job in EVERY})
-
-
-def write(state):
-    path = state_path()
-    handle, temporary = tempfile.mkstemp(dir=path.parent)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            json.dump(dict(state, zone=zone_name()), file)
-        if not profiles.removed():
-            os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+        return dict(zone="", shared="", jobs={job: dict(EMPTY) for job in EVERY})
 
 
 def ahead(value, at, limit):
@@ -119,7 +118,10 @@ def held(row, at):
 
 
 def finished(job, row, at, zone=None):
-    if EVERY[job] == "hour" or not row["done"]:
+    if EVERY[job] == "hour":
+        # On this runner reminders run on every call, but an hour that the other one took is done.
+        return row["by"] not in ("", RUNNER) and row["done"] == key(job, at)
+    if not row["done"]:
         return False
     current = date.fromisoformat(period(job, at, zone))
     # One period later means an earlier time zone. More than that means that the clock was wrong.
@@ -130,10 +132,10 @@ def blocked(job, row, at, zone=None):
     """Return why a job does not run at this moment, or an empty text."""
     if held(row, at):
         return "running"
-    if EVERY[job] == "hour":
-        return ""
     if finished(job, row, at, zone):
         return "done"
+    if EVERY[job] == "hour":
+        return ""
     if ahead(row["wait"], at, LONGEST_WAIT):
         return "waiting"
     return "gave up" if row["tried"] == today(at, zone) and row["failed"] >= RETRIES else ""
@@ -156,11 +158,84 @@ def next_run(job, row, at, zone=None):
     return start.replace(tzinfo=zone) if zone else start.astimezone()
 
 
+def shared():
+    """Return {zone, jobs, maintenance, ...} from the data repository, or None when jobs run only on this computer.
+
+    Anything else that keeps it from being read is an error, because the other runner may have done the job.
+    """
+    repo = store.repository()
+    owner, name = repo.split("/")
+    found = store.graphql(SHARED, owner=owner, name=name)["repository"]
+    if not found or found["visibility"] != "PRIVATE":
+        raise ValueError("Only private repositories are supported.")
+    if not found.get("ref"):
+        if RUNNER == "actions":
+            raise ValueError("The jobs in GitHub Actions are off.")
+        return None
+    try:
+        target = found["ref"]["target"]
+        state = json.loads(target["file"]["object"]["text"])
+        ZoneInfo(state["zone"])
+        if not all(usable(job, state["jobs"][job]) for job in SHARE):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise ValueError("The shared list of jobs cannot be read here, so no shared job runs. Repair it with: "
+                         "actions.py on") from None
+    return dict(state, head=target["oid"], ref=found["ref"]["id"])
+
+
+def put(found, state):
+    """Replace the shared list, or raise Conflict if the other runner wrote since it was read."""
+    state = {name: state[name] for name in ("zone", "jobs", "maintenance")}
+    try:
+        store.graphql(store.COMMIT, input=dict(
+            branch=dict(repositoryNameWithOwner=store.repository(), branchName=BRANCH), message=dict(headline="Update jobs"),
+            expectedHeadOid=found["head"],
+            fileChanges=dict(additions=[dict(path=FILE, contents=base64.b64encode(store.dump(state).encode()).decode())])))
+    except store.Unconfirmed:
+        # The answer was lost. A lease has its own code, so an equal list can only be this one.
+        now_there = shared()
+        if not now_there or {name: now_there[name] for name in state} != state:
+            raise
+
+
+def change(job, step, ask=True):
+    """Run step(row, at, zone) on the newest state of a job and save what it changed. Return its result."""
+    with store.locked(state_path()):
+        for attempt in range(store.RETRIES):
+            local, asked = read(), ask and job in SHARE
+            found = shared() if asked else None
+            state, zone = (found, ZoneInfo(found["zone"])) if found else (local, None)
+            row, at = state["jobs"][job], now()
+            before = dict(row)
+            if found and job == "maintain":
+                mine = maintenance.read()
+                theirs = found.get("maintenance")
+                if theirs and (not mine or mine["day"] < theirs["day"]):
+                    # The other runner did it, so the page here shows its counts.
+                    maintenance.save(maintenance.state_path(), theirs)
+            result = step(row, at, zone)
+            row["next"] = stamp(next_run(job, row, at, zone))
+            if found:
+                if job == "maintain" and row["success"] != before["success"]:
+                    state["maintenance"] = maintenance.read()
+                # Only a later "next" is not worth a commit.
+                if dict(row, next="") != dict(before, next=""):
+                    try:
+                        put(found, state)
+                    except store.Conflict:
+                        if attempt == store.RETRIES - 1:
+                            raise
+                        clock.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
+                        continue
+                local["jobs"][job] = row
+            maintenance.save(state_path(), dict(local, zone=zone_name(), shared=found["zone"] if found else "" if asked else local["shared"]))
+            return result
+
+
 def claim(job, again=False):
     """Take the lease. Return (owner, "") or ("", why not). again starts over a job that is done or gave up."""
-    with store.locked(state_path()):
-        state, at = read(), now()
-        row = state["jobs"][job]
+    def step(row, at, zone):
         if held(row, at):
             return "", "running"
         if row["lease"]:
@@ -168,28 +243,27 @@ def claim(job, again=False):
             row.update(lease=None, failed=row["failed"] + 1, error="stopped")
         if again:
             row.update(done="", wait="", failed=0)
-        elif why := blocked(job, row, at):
-            row["next"] = stamp(next_run(job, row, at))
-            write(state)
+        elif why := blocked(job, row, at, zone):
             return "", why
-        if row["tried"] != today(at):
-            row.update(tried=today(at), failed=0)
+        if row["tried"] != today(at, zone):
+            row.update(tried=today(at, zone), failed=0)
         owner = uuid.uuid4().hex
         row.update(wait="", lease=dict(owner=owner, until=stamp(at + LEASE)))
-        write(state)
         return owner, ""
+    return change(job, step)
 
 
-def release(job, owner, **result):
-    with store.locked(state_path()):
-        state, at = read(), now()
-        row = state["jobs"][job]
+def release(job, owner, started=None, **result):
+    """started is the moment at which a run that settled the job began."""
+    def step(row, at, zone):
         # A run that took longer than its lease may have lost it to another worker.
         if row["lease"] and row["lease"]["owner"] == owner:
             failed = row["failed"] + (result.get("error") == "failed")
-            row.update(result, lease=None, failed=failed)
-            row["next"] = stamp(next_run(job, row, at))
-            write(state)
+            row.update(dict(failed=failed) | result, lease=None)
+            if started:
+                # The period in which it started: a run across midnight still leaves the new day to do.
+                row.update(done=key(job, started, zone), by=RUNNER)
+    change(job, step, ask=bool(read()["shared"]))
 
 
 def attempt(job, action, again=False):
@@ -197,6 +271,17 @@ def attempt(job, action, again=False):
 
     An unsettled job had nothing to do yet and is asked again on the next call.
     """
+    try:
+        return _attempt(job, action, again)
+    except store.Offline:
+        # Only here: the data repository cannot be reached.
+        change(job, lambda row, at, zone: row.update(error="offline"), ask=False)
+        return "offline"
+    except limits.RateLimited:
+        return "limited"
+
+
+def _attempt(job, action, again):
     started = now()
     try:
         owner, why = claim(job, again)
@@ -211,10 +296,10 @@ def attempt(job, action, again=False):
         settled, count = action()
     except store.Offline:
         release(job, owner, error="offline")
-        return "offline"
+        raise
     except limits.RateLimited as error:
         release(job, owner, error="limited", wait=stamp(datetime.fromtimestamp(error.retry_at, timezone.utc)))
-        return "limited"
+        raise
     except Exception:
         release(job, owner, error="failed")
         raise
@@ -222,16 +307,16 @@ def attempt(job, action, again=False):
         # Stopped by the user or the system in an orderly way.
         release(job, owner, error="stopped")
         raise
-    # The period in which it started: a run across midnight still leaves the new day to do.
-    release(job, owner, error="", success=stamp(now()), count=count, failed=0, **dict(done=key(job, started)) if settled else {})
+    release(job, owner, started if settled else None, error="", success=stamp(now()), count=count, failed=0)
     return "ran"
 
 
 def status():
     """Return times and counts for each job. It reads only the local file."""
-    state, at = read(), now()
-    return dict(zone=zone_name(), before=state["zone"], jobs=[
-        dict(job=job, key=key(job, at), state=blocked(job, row, at) or "due", success=row["success"],
-             next=stamp(next_run(job, row, at)), failed=row["failed"] if row["tried"] == today(at) else 0,
-             retries=RETRIES, count=row["count"], error=row["error"])
-        for job, row in state["jobs"].items()])
+    state, at, out = read(), now(), []
+    for job, row in state["jobs"].items():
+        zone = ZoneInfo(state["shared"]) if state["shared"] and job in SHARE else None
+        out.append(dict(job=job, key=key(job, at, zone), state=blocked(job, row, at, zone) or "due", success=row["success"],
+                        next=stamp(next_run(job, row, at, zone)), failed=row["failed"] if row["tried"] == today(at, zone) else 0,
+                        retries=RETRIES, count=row["count"], error=row["error"], by=row["by"]))
+    return dict(zone=zone_name(), before=state["zone"], shared=state["shared"], jobs=out)

@@ -1,0 +1,253 @@
+"""Run due reminders, the weekly review and the daily count in GitHub Actions while this computer is off.
+
+`on` shows the workflow file and writes it to your private notes repository after you type yes. `off` removes it. `run` is
+what the workflow calls. The log of a run holds only job names and results.
+"""
+import argparse
+import re
+import sys
+from datetime import date
+
+import brain
+import guard
+import jobs
+import maintenance
+import reminders
+import store
+
+SOURCE = "seunggabi/second-brain-github"
+PATH = ".github/workflows/second-brain-jobs.yml"
+SCOPE = ("GitHub did not accept the workflow file. Your sign-in may not be allowed to write workflows. Allow it with: "
+         "gh auth refresh --hostname github.com --scopes workflow")
+WORKFLOW = """# Written by second-brain-github. Turn it off with: actions.py off
+name: second brain jobs
+on:
+  schedule:
+    - cron: "17 * * * *"
+permissions: {}
+concurrency:
+  group: second-brain-jobs
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Read the notes, and write the list of jobs to the branch %(branch)s.
+      contents: write
+      # Open an issue for a due note and close it when the note is resolved.
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: %(source)s
+          ref: %(commit)s
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --no-dev
+      - run: uv run --locked --no-dev python actions.py run
+        env:
+          BRAIN_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TZ: %(zone)s
+"""
+ISSUES = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){id visibility
+owner{... on User{id}} issues(first:100,after:$after){nodes{id state body} pageInfo{endCursor hasNextPage}}}}"""
+CREATE = "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{id}}}"
+CLOSE = "mutation($input:CloseIssueInput!){closeIssue(input:$input){issue{id}}}"
+UNREF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
+MARK = "<!-- second-brain: {} -->"
+MARKED = re.compile(r"<!-- second-brain: ([^<>]+) -->")
+
+
+def issues():
+    """Return the repository and {key: issue} of every issue that a run opened, also closed ones."""
+    owner, name = store.repository().split("/")
+    found, after = {}, None
+    while True:
+        repo = store.graphql(ISSUES, owner=owner, name=name, after=after)["repository"]
+        # Asked again here, right before anything is written to an issue.
+        if repo["visibility"] != "PRIVATE":
+            raise ValueError("Only private repositories are supported.")
+        for issue in repo["issues"]["nodes"]:
+            if mark := MARKED.search(issue["body"] or ""):
+                found[mark[1]] = issue
+        if not repo["issues"]["pageInfo"]["hasNextPage"]:
+            return repo, found
+        after = repo["issues"]["pageInfo"]["endCursor"]
+
+
+def open_issue(repo, key, title, body):
+    # Assigned, so that GitHub notifies the owner. An organization cannot be assigned.
+    owner = [repo["owner"]["id"]] if (repo.get("owner") or {}).get("id") else []
+    store.graphql(CREATE, input=dict(repositoryId=repo["id"], title=title, body=f"{body}\n\n{MARK.format(key)}", assigneeIds=owner))
+
+
+def remind():
+    """Open one issue for each due date of a note that has none yet. An issue that was cut off from the list of jobs is found by its mark."""
+    rows = reminders.due_notes()
+    if not rows:
+        return True, 0
+    (repo, known), new = issues(), 0
+    for row in rows:
+        if (key := reminders.revision(row).strip()) not in known:
+            open_issue(repo, key, reminders.message([row], False),
+                       f"Due: {row['due']}\nNote: `{row['id']}`\n\nThis closes by itself after you resolve, move or snooze the note.")
+            new += 1
+    return True, new
+
+
+def weekly_review():
+    today = date.fromisoformat(brain.today())
+    count, due, text = reminders.review(store.load(), today)
+    if not text:
+        return False, 0
+    key = jobs.key("weekly", jobs.now())
+    repo, known = issues()
+    if key not in known:
+        lines = [f"- {guard.redact(d['project'])}: {d['start']} to {d['end']}" for d in due]
+        open_issue(repo, key, text, "\n".join(["Digests that are due. Ask your AI client to write them:", *lines] if lines
+                                             else ["Open the dashboard to review."]))
+    return True, count + len(due)
+
+
+def count():
+    maintenance.daily()
+    return True, sum(maintenance.summary()["waiting"].values())
+
+
+def close_resolved():
+    """Close the issues of notes that are resolved, moved, snoozed or gone, and of earlier weeks."""
+    _, known = issues()
+    still = {key: issue for key, issue in known.items() if issue["state"] == "OPEN"}
+    if not still:
+        return
+    on, snapshot = brain.today(), store.load()
+    wanted = {reminders.revision(r).strip() for r in brain.unarchived(snapshot, brain.live(snapshot))
+              if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)}
+    wanted.add(jobs.key("weekly", jobs.now()))
+    for key, issue in still.items():
+        if key not in wanted:
+            store.graphql(CLOSE, input=dict(issueId=issue["id"], stateReason="COMPLETED"))
+
+
+def run():
+    """Run each job that is due. An error is shown by its kind only, because its message could quote a note."""
+    jobs.RUNNER, failed = "actions", False
+    # Notes sent from a phone (#124) are imported here, first, so that one with a due date is announced in the same run.
+    steps = dict(reminders=remind, weekly=weekly_review, maintain=count)
+    for name in (*steps, "close"):
+        try:
+            if name == "close":
+                store.repository_info(store.repository())
+                close_resolved()
+            else:
+                print(f"{name}: {jobs.attempt(name, steps[name])}")
+        except Exception as error:
+            print(f"{name}: failed ({type(error).__name__}). Check that the repository is private, and the permissions in {PATH}")
+            failed = True
+    return int(failed)
+
+
+def pinned():
+    """Return the newest commit of the program on its main branch, which has this file."""
+    try:
+        commit = store.api(f"repos/{SOURCE}/commits/main")["sha"]
+        store.api(f"repos/{SOURCE}/contents/actions.py?ref={commit}")
+    except store.Offline:
+        raise
+    except RuntimeError:
+        raise RuntimeError(f"The program for the workflow could not be found in {SOURCE}. Nothing was changed.") from None
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("GitHub sent no usable commit. Nothing was changed.")
+    return commit
+
+
+def start_branch(state):
+    """Make a branch that holds only the list of jobs, so it shares no note and no history with the notes."""
+    repo = f"repos/{store.repository()}/git"
+    tree = store.api(f"{repo}/trees", dict(tree=[dict(path=jobs.FILE, mode="100644", type="blob", content=store.dump(state))]))
+    commit = store.api(f"{repo}/commits", dict(message="Start the list of jobs", tree=tree["sha"], parents=[]))
+    store.api(f"{repo}/refs", dict(ref=f"refs/heads/{jobs.BRANCH}", sha=commit["sha"]))
+
+
+def branch():
+    """Return the ID of the branch with the list of jobs, also when the list is damaged, or None."""
+    owner, name = store.repository().split("/")
+    repo = store.graphql(jobs.SHARED, owner=owner, name=name)["repository"]
+    if not repo.get("hasIssuesEnabled", True):
+        raise ValueError("Issues are turned off in your notes repository. Turn them on in its settings first.")
+    return (repo.get("ref") or {}).get("id")
+
+
+def turn_on():
+    snapshot, zone = store.load(), jobs.zone_name()
+    if "/" not in zone and zone != "UTC":
+        raise ValueError("This computer does not tell the name of its time zone. Set it, for example TZ=Europe/Berlin, and run this again.")
+    old = branch()
+    text = WORKFLOW % dict(branch=jobs.BRANCH, source=SOURCE, commit=pinned(), zone=zone)
+    print(f"This file will be written to {PATH} in {snapshot.repo}:\n\n{text}")
+    print("It may write to this repository and its issues, and to nothing else. GitHub mails the text of an issue to you.")
+    try:
+        answer = input("Type yes to write it: ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() != "yes":
+        print("Nothing was changed.")
+        return 1
+    # What ran today on this computer does not run again there.
+    state = dict(zone=zone, jobs={job: dict(jobs.read()["jobs"][job], lease=None) for job in jobs.SHARE}, maintenance=maintenance.read())
+    if old:
+        try:
+            found = jobs.shared()
+            jobs.put(found, dict(found, zone=zone))
+        except ValueError:
+            store.graphql(UNREF, input=dict(refId=old))
+            old = None
+    if not old:
+        start_branch(state)
+    try:
+        store.commit(snapshot, {PATH: text}, "Turn on second brain jobs")
+    except store.Conflict:
+        raise RuntimeError("The repository changed meanwhile. Run this again.") from None
+    except (store.Unconfirmed, store.Offline):
+        raise
+    except RuntimeError:
+        if not old:
+            store.graphql(UNREF, input=dict(refId=branch()))
+        raise RuntimeError(SCOPE) from None
+    print("On. The first run starts within about an hour. Turn it off with: actions.py off")
+    return 0
+
+
+def turn_off():
+    snapshot = store.load()
+    if PATH in store.tree_files(snapshot):
+        try:
+            store.commit(snapshot, {PATH: None}, "Turn off second brain jobs")
+        except (store.Conflict, store.Unconfirmed):
+            raise RuntimeError("The repository changed meanwhile, or GitHub did not answer. Run this again.") from None
+        except store.Offline:
+            raise
+        except RuntimeError:
+            raise RuntimeError(SCOPE) from None
+    if old := branch():
+        store.graphql(UNREF, input=dict(refId=old))
+    print("Off. Jobs run only on this computer again. Issues that are open stay open.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="actions.py", description=__doc__, allow_abbrev=False)
+    parser.add_argument("command", choices=["on", "off", "run"])
+    command = parser.parse_args(argv).command
+    if command == "run":
+        return run()
+    try:
+        return turn_on() if command == "on" else turn_off()
+    except (ValueError, RuntimeError, OSError) as error:
+        print(f"error: {reminders.problem(error)}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

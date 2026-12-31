@@ -67,7 +67,7 @@ class JobTest(RepositoryTest):
 
     def test_two_workers_at_the_same_moment(self):
         done = Path(os.environ["BRAIN_CACHE_DIR"], "done.txt")
-        code = ("import sys, time, jobs\ndef action():\n    open(sys.argv[1], 'a').write('x')\n    time.sleep(1)\n    return True, 1\n"
+        code = ("import sys, time, jobs, store\nstore.graphql = lambda *a, **k: dict(repository=dict(visibility='PRIVATE'))\ndef action():\n    open(sys.argv[1], 'a').write('x')\n    time.sleep(1)\n    return True, 1\n"
                 "print(jobs.attempt('maintain', action))")
         workers = [subprocess.Popen([sys.executable, "-c", code, done], stdout=subprocess.PIPE, text=True,
                                     cwd=Path(__file__).parent, env=dict(os.environ, BRAIN_REPO="user/notes")) for _ in range(4)]

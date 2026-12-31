@@ -53,6 +53,11 @@ def due_notes():
     return agenda["overdue"] + [r for r in agenda["upcoming"] if r["due"] == on]
 
 
+def revision(row):
+    """Name one due date of a note, without its text."""
+    return f"{row['id']} {row['due']} {row.get('snoozed_until') or ''}"
+
+
 def message(rows, show_text):
     body = "1 note is due or overdue." if len(rows) == 1 else f"{len(rows)} notes are due or overdue."
     if not show_text:
@@ -92,7 +97,7 @@ def remind(show_text=False):
     # Anything but a list of our keys is ignored, so a damaged file cannot stop every run.
     seen = {k for k in stored if isinstance(k, str) and len(k.split()) > 1} if isinstance(stored, list) else set()
     # A new due date or a finished snooze makes a new key. The file holds no note text.
-    keys = {f"{r['id']} {r['due']} {r.get('snoozed_until', '')}" for r in rows}
+    keys = set(map(revision, rows))
     # Keys dated after today mean the clock moved to an earlier time zone. Keep them to avoid a repeat.
     keys |= {k for k in seen if k.split()[1] > brain.today()}
     if keys == seen:
@@ -130,24 +135,29 @@ def remind_weekly():
     path = store.cache_path(store.repository()).with_suffix(".weekly")
     if announced(today):
         return 0
-    snapshot = store.load()
+    count, due, text = review(store.load(), today)
+    if not text:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Opened before notifying: if the file cannot be written, fail instead of repeating on every run.
+    with open(path, "a", encoding="utf-8") as file:
+        notify(text)
+        file.truncate(0)
+        file.write(monday.isoformat())
+    return count + len(due)
+
+
+def review(snapshot, today):
+    """Return how many notes wait, the digests that are due, and the notice with only their numbers, or an empty text."""
     proposals = [r for r in digest.kept(snapshot)
                  if r["status"] == "draft" and digest.is_proposal(r)]
     count = len(digest.stale(snapshot, "", today.isoformat())) + len(proposals)
     rows = brain.unarchived(snapshot, brain.live(snapshot))
     # Only the page also lists the projects without a digest. Most of them never want one, and this would repeat every week.
-    due = sum(bool(d["last"]) for d in weekly.digests_due(snapshot, {r["project"] for r in rows}, today.isoformat()))
-    if not count and not due:
-        return 0
+    due = [d for d in weekly.digests_due(snapshot, {r["project"] for r in rows}, today.isoformat()) if d["last"]]
     waiting = [f"{'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard."] * bool(count)
-    waiting += [f"{'1 project has' if due == 1 else f'{due} projects have'} enough changes for a new digest."] * bool(due)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # Opened before notifying: if the file cannot be written, fail instead of repeating on every run.
-    with open(path, "a", encoding="utf-8") as file:
-        notify("Weekly review: " + " ".join(waiting))
-        file.truncate(0)
-        file.write(monday.isoformat())
-    return count + due
+    waiting += [f"{'1 project has' if len(due) == 1 else f'{len(due)} projects have'} enough changes for a new digest."] * bool(due)
+    return count, due, "Weekly review: " + " ".join(waiting) if waiting else ""
 
 
 def actions(show_text=False, again=False):
@@ -187,6 +197,8 @@ def run(names, show_text=False, again=False):
             break
         if again:
             print(f"{name}: {how}")
+        elif name == "reminders" and how == "done":
+            print("reminders: done in this hour by GitHub Actions", file=sys.stderr)
         elif how in ("limited", "gave up"):
             print(f"{name}: {how}. See reminders.py --status", file=sys.stderr)
     for text in errors:
@@ -201,6 +213,8 @@ def show(names=None):
     found = jobs.status()
     moved = f" (at the last run: {found['before']})" if found["before"] not in ("", found["zone"]) else ""
     print(f"Time zone: {found['zone']}{moved}")
+    if found["shared"]:
+        print(f"Shared with GitHub Actions in the time zone {found['shared']}, as of the last run here.")
     for row in found["jobs"]:
         if names is None:
             print(f"{row['job']}: {row['state']}, last success {local(row['success'])}, next {local(row['next'])}, "

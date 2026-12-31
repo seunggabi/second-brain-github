@@ -84,7 +84,11 @@ def run():
         seen[kind] = dict(sorted((past | {k: [past.get(k, [fresh])[0], on] for k in found[kind]}).items()))
     state = dict(day=on, waiting={kind: len(found[kind]) for kind in KINDS}, limited=limited, seen=seen,
                  new={kind: sum(seen[kind][k][0] == on for k in found[kind]) for kind in KINDS})
-    path = state_path()
+    save(state_path(), state)
+    return summary()
+
+
+def save(path, state):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
@@ -94,7 +98,6 @@ def run():
             os.replace(temporary, path)
     finally:
         Path(temporary).unlink(missing_ok=True)
-    return summary()
 
 
 def daily():
