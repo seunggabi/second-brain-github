@@ -76,6 +76,18 @@ class ObsidianTest(RepositoryTest):
         self.assertEqual((report["imported"], report["unchanged"]), (0, ["Note.md", "Sub/Deep.md"]))
         self.assertEqual(len(store.load().entries), 3)
 
+    def test_other_computer_between_batches_makes_no_copies(self):
+        other = self.root / "other name"
+        self.put("Note.md", (self.vault / "Note.md").read_text("utf-8"), other)
+        self.put("Sub/Deep.md", "deep", other)
+
+        def elsewhere():
+            self.github.before_commit = lambda: obsidian.import_vault(other, apply=True)
+        with patch.object(portability, "BATCH_NOTES", 1):
+            report = self.run_import(progress=lambda done, total: done == 1 and elsewhere())
+        self.assertEqual(report["imported"], 1)
+        self.assertEqual(len(store.load().entries), 2)
+
     def test_same_text_and_long_path(self):
         self.put("Twin.md", "deep")
         long = "/".join(["folder name"] * 20) + "/x.md"

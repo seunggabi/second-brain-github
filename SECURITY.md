@@ -10,4 +10,4 @@ Only the latest version on `main` receives fixes.
 - GitHub CLI keeps your credentials. This project does not write GitHub tokens to disk. The optional [local HTTP server](docs/http.md) keeps its own temporary token in a private file while it runs.
 - Saving rejects common secret formats, but no detector finds everything. Do not save secrets.
 - Deleting a note does not erase its text. Copies remain in the repository's Git history and may remain in its trash and the local cache. If a secret was saved, revoke it.
-- If this computer loses access to the repository, the local copy stays on disk. Notes are not read from it. To remove it, delete `~/.cache/second-brain-github`, or the folder named by `BRAIN_CACHE_DIR`. It can also hold the files that undo an Obsidian import, which contain note text.
+- If this computer loses access to the repository, the local copy stays on disk. Notes are not read from it. To remove it, delete `OWNER__REPO.json` (lowercase) in `~/.cache/second-brain-github`, or in the folder set by `BRAIN_CACHE_DIR`. The error message gives its full path. Also delete the `obsidian` folder next to it, which can hold note text from Obsidian imports.
