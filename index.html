@@ -1037,7 +1037,7 @@ async function captured(given) {
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
   rules.replaceChildren(problem ? el('p', {className:'error'}, problem) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
-        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
+        agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
@@ -1083,7 +1083,7 @@ async function proposed(given) {
         p.state === 'checking' && el('p', {}, 'GitHub is still checking whether it can be merged.'))))) : '')
   rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, problem),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
-        change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
+        agreed('review_large_changes', event) && change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
         'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
   if (inside && !given) (inside.querySelector('input,button,a') || heading()).focus()
 }
@@ -2207,6 +2207,9 @@ const SETTING_WARNINGS = {
   source_rules:(rules, now, done) => !rules ? `Let every source add notes again? ${done.note ? worded(done.note) : ''}`
     : rules.length ? `Change which sources may add notes? ${entriesOf(done)}`
       : `Allow no source to add notes? Captures and imports then save nothing. ${entriesOf(done)}`}
+
+/* A switch of the same setting elsewhere asks the same question before it ends a review. */
+const agreed = (name, {target}) => target.checked || confirm(SETTING_WARNINGS[name]()) || !(target.checked = true)
 
 async function preferred(given) {
   const box = $('all-settings')

@@ -2630,6 +2630,14 @@ def captured_sessions(page):
         box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
         expect(box).not_to_contain_text("secret-client")
         assert hook.raw_settings() == {"exclude": [str(places["three"])], "review": True}
+        # Only a yes ends the review.
+        page.once("dialog", lambda d: d.dismiss())
+        page.get_by_label("Review captured sessions here").click()
+        expect(page.get_by_label("Review captured sessions here")).to_be_checked()
+        page.once("dialog", lambda d: d.accept())
+        page.get_by_label("Review captured sessions here").click()
+        expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
+        assert not hook.raw_settings().get("review")
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
@@ -4087,6 +4095,10 @@ def proposed_changes(page):
       window.fetch = async (...a) => { const r = await real(...a); if (held && String(a[1]?.body).includes('"proposals"')) { held = false; await new Promise(done => setTimeout(done, 700)) }; return r } }""")
     page.evaluate("void proposed()")
     page.wait_for_timeout(300)
+    page.once("dialog", lambda d: d.dismiss())
+    page.get_by_label("Review bulk edits, merges").click()
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
+    page.once("dialog", lambda d: d.accept())
     page.get_by_label("Review bulk edits, merges").uncheck()
     expect(page.locator("#toast")).to_contain_text("are saved right away")
     page.wait_for_timeout(900)
