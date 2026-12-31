@@ -214,7 +214,7 @@ def files_differ(folder):
 def embedding_model():
     damaged, folder = _download["damaged"], None
     try:
-        # The model2vec package reads the large tokenizer several times, which tripled the time of a first search.
+        # The model2vec package reads the large tokenizer several times, which slows down the first search.
         from model2vec_rs import StaticModel
         from tokenizers import Tokenizer
 
