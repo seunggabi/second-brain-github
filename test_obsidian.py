@@ -413,11 +413,53 @@ class ObsidianTest(RepositoryTest):
             with self.subTest(text):
                 self.assertEqual(obsidian.front_tags(text), tags)
 
+    def test_folders_go_to_their_projects_without_copies(self):
+        self.put("Sub/Inner/Deep.md", "deep")
+        self.put("Sub/Note.md", "deep")
+        options = dict(folders=["sub=home", "Sub/Inner=집"])
+        report = self.run_import(apply=False, **options)
+        self.assertEqual({d["path"]: d["project"] for d in report["details"]},
+                         {"Note.md": "default", "Sub/Deep.md": "home", "Sub/Inner/Deep.md": "집"})
+        self.assertEqual(report["skipped"], [dict(path="Sub/Note.md", reason="same text as another file")])
+        self.assertEqual((self.run_import(**options)["imported"], self.run_import(**options)["imported"]), (3, 0))
+        self.assertEqual({s: r["project"] for s, r in self.rows().items()}, {
+            "obsidian/Note.md": "default", "obsidian/Sub/Deep.md": "home", "obsidian/Sub/Inner/Deep.md": "집"})
+        (self.vault / "Sub/Deep.md").unlink()
+        self.assertEqual(self.run_import(**options)["missing"], ["Sub/Deep.md"])
+        for wrong in ("Nowhere=a", "../vault/Sub=a", "Sub", "Sub=", "Note.md=a", "/=a"):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "--map"):
+                self.run_import(folders=[wrong])
+        with self.assertRaisesRegex(ValueError, "twice"):
+            self.run_import(folders=["Sub=a", "sub=b"])
+
+    def test_preview_shows_metadata_and_links(self):
+        self.put("Private/Hidden.md", "hidden")
+        self.put("Other/Deep.md", "another")
+        self.put("Sub/From.md", "---\ntitle: x\ntags: [a, b\n---\n[[Note|n]] [[deep]] [[sub/deep#h]] [[./Deep]] [[Hidden]] "
+                 "[[../../etc/passwd]] [[/etc/passwd]] [[C:\\x]] `[[code]]` ![[Deep]]")
+        self.put("Open.md", "---\ntags: a\nnever closed")
+        found = {d["path"]: d for d in self.run_import(apply=False, exclude=["Private"])["details"]}
+        self.assertEqual({k: found["Note.md"][k] for k in ("tags", "other_fields", "links")}, dict(
+            tags=["a", "b"], other_fields=["aliases"], links=[dict(name="Other", files=[], reason="not in this import")]))
+        note = found["Sub/From.md"]
+        self.assertEqual((note["tags"], note["other_fields"]), ([], ["title"]))
+        self.assertIn("not closed on its line", note["problem"])
+        outside = "outside the vault"
+        self.assertEqual({x["name"]: (x["files"], x.get("reason")) for x in note["links"]}, {
+            "Note": (["Note.md"], None), "deep": (["Other/Deep.md", "Sub/Deep.md"], "several files have this name"),
+            "sub/deep": (["Sub/Deep.md"], None), "./Deep": (["Sub/Deep.md"], None), "Hidden": ([], "not in this import"),
+            "../../etc/passwd": ([], outside), "/etc/passwd": ([], outside), "C:\\x": ([], outside)})
+        self.assertIn("front matter is not closed", found["Open.md"]["problem"])
+
     def test_command_line(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["obsidian", str(self.vault), "Sub", "--project", "p", "--json"]), 0)
         self.assertEqual((json.loads(out.getvalue())["new"], self.github.commits), (["Sub/Deep.md"], 0))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["obsidian", str(self.vault), "--map", "Sub=home", "--json"]), 0)
+        self.assertEqual([d["project"] for d in json.loads(out.getvalue())["details"]], ["default", "home"])
         self.put("secret.md", SECRET)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["obsidian", str(self.vault), "--apply"]), 3)

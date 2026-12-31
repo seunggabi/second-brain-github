@@ -12,6 +12,12 @@ Nothing has been released yet. This is what the first version holds so far.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
+- `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
+- `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
+- `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
+- `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
+- `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
+- The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.
 - `move_project` renames a project or merges it into another one. It shows a report first.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
