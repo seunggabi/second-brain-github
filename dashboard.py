@@ -2,6 +2,7 @@ import html
 import contextlib
 import http.client
 import json
+import logging
 import os
 import re
 import secrets
@@ -64,8 +65,9 @@ def in_korean(page):
         # Longest first, so that a sentence wins over a word at its start.
         listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
         return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
-    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
         # Without its words the page still has to open, or nobody could change the language back.
+        logging.getLogger(__name__).warning("korean.json cannot be used, so the page is in English: %s", type(error).__name__)
         return page
 
 
