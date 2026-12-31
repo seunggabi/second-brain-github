@@ -136,7 +136,7 @@ class ChangesTest(OverviewTest):
         self.assertEqual(view(), [("Session hook", [(made, ["created"], 0)])])
         # One of the two marks alone can come from somebody else, so nothing is said about these.
         brain._save("only the tag", "a", tags=["auto-capture"])
-        self.client(brain.remember, "only the source", "a", source="claude-session:" + "b" * 16)
+        brain._save("only the source", "a", source="claude-session:" + "b" * 16)
         activity.replace(store.activity_path(), [])
         self.assertEqual(len(view()[0][1]), 1)
         brain.append(made, "mine")

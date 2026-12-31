@@ -348,6 +348,8 @@ class DecisionTest(RepositoryTest):
         decisions.set_standing_instruction(key, "resume")
         # It was approved for one project only.
         moved = decisions.add_standing_instruction("Be kind", "a", ["알려줘"])["id"]
+        self.assertRaisesRegex(ValueError, "nearly every question", brain.update, moved, project="default")
+        decisions.set_standing_instruction(moved, "stop")
         brain.update(moved, project="default")
         self.assertRaisesRegex(ValueError, "nearly every question", decisions.set_standing_instruction, moved, "resume")
 
