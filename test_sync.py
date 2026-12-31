@@ -62,6 +62,8 @@ class SyncTest(RepositoryTest):
         self.assertEqual((row["tags"], row["due"]), (["sync:mock:work", "when:event"], "2030-01-31"))
 
     def test_a_broken_item_does_not_stop_the_others(self):
+        pages = Mock([item("a", "")], [item("4", "fine too"), item("5", "good")], [item("6", "well"), item("c", "")])
+        self.assertEqual([(r["page"], r["item"]) for r in sync.sync("mock", pages)["refused_items"]], [(1, 1), (3, 2)])
         broken = ["text", None, dict(id="1", text="no scope"), dict(scope="work", text="no id"), item("", "empty id"), item("2", "list", scope=["work"])]
         counts = sync.sync("mock", Mock([*broken, item("3", "fine")]), apply=True)
         self.assertEqual((counts["added"], counts["refused"], list(self.notes())), (1, len(broken), ["fine"]))

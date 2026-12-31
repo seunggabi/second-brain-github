@@ -263,7 +263,7 @@ class RecallTest(HookTest):
 
     @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
     def test_what_cannot_be_read_is_never_allowed(self):
-        for name in ("client", "other", "target"):
+        for name in ("client", "other", "target", "team"):
             brain.remember(f"plan of {name}", "acme", tags=[f"in-project:{name}"])
         work, closed = self.home / "Private", self.home / "closed"
         for folder in (work / "x", work / "team" / "client", closed / "x", closed / "target", self.home / "plain"):
@@ -272,7 +272,7 @@ class RecallTest(HookTest):
         linked = self.home / "linked"
         linked.mkdir()
         (linked / "client").symlink_to(closed / "target")
-        # Hidden folders and those in a repository are never searched, so a closed one says nothing new.
+        # Hidden folders and those in a repository are never searched, so a closed one is no news.
         (linked / ".cache").mkdir(mode=0)
         self.repository("shop")
         (self.home / "shop" / "data").mkdir(mode=0)
@@ -283,7 +283,8 @@ class RecallTest(HookTest):
             parent=(closed, dict(exclude=[at(self.home / "plain")], projects={at(closed / "x"): "client"}), "client"),
             link=(closed, dict(exclude=[at(linked), "~/shop"]), "client"),
             target_of_a_link=(closed, dict(exclude=[at(linked)]), "target"),
-            inside_one_that_is_closed=(work / "team", dict(exclude=[at(work)]), "client"),
+            named_inside_one_that_is_closed=(work / "team", dict(exclude=[at(work)], projects={at(work / "team" / "client"): "client"}), "client"),
+            directly_inside=(work / "team", dict(exclude=[at(work)]), "team"),
             further_down=(work / "team" / "client", dict(exclude=[at(work)]), "client"))
         for case, (locked, config, name) in cases.items():
             with self.subTest(case):
@@ -294,9 +295,10 @@ class RecallTest(HookTest):
                     if case == "excluded_with_another_name":
                         # The path of an entry is kept in small letters.
                         self.assertEqual(hook.project_exclusion(name), {True})
-                    if at(linked) in config["exclude"]:
-                        # The names of a link are known, and what is behind it is not searched.
+                    if case in ("link", "target_of_a_link", "directly_inside", "further_down"):
+                        # hooks.json does not name the closed folder, so it counts by its name and stops nothing else.
                         self.assertEqual((self.seen("other")[1], hook.project_exclusion("other")), (True, set()))
+                        self.assertEqual("cannot be read" in hook.search_limit(), at(work) in config["exclude"])
                     else:
                         # Anything can be in a folder that cannot be read, or be the repository that it belongs to.
                         self.assertRaises(PermissionError, hook.project_exclusion, "other")
@@ -334,13 +336,37 @@ class RecallTest(HookTest):
         (self.home / "closed").chmod(0)
         self.addCleanup((self.home / "closed").chmod, 0o700)
         hook.searched.cache_clear()
-        self.assertEqual(sorted(store.load().entries[key]["text"] for key in feed.current(["acme"])), ["mine"])
+        self.assertEqual([store.load().entries[key]["text"] for key in feed.current(["acme"])[0]], ["mine"])
         feed.add("tool", ["acme"])
         key = brain.remember("later", "acme")["id"]
         self.assertEqual([e["note"] for e in feed.read("tool")["events"]], [key])
         self.config("{")
         with self.assertRaises((RuntimeError, ValueError)):
             feed.read("tool")
+
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_the_feed_says_nothing_about_a_note_while_nobody_can_tell(self):
+        key = brain.remember("both", "acme", tags=["in-project:client"])["id"]
+        gone = brain.remember("also both", "acme", tags=["in-project:client"])["id"]
+        self.repository("closed/other")
+        self.config(json.dumps(dict(exclude=["~/closed"])))
+        feed.add("tool", ["acme"])
+
+        def read():
+            hook.searched.cache_clear()
+            batch = feed.read("tool")
+            feed.read("tool", batch["cursor"])
+            return [(e["note"], e["type"]) for e in batch["events"]]
+        (self.home / "closed").chmod(0)
+        self.addCleanup((self.home / "closed").chmod, 0o700)
+        self.assertEqual(read(), [])
+        brain.append(key, "more")
+        brain.forget(gone)
+        self.assertEqual(read(), [(gone, "removed")])
+        (self.home / "closed").chmod(0o700)
+        self.assertEqual(read(), [(key, "changed")])
+        self.repository("closed/client")
+        self.assertEqual(read(), [(key, "removed")])
 
     def test_a_search_that_is_cut_off_says_so_and_one_out_of_time_allows_nothing(self):
         for name in ("client", "other"):
@@ -354,6 +380,10 @@ class RecallTest(HookTest):
         with patch.object(hook, "SEARCH_SECONDS", -1):
             self.assertEqual(self.seen("client"), [False] * 3)
             self.assertIn("not in time", hook.search_limit())
+        # What is directly inside was read, so a slow disk only cuts off the rest.
+        with patch.object(hook.time, "monotonic", side_effect=[0, 0, *[9] * 50]):
+            found, unknown, cut = hook.searched((str(work),), 2_000, "slow")
+        self.assertEqual((set(found), unknown, cut), ({f"g{n}" for n in range(30)} | {"z"}, False, True))
         hook.searched.cache_clear()
         for limit, value in (("SEARCHED", 5), ("SEARCH_DEPTH", 0)):
             with self.subTest(limit), patch.object(hook, limit, value), patch.object(hook, "SEARCHED_FOR_A_MOVE", 5), \
