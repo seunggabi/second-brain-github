@@ -80,7 +80,7 @@ def split(output):
 
 
 def next_time(status, headers, body, failed):
-    """Return when the account may ask again, or None when this answer names no limit."""
+    """Return when the account may ask again, or None, and whether the limit is why this request was refused."""
     def number(name):
         return int(headers[name]) if headers.get(name, "").isdecimal() else None
 
@@ -88,13 +88,13 @@ def next_time(status, headers, body, failed):
     refused = failed and (b'"RATE_LIMITED"' in body or status == 429 or status == 403 and (
         spent or number("retry-after") is not None or b"rate limit" in body.lower()))
     if not refused and not spent:
-        return None
+        return None, False
     if refused and number("retry-after") is not None:
-        return time.time() + number("retry-after")
+        return time.time() + number("retry-after"), True
     if spent and number("x-ratelimit-reset"):
-        return number("x-ratelimit-reset") + 1
+        return number("x-ratelimit-reset") + 1, refused
     # GitHub asks for at least a minute when it names no time.
-    return time.time() + 60 if refused else None
+    return (time.time() + 60 if refused else None), refused
 
 
 def patient(who, send):

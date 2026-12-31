@@ -441,7 +441,9 @@ def _save(text, project, **fields):
     def change(snapshot):
         for row in live(snapshot):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
-                added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v}
+                # Saving the same text again must not turn the words of someone else into the user's own.
+                added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
+                         and not (k == "source" and store.from_others(row))}
                 if "valid_from" in added or "valid_until" in added:
                     check_period({**row, **added})
                 tags = [t for t in fields.get("tags", []) if t not in row["tags"]]
@@ -1057,6 +1059,9 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
     snapshot = store.load()
     sources, omitted = digests.gather(digests.eligible(snapshot, project, tag, start, end))
+    for item in sources:
+        if store.from_others(snapshot.entries[item["id"]]):
+            item["from_others"] = FROM_OTHERS
     return dict(project=project, tag=tag, start=start, end=end, sources=sources, omitted=omitted,
                 saved=digests.saved(snapshot, project, tag))
 

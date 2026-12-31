@@ -134,8 +134,8 @@ def api(path, payload=None):
         def send():
             result = subprocess.run(args, input=data, capture_output=True, timeout=60, env=env)
             status, headers, result.stdout = limits.split(result.stdout)
-            until = limits.next_time(status, headers, result.stdout, result.returncode)
-            return result, until, bool(until and result.returncode)
+            # Another failure of the last allowed request, such as a 502, can hide a write that was saved.
+            return result, *limits.next_time(status, headers, result.stdout, result.returncode)
 
         if writes:
             try:

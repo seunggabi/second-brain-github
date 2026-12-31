@@ -75,6 +75,15 @@ class LimitTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Check gh authentication"):
             store.api("x")
 
+    def test_a_lost_answer_to_the_last_allowed_write_is_not_sent_again(self):
+        for reset in (2, 900):
+            limits._until.clear()
+            self.sent, self.clock = [], self.clock + 5000
+            self.answers = [answer(502, b"", x_ratelimit_remaining=0, x_ratelimit_reset=int(self.clock) + reset), answer()]
+            with self.assertRaises(store.Unconfirmed):
+                store.api("graphql", dict(query="mutation{}", variables={}))
+            self.assertEqual(len(self.sent), 1)
+
     def test_a_write_is_tried_a_few_times_and_never_after_success(self):
         write = dict(query="mutation{}", variables={})
         self.answers = [answer(429, b"{}", retry_after=1) for _ in range(9)]
