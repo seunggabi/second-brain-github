@@ -379,7 +379,9 @@ class HiddenEverywhereTest(DigestCase):
     WRITES = {"save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
-    FILES = {"export", "import", "rollback", "obsidian"}  # A backup holds everything on purpose.
+    # A backup holds everything on purpose. The others read local files, another service or only record a vote.
+    FILES = {"export", "import", "rollback", "obsidian", "model_export", "model_check", "model_import",
+             "compare_models", "chats", "github_capture", "vote"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -403,7 +405,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], privacy_scan=[[]])
+            activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

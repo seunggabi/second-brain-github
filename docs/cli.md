@@ -181,6 +181,17 @@ Save chosen threads of a ChatGPT or Claude data export. The file is read on this
 
 The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once.
 
+## GitHub issues and pull requests
+
+Save a thread that you choose as one note, with its address and the date of the revision that was read. It is read with the same GitHub account as your notes.
+
+```sh
+.venv/bin/python cli.py github_capture OWNER/NAME 123
+.venv/bin/python cli.py github_capture OWNER/NAME 123 --comments --project work --apply
+```
+
+Title, state and description are included, and comments only with `--comments`. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.**
+
 ## Export
 
 ```sh

@@ -178,13 +178,18 @@ class ExampleRunTest(RepositoryTest):
         (vault / "Projects" / "Private").mkdir(parents=True)
         for name in ("Projects/plan.md", "Projects/Private/diary.md", "ideas.md"):
             (vault / name).write_text(f"An idea from {name}", "utf-8")
+        ids["THREAD_ID"] = "t1"
+        turn = dict(sender="human", text="Plan a trip")
+        Path(folder.name, "conversations.json").write_text(
+            json.dumps([dict(uuid="t1", chat_messages=[turn, turn, turn])]), "utf-8")
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
         with patch.dict(os.environ, HOME=folder.name):
             for words in examples:
-                if "--help" in words:
+                # These need a model on disk or a thread on GitHub. Their own tests run them.
+                if "--help" in words or words[0].startswith(("model_", "compare_", "github_")):
                     continue
                 words = [ids.get(w, os.path.expanduser(w)) for w in words]
                 if words == ["import", "notes.json"]:

@@ -17,6 +17,7 @@
     "lib/",
     "activity.py",
     "brain.py",
+    "github_capture.py",
     "chats.py",
     "feedback.py",
     "compare.py",

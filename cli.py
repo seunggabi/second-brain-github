@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import github_capture
 import chats
 import feedback
 import compare
@@ -117,6 +118,12 @@ def build_parser(tools):
     sub.add_argument("--omit", type=int, action="append", help="leave out this message number")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the thread as one note")
+    sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
+    sub.add_argument("repo", help="OWNER/NAME")
+    sub.add_argument("number", type=int)
+    sub.add_argument("--comments", action="store_true", help="include up to 100 comments")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -225,6 +232,8 @@ def run(name, arguments, confirmed):
         return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
     if name == "chats":
         return chats.chats(**arguments)
+    if name == "github_capture":
+        return github_capture.capture(**arguments)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

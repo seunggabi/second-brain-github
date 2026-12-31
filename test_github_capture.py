@@ -1,0 +1,66 @@
+import json
+import unittest
+from unittest.mock import patch
+
+import brain
+import github_capture
+import store
+from test_brain import RepositoryTest
+
+SECRET = "ghp_" + "PLANT" * 8
+
+
+class CaptureTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        self.name, self.private, self.requests = "acme/tools", False, []
+        self.thread = dict(id=7001, title="Printer is slow", state="open", body=f"Key {SECRET}",
+                           updated_at="2026-01-02T00:00:00Z")
+        real = self.github.api
+
+        def api(path, payload=None):
+            if "/issues/" not in path:
+                return real(path, payload)
+            self.requests.append(path)
+            # GitHub answers 404 for a private repository that the account may not see, and follows a rename.
+            if self.private:
+                raise RuntimeError("GitHub request failed.")
+            if "/comments" in path:
+                return [dict(user=dict(login="someone"), body="Restart it")]
+            return dict(self.thread, html_url=f"https://github.com/{self.name}/issues/5")
+        item = patch.object(store, "api", api)
+        item.start()
+        self.addCleanup(item.stop)
+
+    def test_preview_redaction_rename_and_repeat(self):
+        preview = github_capture.capture("acme/tools", 5)
+        self.assertEqual((preview["status"], preview["redacted"], self.github.commits), ("new", ["provider token"], 0))
+        self.assertNotIn("PLANT", json.dumps(preview))
+        self.assertNotIn("Restart it", preview["text"])
+        self.assertEqual(len(self.requests), 1, "comments are read only on request")
+        saved = github_capture.capture("acme/tools", 5, apply=True)
+        self.assertIn("Source: https://github.com/acme/tools/issues/5\nRevision: 2026-01-02",
+                      brain.get(saved["id"])["text"])
+        self.assertEqual(github_capture.capture("acme/tools", 5, apply=True)["saved"], False)
+        self.name, self.thread["state"], self.thread["updated_at"] = "acme/kit", "closed", "2026-02-01T00:00:00Z"
+        again = github_capture.capture("acme/tools", 5, comments=True, apply=True)
+        self.assertEqual((again["status"], again["id"]), ("changed", saved["id"]))
+        self.assertEqual(len(brain.search_memories()), 1)
+        self.assertIn("acme/kit/issues/5", brain.get(saved["id"])["text"])
+        self.assertIn("Comment by someone: Restart it", brain.get(saved["id"])["text"])
+        brain.forget(saved["id"])
+        self.assertEqual(github_capture.capture("acme/kit", 5, apply=True),
+                         dict(status="in the trash", redacted=["provider token"], more_comments=False, saved=False,
+                              id=saved["id"]))
+
+    def test_a_thread_that_may_not_be_read(self):
+        self.private = True
+        with self.assertRaisesRegex(RuntimeError, "may see it"):
+            github_capture.capture("acme/secret", 1, apply=True)
+        with self.assertRaisesRegex(ValueError, "OWNER/NAME"):
+            github_capture.capture("../x", 1)
+        self.assertEqual(self.github.commits, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
