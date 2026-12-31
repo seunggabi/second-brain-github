@@ -55,10 +55,11 @@ DIALED = re.compile(r"\[phone number\](?:[ ,;:/(]{0,3}(?:(?:ext(?:ension)?|x|pin
 MASKS = (("email address", MAIL_ADDRESS), ("phone number", PHONE), *privacy.EXTRA.items())
 # A code or a link that lets somebody in is useful to nobody later.
 CODE_WORDS = re.compile(r"(?<![A-Za-z0-9_])(?:(?:verification|security|sign[ -]?in|log[ -]?in|access|confirmation|authentication|one[ -]time|2fa|recovery|reset|backup)[ -]"
-                        r"(?:pass)?(?:code|password|pin)s?|passcode|otp|one[ -]time (?:code|password|pin)|your code|code is|pin code)(?![A-Za-z0-9_])"
-                        r"|(?:인증|보안|확인|로그인|일회용|접속|복구) ?(?:번호|코드|비밀번호|암호)", re.IGNORECASE)
+                        r"(?:pass)?(?:code|password|pin)s?|passcode|otp|one[ -]time (?:code|password|pin)|your code|code is|pin code"
+                       r"|(?:this|following) code|code (?:above|below)|use [a-z0-9-]{4,12} to (?:sign|log)[ -]?in)(?![A-Za-z0-9_])"
+                        r"|(?:인증|보안|확인|로그인|일회용|접속|복구) ?(?:번호|코드|비밀번호|암호)|(?:아래|다음|위) ?코드", re.IGNORECASE)
 CODE = re.compile(r"(?<![A-Za-z0-9_])(?:(?=[A-Za-z]{0,12}\d)[A-Za-z0-9]{4,12}|\d{2,4}[ -]\d{2,4}|(?:\d[ -]){3,11}\d|[A-Z0-9]{2,5}-[A-Z0-9]{2,5})(?![A-Za-z0-9_])")
-ONLY_CODE = re.compile(r"\W{0,4}(?=[A-Za-z -]{0,12}\d)[A-Za-z0-9](?:[ -]?[A-Za-z0-9]){3,15}\W{0,4}")
+ONLY_CODE = re.compile(r"\W{0,4}(?=[A-Za-z -]{0,12}\d)[A-Za-z0-9](?:[ -]?[A-Za-z0-9]){3,15}(?: ?[가-힣]{1,4}){0,2}\W{0,4}")
 WEB = re.compile(r"(?:https?://|www\.)[^\s<>\"]+", re.IGNORECASE)
 ENTRY = re.compile(r"reset|passw|passcode|verif|confirm|activat|log-?in|sign-?in|sign-?up|magic|token|auth(?!or)|invit|unlock|recover|otp|sso|session", re.IGNORECASE)
 ENTRY_SUBJECT = re.compile(r"password|verif|sign-?in|log-?in|activate|비밀번호|인증|로그인|본인 ?확인", re.IGNORECASE)

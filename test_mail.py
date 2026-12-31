@@ -385,6 +385,27 @@ class HostileTest(MailCase):
         kept = "Paint 3 of 12 doors by 2026-03-02, see https://example.com/doors/2026/paint-10-doors"
         self.assertEqual(mail.mask(kept), (kept, []))
 
+    def test_a_korean_word_next_to_a_number_hides_nothing(self):
+        # Korean is written without a space between a word and what follows it.
+        for after in ("로", "입니다", "는", "으로", "번으로", "에", "로 연락"):
+            for number in ("010-1234-9988", "01012349988", "02-123-9988", "+82 10-1234-9988", "(02) 123-9988", "010.1234.9988"):
+                for before in ("", "전화", "번호는 "):
+                    with self.subTest(before + number + after):
+                        self.assertEqual(mail.mask(f"{before}{number}{after}"), (f"{before}[phone number]{after}", ["phone number"]))
+            for text in (f"인증번호는 482913{after}", f"482913{after} 인증번호를 넣으세요", f"인증번호:\n\n482913{after}", f"482913 {after}\n위 인증번호를 넣으세요", f"아래 코드: 482913{after}"):
+                with self.subTest(text):
+                    self.assertNotIn("482913", mail.mask(text)[0])
+                    self.assertTrue(mail.code_mail("Trip", text))
+        for text in ("Enter this code: 482913", "Use 482913 to sign in.", "Use the following code: 482-913", "482913\n\nEnter the code above to log in"):
+            with self.subTest(text):
+                self.assertNotRegex(mail.mask(text)[0], "482|913")
+                self.assertTrue(mail.code_mail("Trip", text))
+
+    def test_ordinary_numbers_stay(self):
+        text = ("2026년 3월 2일 10:30에 만나요\n10,000원입니다\n주문번호 20260302-1234입니다\n버전 3.11.4로 올렸습니다\nOrder 4829134 ships at 10:30\n"
+                "Version 2026.1.2 is out\nThe code review of 2026 is done\nError code: 4012\n좌석은 12A에 있습니다\n1234호로 오세요")
+        self.assertEqual(mail.mask(text), (text, []))
+
     def test_mail_that_only_lets_somebody_in_is_left_out(self):
         rows = [message("<1@x>", "482913 is your verification code.", "Trip site"), message("<2@x>", "Hello, " + "word " * 300 + "\nhttps://example.com/reset/1", "Trip: reset your password"),
                 message("<3@x>", "The hotel is booked.", "Trip hotel")]
