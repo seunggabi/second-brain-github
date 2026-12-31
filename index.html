@@ -754,7 +754,7 @@ function outcomeForm(note, decision) {
     const sent = {outcome:outcome.value, notes:words.value}
     // The same save again after a lost answer. The note may have been redrawn since, so its first text decides.
     const tried = open.tried?.outcome === sent.outcome && open.tried.notes === sent.notes && open.tried
-    let result, conflict
+    let result
     if (!await submit(form, async () => {
       const last = await writes
       // The change right after the version on screen came from this page, so it is not a conflict.
@@ -763,22 +763,17 @@ function outcomeForm(note, decision) {
       try {
         result = await write('resolve', {id:note.id, ...sent, expected, since:tried ? tried.text : expected.text})
       } catch (error) {
-        conflict = error.kind === 'conflict'
         error.unsure = !!tried
         if (open && lost(error) && !tried) open.tried = {...sent, text:expected.text}
-        throw error
-      }
-    })) {
-      if (!conflict) return
-      try {
-        const now = (await request('detail', {id:note.id})).note
+        if (error.kind !== 'conflict') throw error
+        // Read inside the save, because a redraw waits for a running save and would otherwise replace this form.
+        const {note:now} = await request('detail', {id:note.id}).catch(problem => { throw {...problem, unsaved:true} })
         expected = {revision:now.revision, text:now.text, project:now.project}
-        form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
         latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to record your outcome on it.'),
           oldText(now.text, 'Version saved now'), labels(now))
-      } catch (error) { form.querySelector('.error').textContent = failed('saved', error) }
-      return
-    }
+        throw {error:'This memory changed somewhere else while you were editing.'}
+      }
+    })) return
     words.value = outcome.value = ''
     if (open) open.tried = null
     if (form.isConnected && $('detail').open) await view(note.id)
@@ -823,14 +818,16 @@ async function view(id, from = document.activeElement) {
     if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
-    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value === f.dataset.was ? '' : f.value]) : []
+    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f =>
+      [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, added}
     sheet()
-    for (const [name, value] of drafts) {
-      const field = value && $('sheet').querySelector(`[data-draft="${name}"]`)
-      if (field) field.value = value
+    for (const [name, value, told] of drafts) {
+      const field = $('sheet').querySelector(`[data-draft="${name}"]`)
+      if (field && value) field.value = value
+      if (field && told) field.form.querySelector('.error').textContent = told
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
@@ -854,6 +851,7 @@ const settled = () => saving() ? (say('Still saving. Wait a moment.'), false) : 
 function discard() {
   if (!confirm('Discard what you typed?')) return false
   $('sheet').querySelectorAll('input:not([type=search]),textarea').forEach(f => f.value = f.defaultValue)
+  $('sheet').querySelectorAll('.error').forEach(n => n.textContent = '')
   snoozing.delete('sheet' + open?.note.id)
   return true
 }
