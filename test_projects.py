@@ -380,6 +380,25 @@ class DeleteTest(ProjectsCase):
         self.assertEqual((after, [rows[k]["project"] for k in (*keys, late)]), (dict(count=3, kept=1), ["a", "c", "a", "a"]))
         self.assertIn("new words", rows[keys[0]]["text"])
 
+    def test_another_computer_that_writes_at_each_commit_disturbs_nothing(self):
+        self.library()
+        before, real, tries = self.rows(), store.commit, []
+
+        def commit(snapshot, changes, message):
+            tries.append(message)
+            # The first try of each commit comes too late.
+            if len(tries) % 2:
+                with patch.object(store, "commit", real):
+                    brain.remember(f"meanwhile {len(tries)}", "c")
+            return real(snapshot, changes, message)
+        with patch.object(store, "FILES_PER_COMMIT", 4), patch.object(store, "commit", commit):
+            done = self.deleted()
+        self.assertEqual(("stopped" in done, len(done["undo"]["about"])), (False, 1))
+        self.assertEqual(projects.undelete(done["undo"])["kept"], 0)
+        after = self.rows()
+        self.assertEqual({k: after[k] for k in before}, before)
+        self.assertGreater(len(after), len(before))
+
     def test_wrong_targets_and_programs(self):
         brain.remember("one", "a")
         for target, said in (("a", "Choose another project"), ("nowhere", "There is no project nowhere")):

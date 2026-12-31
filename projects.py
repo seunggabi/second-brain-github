@@ -292,10 +292,10 @@ def delete(project, target="default", apply=False, seen=None):
         refuse_exposure(snapshot, name, target, changed)
         if not changed:
             stamp = store.now()
-            for key, row in about.items():
-                if not row.get("deleted_at"):
-                    changed[key] = row = store.revise(row, "forget", deleted_at=stamp)
-                    undo["about"].append(dict(id=key, revision=row["revision"], to=row["revision"] - 1))
+            changed = {k: store.revise(r, "forget", deleted_at=stamp) for k, r in about.items() if not r.get("deleted_at")}
+            if changed:
+                # Not added to the list, because this runs again when another computer was faster.
+                undo["about"] = [dict(id=k, revision=r["revision"], to=r["revision"] - 1) for k, r in changed.items()]
         else:
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
             undo["notes"] += [dict(id=k, tags=tags[k]) for k in changed if k in moved]
@@ -357,5 +357,6 @@ def undelete(undo):
         return dict(count=0, kept=0, stopped=str(error))
     after = store.load().entries
     home = [k for k in tags if k in after and after[k]["project"] == name]
+    lost = [i["id"] for i in undo["about"] if after.get(i["id"], dict(deleted_at=True)).get("deleted_at")]
     # What another run brought back already is not counted again.
-    return dict(count=sum(snapshot.entries[k]["project"] != name for k in home), kept=len(tags) - len(home))
+    return dict(count=sum(snapshot.entries[k]["project"] != name for k in home), kept=len(tags) - len(home) + len(lost))
