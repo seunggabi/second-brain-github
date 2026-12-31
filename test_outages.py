@@ -1,4 +1,5 @@
 """Provider failures from local fixtures: bounded retries, no duplicate writes and messages that say what to do."""
+import contextlib
 import os
 import subprocess
 import tempfile
@@ -41,6 +42,20 @@ class OutageTest(StoreTest):
             brain.save_memory("one")
         self.assertEqual(len(seen), store.RETRIES)
         self.assertEqual(self.texts(), [])
+
+    def test_a_date_from_the_text_is_never_lost_with_the_answer(self):
+        def lost():
+            raise store.Offline("No answer")
+        with patch.object(brain.dates, "sets_due", lambda: True), patch.object(brain, "today", lambda: "2027-01-01"):
+            for before, there in ((True, []), (False, ["2027-06-05"])):
+                fake, seen = self.commits(lost, before=before)
+                with self.subTest(before=before):
+                    with fake, contextlib.suppress(RuntimeError):
+                        brain.remember("Call Kim on June 5")
+                    # The note and its date are one commit, so there is never one without the other.
+                    self.assertEqual([r.get("due") for r in store.load().entries.values()], there)
+            again = brain.remember("Call Kim on June 5")
+        self.assertEqual((again["created"], [r["due"] for r in store.load().entries.values()]), (False, ["2027-06-05"]))
 
     def test_a_timeout_after_the_write_does_not_write_twice(self):
         def timeout():

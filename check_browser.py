@@ -4459,6 +4459,16 @@ def date_set_at_save(page):
     box = page.locator("#receipt")
     try:
         expect(box).to_contain_text("The due date comes from the text.")
+        # The toast says the same, and its Undo leaves the note there. A task that is added on the board has the same one.
+        page.click("nav a[href='#tasks']")
+        page.locator(".add textarea, .add input").first.fill(f"Paint the fence by {year}-04-02")
+        page.locator(".add button").first.click()
+        expect(page.locator("#toast")).to_contain_text("Undo removes only this date.")
+        page.locator("#toast").get_by_role("button", name="Undo").click()
+        expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+        [task] = [r for r in store.load().entries.values() if r["text"].startswith("Paint the fence")]
+        assert "due" not in task and task["task"] and not task.get("deleted_at"), task
+        page.go_back()
     finally:
         # The checks share one folder for settings.
         brain.dates.set_due(False)

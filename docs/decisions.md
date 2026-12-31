@@ -44,7 +44,7 @@ about plane tickets brings up the one for `flight`. Without a project, `recall` 
 `default`, where notes without a project are, so save one there if it applies everywhere. A trigger there
 cannot consist only of common words such as "the" or `이`. When `recall` names another project, up to two instructions of `default` that
 fit come too, as `general_instructions`: those with the most matching triggers first, or the closest in meaning when no trigger is in the question, and the
-older one of equal ones. None comes when `default` is archived or excluded in `hooks.json`. Instructions of a third project never come. `recall` leaves out instructions without a trigger, because those would come with
+older one of equal ones. None comes when `default` is archived or excluded in `hooks.json`. They are your own confirmed rules for all projects. Where one disagrees with the instruction of the named project, that one counts. Instructions of a third project never come. `recall` leaves out instructions without a trigger, because those would come with
 every answer, and texts that someone else wrote.
 
 The match by meaning misses more than it finds, so that few wrong ones come. On made-up questions that mean a trigger in other

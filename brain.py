@@ -1143,7 +1143,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
     plan or a version. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
-    general_instructions: with another project, up to two of the project "default" that fit in the same way.
+    general_instructions: with another project, up to two of the project "default", whose trigger is in the query, or close to
+    it in meaning, as matched then says. Both are the user's own confirmed rules, these for all projects. Where they disagree,
+    standing_instruction and the notes of the named project count.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -1497,6 +1499,8 @@ def made(row, target, type):
 DERIVED = ("superseded", "restored")
 # The due date that the text of a new note names, set in the commit that made the note.
 DATED = "date_set"
+# What a change can bring with it in the same commit.
+BESIDE = (*DERIVED, DATED)
 
 
 def supersedes(row):

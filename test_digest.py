@@ -517,6 +517,45 @@ class StaleTest(DigestCase):
         self.edit(self.save(f"Meeting with Lim on {day(20)}", days=50), due=day(20), tags=["when:event"])
         self.assertEqual(self.reasons(), {t: ["likely_to_change"] for t in past})
 
+    def test_a_broken_date_does_not_stop_the_list(self):
+        import dashboard
+
+        good, old = self.save("The lift pass costs $45", days=60), "2026-01-05T12:00:00+00:00"
+        far = "9999-12-31T23:59:59+00:00"
+        broken = [("Meeting with Kim on 2026-06-05", dict(created_at=made, updated_at=old)) for made in ("garbage", "", far, "9999-06-01T00:00:00+00:00", "0001-01-01T00:00:00+00:00")]
+        broken += [("Meeting with Kim tomorrow", dict(created_at="0001-01-01T00:00:00+00:00")), ("Call Lee tomorrow", dict(created_at="garbage", updated_at=old))]
+        broken += [("Meeting with Kim on 2026-06-05", dict(created_at=old, updated_at=changed)) for changed in ("garbage", far, "9999-06-01T00:00:00+00:00")]
+        with patch.object(brain, "today", lambda: "2027-01-01"):
+            self.edit(good, created_at=old)
+            for i, (text, fields) in enumerate(broken):
+                key = self.save(f"{text}\nNumber {i}")
+                self.edit(key, **fields)
+                with self.subTest(fields=fields):
+                    page = dashboard.load(dict(query="", project="", tag="", mode="keyword"))
+                    for rows in (brain.review_stale("a")["items"], page["review"]):
+                        found = {r["id"]: r["reasons"] for r in rows}
+                        self.assertEqual(found.pop(good), ["likely_to_change"])
+                        self.assertNotIn("likely_to_change", found.get(key, []))
+                    brain.recall("Kim", project="a")
+                    dashboard.receipt(key)
+                brain.forget(key)
+            # The day of the text counts from the readable day of the note. The other reasons need no such day.
+            self.edit(self.save("Lease\nMeeting with Kim on 2026-06-05"), created_at="garbage", updated_at="2025-06-05T12:00:00+00:00", valid_until="2026-01-01")
+            self.assertIn(["expired", "unchanged_for_a_year"], [i["reasons"] for i in brain.review_stale("a")["items"]])
+            # Without a created_at, or with one that is no text, the file is no note at all.
+            for made in (None, 5):
+                self.edit(self.save(f"Meeting with Kim on 2026-06-05, {made}"), created_at=made)
+            self.assertEqual(len(brain.review_stale("a")["items"]), 2)
+
+    def test_recall_marks_whatever_the_list_names(self):
+        day = lambda ago: (date.today() - timedelta(days=ago)).isoformat()
+        keys = [self.save(text, days=181) for text in (*self.CLEAR, f"Meeting with Kim on {day(20)}", f"{day(20)} 오후 3시 민지 면담")]
+        listed = {i["id"]: i["reasons"] for i in brain.review_stale("a", 50)["items"]}
+        self.assertEqual(set(listed), set(keys))
+        for key in keys:
+            [found] = [r for r in brain.recall(key, project="a")["results"] if r["id"] == key]
+            self.assertEqual(found["may_be_outdated"], listed[key])
+
     def test_a_kept_guess_does_not_come_back(self):
         key = self.save("The lift pass costs $45", days=60)
         age = lambda days: self.edit(key, updated_at=(datetime.now(timezone.utc) - timedelta(days=days)).isoformat())

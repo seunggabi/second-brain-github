@@ -171,6 +171,10 @@ class DecisionTest(RepositoryTest):
     def test_general_instructions_come_with_another_project(self):
         import hook
 
+        # hooks.json is a file in the home folder.
+        home = patch.dict(os.environ, HOME=os.environ["BRAIN_CACHE_DIR"])
+        home.start()
+        self.addCleanup(home.stop)
         brain.remember("The deploy runs on Friday", "a")
         before = brain.recall("deploy friday", project="a")
         add = lambda text, project, *words: decisions.add_standing_instruction(text, project, list(words))["id"]
@@ -199,6 +203,13 @@ class DecisionTest(RepositoryTest):
             self.assertEqual(general(), [])
         with patch.object(hook, "project_exclusion", side_effect=RuntimeError):
             self.assertEqual(general(), [])
+        # The real file, as it is read for every client: tool and HTTP.
+        hook.configure(exclude="Default")
+        with TestClient(__import__("http_api").create_app("t" * 40, "127.0.0.1:8765"), base_url="http://127.0.0.1:8765", headers=dict(authorization="Bearer " + "t" * 40)) as client:
+            answer = client.get("/recall", params=dict(query="deploy friday", project="a"))
+            self.assertEqual((answer.status_code, "general_instructions" in answer.json()), (200, False))
+            hook.configure(include="Default")
+            self.assertEqual([r["id"] for r in client.get("/recall", params=dict(query="deploy friday", project="a")).json()["general_instructions"]], [second])
         self.assertEqual(general(), [second])
         # One that is shown in a project in use too stays out as well.
         store.mutate(lambda s: (None, {second: store.revise(s.entries[second], "update", tags=[*s.entries[second]["tags"], brain.MEMBER + "b"])}))

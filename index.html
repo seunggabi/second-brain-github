@@ -768,6 +768,13 @@ async function submit(form, job) {
   return !failure
 }
 
+/* Say what a new note got. With a date from its text, Undo takes back only that date. */
+function said(result, text, back) {
+  const day = result?.date_set?.date
+  if (!day) return say(text, back)
+  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.`, () => undo({id:result.id, revision:2}))
+}
+
 function say(text, undo) {
   const toast = $('toast'), home = $('detail').open ? $('detail') : document.body
   // A modal dialog makes everything outside it unreachable, so the message moves inside.
@@ -918,11 +925,12 @@ function refused(draft, action, message) {
   const told = el('p', {className:'error', role:'alert'}, message), form = el('form', {className:'notice',
     onsubmit:async event => {
       event.preventDefault()
-      if (!await submit(form, () => write(action, action === 'append' ? {id:draft.target, text:text.value}
-        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task}))) return
+      let result
+      if (!await submit(form, async () => { result = await write(action, action === 'append' ? {id:draft.target, text:text.value}
+        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, due_time:draft.due_time, task:draft.task}) })) return
       form.remove()
       heading().focus()
-      say('Saved.')
+      said(result, 'Saved.')
       load()
     }}, el('p', {}, 'This draft is no longer kept in this browser. Remove the secret and save, or discard the text.'), text, told,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save'), button('Discard text', () => {
@@ -961,6 +969,7 @@ function queue() {
       // A tab that was closed while sending does not hold the draft for ever.
       if (!now || Math.abs(Date.now() - now.sending) < 120000) { queue(); return say(now ? 'Another tab is sending this draft.' : 'This draft was already sent or discarded.') }
       requeue(draft.id, {sending:Date.now()})
+      let made
       try {
         if (added) {
           const before = times((await request('detail', {id:draft.target})).note.text, now.text)
@@ -968,8 +977,9 @@ function queue() {
           if (now.tried && before > now.tried) return drop(draft.id, 'It was already added by the earlier try.')
           requeue(draft.id, {tried:now.tried || before})
           await write('append', {id:draft.target, text:now.text})
-        } else await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task})
+        } else made = await write('save', {text:now.text, project:now.project, tags:now.tags, due:now.due, due_time:now.due_time, task:now.task})
         drop(draft.id, added ? 'Added.' : 'Saved.')
+        if (made?.date_set) said(made, 'Saved.')
         load()
       } catch (error) {
         if (error.error?.startsWith('Not saved')) {
@@ -2042,7 +2052,7 @@ function addTask(state) {
     text.value = ''
     // Words that the new task does not hold would hide it.
     if (!result.created) say('You already saved this text in this project.')
-    else say(`Added to ${STATES[state]} in the project ${project}.`, () => revert([{id:result.id, revision:1, to:0}]))
+    else said(result, `Added to ${STATES[state]} in the project ${project}.`, () => revert([{id:result.id, revision:1, to:0}]))
     if (result.created) $('task-words').value = ''
     load()
   }}, el('div', {className:'add'}, text, el('button', {className:'primary', aria:{label:'Add to ' + STATES[state]}}, 'Add')), el('p', {className:'error', role:'alert'}))
@@ -3089,7 +3099,7 @@ function editor() {
     finally { button.disabled = false }
     unkeep(DRAFT + note.id)
     if (form.isConnected && $('detail').open) await view(result.id)
-    say('Saved as a new memory. The other one was not changed.')
+    said(result, 'Saved as a new memory. The other one was not changed.')
     load()
   }))
   const draw = () => { if (look.open) look.lastElementChild.replaceWith(formatted(text.value)) }
@@ -3675,7 +3685,7 @@ $('capture').onsubmit = async event => {
   $('project').defaultValue = $('project').value
   emptied()
   clear()
-  say(result.created ? 'Saved.' : 'You already saved this text in this project.')
+  said(result, result.created ? 'Saved.' : 'You already saved this text in this project.')
   forgetReceipt()
   stored = result.id
   load()
