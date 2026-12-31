@@ -74,18 +74,22 @@ class RepeatTest(TaskCase):
         brain.update(key, content="choir practice", when="2026-01-26", when_kind="event")
         brain.append(key, "bring water", when="2026-01-26")
         row = self.row(key)
+        self.assertEqual(brain.update(key, when="2026-01-26")["revision"], row["revision"])
         dashboard.edit(dict(id=key, text="choir", project="p", tags=row["tags"], due="2026-01-26", status=row["status"],
                             task="todo", expected=dict(revision=row["revision"], text=row["text"], project="p")))
         self.assertEqual((self.row(key)["text"], self.row(key)["due"], self.row(key)["repeat"]["occurrence"]),
                          ("choir", "2026-01-05", "2026-01-05"))
 
     def test_every_occurrence_up_to_the_next_one_can_be_finished_on_the_day_of_this_computer(self):
-        for zone in ("Pacific/Kiritimati", "Pacific/Honolulu"):
-            with self.subTest(zone), patch.object(brain, "today", return_value="2026-01-12"):
+        # Where the rule lives it is already the 13th, or still the 11th. This computer is on the 12th.
+        for zone, moment in (("Pacific/Kiritimati", "2026-01-12T11:00+00:00"), ("Pacific/Honolulu", "2026-01-12T05:00+00:00")):
+            with self.subTest(zone), patch.object(brain, "today", return_value="2026-01-12"), \
+                    patch.object(tasks, "now", return_value=datetime.fromisoformat(moment)):
                 key = brain.remember(f"walk {zone}", project="p", when="2026-01-09", when_kind="event", task=True)["id"]
                 tasks.set_repeat(key, "daily", zone)
-                with self.assertRaisesRegex(ValueError, "2026-01-09"):
-                    tasks.finish_occurrence(key, "2026-01-13", "done")
+                for wrong in ("2026-01-13", ""):
+                    with self.assertRaisesRegex(ValueError, "current occurrence is 2026-01-12"):
+                        tasks.finish_occurrence(key, wrong, "done")
                 # brief showed this date the day before.
                 done = tasks.finish_occurrence(key, "2026-01-11", "done")
                 self.assertEqual((done["due"], done["repeat"]["done"]), ("2026-01-12", {"2026-01": [11]}))

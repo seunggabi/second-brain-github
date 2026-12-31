@@ -651,7 +651,7 @@ def small_screen(page):
 
 
 def large_screen(page):
-    page.set_viewport_size(dict(width=700, height=600))
+    page.set_viewport_size(dict(width=1000, height=600))
     save(page, "A large screen note")
     expect(page.locator("#toast")).to_contain_text("Saved.")
     expect(article(page, "A large screen note")).to_be_visible()

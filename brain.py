@@ -905,11 +905,13 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         seen.append(version)
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        if endless and list(fields) == ["valid_until"] and not volatility and not row.get("valid_until"):
-            return shown(snapshot, row), {}
         given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
         if due:
             given = dict(given, due=tasks.unmoved(row, due), tags=dated(row, given.get("tags", row["tags"]), when_kind))
+        # Nothing is left to change after a shown date comes back or a missing end date is removed.
+        empty = endless and not row.get("valid_until") or due and given["due"] != due
+        if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
+            return shown(snapshot, row), {}
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:

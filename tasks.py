@@ -146,7 +146,7 @@ def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", 
         # An event whose day passed is shown on its next date. That date and every one before it can be finished.
         next_one = upcoming(row, brain.today())["repeat"]["occurrence"]
         day = rule["occurrence"]
-        while day < wanted <= next_one:
+        while wanted and day < wanted <= next_one:
             day = following({**rule, "occurrence": day}, day)
         shown = row
         if wanted == day and day != rule["occurrence"]:
@@ -156,7 +156,7 @@ def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", 
         if wanted != rule["occurrence"]:
             if wanted and wanted < rule["occurrence"] and action != "edit":
                 return dict(brain.shown(snapshot, row), changed=False, completed=done), {}
-            raise ValueError(f"The current occurrence is {rule['occurrence']}.")
+            raise ValueError(f"The current occurrence is {next_one if shown is row else wanted}.")
         if action == "edit":
             new = store.revise(row, "edit_occurrence", due=due or shown.get("due"),
                                repeat={**rule, **(dict(note=note.strip()) if note.strip() else {})})

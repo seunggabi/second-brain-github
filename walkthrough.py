@@ -65,8 +65,11 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
             return dict(step="not started", would_save=text.strip(), project=project,
                         next="Nothing was saved. Add --apply to save this note.")
         # The same text and project give the same note, so starting again after a skip makes no copy.
-        data = dict(id=brain._save(*brain.clean(text, project))["id"], reads=[])
-        write(data)
+        key = brain._save(*brain.clean(text, project))["id"]
+        with store.locked(path()):
+            # Another start may have written the record meanwhile, with reads already counted.
+            data = state() or dict(id=key, reads=[])
+            write(data)
     row = store.load().entries.get(data["id"])
     if not row or row.get("deleted_at"):
         return dict(step="the note is gone", next="Run walkthrough --skip and start again.")
