@@ -75,9 +75,15 @@ OF_NOW = {name: re.compile(rf"(?:(?<![A-Za-z])(?=[A-Za-z])|(?=[^A-Za-z\s]))(?:{w
           r"|(?:현재|최신|지금|기본) ?버전(?:은|이|:)? ?v?\d|\d ?버전(?:을|를)? ?(?:쓰고 ?있|쓴다|사용 ?(?:중|하고 ?있|한다))"
           rf"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:{_PLANS}|insurance) plan (?:has|is|costs|includes|covers)\b|{_KO_PLAN}(?:는|:) .{{0,20}}\d"
           rf"|\b(?:I|[Hh]e|[Ss]he) (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|\b(?:[Mm]y|[Oo]ur) (?:{_KIN}) (?:now |still )?(?:lives in|works (?:at|for)) |{_KO_KIN} \S{{1,12}}에 ?(?:산다|다닌다)|{_KO_KIN} \S{{1,12}}에서 ?(?:일한다|일하고 ?있|근무)|(?:{_KO_HOME}|에 ?다니고) ?있(?:다|어|음|습니다)|{_KO_GOES}").items()}
-# Without one of these no line can fit.
 _MEETINGS, _KO_MEETINGS = "meeting|appointment|deadline|interview|call with", "회의|미팅|면담|면접|상담|예약|약속|마감"
-CUE = re.compile(rf"{_PRICES.format('priced|costs|')}|{_FEES}|{_KO_FEES}| (?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release| v\d|plan|live|work|{_RUNS}|we are|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|쓴다|쓰고|사용|돌|{_MEETINGS}|{_KO_MEETINGS}", re.IGNORECASE)
+# Without one of these no line can fit. For text in lower case, and English only at the start of a word: "app" is in "happen" too.
+# The first letters come first and Korean has its own pattern, because one pattern for all is several times slower.
+CUE = re.compile(rf"(?<![a-z])(?=[a-fhilmpr-wy])(?:{_PRICES.format('priced|costs|')}|{_FEES}|(?:an?|per) (?:month|year|week|night|person|litre|liter|kilo)|dollar|euro|yen|pound|petrol|diesel|version|release|v\d|(?:{_PLANS}|insurance) plan|live|work|{_RUNS}|we are|{_MEETINGS})")
+KO_CUE = re.compile(rf"{_KO_FEES}|{_KO_PRICES}|값|버전|{_KO_PLAN}|살고|산다|다니|다닌|일한|일하|근무|쓴다|쓰고|사용|돌|{_KO_MEETINGS}")
+# What can be said of now without a number: a home, a job or a plan.
+NO_NUMBER = re.compile(r"live|work|plan|살|산다|다니|다닌|일한|일하|근무")
+# Every form of a price names its money.
+CURRENCY = re.compile(r"[$€£₩원엔]|달러|유로|dollar|euro|won|usd|krw|eur", re.IGNORECASE)
 MEETING = re.compile(rf"\b(?:{_MEETINGS})\b|{_KO_MEETINGS}", re.IGNORECASE)
 # The day must belong to it: "meeting with Kim on June 5" and "6월 5일 오후 3시 회의", not "the meeting point is ... June 5".
 BEFORE_DAY = re.compile(rf"(?:(?<!\bin the )(?<!\bat the )(?<!ing the )\b(?:{_MEETINGS})(?:(?: (?:with|for|about|at)|(?<=with)) [^,;:]{{1,40}}?)?(?: is)?(?: on)?|(?:{_KO_MEETINGS})(?:은|는|이|가)?)\s*[:,]?\s*$", re.IGNORECASE)
@@ -633,13 +639,22 @@ def announced(line, written):
     return days[0]["date"] if BEFORE_DAY.search(before[-80:]) or AFTER_DAY.match(after) else ""
 
 
-# A text says the same each time, and the home view reads all old notes with every refresh.
-@lru_cache(maxsize=10_000)
+def may_fit(text):
+    low = text.lower()
+    return CUE.search(low) or not low.isascii() and KO_CUE.search(low)
+
+
+# A text says the same each time, and the home view reads all old notes with every refresh. Room for all of them, because
+# reading more notes than fit, always in the same order, would find none again.
+@lru_cache(maxsize=50_000)
 def said_of_now(text, written):
     """Return (how long what the lines say holds, the days of the meetings that they announce)."""
-    # The words that take a line out come last, because few lines get that far. A price has a digit.
-    lines = [line for line in text.split("\n") if CUE.search(line)]
-    found = [(name, line) for line in lines for name, words in OF_NOW.items() if (name != "volatile" or re.search(r"\d", line)) and words.search(line)]
+    if not may_fit(text):
+        return frozenset(), []
+    # The words that take a line out come last, because few lines get that far.
+    lines = [line for line in text.split("\n") if may_fit(line)]
+    found = [(name, line) for line in lines for name, words in OF_NOW.items()
+             if (CURRENCY.search(line) if name == "volatile" else re.search(r"\d", line) or NO_NUMBER.search(line)) and words.search(line)]
     days = [(day, line) for line in lines if (day := announced(line, written))]
     if not (found or days) or MADE_UP.search(text):
         return frozenset(), []
@@ -649,7 +664,7 @@ def said_of_now(text, written):
 def sounds_outdated(row, on, age):
     """Tell whether the words of a note say something of now that has probably changed. It would rather miss one."""
     # The age first: most notes are out before any text is read.
-    if age < VOLATILE_DAYS["volatile"] or not CUE.search(row["text"]) or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
+    if age < VOLATILE_DAYS["volatile"] or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
         return False
     # An age that is counted from such a day says nothing either.
     if changed_on(row) < FIRST_DAY:
