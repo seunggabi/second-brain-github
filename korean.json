@@ -929,6 +929,7 @@
   "`${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`": "`기억 ${made.left.length}개는 돌아왔는지 확인되지 않았습니다. ${worded(made.stopped)} 되돌리기를 누르면 이어서 되돌립니다.`",
   "`${notes(made.count)} changed back. `": "`기억 ${made.count}개를 되돌렸습니다. `",
   "`Restore ${together[note.deleted_at].length} moved together`": "`함께 옮긴 ${together[note.deleted_at].length}개 복원`",
+  "`Choose ${title(p.source)} and ${title(p.target)}`": "`${title(p.source)}, ${title(p.target)} 선택`",
   "'Dismissed.'": "'제안을 닫았습니다.'"
  },
  "server": {

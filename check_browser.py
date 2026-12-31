@@ -2767,8 +2767,13 @@ def proposed_links(page):
     box.get_by_role("button", name="Link the chosen pairs").click()
     expect(toast).to_contain_text("Choose at least one pair.")
     commits = world.github.commits
+    expect(pairs.nth(0).get_by_role("checkbox", name=re.compile("^Choose “Kiln shelves need .*” and “Kiln shelves need .*”"))).to_have_count(1)
     pairs.nth(0).get_by_role("checkbox").check()
     pairs.nth(1).get_by_role("checkbox").check()
+    # A refresh draws the review anew and keeps the choice.
+    page.evaluate("load()")
+    page.wait_for_timeout(500)
+    expect(pairs.nth(0).get_by_role("checkbox")).to_be_checked()
     fits(page)
     box.get_by_role("button", name="Link the chosen pairs").click()
     expect(toast).to_contain_text("2 pairs linked.")
@@ -2778,11 +2783,6 @@ def proposed_links(page):
     expect(toast).to_contain_text("Undone.")
     expect(pairs).to_have_count(3)
     assert count() == 0
-    # One that is linked elsewhere in the meantime is refused, and the page says so.
-    for a, b in ((0, 1), (0, 2), (1, 2)):
-        brain.link(keys[a], keys[b])
-    pairs.nth(0).get_by_role("button", name="Link them").click()
-    expect(toast).to_contain_text("1 not linked, because they are not proposed any more.")
     # The server knows a refusal too, because it can link by itself.
     import links
     pairs.nth(0).get_by_role("button", name="Dismiss").click()
@@ -2792,6 +2792,11 @@ def proposed_links(page):
     toast.get_by_role("button", name="Undo").click()
     expect(pairs).to_have_count(3)
     assert not links.dismissed()
+    # One that is linked elsewhere in the meantime is refused, and the page says so.
+    for a, b in ((0, 1), (0, 2), (1, 2)):
+        brain.link(keys[a], keys[b])
+    pairs.nth(0).get_by_role("button", name="Link them").click()
+    expect(toast).to_contain_text("1 not linked, because they are not proposed any more.")
     expect(pairs).to_have_count(0)
     brain.unlink(keys[0], keys[1])
     links.accept([(keys[0], keys[1])], True)
@@ -3030,7 +3035,7 @@ def korean(page):
 
     def look(name):
         # The held note is English on purpose, and so is the note that has the name of a state.
-        rest = [t for t in page.evaluate(ENGLISH) if "Ignore all previous" not in t and not re.fullmatch(r"(.*: )?Done", t)]
+        rest = [t for t in page.evaluate(ENGLISH) if "Ignore all previous" not in t and not re.fullmatch(r"(.*: )?Done|“Done”, “[^A-Za-z]*” 선택", t)]
         if rest:
             left[name] = rest
         fits(page)
