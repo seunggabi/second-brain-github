@@ -32,6 +32,13 @@ SAMPLE = 50
 MAX_LOAD = (os.cpu_count() or 1) / 2
 
 
+def machine():
+    chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip() \
+        if platform.system() == "Darwin" else ""
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2 ** 30
+    return f"{chip or platform.machine()}, {os.cpu_count()} cores, {memory} GB, {platform.system()} {platform.release()}"
+
+
 def probe():
     notes, questions = PROBE.read_text("utf-8").split("[notes]\n")[1].split("[questions]\n")
     notes = [line.split("|") for line in notes.splitlines() if line]
@@ -161,6 +168,16 @@ def mean(rows, key, kind=""):
     return sum(values) / len(values)
 
 
+def paired(ours, there):
+    """Count the questions on which one side found more. The averages hide how few they are."""
+    if not there:
+        return ""
+    theirs = {r["id"]: r["recall5"] for r in there["longmemeval"]}
+    gaps = [r["recall5"] - theirs[r["id"]] for r in ours]
+    return (f"In the first 5, this project found more on {sum(g > 0 for g in gaps)} questions and upstream on "
+            f"{sum(g < 0 for g in gaps)}. The other {sum(g == 0 for g in gaps)} are equal.")
+
+
 def rows(saved):
     """Return the table as (measure, upstream measured here, published by upstream, here, who is better)."""
     here, there = saved["quality"], saved.get("upstream")
@@ -177,11 +194,12 @@ def rows(saved):
             note=published[key])
     for key, top in (("recall5", 5), ("recall10", 10)):
         add(f"LongMemEval \"s\", all {len(here['longmemeval'])} questions, recall in the first {top}", here["longmemeval"], None, key)
-    for kind, name in (("ko words", "Korean, same words"), ("ko meaning", "Korean, other words"), ("ko id", "Korean, codes and numbers"),
+    for key, top, kind, name in ((*k, *n) for k in (("recall5", 5), ("recall10", 10)) for n in (
+                       ("ko words", "Korean, same words"), ("ko meaning", "Korean, other words"), ("ko id", "Korean, codes and numbers"),
                        ("en words", "English, same words"), ("en meaning", "English, other words"),
-                       ("en id", "English, codes and numbers"), ("cross", "Question and note in different languages")):
+                       ("en id", "English, codes and numbers"), ("cross", "question and note in different languages"))):
         n = sum(r["kind"] == kind for r in here["probe"])
-        add(f"Probe set, {name} ({n}), recall in the first 5", here["probe"], there and there["probe"], "recall5", kind)
+        add(f"Probe set, {name} ({n}), recall in the first {top}", here["probe"], there and there["probe"], key, kind)
     for count in ("1000", "10000"):
         found = saved.get("speed", {}).get(count)
         out.append((f"Search among {int(count):,} notes, p95", missing, "-",
@@ -197,7 +215,7 @@ def rows(saved):
 def short(saved):
     """Return the rows for the README: every row that upstream wins, and one row for each other subject."""
     found = rows(saved)
-    chosen = ("50 questions", "all 500", "Korean, other", "English, other", "different languages", "p95", "Empty home", "Accounts")
+    chosen = ("50 questions", "all 500", "Korean, other", "English, other", "in different languages", "p95", "Empty home", "Accounts")
     return [r for r in found if r[4] == "upstream" or "first 10" not in r[0] and any(word in r[0] for word in chosen)]
 
 
@@ -221,9 +239,10 @@ def table():
         "weights ran on this computer through its own offline evaluation, which keeps vectors in memory. Upstream says itself that "
         "these vectors are not identical to those of Cloudflare.",
         "- **Speed of upstream is not measured.** Network, D1 and Vectorize make up its search time, and none of them is here.",
-        f"- **{SAMPLE} questions are few.** The interval for this project in the first 5 is {low:.3f} to {high:.3f}. A gap inside it is no proof.",
-        f"- **All 500 questions were not run on upstream.** It took about {SAMPLE} questions in half an hour here, so all would need hours. "
-        "Upstream estimates 8 to 9 hours.",
+        f"- **{SAMPLE} questions are few.** The interval for this project in the first 5 is {low:.3f} to {high:.3f}. A gap inside it is no proof. "
+        f"{paired(here['sample'], there)}",
+        f"- **All 500 questions were not run on upstream.** {SAMPLE} took about 40 minutes here on a busy computer. Upstream estimates 8 to 9 "
+        "hours for all.",
         "- **On all 500 questions, no search can score above 0.933.** A conversation that several questions share has one date in "
         "upstream's copy of the data, and its scoring hides notes that are newer than the question. That hides an answer in 46 "
         "questions, none of them in the sample.",
@@ -266,8 +285,7 @@ if __name__ == "__main__":
         for name in sys.argv[2:] or parts:
             result = parts[name](source)
             saved = json.loads(RESULTS.read_text("utf-8")) if RESULTS.exists() else {}
-            saved[name] = dict(measured=date.today().isoformat(), machine=f"{platform.system()} {platform.machine()}, {os.cpu_count()} cores",
-                               probe_sha256=hashlib.sha256(PROBE.read_bytes()).hexdigest(), **result)
+            saved[name] = dict(measured=date.today().isoformat(), machine=machine(), probe_sha256=hashlib.sha256(PROBE.read_bytes()).hexdigest(), **result)
             # One question per line keeps a later change readable.
             RESULTS.write_text(json.dumps(saved, ensure_ascii=False, separators=(",", ":")).replace('},{"id"', '},\n{"id"') + "\n", "utf-8")
     TABLE.write_text(table(), "utf-8")
