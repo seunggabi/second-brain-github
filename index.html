@@ -794,7 +794,7 @@ async function captured(given) {
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '',
     el('details', {open:!!open}, el('summary', {}, 'Automatic capture'), problem ? el('p', {className:'error'}, problem) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
-        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Show captured sessions here before they are saved'),
+        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
