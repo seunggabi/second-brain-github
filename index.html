@@ -39,6 +39,8 @@ button{border:1px solid var(--line);background:var(--sheet);padding:9px 16px;fon
 button:hover{background:var(--hover)}
 button:disabled{opacity:.6;cursor:wait}
 select,summary{cursor:pointer}
+/* Safari ignores the height of a select with its own look. */
+select{appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:right 18px center,right 13px center;background-size:5px 5px;background-repeat:no-repeat}
 summary{display:flex;align-items:center;width:fit-content;padding:0 4px}
 summary::before{content:"+";width:18px;font-size:17px;color:var(--green)}
 [open]>summary::before{content:"\2212"}
@@ -434,6 +436,11 @@ function el(tag, props = {}, ...children) {
   for (const name in aria) node.setAttribute('aria-' + name, aria[name])
   node.append(...children.flat().filter(c => c != null && c !== false))
   return node
+}
+/* Safari refuses to send a form after a script empties a date in it, until the type is set again. */
+function put(field, value) {
+  field.value = value
+  if (field.type === 'date') { field.type = 'text'; field.type = 'date' }
 }
 const button = (text, onclick, className = '') => el('button', {type:'button', className, onclick}, text)
 const options = (items, value) => Object.entries(items).map(([k, v]) => new Option(v, k, false, k === value))
@@ -1011,7 +1018,7 @@ function searches() {
       // A project or tag that is gone stays visible as the filter, as in fill.
       const missing = field.options && ![...field.options].some(o => o.value === value)
       if (missing && ['in-project', 'in-tag'].includes(id)) field.append(new Option(value, value))
-      field.value = value
+      put(field, value)
       if (field.options && field.selectedIndex < 0) field.selectedIndex = 0
     }
     // The results of the search before must not stand under this name while GitHub is asked again.
@@ -1093,7 +1100,7 @@ function templates(chosen) {
       if (['text', 'tags', 'due'].some(id => $(id).value) && !confirm('Replace what you typed in the box?')) return
       $('text').value = fillIn(one.text, values())
       $('tags').value = one.tags.join(', ')
-      $('due').value = inputs.find(f => f.type === 'due')?.node.value || ''
+      put($('due'), inputs.find(f => f.type === 'due')?.node.value || '')
       $('task').checked = one.task
       $('capture').querySelector('details').open = true
       templates(one.name)
@@ -2695,7 +2702,7 @@ function editor() {
       values(base).forEach(([field, old], i) => {
         if (field === text || field === project ? !same(field) : field.value !== old) return
         if ('defaultValue' in field) field.defaultValue = values(now)[i][1]
-        field.value = values(now)[i][1]
+        put(field, values(now)[i][1])
       })
       base = now
       form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
@@ -2723,7 +2730,7 @@ function editor() {
   const draft = drafts().find(d => d.id === note.id)
   if (draft) {
     values(note).forEach(([field, old], i) => {
-      if (NAMES[i] in draft.fields) field.value = draft.fields[NAMES[i]]
+      if (NAMES[i] in draft.fields) put(field, draft.fields[NAMES[i]])
       if (field.options && field.selectedIndex < 0) field.value = old
     })
     // Nothing is left to change when the save worked and only the page went away.
@@ -3099,7 +3106,7 @@ function route() {
 }
 
 function emptied() {
-  for (const id of ['text', 'tags', 'due']) $(id).value = ''
+  for (const id of ['text', 'tags', 'due']) put($(id), '')
   $('task').checked = false
   $('capture-error').textContent = ''
   $('capture-later').replaceChildren()

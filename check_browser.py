@@ -164,11 +164,20 @@ def library(page):
     expect(page.locator("#detail")).to_be_hidden()
 
 
+def no_date(page, field):
+    """Empty a date with the keyboard, as a person does. In WebKit a date that a script empties blocks its form."""
+    field.click(position=dict(x=16, y=22))
+    for _ in range(3):
+        page.keyboard.press("Backspace")
+        page.keyboard.press("ArrowRight")
+    expect(field).to_have_value("")
+
+
 def edit(page):
     open_note(page, "Renew the library card")
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("Renew the museum card")
-    page.get_by_label("Due date").last.fill("")
+    no_date(page, page.get_by_label("Due date").last)
     page.locator("#sheet").get_by_label("Status").select_option("draft")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#toast")).to_contain_text("Saved.")
@@ -3324,10 +3333,16 @@ CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, we
               first_use=first_use, theme=theme, layout=layout)
 
 
+# Safari does not go to buttons with Tab unless the user asks for it, and only Chromium has a CDP session.
+# kept_for_later and small_screen: a toast takes the first Escape, or lies over the search field at 320 by 256.
+CHROMIUM_ONLY = {"keyboard", "upkeep", "large_library", "kept_for_later", "small_screen"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checks", nargs="*", metavar="check", help=", ".join(CHECKS))
     parser.add_argument("--shots", type=Path)
+    parser.add_argument("--browser", default="chromium", choices=("chromium", "webkit"))
     args = parser.parse_args()
     if unknown := set(args.checks) - set(CHECKS):
         parser.error(f"unknown check: {', '.join(unknown)}")
@@ -3345,8 +3360,8 @@ def main():
         import hook
         # The projects that hooks leave out must not come from the home of this computer.
         with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
-            for name in args.checks or CHECKS:
+            browser = getattr(playwright, args.browser).launch()
+            for name in args.checks or [c for c in CHECKS if args.browser == "chromium" or c not in CHROMIUM_ONLY]:
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
                 Path(cache, "example__notes.json").unlink(missing_ok=True)
