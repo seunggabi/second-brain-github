@@ -201,5 +201,77 @@ class DependencyTest(TaskCase):
             self.assertEqual(self.waiting(), {})
 
 
+class CalendarTest(TaskCase):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name, "tasks.ics")
+
+    def export(self, **options):
+        """Read the file with a small parser: unfold, split and undo the escapes. Returns the events by ID."""
+        tasks.export_calendar(self.path, **options)
+        raw = self.path.read_bytes()
+        self.assertTrue(raw.endswith(b"\r\n") and all(len(line) <= 75 for line in raw.split(b"\r\n")))
+        found, event = {}, None
+        for line in raw.decode().replace("\r\n ", "").split("\r\n"):
+            name, _, value = line.partition(":")
+            if line == "BEGIN:VEVENT":
+                event = {}
+            elif line == "END:VEVENT":
+                found.setdefault(event["UID"].removesuffix("@second-brain-github"), []).append(event)
+            elif event is not None:
+                event[name.split(";")[0]] = value
+        return found
+
+    def test_states_of_a_task(self):
+        key, done, gone = self.task("긴 제목, with; marks \\ " + "가" * 60 + "\nsecond line"), self.task("done"), self.task("gone")
+        closed = self.task("private", project="closed")
+        brain.remember("no task", project="p", when="2026-01-31")
+        brain.resolve(done, "done")
+        brain.forget(gone)
+        self.exclude("closed")
+        first = self.export()
+        self.assertEqual({k: (e[0]["STATUS"], e[0]["DTSTART"]) for k, e in first.items()}, {
+            key: ("CONFIRMED", "20260131"), done: ("CANCELLED", "20260131"), gone: ("CANCELLED", "20260131")})
+        self.assertTrue(first[key][0]["SUMMARY"].startswith("긴 제목\\, with\\; marks \\\\ 가"))
+        self.assertNotIn("gone", self.path.read_text("utf-8").replace(gone, ""))
+        self.assertNotIn(closed, first)
+        brain.update(key, when="2026-02-05")
+        moved = self.export(redact=True)[key][0]
+        self.assertEqual((moved["DTSTART"], moved["SUMMARY"]), ("20260205", "Task"))
+        self.assertGreater(int(moved["SEQUENCE"]), int(first[key][0]["SEQUENCE"]))
+
+    def test_repeating_tasks(self):
+        self.at("2026-01-01T00:00:00+00:00")
+        key = self.task()
+        tasks.set_repeat(key, "monthly", "Asia/Seoul")
+        event, = self.export()[key]
+        self.assertEqual((event["DTSTART"], event["RRULE"], event["X-SECOND-BRAIN-TIMEZONE"]),
+                         ("20260131", "FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", "Asia/Seoul"))
+        tasks.finish_occurrence(key, "2026-01-31", "edit", when="2026-02-02", note="ladder")
+        event, moved = self.export()[key]
+        self.assertEqual((event["DTSTART"], moved["RECURRENCE-ID"], moved["DTSTART"], moved["DESCRIPTION"]),
+                         ("20260131", "20260131", "20260202", "ladder"))
+        self.assertNotIn("DESCRIPTION", self.export(redact=True)[key][1])
+        tasks.finish_occurrence(key, "2026-01-31", "done")
+        event, = self.export()[key]
+        self.assertEqual(event["DTSTART"], "20260228")
+
+    def test_only_its_own_file_is_replaced(self):
+        self.task()
+        self.path.write_text("BEGIN:VCALENDAR\r\nmine", "utf-8")
+        with self.assertRaisesRegex(ValueError, "Choose another name"):
+            tasks.export_calendar(self.path)
+        self.assertIn("mine", self.path.read_text("utf-8"))
+        real = self.path.with_name("real.ics")
+        tasks.export_calendar(real)
+        self.path.unlink()
+        self.path.symlink_to(real)
+        with self.assertRaisesRegex(ValueError, "Choose another name"):
+            tasks.export_calendar(self.path)
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["real.ics", "tasks.ics"])
+
+
 if __name__ == "__main__":
     unittest.main()

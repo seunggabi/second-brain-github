@@ -16,6 +16,7 @@ import completions
 import obsidian
 import portability
 import store
+import tasks
 import vault
 
 
@@ -90,6 +91,9 @@ def build_parser(tools):
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
     sub = command("vault", "Write your current notes as Markdown files to a new or empty folder.")
     sub.add_argument("folder")
+    sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
+    sub.add_argument("path")
+    sub.add_argument("--redact", action="store_true", help="write no titles or notes")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -179,7 +183,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "vault", "import", "rollback", "obsidian"):
+    if name not in ("export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -188,6 +192,8 @@ def run(name, arguments, confirmed):
         return portability.export_notes(**arguments)
     if name == "vault":
         return vault.export_vault(**arguments)
+    if name == "calendar":
+        return tasks.export_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
     run_import = obsidian.import_vault if name == "obsidian" else portability.import_notes

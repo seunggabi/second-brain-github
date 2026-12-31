@@ -1,10 +1,15 @@
-"""Tasks that repeat and tasks that wait for others."""
+"""Tasks that repeat, tasks that wait for others, and a calendar file of due tasks."""
 import calendar
+import os
+import re
+import tempfile
 from datetime import date, datetime, timedelta, timezone as utc
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 import brain
+import guard
 import organize
 import store
 
@@ -183,3 +188,89 @@ def blocked_tasks(project: str = "") -> list[dict]:
         if waiting or unknown:
             found.append(dict(about(row), blocked=bool(waiting), waiting_for=waiting, some_unavailable=unknown))
     return found
+
+
+# ---- calendar file ----
+
+PRODUCT = "PRODID:-//second-brain-github//due tasks//EN"
+
+
+def content_line(name, value):
+    """Return one line of the file, folded at 75 bytes without splitting a letter."""
+    value = "".join(c for c in value.replace("\r\n", "\n") if c == "\n" or c.isprintable())
+    line, out = f"{name}:{value}".replace("\n", "\\n"), [b""]
+    for letter in line:
+        if len(out[-1]) + len(letter.encode()) > 75:
+            out.append(b" ")
+        out[-1] += letter.encode()
+    return b"\r\n".join(out) + b"\r\n"
+
+
+def escaped(text):
+    return re.sub(r"([\\;,])", r"\\\1", text)
+
+
+def recurrence(rule):
+    if rule["every"] != "monthly":
+        return f"FREQ={rule['every'].upper()}"
+    # A calendar skips months without day 31, so the rule names the last one that exists.
+    days = ",".join(map(str, range(28, rule["day"] + 1)))
+    return f"FREQ=MONTHLY;BYMONTHDAY={days};BYSETPOS=-1" if rule["day"] > 28 else f"FREQ=MONTHLY;BYMONTHDAY={rule['day']}"
+
+
+def events(row, redact):
+    """Return a task as events. A finished or deleted one is cancelled, so a calendar that has it removes it."""
+    def compact(day):
+        return day.replace("-", "")
+
+    deleted, rule = bool(row.get("deleted_at")), None if row.get("deleted_at") else repeats(row)
+    stamp = datetime.fromisoformat(row.get("updated_at") or row["created_at"]).astimezone(utc.utc)
+    summary = "Task" if redact or deleted else organize.title(row).lstrip("# ") or "Task"
+
+    def event(start, *more):
+        return b"".join(content_line(k, v) for k, v in (
+            ("BEGIN", "VEVENT"), ("UID", f"{row['id']}@second-brain-github"), ("DTSTAMP", f"{stamp:%Y%m%dT%H%M%SZ}"),
+            ("SEQUENCE", str(row["revision"])), ("DTSTART;VALUE=DATE", compact(start)), *more,
+            ("SUMMARY", escaped(summary)), ("TRANSP", "TRANSPARENT"),
+            ("STATUS", "CANCELLED" if deleted or row["task"] == "done" else "CONFIRMED"), ("END", "VEVENT")))
+
+    if not rule:
+        return event(row["due"])
+    out = event(rule["occurrence"], ("RRULE", recurrence(rule)), ("X-SECOND-BRAIN-TIMEZONE", rule["timezone"]))
+    if row["due"] != rule["occurrence"] or rule.get("note"):
+        note = [("DESCRIPTION", escaped(guard.redact(rule["note"])))] if rule.get("note") and not redact else []
+        out += event(row["due"], ("RECURRENCE-ID;VALUE=DATE", compact(rule["occurrence"])), *note)
+    return out
+
+
+def export_calendar(path, redact=False):
+    """Write the tasks with a due date to an iCalendar file. Only a file that this export made is replaced."""
+    path, snapshot = Path(path), store.load()
+    store.require_complete(snapshot)
+    hidden = organize.left_out(snapshot)
+    rows = [r for r in [*organize.permitted(snapshot).values(), *(
+        r for r in snapshot.entries.values() if r.get("deleted_at") and r["project"] not in hidden)]
+        if r.get("task") and r.get("due") and r["status"] != "deprecated"]
+    head = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + PRODUCT.encode() + b"\r\n"
+
+    def ours():
+        if path.is_symlink() or not path.is_file():
+            return False
+        with path.open("rb") as file:
+            return file.read(len(head)) == head
+
+    handle, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(head + b"CALSCALE:GREGORIAN\r\n")
+            file.writelines(events(r, redact) for r in sorted(rows, key=lambda r: (r["due"], r["id"])))
+            file.write(b"END:VCALENDAR\r\n")
+        if not ours():
+            # Claiming the name first also protects a file that appears while the notes are loading.
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        os.replace(temporary, path)
+    except FileExistsError:
+        raise ValueError("This file exists and is not a calendar of this command. Choose another name.") from None
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return dict(file=str(path), count=len(rows))

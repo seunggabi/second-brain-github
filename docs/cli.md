@@ -155,6 +155,21 @@ The task needs a due date, which is the first occurrence. `done` and `skip` move
 - `resolve done` and `move_task done` refuse a repeating task, so one occurrence is not taken for the whole task.
 - Older versions show such a task and keep its rule, but can mark it as done as a whole. They refuse it when they import an export file.
 
+## Calendar file
+
+```sh
+.venv/bin/python cli.py calendar ~/tasks.ics
+.venv/bin/python cli.py calendar ~/tasks.ics --redact
+```
+
+This writes every task with a due date as an all-day event. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
+
+- Each task keeps its event ID, so a calendar that supports updates moves the event instead of adding another one.
+- Finished and deleted tasks are marked as cancelled. A task that lost its due date, or whose project `hooks.json` excludes, is not in the file, so remove its event yourself.
+- A repeating task is one event with a rule, starting at its current date. All-day events have no time zone in this format, so the zone of the task is only added as `X-SECOND-BRAIN-TIMEZONE`.
+- `--redact` writes `Task` instead of titles and leaves out notes. Titles of deleted tasks are never written.
+- An existing file is replaced only if this command made it.
+
 ## Tasks that wait for others
 
 ```sh
