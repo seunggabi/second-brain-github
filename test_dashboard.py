@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 
 import brain
 import dashboard
+import hook
 import store
 import tasks
 from test_brain import RepositoryTest
@@ -426,6 +427,19 @@ class ActionTest(RepositoryTest):
         self.assertEqual((len(rest), len({*found["added"], *rest})), (250, 450))
         self.assertEqual(self.call("take_back_import", text=text, ids=[*found["added"], *rest]), dict(removed=450, kept=0))
         self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
+
+    def test_a_project_can_start_without_notes(self):
+        self.save("fence", "b")
+        fields = dict(description="Trips", aliases=[], archived=False, apply=True)
+        self.assertIn("already", self.call("set_project", 400, project="b", create=True, **fields)["error"])
+        self.call("set_project", 400, project="new", **fields)
+        made = self.call("set_project", project="new", create=True, **fields)
+        found = self.load()
+        self.assertEqual((found["projects"], found["about"]["new"]["description"]), (["b", "new"], "Trips"))
+        self.call("undo_changes", items=made["undo"], apply=True)
+        self.assertEqual(self.load()["projects"], ["b"])
+        hook.configure(exclude="client")
+        self.assertIn("leave this project out", self.call("set_project", 400, project="client", create=True, **fields)["error"])
 
     def test_undo_of_a_project_change_restores_a_project_without_a_description(self):
         self.save("fence", "b")

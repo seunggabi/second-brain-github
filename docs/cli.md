@@ -113,7 +113,7 @@ Without `--apply` each command only shows what it would change.
 
 - `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
 - **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
-- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Change them there under **Change projects**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
+- The dashboard shows the descriptions, aliases and archived projects under **Projects**. Make and change them there under **Settings**, here or through your AI client. The dashboard shows the same preview before it renames, merges or archives a project.
 - `--aliases` replaces the whole list. `--aliases ""` removes all.
 - After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
 - `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
@@ -520,7 +520,7 @@ The file is checked before it is saved. Notes that `import` would refuse are sti
 
 Repositories in the original format can be exported too.
 
-**Backup** under **Overview** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
+**Backup** under **Settings** in the dashboard downloads the same file. Your browser decides where it goes and who can read it.
 
 ## Test a backup
 

@@ -446,6 +446,7 @@ def theme(page):
     page.emulate_media(color_scheme="dark")
     dark = color()
     assert light != dark
+    page.click("nav a[href='#settings']")
     page.select_option("#theme", "light")
     assert color() == light
     page.reload()
@@ -482,7 +483,7 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("today", "tasks", "decisions", "overview", "trash"):
+            for view in ("today", "tasks", "decisions", "overview", "settings", "trash"):
                 page.click(f"nav a[href='#{view}']")
                 if view == "overview":
                     expect(page.locator("#numbers svg.bars")).to_be_visible()
@@ -703,7 +704,7 @@ def scan(page):
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
-        for view in ("tasks", "decisions", "overview", "trash"):
+        for view in ("tasks", "decisions", "overview", "settings", "trash"):
             page.click(f"nav a[href='#{view}']")
             expect(page.locator(f"#{view}")).to_be_visible()
             if view == "overview":
@@ -1662,7 +1663,7 @@ def unsaved_edits(page):
     assert saved() == 0
     page.locator("#sheet textarea").fill("Morning walks six")
     assert saved() == 1
-    page.get_by_label("Keep unsaved changes").uncheck()
+    page.locator("#sheet").get_by_label("Keep unsaved changes").uncheck()
     page.locator("#sheet textarea").fill("Morning walks five")
     assert saved() == 0
 
@@ -2251,7 +2252,7 @@ def large_library(page):
         page.evaluate("scrollTo(0, document.body.scrollHeight)")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         scrolled = time.perf_counter() - began
-        for view in ("tasks", "decisions", "overview", "trash"):
+        for view in ("tasks", "decisions", "overview", "settings", "trash"):
             page.click(f"nav a[href='#{view}']")
             if view == "overview":
                 expect(page.locator("#numbers .figures")).to_be_visible(timeout=60000)
@@ -2385,7 +2386,8 @@ def captured_sessions(page):
         expect(box.locator("h2")).to_have_count(0)
         assert hook.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
         assert not any("Said in" in r["text"] for r in store.load().entries.values())
-        page.get_by_text("Automatic capture").click()
+        page.click("nav a[href='#settings']")
+        box = page.locator("#capture-settings")
         page.get_by_label("Review captured sessions here").check()
         expect(page.locator("#toast")).to_contain_text("wait here")
         # A refresh that is still on its way must not take the text or the message.
@@ -2859,7 +2861,7 @@ def focus_after_refresh(page):
     expect(page.locator("#status")).to_contain_text("memories")
     page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
     answered(page)
-    lost = page.evaluate("""async () => {
+    look = """async () => {
       const lost = []
       const all = () => [...document.querySelectorAll('header button,main button,main input,main select,main textarea,main summary,main a')].filter(n => n.checkVisibility() && !n.disabled)
       // One of each kind in a list is enough.
@@ -2874,16 +2876,21 @@ def focus_after_refresh(page):
         if (document.activeElement === document.body) lost.push(kind)
       }
       return lost
-    }""")
-    assert not lost, lost
-    # Another client left a project out in the meantime, so the box is drawn again with the reader on its last button.
+    }"""
+    for view in ("library", "today", "tasks", "decisions", "overview", "settings", "trash"):
+        page.click(f"nav a[href='#{view}']")
+        answered(page)
+        lost = page.evaluate(look)
+        assert not lost, (view, lost)
+    # Another client left a project out in the meantime, so the settings are drawn again with the reader in them.
     import hook
-    box = page.locator("#captured")
+    page.click("nav a[href='#settings']")
+    box = page.locator("#capture-settings")
     box.get_by_role("button", name="Leave out").focus()
     hook.configure(exclude="client")
     page.evaluate("load()")
     expect(box).to_contain_text("client")
-    expect(box.locator("summary").first).to_be_focused()
+    expect(box.locator("input").first).to_be_focused()
 
 
 def refresh(page):
@@ -2973,6 +2980,17 @@ def library_map(page):
 
 def change_projects(page):
     """A project gets a description and is archived after a preview, and a move shows what it does first."""
+    page.click("nav a[href='#settings']")
+    new = page.locator("#new-project")
+    new.get_by_label("Name of a new project").fill("garden")
+    new.get_by_label("Description").fill("Plants " + SCRIPT)
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Created the project garden.")
+    expect(page.locator("#in-project option[value=garden]")).to_have_count(1)
+    new.get_by_label("Name of a new project").fill("garden")
+    page.keyboard.press("Enter")
+    expect(new.locator(".error")).to_contain_text("There is a project garden already.")
+    new.get_by_label("Name of a new project").fill("")
     page.click("#projectbook summary")
     box = page.locator("#projectbook")
     box.locator("select").select_option("travel")
@@ -3010,7 +3028,7 @@ def change_projects(page):
 
 def backup_file(page):
     """A backup is downloaded, and brings notes back after a preview. The import can be taken back."""
-    page.click("nav a[href='#overview']")
+    page.click("nav a[href='#settings']")
     box = page.locator("#backup")
     with page.expect_download() as waiting:
         box.get_by_role("button", name="Download a backup").click()
@@ -3032,7 +3050,7 @@ def backup_file(page):
     fits(page)
     box.get_by_role("button", name="Import 43 memories").click()
     expect(page.locator("#toast")).to_contain_text("43 memories imported.")
-    expect(page.locator("#numbers .figures")).to_contain_text("43")
+    expect(page.locator("#status")).to_have_text("43 memories")
     expect(box).to_contain_text("Undo moves only these to the trash.")
     back = box.get_by_role("button", name="Undo this import (43 memories)")
     expect(back).to_be_focused()

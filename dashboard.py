@@ -368,7 +368,7 @@ def accept(data):
 def set_project(data):
     """Preview or make a change to a project. undo lists the notes that it wrote, for undo_changes."""
     found, undo = organize.setting_project(data["project"], data["description"], data["aliases"], data["archived"] is True,
-                                           data.get("apply") is True)
+                                           data.get("apply") is True, data.get("create") is True)
     return dict(found, undo=undo)
 
 

@@ -34,7 +34,7 @@ node bin/second-brain-github.js migrate --apply
 
 ## Review before saving
 
-Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Automatic capture** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
+Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Settings** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
 
 - The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
 - A session that waits, was saved or was discarded is not captured again when it ends another time.

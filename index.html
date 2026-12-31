@@ -64,7 +64,6 @@ nav{display:flex;gap:4px}
 nav a{display:flex;align-items:center;padding:0 10px;color:var(--muted);text-decoration:none;font-weight:600;font-size:15px}
 nav a:hover{background:var(--hover)}
 nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);border-radius:8px 8px 0 0}
-#theme{width:auto;font-size:14px;border-color:var(--line)}
 
 #capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:14px 20px;margin-top:12px}
 #capture>label{font:22px/1.4 var(--serif);color:var(--ink)}
@@ -235,9 +234,9 @@ dialog #toast{left:auto;right:16px;transform:none}
 }
 @media(max-width:680px){
 nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;overflow-wrap:normal}
-#theme{margin-left:auto}#repo,#refresh{order:2}
+#refresh{margin-left:auto}#repo{order:2}
 h1{margin-top:32px}
-nav{display:grid;grid-template-columns:repeat(3,1fr)}
+nav{display:grid;grid-template-columns:repeat(4,1fr)}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
 }
@@ -250,11 +249,8 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#settings">Settings</a><a href="#trash">Trash</a></nav>
 <button id="refresh" type="button">Refresh</button>
-<select id="theme" aria-label="Theme">
-<option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option>
-</select>
 </header>
 <main>
 <form id="capture">
@@ -305,7 +301,6 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
-<details id="projectbook" hidden><summary>Change projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
@@ -353,7 +348,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 
 <section id="overview" class="report" hidden>
 <h1 tabindex="-1">Overview</h1>
-<p>What your AI tools changed, how your library grows, and a backup of it.</p>
+<p>What your AI tools changed, and how your library grows.</p>
 <div class="fields" data-v2><label>Project<select id="overview-project"><option value="">All projects</option></select></label></div>
 <div id="overview-old" hidden>The overview needs the new format. See the note above.</div>
 <section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
@@ -366,6 +361,19 @@ nav{display:grid;grid-template-columns:repeat(3,1fr)}
 <section aria-labelledby="map-title" data-v2><h2 id="map-title">Map</h2>
 <p class="hint">Linked memories as dots and lines. Those that hang together stand together.</p>
 <details id="map"><summary>Show the map</summary><div id="map-body"></div></details></section>
+</section>
+
+<section id="settings" class="report" hidden>
+<h1 tabindex="-1">Settings</h1>
+<section aria-labelledby="page-title"><h2 id="page-title">This page</h2>
+<div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+<div id="draft-setting"></div>
+<p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
+<section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
+<section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
+<form id="new-project"><div class="fields"><label>Name of a new project<input name="project" required maxlength="128"></label><label>Description (optional)<input name="description"></label></div>
+<div class="row"><button class="primary">Create the project</button></div><p class="error" role="alert"></p></form>
+<details id="projectbook" hidden><summary>Change projects</summary><div></div></details></section>
 <section aria-labelledby="backup-title"><h2 id="backup-title">Backup</h2><div id="backup"></div></section>
 </section>
 
@@ -730,6 +738,12 @@ const unkeep = key => { try { localStorage.removeItem(key) } catch {} }
 const profile = () => data?.account && data.account + '@' + data.repo
 const DRAFT = 'draft:', DRAFT_LIFE = 24 * 60 * 60 * 1000
 
+const draftSetting = (then = () => {}) => profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
+  keepIn('drafts', event.target.checked)
+  drafts()
+  then()
+}}), 'Keep unsaved changes in this browser for a day')
+
 /* The unsaved edits of this account and repository. All others are deleted, and so are old ones. */
 function drafts() {
   let keys = []
@@ -866,18 +880,18 @@ function queue() {
 
 /* Sessions that the hooks captured and that wait for a yes, and the projects that the hooks leave out. */
 async function captured(given) {
-  const box = $('captured')
+  const box = $('captured'), rules = $('capture-settings')
   // Text that is being trimmed is not replaced by a refresh.
-  const typing = () => !given && [...box.querySelectorAll('textarea,input:not([type=checkbox])')].some(f => !same(f))
+  const typing = () => !given && [...box.querySelectorAll('textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
   if (typing()) return
   let found
   try { found = given || await request('captures') } catch { return }
   if (typing()) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
-  const key = JSON.stringify(found), inside = box.contains(document.activeElement)
+  const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
-  const {waiting, exclude, review, problem} = found, open = box.querySelector('details')?.open
+  const {waiting, exclude, review, problem} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
     const form = event.target.closest('li,form'), told = form?.querySelector('.error')
@@ -907,16 +921,16 @@ async function captured(given) {
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
-      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '',
-    el('details', {open:!!open}, el('summary', {}, 'Automatic capture'), problem ? el('p', {className:'error'}, problem) : el('div', {},
+      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
+  rules.replaceChildren(problem ? el('p', {className:'error'}, problem) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
-        el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out')))))
-  if (inside && !given) box.querySelector('summary').focus()
+        el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out'))))
+  if (inside && !given) (inside.querySelector('input,textarea,button') || heading()).focus()
 }
 
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
@@ -1127,6 +1141,10 @@ function render(query, mode, message) {
   decided()
   fill($('overview-project'), 'All projects', data.projects)
   overview(false)
+  const drafting = $('draft-setting')
+  if (!drafting.firstChild) drafting.replaceChildren(draftSetting() || '')
+  // The edit form has the same switch.
+  else drafting.querySelector('input').checked = kept('drafts') !== false
   bin()
 }
 
@@ -1420,8 +1438,16 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
-  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename,
-    el('p', {className:'hint'}, 'A project begins with its first note: type a new name under “Project, tags and dates” when you save.'))
+  box.replaceChildren(el('div', {className:'fields'}, el('label', {}, 'Project', pick)), form, rename)
+}
+$('new-project').onsubmit = async event => {
+  event.preventDefault()
+  const form = event.target, {project, description} = form.elements, name = project.value.trim()
+  let made
+  if (!await submit(form, async () => { made = await write('set_project', {project:name, description:description.value, aliases:[], archived:false, create:true, apply:true}) })) return
+  form.reset()
+  say(`Created the project ${made.project}.`, () => revert(made.undo))
+  load()
 }
 $('projectbook').ontoggle = event => event.target.open ? projectbook() : event.target.lastElementChild.replaceChildren()
 
@@ -2576,11 +2602,7 @@ function editor() {
     el('p', {className:'error', role:'alert'}), latest, copy,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
       button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
-    profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
-      keepIn('drafts', event.target.checked)
-      drafts()
-      remember()
-    }}), 'Keep unsaved changes in this browser for a day'))
+    draftSetting(remember))
   const draft = drafts().find(d => d.id === note.id)
   if (draft) {
     values(note).forEach(([field, old], i) => {
@@ -2951,8 +2973,8 @@ for (const box of document.querySelectorAll('[data-hint]')) {
 // ---- wiring ----
 
 function route() {
-  const name = ['today', 'tasks', 'decisions', 'overview', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'trash']) $(id).hidden = id !== name
+  const name = ['today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
@@ -3042,7 +3064,7 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field],[data-new-task]')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 drafts()
 route()
