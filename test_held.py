@@ -445,7 +445,7 @@ class HeldTest(BulkCase):
         brain.settle_held([brain.Source(id=key, revision=1)], "release")
         for name, given in (("update", dict(id=key, tags=["shop", ORDER, tail])), ("bulk_edit", dict(ids=[key], add_tags=[tail], apply=True)), ("rename_tag", dict(source="shop", target=tail, apply=True)),
                             ("remember", dict(content="Garden plan", project="p", owed_by=tail))):
-            with self.subTest(name), self.assertRaisesRegex(Exception, f"only the user can change it.* Memory: {key}"):
+            with self.subTest(name), self.assertRaisesRegex(Exception, f"only the user can change it.*also holds for every ordinary tag. Memory: {key}"):
                 self.client(name, **given)
         self.client("update", id=key, tags=["shop"])
         self.client("undo", id=key)

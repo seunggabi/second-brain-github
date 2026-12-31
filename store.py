@@ -618,7 +618,7 @@ REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remem
 
 UNCONFIRMED = ("Only the user can confirm this digest, in the dashboard or with cli.py set_status ID active.")
 RELEASED = ("This note holds orders to an AI that the user wrote or released, in its text, its source or a tag, so only the user can "
-            "change it, in the dashboard or on the command line.")
+            "change it, in the dashboard or on the command line. With orders in the source or a tag this also holds for every ordinary tag.")
 
 
 ONE_LINE = "A tag, a source and a project name must be on one line, without control characters."
