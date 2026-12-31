@@ -60,6 +60,8 @@ class HiddenCharacterTest(unittest.TestCase):
     def test_an_invisible_character_does_not_hide_a_finding(self):
         for kind, text in (("email address", "bob\u200b@example.com"), ("phone number", "010-12\u200b34-5678"),
                            ("phone number", "01012345678\u2122"), ("phone number", "02\u200b1234\u200b5678"),
+                           *(("phone number", text.format(number)) for number in ("010-1234-5678", "01012345678", "02-123-4567", "+82 10-1234-5678")
+                             for text in ("{}로 연락", "전화는 {}입니다", "전화{}")),
                            ("provider token", "ghp_" + "a1B2" * 4 + "\u200b" + "a1B2" * 5)):
             self.assertIn(kind, privacy.kinds(text), ascii(text))
         for text in ("\uc624\ub298\uc740 \ud68c\uc758\uac00 \uc788\ub2e4", "\U0001f469\u200d\U0001f4bb", "co\u00adoperate", "\uff21\uff22\uff23", "20  2026  2027"):
