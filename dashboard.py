@@ -28,6 +28,7 @@ import brain
 import dates
 import decisions
 import hook
+import jobs
 import limits
 import operations
 import organize
@@ -115,6 +116,19 @@ def settle_held(data):
     return dict(id=data["id"], revision=data["revision"] + 1)
 
 
+def due_text(data, row=None):
+    """Return the due date of a form with its time. A page that was opened before an update sends no time."""
+    clock, _, place = (data.get("due_time") or "").partition(" ")
+    if not clock:
+        return data["due"]
+    if not data["due"]:
+        raise ValueError("A time needs a due date.")
+    # Without a zone in the note this computer names it. A browser can use an old name that other systems do not have.
+    if not tasks.is_clock((row or {}).get("due_time")) and jobs.zone_name()[0] not in "+-":
+        place = ""
+    return f"{data['due']}T{clock} {place}"
+
+
 def save(data):
     """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember.
 
@@ -122,8 +136,7 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
-                       task=task)
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=due_text(data) or None, task=task)
 
 
 def named_dates(snapshot, row):
@@ -240,7 +253,7 @@ def load(data):
     # A day that starts after midnight still shows the events of the date before.
     before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
     earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
-               if brain.is_event(e) and e["due"] == before]
+               if brain.is_event(e) and tasks.day_here(e) == before]
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
@@ -302,7 +315,7 @@ def newest(data):
 
 def facts(snapshot, version):
     """Everything about one version of a note but its text, with links in words."""
-    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at", "due_at")}
     if tasks.is_repeat(found.get("repeat")):
         rule = found["repeat"]
         found["repeat"] = ", ".join(filter(None, (rule["every"], rule["occurrence"], rule["timezone"], rule.get("note"))))
@@ -499,12 +512,17 @@ def edit(data):
     """Save the whole edit form in one commit, so one undo reverses it."""
     text, project = brain.clean(data["text"], data["project"])
     fields = dict(text=text, project=project, tags=brain.clean_tags(data["tags"]),
-                  due=brain.day(data["due"], "Due date"), status=known(data["status"], STATUSES),
+                  status=known(data["status"], STATUSES),
                   task=known(data["task"], (None, *brain.TASKS)))
+
 
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
+        # The form shows a time that can be read, so an empty one was removed. Any other stays.
+        removed = data.get("due_time") == "" and tasks.is_clock(row.get("due_time"))
+        fields["due_time"] = row.get("due_time") if row.get("due") and not removed else None
+        fields.update(tasks.due_of(due_text(data, row), row, "Due date"))
         fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):

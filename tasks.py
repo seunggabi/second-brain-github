@@ -6,18 +6,12 @@ import tempfile
 from datetime import date, datetime, timedelta, timezone as utc
 from pathlib import Path
 from typing import Literal
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, available_timezones
 
 import brain
 import guard
 import organize
 import store
-
-# ---- repeating tasks ----
-
-# One optional field holds the rule: every, timezone, occurrence, day for monthly, done, and note for one occurrence.
-# Versions that do not know it keep it. done lists the days of each month, so years of a daily task stay small.
-EVERY = ("daily", "weekly", "monthly")
 
 
 def zone(name):
@@ -27,6 +21,119 @@ def zone(name):
     except (KeyError, ValueError, OSError):
         raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
                          "installed for Python.") from None
+
+
+# ---- the time of a due date ----
+
+# due stays a day, so all that compares days goes on working. The optional due_time holds the time on that day and its
+# zone, such as "14:00 Asia/Seoul". Versions that do not know it keep it, also when they move or remove the day.
+def is_clock(value):
+    """Say whether a stored time can be used. Another version may have written something else."""
+    try:
+        clock, name = value.split(" ")
+        return bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", clock, re.ASCII) and zone(name))
+    except (AttributeError, ValueError):
+        return False
+
+
+WHEN = re.compile(r"(\d{4}-\d\d-\d\d)[Tt ]+(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?\s*([Zz]|[+-]\d\d:?\d\d)?\s*\[?([A-Za-z][\w/+-]*)?\]?",
+                  re.ASCII)
+
+
+def due_of(when, row=None, name="when"):
+    """Return the fields that a due date sets: due, and due_time if it names a time.
+
+    A day alone does not say due_time, so a note keeps the time that it has. "none" after the day removes it.
+    Without a zone the time is in that of the note, or else of this computer. A time with an offset is a moment, which is
+    put into that zone.
+    """
+    if when and (alone := re.fullmatch(r"(\S+) +none", when.strip(), re.IGNORECASE)):
+        return dict(due=brain.day(alone[1], name), due_time=None)
+    given = WHEN.fullmatch(when.strip()) if when else None
+    if not given:
+        if when and re.match(r"\d{4}-\d\d-\d\d[Tt ]+\d", when.strip()):
+            raise ValueError(f"{name} must be a date such as 2026-06-15, with a time such as 2026-06-15T14:00, or with a "
+                             "time and its zone such as 2026-06-15T14:00 Asia/Seoul.")
+        return dict(due=brain.day(when, name))
+    day, clock, offset, place = given.groups()
+    # On some systems a name in other letter case also opens the file, but no other computer could read it.
+    if place and zone(place) and place not in available_timezones():
+        raise ValueError("Unknown time zone. Use a name such as Asia/Seoul.")
+    place = place or place_of(row or {})
+    zone(place)
+    try:
+        at = datetime.fromisoformat(f"{day}T{clock}{(offset or '').upper()}")
+        at = at.astimezone(zone(place)) if offset else at
+    except (ValueError, OverflowError):
+        raise ValueError(f"{name} must be a real date and time such as 2026-06-15T14:00.") from None
+    return dict(due=at.date().isoformat(), due_time=f"{at:%H:%M} {place}")
+
+
+def place_of(row):
+    """Return the zone for a time that names none."""
+    import jobs
+
+    if row.get("due") and is_clock(row.get("due_time")):
+        return row["due_time"].split(" ")[1]
+    if rule := repeats(row):
+        return rule["timezone"]
+    if (name := jobs.zone_name())[0] in "+-":
+        raise ValueError("This computer does not tell the name of its time zone. Write it after the time, such as "
+                         "2026-06-15T14:00 Asia/Seoul.")
+    return name
+
+
+def due_at(row):
+    """Return the moment at which a note is due, or None for one with a day alone."""
+    if not row.get("due") or not is_clock(row.get("due_time")):
+        return None
+    clock, place = row["due_time"].split(" ")
+    try:
+        at = datetime.fromisoformat(f"{row['due']}T{clock}").replace(tzinfo=zone(place))
+        # A day at the end of the calendar has no moment in UTC, and one such note must not stop a list.
+        at.astimezone(utc.utc)
+    except (ValueError, OverflowError):
+        return None
+    return at
+
+
+def here(row):
+    """Return the due date on this computer, with the time if there is one. Every list that asks for the day starts here.
+
+    Near midnight it can be another day than in the zone of the note.
+    """
+    at = due_at(row)
+    try:
+        return at.astimezone().strftime("%Y-%m-%dT%H:%M") if at else row["due"]
+    except (ValueError, OverflowError, OSError):
+        return row["due"]
+
+
+def day_here(row):
+    return here(row)[:10] if due_at(row) else row["due"]
+
+
+def late(row, on):
+    """Tell whether a note with a due date is overdue. For an event: whether its day here has passed."""
+    at = None if brain.is_event(row) else due_at(row)
+    return at < now() if at else day_here(row) < on
+
+
+def said(row):
+    """Return the due date of a note in words, with its time if it has one."""
+    return f"{row['due']} {row['due_time']}" if due_at(row) else row["due"]
+
+
+def due_fields(row):
+    """Return the due date of a note for a list that names only some fields."""
+    return {k: v for k, v in brain.view(row).items() if k in ("due", "due_time", "due_at")}
+
+
+# ---- repeating tasks ----
+
+# One optional field holds the rule: every, timezone, occurrence, day for monthly, done, and note for one occurrence.
+# Versions that do not know it keep it. done lists the days of each month, so years of a daily task stay small.
+EVERY = ("daily", "weekly", "monthly")
 
 
 def is_repeat(value):
@@ -79,13 +186,29 @@ def after_day(rule, last, today):
     return found
 
 
+def living(row, rule):
+    """Return the rule with the zone that counts. The one of a time wins, so that a rule never moves the moment."""
+    return {**rule, "timezone": due_at(row).tzinfo.key} if due_at(row) else rule
+
+
+def next_day(row, rule, on):
+    """Return the next date of an event that has not passed on the day on here."""
+    # In another zone it can be up to two days earlier.
+    start = (date.fromisoformat(on) - timedelta(days=2)).isoformat() if due_at(row) else on
+    while True:
+        day = following(rule, start)
+        if not due_at(row) or not late({**row, "due": day}, on):
+            return day
+        rule = {**rule, "occurrence": day}
+
+
 def upcoming(row, on):
     """Return a repeating event whose day has passed as it is on its next date. Reading it writes nothing."""
     rule = repeats(row)
-    if not rule or not brain.is_event(row) or row["due"] >= on:
+    if not rule or not brain.is_event(row) or not late(row, on):
         return row
     try:
-        day = following(rule, on)
+        day = next_day(row, rule, on)
     except ValueError:
         # One such note must not stop every read, so it keeps its stored date.
         return row
@@ -113,8 +236,9 @@ def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], t
     """Make a task with a due date repeat from that date, or stop it with never. Completed dates are kept.
     The same call again changes only the timezone. To start from a new date, stop the task and set it again.
 
-    timezone: where the task lives, such as Asia/Seoul. It decides when a day of a task ends. An event passes by the
-    clock of this computer. A monthly task on day 31 falls on the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
+    timezone: where the task lives, such as Asia/Seoul. It decides when a day of a task ends. If the due date has a time,
+    the zone of that time decides instead. An event passes by the clock of this computer. A monthly task on day 31 falls on
+    the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
     """
     if every != "never":
         zone(timezone)
@@ -185,7 +309,7 @@ def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", 
                                repeat={**rule, **(dict(note=note.strip()) if note.strip() else {})})
         else:
             # brief moves an event on by the clock of this computer, so finishing one does too.
-            after = following(rule, brain.today() if brain.is_event(row) else "")
+            after = next_day(row, rule, brain.today()) if brain.is_event(row) else following(living(row, rule))
             rule = {k: v for k, v in {**rule, "occurrence": after}.items() if k != "note"}
             if action == "done":
                 month = wanted[:7]
@@ -222,7 +346,7 @@ def is_open(row):
     """Say whether a task holds up those that depend on it. A repeating one does so until its due occurrence is done."""
     if not row.get("task") or row["task"] == "done" or row["status"] == "deprecated":
         return False
-    return not repeats(row) or (upcoming(row, brain.today()).get("due") or "") <= brain.today()
+    return not repeats(row) or not row.get("due") or day_here(upcoming(row, brain.today())) <= brain.today()
 
 
 @brain.server.tool()
@@ -238,7 +362,7 @@ def blocked_tasks(project: str = "") -> list[dict]:
 
     def about(row):
         return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"], **brain.store.mark(row),
-                    **(dict(due=current(row)["due"]) if row.get("due") else {}))
+                    **due_fields(current(row)))
 
     for row in notes.values():
         needs = prerequisites(row)
@@ -290,19 +414,29 @@ def events(row, redact):
     stamp = (brain.read_time(row.get("updated_at") or row["created_at"]) or datetime.now()).astimezone(utc.utc)
     summary = "Task" if redact or deleted else organize.title(row).lstrip("# ") or "Task"
 
+    def on(name, day):
+        at = due_at({**row, "due": day})
+        if not at:
+            return f"{name};VALUE=DATE", compact(day)
+        if rule:
+            # In UTC a repeating event would move by an hour when clocks change.
+            # shortcut: the zone has only its name, which calendars know; add a VTIMEZONE when one refuses the file.
+            return f"{name};TZID={at.tzinfo.key}", f"{at:%Y%m%dT%H%M%S}"
+        return name, f"{at.astimezone(utc.utc):%Y%m%dT%H%M%SZ}"
+
     def event(start, *more):
         return b"".join(content_line(k, v) for k, v in (
             ("BEGIN", "VEVENT"), ("UID", f"{row['id']}@second-brain-github"), ("DTSTAMP", f"{stamp:%Y%m%dT%H%M%SZ}"),
-            ("SEQUENCE", str(row["revision"])), ("DTSTART;VALUE=DATE", compact(start)), *more,
+            ("SEQUENCE", str(row["revision"])), on("DTSTART", start), *more,
             ("SUMMARY", escaped(summary)), ("TRANSP", "TRANSPARENT"),
             ("STATUS", "CANCELLED" if deleted or row["task"] == "done" else "CONFIRMED"), ("END", "VEVENT")))
 
     if not rule:
         return event(row["due"])
-    out = event(rule["occurrence"], ("RRULE", recurrence(rule)), ("X-SECOND-BRAIN-TIMEZONE", rule["timezone"]))
+    out = event(rule["occurrence"], ("RRULE", recurrence(rule)), ("X-SECOND-BRAIN-TIMEZONE", living(row, rule)["timezone"]))
     if row["due"] != rule["occurrence"] or rule.get("note"):
         note = [("DESCRIPTION", escaped(guard.redact(rule["note"])))] if rule.get("note") and not redact else []
-        out += event(row["due"], ("RECURRENCE-ID;VALUE=DATE", compact(rule["occurrence"])), *note)
+        out += event(row["due"], on("RECURRENCE-ID", rule["occurrence"]), *note)
     return out
 
 

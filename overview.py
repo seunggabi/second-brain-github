@@ -20,7 +20,7 @@ DAYS, GROUPS, NOTES = 30, 20, 100
 PAUSE = timedelta(minutes=30)
 # A change gets its time before the commit, and the log gets its row after it.
 COMMIT = timedelta(minutes=1)
-SAME = ("text", "project", "tags", "status", "links", "due", "task", "repeat", "source", "valid_from", "valid_until",
+SAME = ("text", "project", "tags", "status", "links", "due", "due_time", "task", "repeat", "source", "valid_from", "valid_until",
         "snoozed_until", "deleted_at")
 
 

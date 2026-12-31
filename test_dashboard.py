@@ -437,6 +437,53 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
 
+    def test_the_time_of_a_due_date(self):
+        send = lambda expect=200, **more: self.call("save", expect, **{**dict(text="call", project="a", tags=[], due="2030-06-15", task=False), **more})
+        self.assertIn("needs a due date", send(400, due="", due_time="14:00 Asia/Seoul")["error"])
+        # The browser may call the zone of this computer by an old name. Without a name here, that of the browser counts.
+        for here, sent, kept in (("Asia/Kolkata", "Asia/Calcutta", "Asia/Kolkata"), ("+0530", "Asia/Kolkata", "Asia/Kolkata")):
+            with patch.object(dashboard.jobs, "zone_name", return_value=here):
+                made = send(text=here, due_time=f"14:00 {sent}")["id"]
+                self.assertEqual(store.load().entries[made]["due_time"], f"14:00 {kept}")
+        with patch.object(dashboard.jobs, "zone_name", return_value="America/New_York"):
+            key = send(due_time="14:00 America/New_York")["id"]
+        times = lambda: {k: v for k, v in self.call("detail", id=key)["note"].items() if k.startswith("due")}
+        self.assertEqual(times(), dict(due="2030-06-15", due_time="14:00 America/New_York", due_at="2030-06-15T14:00:00-04:00"))
+        # A page that was opened before an update knows no time.
+        note = self.edit(self.call("detail", id=key)["note"], due="2030-12-15")
+        self.assertEqual(times(), dict(due="2030-12-15", due_time="14:00 America/New_York", due_at="2030-12-15T14:00:00-05:00"))
+        same = self.edit(note, due_time=note["due_time"])
+        self.assertEqual(same["revision"], note["revision"])
+        note = self.edit(note, due_time="")
+        self.assertEqual(times(), dict(due="2030-12-15"))
+        self.assertEqual(self.call("detail", id=key)["history"][0]["facts"]["due_time"], "14:00 America/New_York")
+        self.assertNotIn("due_at", self.call("detail", id=key)["history"][0]["facts"])
+        note = self.edit(note, due_time="09:00 Asia/Seoul")
+        self.assertEqual(self.edit(note, due="", due_time="").get("due_time"), None)
+        self.assertEqual(times(), {})
+        # An older version removed the day alone. A new day does not get the old time.
+        self.github.files[store.entry_path(key)] = store.dump(dict(store.load().entries[key], due_time="09:00 Asia/Seoul"))
+        self.github.commits += 1
+        self.assertEqual(times(), {})
+        note = self.edit(self.call("detail", id=key)["note"], due="2030-06-15", due_time="")
+        self.assertEqual(store.load().entries[key].get("due_time"), None)
+        # A zone that only another computer knows counts as no time. The form does not show it, and an edit keeps it.
+        row = dict(store.load().entries[key], due="2030-06-15", due_time="14:00 Mars/Base")
+        self.github.files[store.entry_path(key)] = store.dump(row)
+        self.github.commits += 1
+        self.assertEqual(times(), dict(due="2030-06-15"))
+        note = self.edit(row, text="call again", due_time="")
+        self.assertEqual((note["text"], store.load().entries[key]["due_time"]), ("call again", "14:00 Mars/Base"))
+        with patch.object(dashboard.jobs, "zone_name", return_value="Asia/Seoul"):
+            note = self.edit(note, due_time="15:00 Asia/Seoul")
+        self.assertEqual(note["due_time"], "15:00 Asia/Seoul")
+        self.assertIn("Unknown time zone", self.edit(note, 400, due_time="16:00 Mars/Base")["error"])
+        # A form of another version is not shown, so an empty field does not remove it.
+        self.github.files[store.entry_path(key)] = store.dump(dict(store.load().entries[key], due_time="noon"))
+        self.github.commits += 1
+        self.edit(note, text="call once more", due_time="")
+        self.assertEqual(store.load().entries[key]["due_time"], "noon")
+
     def test_the_edit_form_does_not_end_a_repeating_task(self):
         key = self.save("water", due="2026-01-01", task=True)
         tasks.set_repeat(key, "daily", "UTC")
@@ -557,7 +604,7 @@ class ActionTest(RepositoryTest):
         self.assertEqual([k for k in words["page"] if k not in source], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
         python = re.sub(r'"\n\s*"', "", python)
-        dated = {"valid from", "valid until", "snoozed until", "deleted at"}
+        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
         self.assertEqual([k for k in words["server"] if k not in dated and k not in python], [])
         # Without its words the page is English, so that Settings can still be opened.
         self.client.cookies.set("brain_lang", "ko")

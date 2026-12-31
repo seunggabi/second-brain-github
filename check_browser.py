@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -3293,6 +3293,55 @@ def board_filters(page):
     fits(page)
 
 
+def due_time(page):
+    """A time goes in and out of the form, shows its zone when it is not the one here, and is late only after its moment."""
+    page.click("#capture summary")
+    page.fill("#due-time", "14:30")
+    save(page, "Call the bank")
+    expect(page.locator("#capture-error")).to_contain_text("A time needs a due date.")
+    page.fill("#due", "2099-03-04")
+    page.click("#capture .primary")
+    expect(page.locator("#receipt")).to_contain_text(", due Mar 4, 2099, 14:30.")
+    expect(page.locator("#due-time")).to_have_value("")
+    bank = note_with("Call the bank")
+    assert (bank["due"], bank["due_time"][:6]) == ("2099-03-04", "14:30 "), bank
+    open_note(page, "Call the bank")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    form = page.locator("#sheet form")
+    expect(form.get_by_label("Due time")).to_have_value("14:30")
+    form.get_by_label("Due date").fill("2099-03-05")
+    form.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .due")).to_have_text("Due Mar 5, 2099, 14:30")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    no_date(page, form.get_by_label("Due time"))
+    fits(page)
+    page.set_viewport_size(dict(width=375, height=900))
+    fits(page)
+    form.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#sheet .due")).to_have_text("Due Mar 5, 2099")
+    assert "due_time" not in note_with("Call the bank")
+    page.set_viewport_size(dict(width=1280, height=900))
+    page.keyboard.press("Escape")
+    zone, now = "Pacific/Kiritimati", datetime.now(timezone.utc)
+    for text, at in (("Ring the bell", now - timedelta(minutes=2)), ("Feed the cat", now + timedelta(hours=2))):
+        brain.remember(text, "home", when=f"{at:%Y-%m-%dT%H:%MZ}[{zone}]")
+    page.reload()
+    for text, late in (("Ring the bell", True), ("Feed the cat", False)):
+        shown = article(page, text).locator(".due")
+        expect(shown).to_contain_text(f"{note_with(text)['due_time'][:5]} ({zone})")
+        expect(shown).to_contain_text("Overdue " if late else "Due ")
+        expect(page.locator("#home section").nth(0 if late else 1)).to_contain_text(text)
+    # Half past midnight tomorrow is still today in the zone of the note. The page plans it for tomorrow, as brief does.
+    early = datetime.combine(date.today() + timedelta(days=1), datetime.min.time()).astimezone() + timedelta(minutes=30)
+    brain.remember("Take the night train", "home", when=f"{early.astimezone(timezone.utc):%Y-%m-%dT%H:%MZ}[Pacific/Pago_Pago]")
+    assert note_with("Take the night train")["due"] == date.today().isoformat()
+    page.goto(page.url.split("#")[0] + "#today")
+    page.reload()
+    expect(page.locator("#plan article").filter(has_text="Ring the bell").locator("time")).to_contain_text(note_with("Ring the bell")["due_time"][:5])
+    expect(page.locator("#plan h2", has_text="Due, not planned").locator("+ div")).not_to_contain_text("Take the night train")
+    expect(page.locator("#plan h2", has_text="Later or without a date").locator("+ div")).to_contain_text("Take the night train")
+
+
 def saved_receipt(page):
     """After saving, the page says what was stored, offers a date from the text and names a similar note."""
     day = date.today() + timedelta(days=20)
@@ -3929,7 +3978,7 @@ def what_is_new(page):
 
 CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
-              refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
+              refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,

@@ -107,7 +107,7 @@ REQUIRED = dict(revision=lambda v: type(v) is int and v > 0, project=is_text, te
                 created_at=is_time)
 OPTIONAL = dict(updated_at=is_time, deleted_at=is_time, source=is_text, source_checksum=is_text,
                 from_others=lambda v: v is True, task=lambda v: v in brain.TASKS,
-                due=is_day, repeat=lambda v: brain.tasks.is_repeat(v), valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
+                due=is_day, due_time=lambda v: brain.tasks.is_clock(v), repeat=lambda v: brain.tasks.is_repeat(v), valid_from=is_day, valid_until=is_day, snoozed_until=is_day,
                 approved=lambda v: isinstance(v, str) and bool(re.fullmatch(r"[0-9a-f]{64}", v)))
 
 

@@ -144,8 +144,8 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `resolve` | partial | `brain.resolve` with `received`. Decisions, stale notes and standing instructions have their own tools. No insights |
 | `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. No automatic summary, always needs a project |
 | `history` | implemented | `brain.history` with the program, the AI client and the reason of each change |
-| `remember` | partial | `brain.remember` with `volatility`, `owed_by`, `owed_to` and `when_kind` (`due`, `event` or `valid_until`). No time of day in `when` and no `wake`. Decisions and standing instructions have their own tools |
-| `append` | partial | `brain.append` with `when`, `when_kind` and `volatility`. Same limits as `remember` |
+| `remember` | partial | `brain.remember` with `volatility`, `owed_by`, `owed_to` and `when_kind` (`due`, `event` or `valid_until`), where `wake` is stored as `due`. `when` takes a time of day. Decisions and standing instructions have their own tools |
+| `append` | partial | `brain.append` with `when`, `when_kind` and `volatility` |
 | `update` | implemented | `brain.update` with `volatility` and `when_kind`. `none` removes `valid_from` or `valid_until` |
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
