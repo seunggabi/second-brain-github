@@ -41,7 +41,8 @@ def nfc(text):
 
 def secret_name(path):
     # Part by part, because a slash before a token hides it from the guard.
-    return any(guard.find(part) for part in [path, *path.split("/")])
+    # The ID of a Notion folder, a slash and a word of seven letters look like an AWS key.
+    return any(guard.find(part) for part in [re.sub(r" [0-9a-f]{32}/", "/", path), *path.split("/")])
 
 
 def shown(path):

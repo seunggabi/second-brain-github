@@ -21,7 +21,7 @@ FILES, TEXT_LIMIT, PART_LIMIT = 50_000, 500_000_000, 4_000_000_000
 OUTSIDE = "a link, or a path outside the export"
 BROKEN = (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error, OSError)
 # Links between pages, also in cells of a table: a path that ends with the ID of the page.
-LINK = re.compile(r"\((?!https?:)[^()\s]*?([0-9a-f]{32})(?:_all)?\.(?:md|csv)\)")
+LINK = re.compile(r"\((?!https?:)[^()\s]*?([0-9a-f]{32})(?:_all)?\.(?:md|csv)(?:#[^()\s]*)?\)")
 TOP = re.compile(r"^Export-[0-9a-f-]{36}/")
 
 

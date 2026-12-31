@@ -231,7 +231,7 @@ def build_parser(tools):
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("rollback", "Move the notes an import added to the trash. Writes only with --apply.")
-    sub.add_argument("path", help="the imported file")
+    sub.add_argument("path", help="the imported file, or the record that an import of mail names")
     sub.add_argument("--apply", action="store_true", help="move the listed notes")
     sub = command("obsidian", "Import Markdown files from an Obsidian vault. Writes only with --apply.")
     sub.add_argument("vault")

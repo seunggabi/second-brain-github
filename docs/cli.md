@@ -586,7 +586,7 @@ The first command only shows what the file holds: the senders, the labels and th
 - Two messages with the same Message-ID but another sender, subject or date are both kept and listed under `same_id`. One of them can be false.
 - Others wrote the text, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review. The rule `import:PROJECT` in `sources` applies here too.
 - A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
-- There is no command that takes back a whole import. Use `forget` with the IDs that it shows, or find the notes by the tag `sync:mail:file`.
+- `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes them. All notes from mail files have the tag `sync:mail-file:import`.
 
 ## GitHub issues and pull requests
 
@@ -801,6 +801,7 @@ In Notion, choose **Export** and the format **Markdown & CSV**. The file is read
 
 The first command only shows what would happen. Each page becomes a note, and each database becomes one note with a table of its rows. `--map`, `--exclude`, the names of files and folders, `rollback` and the report work as for [Obsidian](#obsidian). The ZIP that Notion splits into parts is read as it is, and so is an unpacked folder. macOS and Linux only.
 
+- Only the Markdown & CSV export is read. An export as HTML holds no Markdown file and is refused.
 - A page is known by the ID that Notion puts at the end of its file name. A page with a new name or in another folder stays the same note. The source of the note is `notion/` with this ID, and `https://www.notion.so/` with the ID opens the page.
 - Importing again only adds new pages. A page that differs from its note, also by a new title, is listed under `changed` and its note is not touched.
 - A link to another page of the export becomes a link between the notes, when both are in the same project. In the text it becomes the address in Notion.

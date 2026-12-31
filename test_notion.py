@@ -22,7 +22,7 @@ from test_brain import RepositoryTest
 HOME, CHILD, BASE, ROW = (c * 32 for c in "abce")
 TOP = "Export-11111111-2222-3333-4444-555555555555/"
 PAGES = {
-    f"{TOP}Home {HOME}.md": f"# Home\n\nSee [the child](Home/Child%20{CHILD}.md), [tasks](Home/Tasks%20{BASE}.csv) and [a site](https://example.com/x.md).",
+    f"{TOP}Home {HOME}.md": f"# Home\n\nSee [the child](Home/Child%20{CHILD}.md#a-part), [tasks](Home/Tasks%20{BASE}.csv) and [a site](https://example.com/x.md).",
     f"{TOP}Home/Child {CHILD}.md": "# Child\n\nStatus: Open\nTags: garden, standing, Roof\nDue: May 3, 2026 2:05 PM\n\nText with Tags: no",
     f"{TOP}Home/Tasks {BASE}.csv": "\ufeffName,Status\nPaint,Open\n",
     f"{TOP}Home/Tasks {BASE}_all.csv": f'\ufeffName,Status\n"Paint | the\ndoor (Tasks/Paint%20{ROW}.md)",Open\nSweep,Done\n',
@@ -63,6 +63,13 @@ class NotionTest(RepositoryTest):
         self.assertEqual(base["text"], f"# Tasks\n\n| Name | Status |\n| --- | --- |\n| Paint \\| the door (https://www.notion.so/{ROW}) | Open |\n| Sweep | Done |")
         export = done["rollback"].split("rollback ", 1)[1]
         self.assertEqual(portability.rollback_import(export, apply=True)["removed"], 4)
+
+    def test_a_folder_with_a_page_id_is_no_secret_but_a_key_in_a_name_is(self):
+        key = "AKIA" + "Q7ZP2MXK4RTB9WLD"
+        report = notion.import_export(self.file({
+            f"{TOP}Start {'152bb52ee2b58017' * 2}/Example sub page {CHILD}.md": "# Example",
+            f"{TOP}Start {'152bb52ee2b58017' * 2}/{key} {ROW}.md": "# Other"}))
+        self.assertEqual((len(report["new"]), [r["path"] for r in report["refused"]]), (1, ["[file name withheld]"]))
 
     def test_a_renamed_or_moved_page_stays_the_same_note(self):
         notion.import_export(self.file(PAGES), apply=True)

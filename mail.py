@@ -10,6 +10,7 @@ import email.parser
 import email.utils
 import os
 import re
+import secrets
 import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -33,6 +34,7 @@ LINE_LIMIT, HEAD_LIMIT, MESSAGE_LIMIT, TEXT_LIMIT, FIELD_LIMIT = 65_536, 262_144
 # The parser looks at each line once for each part around it, so the lines times the parts are what it costs.
 WORK_LIMIT = 20_000_000
 MOST, SHOWN, EXCERPT = 200, 20, 200
+SOURCE = "mail-file"
 # Text inside a message can hold a line that starts with "From ", so the time and the year of a real one are needed too.
 SEPARATOR = re.compile(rb"From .*\d\d:\d\d.*\b\d{4}\s*$")
 # These would come back from the bin. In an export by Google the names have the language of the account.
@@ -560,7 +562,9 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         empty += not note["blocks"]
         codes += note["codes"]
     done, saved = [], 0
-    state = dict(project=project, scopes=["file"])
+    state = dict(project=project, scopes=["import"])
+    # The record that rollback reads, as an imported file has one. It names only what this run added.
+    record, added = f"imports/{secrets.token_hex(32)}.json", {}
 
     def change(snapshot):
         if snapshot.format == 1:
@@ -568,34 +572,39 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
         rules = sources.rules()
         if not sources.allowed("import", project, rules):
             raise ValueError(f"{sources.NOT_ALLOWED[0].upper()}{sources.NOT_ALLOWED[1:]}.")
-        said, changed = [], {}
+        said, changed, new_ones = [], {}, {}
         for note in notes[len(done):]:
-            key = sync.digest(f"sync:mail:{note['id']}")[:32]
+            # Not sync:mail:, which a connection to an account would use.
+            key = sync.digest(f"sync:{SOURCE}:{note['id']}")[:32]
             row = snapshot.entries.get(key)
             # A note can be in other projects by now.
             if row and not all(sources.allowed("import", p, rules) for p in brain.projects_of(row)):
                 said.append(dict(id=key, status="refused", reason=sources.NOT_ALLOWED))
                 continue
             text = joined(note, row["text"] if row else "")
-            counts, new = sync.plan(snapshot, "mail", state, [dict(id=note["id"], scope="file", text=text)], changed)
+            counts, new = sync.plan(snapshot, SOURCE, state, [dict(id=note["id"], scope="import", text=text)], changed)
             if key in new and not row:
                 # The date of the mail, as an imported file keeps its own. A date in the future is wrong.
                 new[key]["created_at"] = min(note["last"] or datetime.now(timezone.utc), datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
             if apply and len(portability.first_batch({**changed, **new})) < len(changed) + len(new):
                 break
             changed.update(new)
+            new_ones.update({k: portability.fingerprint(r) for k, r in new.items() if not row})
             status = next(k for k, n in counts.items() if n)
             said.append(dict(id=key, status="in the trash" if row and row.get("deleted_at") else status, text=text, held=bool(counts["held"])))
-        return (said, len(changed)), changed if apply else {}
+        files = {record: store.dump(dict(added={**added, **new_ones}))} if new_ones else {}
+        return (said, len(changed), new_ones), changed if apply else {}, files
 
     try:
         while len(done) < len(notes):
-            said, count = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
+            said, count, new_ones = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
             done += said
+            added.update(new_ones if apply else {})
             saved += count if apply else 0
     except RuntimeError as error:
         if saved:
-            error.args = (f"{error} The import stopped after {saved} notes. Run the same command again to finish it.",)
+            error.args = (f"{error} The import stopped after {saved} notes. Run the same command again to finish it."
+                          + (f" To undo what was added: cli.py rollback {record}" if added else ""),)
         raise
     shown = []
     for note, item in zip(notes, done):
@@ -614,5 +623,5 @@ def save_mail(paths, senders=None, subjects=None, labels=None, since="", until="
     summary = ", ".join([f"{counts[k]} {k}" for k in ("new", "updated", "unchanged", "changed here", "in the trash") if counts[k] or k == "new"]
                         + [f"{len(refused)} refused"])
     return dict(notes=shown, chosen_messages=len(chosen), repeated_messages=repeated, same_id=same_id, threads_over_the_limit=more, threads_without_text=empty, sign_in_mail_left_out=codes,
-                refused=refused, summary=summary, saved=saved, note=NOTICE, **(dict(changed_reason=CHANGED_HERE) if counts["changed here"] else {}),
+                refused=refused, summary=summary, saved=saved, note=NOTICE, **(dict(rollback=f"cli.py rollback {record}") if added else {}), **(dict(changed_reason=CHANGED_HERE) if counts["changed here"] else {}),
                 status="done" if apply else "preview, nothing was written. Pass --apply to save")
