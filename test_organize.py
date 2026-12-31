@@ -138,5 +138,48 @@ class BulkEditTest(BulkCase):
         self.assertEqual(self.state()[a][2], ["t"])
 
 
+class TagTest(BulkCase):
+    def test_list_shows_counts_and_spellings(self):
+        nfd = unicodedata.normalize("NFD", "여행")
+        for text, tags in (("a", ["Front End"]), ("b", ["front-end", "standing"]), ("c", ["front-end", "여행"]), ("d", [nfd])):
+            brain.remember(text, project="p", tags=tags)
+        brain.remember("e", project="closed", tags=["private", "front_end"])
+        brain.remember("f", project="p", tags=["capsule:project:closed"])
+        self.exclude("closed")
+        found = {t["tag"]: (t["memories"], t["variants"]) for t in organize.list_tags()}
+        self.assertEqual(found, {"Front End": (1, ["front-end"]), "front-end": (2, ["Front End"]),
+                                 "여행": (1, [nfd]), nfd: (1, ["여행"])})
+
+    def test_merge_is_previewed_repeatable_and_undone(self):
+        a, b, c = (brain.remember(t, project="p", tags=tags)["id"] for t, tags in (
+            ("a", ["Ops", "z"]), ("b", ["Ops", "ops"]), ("c", ["ops"])))
+        trashed = brain.remember("d", project="p", tags=["Ops"])["id"]
+        brain.forget(trashed)
+        hidden = brain.remember("private", project="closed", tags=["Ops"])["id"]
+        self.exclude("closed")
+        before, commits = self.state(), self.github.commits
+        shown = organize.rename_tag("Ops", "ops")
+        self.assertEqual({k: shown[k] for k in ("count", "target_in_use", "has_both", "in_trash")},
+                         dict(count=2, target_in_use=2, has_both=1, in_trash=1))
+        self.assertNotIn(hidden, str(shown))
+        self.assertNotIn("closed", str(shown))
+        self.assertEqual(self.github.commits, commits)
+        done = organize.rename_tag("Ops", "ops", apply=True)
+        self.assertEqual(self.state(), {**before, a: ("a", "p", ["ops", "z"]), b: ("b", "p", ["ops"])})
+        self.assertEqual(organize.rename_tag("Ops", "ops", apply=True)["count"], 0)
+        self.assertEqual(self.github.commits, commits + 1)
+        organize.undo_bulk(done["group"], apply=True)
+        self.assertEqual(self.state(), before)
+
+    def test_forms_of_unicode_are_one_tag_and_reserved_tags_stay(self):
+        nfd = unicodedata.normalize("NFD", "여행")
+        key = brain.remember("a", project="p", tags=[nfd])["id"]
+        organize.rename_tag("여행", "여행", apply=True)
+        self.assertEqual(self.state()[key][2], ["여행"])
+        for source, target in (("capsule:core", "x"), ("x", "Capsule-Slot:identity"), ("standing", "x")):
+            with self.assertRaisesRegex(ValueError, "special"):
+                organize.rename_tag(source, target)
+
+
 if __name__ == "__main__":
     unittest.main()

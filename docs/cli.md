@@ -99,6 +99,21 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - Up to 500 notes, or about 950 KB, fit in one change. The original format has no history, so convert it first.
 - Notes in the trash and notes of projects that `~/.second-brain-github/hooks.json` excludes count as not found.
 
+## Rename or merge a tag
+
+```sh
+.venv/bin/python cli.py list_tags
+.venv/bin/python cli.py rename_tag Ops ops
+.venv/bin/python cli.py rename_tag Ops ops --apply
+```
+
+`list_tags` counts the notes of each tag and names other spellings, such as `front-end` and `Front End`. `rename_tag` first shows the notes it would change, how many already have the new tag (`target_in_use`) and how many have both (`has_both`). Add `--project` to stay in one project.
+
+- The change is one commit. `undo_bulk` with its `group` brings back the old tags.
+- Case matters: `Ops` and `ops` are two tags until you merge them. Composed and decomposed Unicode forms count as the same source tag.
+- Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
+- Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

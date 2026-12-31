@@ -45,14 +45,14 @@ test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token)
 
 | | stdio | `/mcp` | REST | Reason |
 |---|---|---|---|---|
-| Tools | all 39 | same list and schemas | 17 with a route | REST follows upstream paths where one exists |
+| Tools | all 41 | same list and schemas | 17 with a route | REST follows upstream paths where one exists |
 | Success | MCP content and structured content | identical | the bare JSON value, lists included | REST has no MCP envelope |
 | Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, `{error, kind, request_id}`, message without the prefix | HTTP has its own error form |
 | Unknown argument | error that names it, ignored by the original four tools | identical | error `Unknown parameter` | a misspelled filter must not widen the answer; clients of the original server may send more |
 | Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | same as `/mcp` | a local port is open to other programs |
 | Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |
 
-Tools without a REST route: `add_standing_instruction`, `bulk_edit`, `calibration`, `delete_memory`, `digest`, `explore_memory`, `find_memories`, `keep`, `list_decisions`, `list_recent`, `move_project`, `record_decision`, `resolve_decision`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `undo_bulk`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
+Tools without a REST route: `add_standing_instruction`, `bulk_edit`, `calibration`, `delete_memory`, `digest`, `explore_memory`, `find_memories`, `keep`, `list_decisions`, `list_recent`, `list_tags`, `move_project`, `record_decision`, `rename_tag`, `resolve_decision`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `undo_bulk`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
 
 ## Behavior
 
@@ -112,4 +112,4 @@ Not part of upstream. Pinned against commit c82e33c.
 
 ## Tools only here
 
-`add_standing_instruction`, `bulk_edit`, `calibration`, `find_memories`, `keep`, `list_decisions`, `move_project`, `move_task`, `record_decision`, `resolve_decision`, `review_stale`, `save_digest`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `undo_bulk`
+`add_standing_instruction`, `bulk_edit`, `calibration`, `find_memories`, `keep`, `list_decisions`, `list_tags`, `move_project`, `move_task`, `record_decision`, `rename_tag`, `resolve_decision`, `review_stale`, `save_digest`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `undo_bulk`

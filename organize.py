@@ -111,16 +111,21 @@ SHOWN = 50
 RESERVED = re.compile(r"(standing|decision)$|(capsule|capsule-slot|trigger|confidence|outcome):")
 
 
-def permitted(snapshot):
-    """Return the notes that a bulk change may show. Projects that the session hooks leave out are never mentioned."""
+def left_out(snapshot):
+    """Return the projects that the session hooks leave out. A bulk change never mentions them."""
     import hook
 
     try:
-        hidden = {name for name in {r["project"] for r in snapshot.entries.values()}
+        return {name for name in {r["project"] for r in snapshot.entries.values()}
                   if True in hook.project_exclusion(name)}
     except (RuntimeError, OSError, ValueError):
         raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "
                          "projects to leave out. Fix the file first.") from None
+
+
+def permitted(snapshot):
+    """Return the notes that a bulk change may show."""
+    hidden = left_out(snapshot)
     return {r["id"]: r for r in brain.live(snapshot) if r["project"] not in hidden}
 
 
@@ -238,3 +243,52 @@ def undo_bulk(group: str, apply: bool = False) -> dict:
         return dict(kept=[k for k in found if k not in last]), {
             k: dict(tags=h["before"]["tags"], project=h["before"]["project"]) for k, h in last.items()}
     return bulk(plan, apply, "Undo a bulk change")
+
+
+# ---- tags ----
+
+@brain.server.tool()
+def list_tags(project: str = "") -> list[dict]:
+    """List tags with the number of memories. variants names other spellings that differ only in case, spaces, - or _.
+
+    Tags with a special meaning, such as standing or capsule:, are left out.
+    """
+    counts, alike = {}, {}
+    for row in permitted(store.load()).values():
+        for tag in row["tags"] if brain.in_project(row, project) else ():
+            if not RESERVED.match(fold(tag)):
+                counts[tag] = counts.get(tag, 0) + 1
+    for tag in sorted(counts):
+        alike.setdefault(re.sub(r"[\s_-]", "", fold(tag)) or tag, []).append(tag)
+    return [dict(tag=tag, memories=counts[tag], variants=[t for t in group if t != tag])
+            for group in alike.values() for tag in group]
+
+
+@brain.server.tool()
+def rename_tag(source: str, target: str, project: str = "", apply: bool = False) -> dict:
+    """Rename a tag, or merge it into one that exists, in one project or in all. Read-only without apply.
+
+    target_in_use counts the memories that already have the new tag, and has_both those with both. Show the preview to
+    the user and pass apply only after they agree. All notes change in one commit, and undo_bulk takes the group back.
+    in_trash counts notes in the trash, which keep the old tag.
+    """
+    (old,), (new,) = (brain.clean_tags([t]) or [""] for t in (source, target))
+    if not old or not new:
+        raise ValueError("Enter both tags.")
+    check_tags(old, new)
+    wanted = store.composed(old)
+
+    def has(row):
+        return any(store.composed(t) == wanted for t in row["tags"])
+
+    def plan(snapshot, notes):
+        hidden = left_out(snapshot)
+        rows = [r for r in notes.values() if brain.in_project(r, project)]
+        fields = {r["id"]: dict(tags=list(dict.fromkeys(new if store.composed(t) == wanted else t for t in r["tags"])))
+                  for r in rows if has(r)}
+        return dict(source=old, target=new, target_in_use=sum(new in r["tags"] for r in rows),
+                    has_both=sum(has(r) and new in r["tags"] and old != new for r in rows),
+                    in_trash=sum(bool(r.get("deleted_at")) and r["project"] not in hidden and has(r)
+                                 and brain.in_project(r, project) for r in snapshot.entries.values())), {
+            k: v for k, v in fields.items() if v["tags"] != notes[k]["tags"]}
+    return bulk(plan, apply, "Rename tag")

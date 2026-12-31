@@ -92,6 +92,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `find_memories` | Search with [filters](docs/search.md#filters) such as `tag:ops -draft`. |
 | `recall`, `get`, `list_recent`, `list_projects`, `history` | Find and read them. |
 | `bulk_edit`, `undo_bulk` | [Change tags or the project of several notes](docs/cli.md#change-several-notes) after a preview, and take it back. |
+| `list_tags`, `rename_tag` | List tags with their other spellings, and [rename or merge](docs/cli.md#rename-or-merge-a-tag) them after a preview. |
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |

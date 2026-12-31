@@ -610,6 +610,8 @@ class ScenarioTest(TransportContract):
                      "suggest_links", project="ops")
             done = await ok(server, dict(applied=True, count=1, unchanged=0), "bulk_edit", ids=[a], add_tags=["new"],
                             apply=True)
+            await ok(server, [dict(tag="new", memories=1, variants=[])], "list_tags", project="ops")
+            await ok(server, dict(applied=False, count=1, has_both=0), "rename_tag", source="new", target="newer")
             await ok(server, dict(applied=True, count=1, kept=[]), "undo_bulk", group=done["group"], apply=True)
             await ok(server, dict(total=1), "find_memories", query="deploy project:ops -checklist")
             await ok(server, dict(applied=False, notes=2, target_exists=False, same_titles=[]), "move_project",

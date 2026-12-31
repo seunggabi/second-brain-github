@@ -474,6 +474,32 @@
    "type": "object"
   }
  },
+ "list_tags": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
  "move_project": {
   "input": {
    "properties": {
@@ -636,6 +662,32 @@
    },
    "required": [
     "content"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "rename_tag": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "source",
+    "target"
    ],
    "type": "object"
   },
