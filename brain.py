@@ -20,6 +20,7 @@ from pydantic import ValidationError
 # Clients start this file with python -I, which leaves its folder out of the import path.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
+import activity
 import guard
 import memo
 import store
@@ -1116,12 +1117,34 @@ def agenda(rows, on):
 
 @server.tool()
 def brief(project: str = "") -> dict:
-    """Show overdue items, items due within a week and open tasks. Mention only what matters now."""
+    """Show overdue items, items due within a week and open tasks. Mention only what matters now.
+
+    waiting names what the user has not decided on: stale notes (review_stale) and drafts, with a count and three titles
+    each, and only the number of unconfirmed digests (digest) and held memories (review_held). changed_by_ai counts the
+    memories that AI tools on this computer changed in the last 7 days.
+    """
     on = today()
     snapshot = store.load()
     project = named_project(snapshot, project)
-    rows = [r for r in live(snapshot) if in_project(r, project) and is_current(r, on)]
-    return agenda(rows if project else unarchived(snapshot, rows), on)
+
+    def within(rows):
+        rows = [r for r in rows if in_project(r, project)]
+        return rows if project else unarchived(snapshot, rows)
+
+    rows = within(live(snapshot))
+    shown = {r["id"] for r in rows}
+    kept = [r for r in snapshot.entries.values() if not r.get("deleted_at")]
+    changed = {key for item in activity.keep(store.activity_path(), 7) for key in item["ids"]
+               if item["result"] == "ok" and item["actor"] in activity.AI_PROGRAMS}
+
+    def titles(found):
+        return dict(count=len(found), first=[dict(id=r["id"], title=organize.title(r), project=r["project"], **store.mark(r))
+                                             for r in found[:3]])
+    return dict(agenda([r for r in rows if is_current(r, on)], on), waiting=dict(
+        stale=titles([r for r, _ in digests.stale(snapshot, "", on) if r["id"] in shown]),
+        drafts=titles([r for r in rows if r["status"] == "draft"]),
+        digests=len(within([r for r in kept if digests.is_proposal(r) and r["status"] == "draft"])),
+        held=len(within([r for r in kept if digests.is_held(r)]))), changed_by_ai=len(changed & shown))
 
 
 def refuse_repeating(row):
