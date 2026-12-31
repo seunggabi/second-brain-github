@@ -265,6 +265,22 @@ def source_of(row):
     return 3 if source else 0
 
 
+# What brings notes in, by how the source of its notes begins.
+CONNECTED = {"chat:": "Chat archive", "github-thread:": "GitHub threads", "obsidian/": "Obsidian", "notion/": "Notion", "phone:": "Phone", "web:": "Saved web pages",
+             "sync:ics:": "Calendar file", "sync:mail-file:": "Mail file"}
+
+
+def connected(rows):
+    """Return where notes came from, the most first, with their number and the day of the newest one."""
+    found = {}
+    for row in rows:
+        source = str(row.get("source") or "")
+        name = "Session capture" if source_of(row) == 1 else next((n for start, n in CONNECTED.items() if source.startswith(start)), "")
+        if name:
+            found.setdefault(name, []).append(digest.local_day(row["created_at"]))
+    return sorted((dict(name=n, memories=len(days), last=max(days)) for n, days in found.items()), key=lambda c: (-c["memories"], c["name"]))
+
+
 def bins(period, on):
     """Return the first days of the last days, weeks or months, and the day after the last one."""
     last, count = date.fromisoformat(on), PERIODS[period]
@@ -297,6 +313,7 @@ def statistics(snapshot, project="", period="days"):
                 tags=[dict(tag=t, memories=n) for t, n in sorted(Counter(
                     t for r in notes.values() for t in r["tags"] if not digest.RESERVED.match(organize.fold(t)) and not t.startswith("sync:")
                 ).items(), key=lambda pair: (-pair[1], pair[0]))[:TOP_TAGS]],
+                connected=connected(notes.values()),
                 links=dict(Counter(kind for _, _, kind in links).most_common()), unlinked=len(notes) - len(ends),
                 most_linked=[dict(id=k, project=notes[k]["project"], links=n, **brain.glimpse(notes[k]))
                              for k, n in sorted(ends.items(), key=lambda pair: (-pair[1], pair[0]))[:TOP]])

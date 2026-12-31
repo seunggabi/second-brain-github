@@ -50,19 +50,6 @@ def status(name):
     return data
 
 
-def sources():
-    """Return what is connected for this repository, by name. A state that cannot be used is only named."""
-    copy, found = store.cache_path(store.repository()), []
-    for path in sorted((copy.parent / "sync").glob(f"{copy.stem}--*.json")):
-        name = path.stem.removeprefix(f"{copy.stem}--")
-        try:
-            if state := status(name):
-                found.append(dict(name=name, project=state["project"], paused=state["paused"], revoked=state["revoked"]))
-        except ValueError:
-            found.append(dict(name=name, damaged=True))
-    return found
-
-
 def save(name, state):
     path = state_path(name)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

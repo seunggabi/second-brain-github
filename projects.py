@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import brain
 import digest
 import organize
+import overview
 import portability
 import store
 import trash
@@ -41,8 +42,8 @@ def write_digest(project):
 def empty(project, apply=False, seen=None):
     """Move the notes of a project to the trash, also those that wait for review. Read-only without apply.
 
-    seen: how many notes the user agreed to. The note with the description of the project stays, and so do notes of
-    other projects that were added to this one. undo in the result takes it back with overview.undo_changes.
+    seen: how many notes the user agreed to. The note with the description of the project stays, and so do standing
+    instructions and notes of other projects that were added to this one. restore takes the undo of the result.
     """
     trash.user_only()
     first = store.load()
@@ -50,7 +51,10 @@ def empty(project, apply=False, seen=None):
         raise ValueError(f"The original format has no trash. {store.MIGRATE_HINT}")
     name = brain.named_project(first, project)
     rows = {k: r for k, r in first.entries.items() if r["project"] == name and not r.get("deleted_at") and brain.PROFILE not in r["tags"]}
-    report = dict(project=name, count=len(rows), held=sum(map(digest.is_held, rows.values())), applied=False)
+    # The history does not hold an approval, so no undo brings one back.
+    standing = [k for k, r in rows.items() if store.in_force(r)]
+    rows = {k: r for k, r in rows.items() if k not in standing}
+    report = dict(project=name, count=len(rows), held=sum(map(digest.is_held, rows.values())), standing=len(standing), applied=False)
     if not apply:
         return report
     if seen != len(rows):
@@ -82,3 +86,21 @@ def empty(project, apply=False, seen=None):
         gone = {m["id"] for m in moved}
         left = [k for k in left if k not in gone]
     return dict(report, applied=bool(back), count=len(back), undo=back)
+
+
+def restore(items):
+    """Take an emptied project back with overview.undo_changes, in as many commits as it takes."""
+    size, done = store.FILES_PER_COMMIT, dict(applied=True, count=0, kept=[], undo=[])
+    while items:
+        part = items[:size]
+        try:
+            made = overview.undo_changes(part, True, most=len(part))
+        except ValueError:
+            # The history that an undo adds makes a file larger, so a full commit may not hold as many.
+            if len(part) == 1:
+                raise
+            size = len(part) // 2
+            continue
+        done = dict(done, count=done["count"] + made["count"], kept=[*done["kept"], *made["kept"]], undo=[*done["undo"], *made["undo"]])
+        items = items[size:]
+    return done

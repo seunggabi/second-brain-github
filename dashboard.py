@@ -37,7 +37,6 @@ import phone
 import portability
 import proposals
 import store
-import sync
 import tasks
 import trash
 import weekly
@@ -665,12 +664,12 @@ ACTIONS = dict(
     take_back_import=take_back_import, import_progress=import_progress,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     ai_changes=lambda d: ai_changes(store.load(), d["project"]),
-    statistics=lambda d: dict(overview.statistics(store.load(), d["project"], d["period"]), connected=sync.sources()),
+    statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
-    # As many as emptying a project moves in one commit.
-    undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True, most=store.FILES_PER_COMMIT),
+    undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     project_summary=lambda d: whole_projects.shown(d["project"]),
     write_digest=lambda d: whole_projects.write_digest(d["project"]),
+    restore_project=lambda d: whole_projects.restore(d["items"]),
     empty_project=lambda d: whole_projects.empty(d["project"], d.get("apply") is True, d.get("seen")),
     accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),

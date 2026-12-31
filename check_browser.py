@@ -3342,7 +3342,7 @@ def statistics(page):
     expect(box.locator(".figures")).to_contain_text("42")
     expect(box.locator("svg.bars")).to_have_attribute("aria-label", "Bar chart. Last 30 days: 42 memories new, at most 42 at once. The table below holds every number.")
     expect(box.locator(".key li")).to_have_text(["Saved directly", "Session capture"])
-    expect(box).to_contain_text("No source is connected on this computer.")
+    expect(box).to_contain_text(re.compile("Session capture: 1 memory, the newest from "))
     box.get_by_text("Show the chart as a table").click()
     expect(box.locator("tr").last.locator("td")).to_have_text(["41", "1", "0", "0", "42", "42"])
     box.locator(".hit").last.hover()

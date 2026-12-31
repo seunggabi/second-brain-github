@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import decisions
 import digest
 import hook
 import organize
@@ -41,7 +42,12 @@ class ProjectsTest(RepositoryTest):
         self.assertEqual((done["count"], self.github.commits, self.in_use()), (6, commits + 2, {*profile, other}))
         # The text stays, so nothing is gone for good.
         self.assertEqual(store.load().entries[held]["text"], before[held]["text"])
-        overview.undo_changes(done["undo"], True, most=store.FILES_PER_COMMIT)
+        with patch.object(store, "FILES_PER_COMMIT", 4):
+            # A commit that is full by size is cut in two.
+            real, commits = overview.undo_changes, self.github.commits
+            with patch.object(overview, "undo_changes", lambda items, *a, **k: real(items if len(items) < 3 else [], *a, **k)):
+                back = projects.restore(done["undo"])
+        self.assertEqual((back["count"], back["kept"], self.github.commits), (6, [], commits + 3))
         after = store.load().entries
         self.assertEqual(self.in_use(), {*profile, other, *plain, held})
         self.assertTrue(digest.is_held(after[held]))
@@ -63,6 +69,14 @@ class ProjectsTest(RepositoryTest):
         with patch.object(store, "FILES_PER_COMMIT", 2), patch.object(store, "mutate", lambda *a, **k: answers.pop(0)(*a, **k)):
             done = projects.empty("b", True, 3)
         self.assertEqual((done["count"], done["stopped"], len(done["undo"]), len(self.in_use() & set(more))), (2, "offline", 2, 1))
+
+    def test_standing_instructions_stay_because_no_undo_approves_them_again(self):
+        rule = decisions.add_standing_instruction("Be short", "a")["id"]
+        brain.remember("note", "a")
+        plan = projects.empty("a")
+        self.assertEqual((plan["count"], plan["standing"], projects.empty("a", True, 1)["count"]), (1, 1, 1))
+        self.assertEqual(self.in_use(), {rule})
+        self.assertTrue(store.in_force(store.load().entries[rule]))
 
     def test_only_the_user_empties_a_project(self):
         brain.remember("note", "a")

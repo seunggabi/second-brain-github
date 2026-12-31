@@ -258,20 +258,17 @@ class NumbersTest(OverviewTest):
         self.assertEqual((months[0], months[-2:]), ("2025-02-01", ["2026-01-01", "2026-02-01"]))
 
     def test_top_tags_and_connected_sources(self):
-        import sync
-
         for n in range(3):
             brain.remember(f"note {n}", "a", tags=["roof", *(["garden"] if n else []), "capsule:project:a"] if n < 2 else ["garden", "roof", "sync:calendar:home"])
         self.one_of_each()
         found = overview.statistics(store.load())["tags"]
         self.assertEqual(found, [dict(tag="roof", memories=3), dict(tag="garden", memories=2)])
-        self.assertEqual(sync.sources(), [])
-        sync.connect("calendar", "a", ["home"])
-        sync.connect("mail", "b", ["inbox"])
-        sync.pause("mail")
-        sync.state_path("notes").write_text("{")
-        self.assertEqual(sync.sources(), [dict(name="calendar", project="a", paused=False, revoked=False), dict(name="mail", project="b", paused=True, revoked=False),
-                                          dict(name="notes", damaged=True)])
+        self.assertEqual(overview.statistics(store.load())["connected"], [])
+        for n, source in enumerate(("chat:claude:1", "chat:claude:2", "phone:1", "sync:ics:1", "typed")):
+            brain._save(f"came in {n}", "a", source=source)
+        brain._save("a capture", "a", tags=["auto-capture"], source="claude-session:1")
+        self.assertEqual([(c["name"], c["memories"], c["last"]) for c in overview.statistics(store.load())["connected"]],
+                         [(n, k, brain.today()) for n, k in (("Chat archive", 2), ("Calendar file", 1), ("Phone", 1), ("Session capture", 1))])
 
     def test_links_and_groups(self):
         a, b, c, d, e, alone = (brain.remember(t, p)["id"] for t, p in

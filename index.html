@@ -1616,13 +1616,14 @@ async function projectSummary(name, box) {
       const plan = await request('empty_project', {project:name})
       if (!plan.count) return say('This project has no notes to move.')
       if (!confirm(`Move ${notes(plan.count)} of ${name} to the trash?` + (plan.held ? ` This includes ${plan.held} held for review.` : '')
+        + (plan.standing ? ` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.` : '')
         + (data.trash_days ? ` They are deleted for good after ${data.trash_days} days there.` : ' They stay there until you delete them for good.'))) return
       say('Saving…')
       const done = await write('empty_project', {project:name, seen:plan.count, apply:true})
       await load()
       projectSummary(name, box)
       say(`${notes(done.count)} moved to the trash.` + (done.count < plan.count ? ` ${plan.count - done.count} stayed. ${worded(done.stopped || 'They changed in the meantime.')}` : ''), async () => {
-        for (let i = 0; i < done.undo.length; i += 500) await revert(done.undo.slice(i, i + 500))
+        await revert(done.undo, null, 'restore_project')
         projectSummary(name, box)
       })
     } catch (error) { say(failed('changed', error)) } finally { event.target.disabled = false }
@@ -2268,15 +2269,15 @@ const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash'
 const unfoldedGroups = new Set()
 
 /* Write the undo of a group or of one note. The answer says how to take that back in the same way. */
-async function revert(items, pressed) {
+async function revert(items, pressed, action = 'undo_changes') {
   if (pressed) pressed.disabled = true
   say('Undoing…')
   try {
-    const made = await write('undo_changes', {items, apply:true})
+    const made = await write(action, {items, apply:true})
     const [first] = made.kept
     say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
-      made.count && (() => revert(made.undo)))
+      made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
     if (pressed) pressed.disabled = false
     say(failed('changed', error))
@@ -2561,8 +2562,7 @@ function numbers({total, before, sources, bins, projects, open_tasks, tags, link
     most_linked.length > 0 && el('p', {}, 'Most linked:'),
     most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item({...n, text:n.text.split('\n')[0]}), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
     el('h3', {}, 'Top tags'), el('p', {}, tags.map(t => `${t.tag}: ${t.memories}`).join(' · ') || 'No tags yet.'),
-    el('h3', {}, 'Connected sources'), connected.length ? el('ul', {}, connected.map(c => el('li', {}, c.damaged ? `${c.name}: its state on this computer is damaged. Disconnect it and connect it again.`
-      : `${c.name} → ${c.project}` + (c.revoked ? ' (stopped, because access was taken away)' : c.paused ? ' (paused)' : '')))) : el('p', {}, 'No source is connected on this computer.'),
+    el('h3', {}, 'Connected sources'), connected.length ? el('ul', {}, connected.map(c => el('li', {}, `${worded(c.name)}: ${notes(c.memories)}, the newest from ${show(c.last)}`))) : el('p', {}, 'No notes came from another source yet.'),
     el('p', {className:'hint'}, 'Counted are the notes that recall can find, by the day they were made. Trash, notes held for review, unconfirmed summaries, archived projects and projects that the session hooks leave out are not counted.')]
 }
 

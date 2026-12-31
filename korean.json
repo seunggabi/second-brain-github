@@ -888,10 +888,6 @@
   "`${notes(waiting.length)} held for review. Read everything shown before you release one.`": "`검토를 기다리는 기억이 ${waiting.length}개 있습니다. 풀기 전에 보이는 내용을 모두 읽어 주세요.`",
   "'Top tags'": "'많이 쓴 태그'",
   "'Connected sources'": "'연결된 출처'",
-  "'No source is connected on this computer.'": "'이 컴퓨터에 연결된 출처가 없습니다.'",
-  "`${c.name}: its state on this computer is damaged. Disconnect it and connect it again.`": "`${c.name}: 이 컴퓨터에 있는 연결 상태가 손상되었습니다. 연결을 끊고 다시 연결해 주세요.`",
-  "' (stopped, because access was taken away)'": "' (접근 권한이 없어져 멈춤)'",
-  "' (paused)'": "' (멈춤)'",
   "`Confidence ${p.confidence}% ${BY[p.by]}`": "`확신도 ${p.confidence}% ${BY[p.by]}`",
   "`both have the words ${p.shared_words.join(', ')}`": "`함께 나오는 단어: ${p.shared_words.join(', ')}`",
   "'by meaning'": "'(뜻으로 비교)'",
@@ -923,7 +919,10 @@
   "'Digest'": "'요약본'",
   "`Newest digest, ${digest.start} to ${digest.end}`": "`최근 요약, ${digest.start}부터 ${digest.end} 전까지`",
   "' (a proposal, not confirmed)'": "' (확인하지 않은 제안)'",
-  "'No summary note yet. It is a note with the status Confirmed and these tags: '": "'아직 요약 기억이 없습니다. 상태가 확인됨이고 다음 태그가 있는 기억입니다: '"
+  "'No summary note yet. It is a note with the status Confirmed and these tags: '": "'아직 요약 기억이 없습니다. 상태가 확인됨이고 다음 태그가 있는 기억입니다: '",
+  "`${worded(c.name)}: ${notes(c.memories)}, the newest from ${show(c.last)}`": "`${worded(c.name)}: 기억 ${c.memories}개, 최근 ${show(c.last)}`",
+  "'No notes came from another source yet.'": "'다른 출처에서 온 기억이 아직 없습니다.'",
+  "` Its ${plan.standing} standing instructions stay, because Undo could not switch them on again.`": "` 상시 지시 ${plan.standing}개는 되돌려도 다시 켤 수 없어 그대로 둡니다.`"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1118,6 +1117,13 @@
   "Choose 1 to {} pairs.": "1쌍에서 {1}쌍까지 골라 주세요.",
   "{} to 100, and 0 links nothing without you": "{1}에서 100까지(0 은 묻지 않고 연결하지 않음)의",
   "This project has no notes of your own from the last {} days.": "최근 {1}일 동안 직접 쓴 기억이 이 프로젝트에 없습니다.",
-  "The number of notes changed since you were asked. Nothing was moved.": "물어본 뒤에 기억 수가 바뀌었습니다. 옮긴 것은 없습니다."
+  "The number of notes changed since you were asked. Nothing was moved.": "물어본 뒤에 기억 수가 바뀌었습니다. 옮긴 것은 없습니다.",
+  "Chat archive": "대화 기록 파일",
+  "GitHub threads": "GitHub 스레드",
+  "Obsidian": "Obsidian",
+  "Notion": "Notion",
+  "Saved web pages": "저장한 웹 페이지",
+  "Calendar file": "캘린더 파일",
+  "Mail file": "메일 파일"
  }
 }
