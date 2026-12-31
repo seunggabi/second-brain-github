@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -32,6 +33,10 @@ function find(name) {
 const read = (file) => fs.readFileSync(file, "utf8");
 const json = (file) => JSON.parse(read(file));
 
+function replace(file, from, to) {
+  if (read(file).includes(from)) fs.writeFileSync(file, read(file).replace(from, () => to));
+}
+
 function sandbox(t, { accounts = [LOGIN], repos = {}, clients = ["claude", "codex", "cursor"], hook = false } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "second brain ")));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -42,12 +47,14 @@ function sandbox(t, { accounts = [LOGIN], repos = {}, clients = ["claude", "code
   for (const name of fs.readdirSync(REPO).filter((n) => /\.(py|html|toml|lock|json)$/.test(n)).concat("bin", "lib")) {
     fs.cpSync(path.join(REPO, name), path.join(app, name), { recursive: true });
   }
+  // The app on this computer must not decide what the tests see. A test adds its own in the home.
+  replace(path.join(app, "lib", "clients.js"), '"/Applications"', JSON.stringify(path.join(base, "Applications")));
   fs.rmSync(path.join(app, "hook.py"), { force: true });
   if (hook) fs.writeFileSync(path.join(app, "hook.py"), HOOK_STUB);
 
   const script = (name, text) => fs.writeFileSync(path.join(bin, name), text, { mode: 0o755 });
   script("gh", `#!/bin/sh\nFAKE_GH_DIR='${bin}' exec '${process.execPath}' '${path.join(__dirname, "fake-gh.js")}' "$@"\n`);
-  script("uv", `#!/bin/sh\n[ -e .venv ] || ln -s '${VENV}' .venv\n`);
+  script("uv", `#!/bin/sh\necho "$@" >> '${path.join(bin, "uv.log")}'\n[ -e .venv ] || ln -s '${VENV}' .venv\n`);
   fs.writeFileSync(path.join(bin, "gh.json"), JSON.stringify({ accounts, repos }));
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
   for (const name of ["git", ...clients]) {
@@ -187,7 +194,7 @@ test("a missing uv is explained and never installed without a yes", (t) => {
   for (const args of [["--yes"], []]) {
     const result = box.run(args, "\n");
     assert.equal(result.code, 1);
-    assert.match(result.text, /astral\.sh\/uv\/\d+\.\d+\.\d+\/install\.sh/);
+    assert.match(result.text, /releases\/download\/\d+\.\d+\.\d+\/uv-installer\.sh/);
   }
   assert(!fs.existsSync(box.file(".local")));
 });
@@ -336,7 +343,7 @@ test("hooks: opt in, run, keep others, turn off and uninstall", (t) => {
 
   box.ok(["uninstall", "--yes"]);
   assert.deepEqual(json(box.file(".claude", "settings.json")), { model: "x", hooks: { Stop: [other], PreToolUse: [other] } });
-  assert(!read(box.file(".codex", "hooks.json")).includes("hook.py"));
+  assert(!fs.existsSync(box.file(".codex", "hooks.json")));
 });
 
 test("hooks need hook.py and an explicit yes", (t) => {
@@ -461,11 +468,11 @@ test("older entries without -I or env are updated and removed", (t) => {
   assert.deepEqual(json(hooks), current);
   assert.equal(servers(box)["second-brain"].args[0], "-I");
   box.ok(["uninstall", "--yes"]);
-  assert(!read(hooks).includes("hook.py"));
+  assert(!fs.existsSync(hooks));
   box.ok(["--yes", "--recall", "--capture"]);
   age();
   box.ok(["uninstall", "--yes"]);
-  assert(!read(hooks).includes("hook.py"));
+  assert(!fs.existsSync(hooks));
   assert(!read(mcp).includes("second-brain"));
 });
 
@@ -597,4 +604,95 @@ test("--no-capture turns capture off and leaves recall on", (t) => {
   box.ok(["--yes", "--no-capture"]);
   assert.deepEqual(events(), ["sessionStart"]);
   assert.equal(box.run(["--yes", "--capture", "--no-capture"]).code, 1);
+});
+
+test("the uv installer runs only when it is the pinned file", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const uv = path.join(box.bin, "uv"), ran = box.file("ran");
+  const installer = `touch '${ran}'\nmkdir -p "$HOME/.local/bin"\ncp '${path.join(box.base, "uv")}' "$HOME/.local/bin/uv"\n`;
+  fs.renameSync(uv, path.join(box.base, "uv"));
+  fs.writeFileSync(path.join(box.base, "installer.sh"), installer);
+  // Answers both ways to call it: into a pipe and with -o into a file.
+  fs.writeFileSync(path.join(box.bin, "curl"), `#!/bin/sh
+out=/dev/stdout
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+cat '${path.join(box.base, "installer.sh")}' > "$out"
+`, { mode: 0o755 });
+
+  const refused = box.run(["--clients", "cursor"], "y\n");
+  assert.equal(refused.code, 1);
+  assert(!fs.existsSync(ran), "a changed installer was run");
+  assert.match(refused.text, /not the expected file, so it was not run/);
+  assert(!fs.existsSync(box.file(".second-brain-github")));
+
+  replace(path.join(box.app, "lib", "cli.js"), /UV_INSTALLER_SHA256 = "(\w{64})"/.exec(read(path.join(box.app, "lib", "cli.js")))[1],
+    createHash("sha256").update(installer).digest("hex"));
+  // The installer gets the terminal, so answers that are piped in end here. The next run finds uv.
+  box.run(["--clients", "cursor"], "y\n");
+  assert(fs.existsSync(ran));
+  assert.match(box.ok(["--yes"]), /Cursor: connected/);
+});
+
+test("setup uses a Python from the system and keeps the one that it has", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const python = path.join(box.base, "python3.12"), cli = path.join(box.app, "lib", "cli.js");
+  fs.writeFileSync(python, "");
+  replace(cli, /const PYTHON_DIRS = .*/.exec(read(cli))[0], `const PYTHON_DIRS = ${JSON.stringify(box.base)};`);
+  box.ok(["--yes"]);
+  box.ok(["--yes"]);
+  const calls = read(path.join(box.bin, "uv.log")).trim().split("\n");
+  assert(calls[0].endsWith(`--python ${python}`), calls[0]);
+  // The second time the server already runs on another Python.
+  assert(calls[1].endsWith("--managed-python"), calls[1]);
+  const [, oldest, newest] = /requires-python = ">=3\.(\d+),<3\.(\d+)"/.exec(read(path.join(REPO, "pyproject.toml")));
+  assert(read(cli).includes(`const PYTHONS = [${oldest}, ${newest - 1}];`));
+});
+
+test("the server starts without cryptography", () => {
+  const lock = read(path.join(REPO, "uv.lock"));
+  assert.deepEqual(lock.match(/\{ name = "cryptography",.*(?<!\.whl.*)/g).filter((line) => !line.includes("sys_platform == 'never'")), []);
+  const code = "import sys\nsys.modules['cryptography'] = None\nimport brain, cli, dashboard, http_api, hook\nfrom model2vec_rs import StaticModel\nfrom tokenizers import Tokenizer\nfrom huggingface_hub import snapshot_download";
+  const result = spawnSync(path.join(VENV, "bin", "python"), ["-c", code], { cwd: REPO, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test("Claude Desktop: connect, keep other settings, doctor and uninstall", { skip: process.platform !== "darwin" }, (t) => {
+  const box = sandbox(t, { clients: [], hook: true });
+  const file = box.file("Library", "Application Support", "Claude", "claude_desktop_config.json");
+  const before = '{\n    "globalShortcut": "Alt+Space",\n    "mcpServers": {\n        "other": {\n            "command": "x"\n        }\n    }\n}\n';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, before);
+  assert.match(box.run(["--yes", "--clients", "claude-desktop"]).text, /Claude Desktop was not found/);
+  box.ok(["--yes"]);
+  assert.equal(read(file), before, "without the app nothing is written");
+
+  fs.mkdirSync(box.file("Applications", "Claude.app"), { recursive: true });
+  const text = box.ok(["--yes", "--recall"]);
+  assert.match(text, /Claude Desktop: connected, and the server answered/);
+  assert.match(text, /Claude Desktop has no hooks/);
+  const data = json(file);
+  assert.deepEqual([data.globalShortcut, data.mcpServers.other], ["Alt+Space", { command: "x" }]);
+  assert(data.mcpServers["second-brain"].command.startsWith(runtime(box)));
+  assert.match(read(file), /^ {4}"globalShortcut"/m);
+  assert.match(box.ok(["doctor"]), /ok {4}Claude Desktop: connected\n/);
+  assert.match(box.ok(["uninstall", "--yes"]), /Claude Desktop: disconnected/);
+  assert.equal(read(file), before);
+
+  fs.writeFileSync(path.join(box.app, "brain.py"), "raise SystemExit('broken server')\n");
+  assert.equal(box.run(["--yes"]).code, 1);
+  assert.equal(read(file), before, "a failed handshake puts the settings back");
+});
+
+test("uninstall removes a hook file that setup made and keeps one that was there", (t) => {
+  const box = sandbox(t, { hook: true });
+  const codex = box.file(".codex", "hooks.json"), cursor = box.file(".cursor", "hooks.json"), claude = box.file(".claude", "settings.json");
+  fs.mkdirSync(path.dirname(claude));
+  fs.writeFileSync(claude, "{}\n");
+  box.ok(["--yes", "--recall", "--capture"]);
+  // A second change makes a copy of a file that setup itself wrote.
+  box.ok(["--yes", "--no-capture"]);
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(codex));
+  assert(!fs.existsSync(cursor));
+  assert.equal(read(claude), "{}\n");
 });
