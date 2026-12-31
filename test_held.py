@@ -151,6 +151,7 @@ class HeldTest(BulkCase):
 
     def test_a_digest_of_what_others_wrote_waits_only_once(self):
         key = brain.save_approved("what they said", "p", source="web:example.org", from_others=True)["id"]
+        self.addCleanup(store.WRITER.reset, store.WRITER.set(store.CLIENT))
         with patch.object(digest, "burst", return_value=True):
             first, again = (brain.save_digest("p", "summary", "2020-01-01", "2100-01-01", [brain.Source(id=key, revision=1)]) for _ in range(2))
         self.assertTrue(store.from_others(store.load().entries[first["id"]]))
