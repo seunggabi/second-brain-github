@@ -1,4 +1,4 @@
-"""The MCP contract over real stdio: tool names, schemas and results.
+"""The MCP contract: tool names, schemas and results over real stdio, and the same calls over HTTP /mcp and REST.
 
 test_contract_c82e33c.json is the last release before the rewrite and never changes. It is the
 list_tools output of that brain.py, which test_fixture_matches_c82e33c checks against Git.
@@ -7,6 +7,7 @@ breaking change: if one is intended, edit test_contract_current.json by hand.
 
     UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract
 """
+import asyncio
 import base64
 import contextlib
 import hashlib
@@ -25,7 +26,9 @@ from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamablehttp_client
 
+import brain
 import http_api
 
 ROOT = Path(__file__).resolve().parent
@@ -106,27 +109,63 @@ def sandbox(files=None):
 
 
 @asynccontextmanager
+async def session(streams, make):
+    """Initialize an MCP client on the streams and yield make(client)."""
+    failure = None
+    async with ClientSession(*streams) as client:
+        await client.initialize()
+        try:
+            yield make(client)
+        except Exception as error:
+            failure = error
+    # Raised out here, a failed assertion is not buried in the exception groups of the client.
+    if failure:
+        raise failure
+
+
+@asynccontextmanager
 async def serve(script=ROOT / "brain.py", files=None):
     """Start the stdio server in a sandbox."""
     with sandbox(files) as (folder, env, state):
         params = StdioServerParameters(command=sys.executable, args=[str(script)], env=env, cwd=folder)
-        failure = None
         with open(folder / "stderr", "w") as log:
             async with stdio_client(params, errlog=log) as streams:
-                async with ClientSession(*streams) as client:
-                    await client.initialize()
-                    try:
-                        yield Server(client, state)
-                    except Exception as error:
-                        failure = error
-        # Raised out here, a failed assertion is not buried in the exception groups of the client.
-        if failure:
-            raise failure
+                async with session(streams, lambda client: Server(client, state)) as server:
+                    yield server
+
+
+@asynccontextmanager
+async def serve_http(files=None, rest=False):
+    """Start http_api.py in a sandbox and use it through /mcp, or through REST."""
+    with sandbox(files) as (folder, env, state):
+        with open(folder / "stderr", "w") as log:
+            process = subprocess.Popen([sys.executable, str(ROOT / "http_api.py"), "--port", "0"], env=env,
+                                       cwd=folder, stdout=subprocess.PIPE, stderr=log, text=True)
+        try:
+            # Nothing may block the event loop: the other servers close connections that stay idle meanwhile.
+            lines = [await asyncio.to_thread(process.stdout.readline) for _ in range(3)]
+            printed = dict(line.strip().split(": ", 1) for line in lines)
+            token = Path(printed["Token file"]).read_text()
+            make = (lambda client: Rest(client, state, printed["REST"], token)) if rest else (
+                lambda client: Server(client, state))
+            headers = {"Authorization": f"Bearer {token}"}
+            async with streamablehttp_client(printed["MCP"], headers) as (read, write, _):
+                async with session((read, write), make) as server:
+                    yield server
+        finally:
+            process.terminate()
+            await asyncio.to_thread(process.wait, timeout=20)
+            process.stdout.close()
+
+
+TRANSPORTS = dict(stdio=serve, mcp=serve_http, rest=lambda files=None: serve_http(files, rest=True))
 
 
 class Server:
     def __init__(self, client, state):
         self.client, self.state, self.names = client, state, {}
+        # Every call with its whole result, to compare one transport with another.
+        self.log = []
 
     def files(self):
         return json.loads(self.state.read_text())["files"]
@@ -141,9 +180,15 @@ class Server:
         return {t.name: dict(input=strip(t.inputSchema), output=strip(t.outputSchema))
                 for t in (await self.client.list_tools()).tools}
 
+    async def raw(self, name, arguments):
+        """Call a tool, log the whole result and return it."""
+        reply = await self.client.call_tool(name, arguments)
+        self.log.append([name, arguments, reply.model_dump(mode="json", by_alias=True)])
+        return reply
+
     async def call(self, name, /, **arguments):
         """Return the result as a client sees it, or the error message as a string starting with Error."""
-        reply = await self.client.call_tool(name, arguments)
+        reply = await self.raw(name, arguments)
         if reply.isError:
             return reply.content[0].text
         texts = [json.loads(c.text) for c in reply.content]
@@ -154,6 +199,84 @@ class Server:
             value = value["result"] if set(value) == {"result"} else value
             assert texts == (value if isinstance(value, list) else [value]), f"{name}: text and structure differ"
         return value
+
+
+def route_of(name, arguments):
+    return next(((method, path) for method, path, tool, fixed in http_api.ROUTES
+                 if tool == name and all(arguments.get(k) == v for k, v in fixed.items())), None)
+
+
+class Rest(Server):
+    """Call the tools that have a REST route through it, and the others through /mcp of the same server."""
+
+    def __init__(self, client, state, url, token):
+        super().__init__(client, state)
+        self.url, self.token = url, token
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    async def raw(self, name, arguments):
+        reply = await super().raw(name, arguments)
+        # Not made over REST, so there is nothing to compare.
+        self.log[-1] = None
+        return reply
+
+    async def call(self, name, /, **arguments):
+        route = route_of(name, arguments)
+        if route is None:
+            return await super().call(name, **arguments)
+        method, path = route
+        sent = {k: v for k, v in arguments.items() if not (path.endswith(f"/{v}") and k == "kind")}
+        url, body = self.url + path, None
+        if method == "GET":
+            url += "?" + urllib.parse.urlencode(sent)
+        else:
+            body = json.dumps(sent).encode()
+        request = urllib.request.Request(url, body, {"Authorization": f"Bearer {self.token}",
+                                                     "Content-Type": "application/json"}, method=method)
+        def send():
+            with self.opener.open(request, timeout=30) as reply:
+                return json.load(reply)
+
+        try:
+            value = await asyncio.to_thread(send)
+            self.log.append([name, arguments, dict(isError=False, value=value)])
+            return value
+        except urllib.error.HTTPError as error:
+            failed = json.load(error)
+            assert set(failed) == {"error", "kind", "request_id"}, failed
+            assert (error.code, failed["kind"]) in ((400, "invalid"), (409, "conflict")), (error.code, failed)
+            self.log.append([name, arguments, dict(isError=True, value=failed["error"])])
+            return "Error: " + failed["error"]
+
+
+def as_rest(entry):
+    """What REST must answer where MCP gave this result."""
+    name, arguments, reply = entry
+    texts = [c["text"] for c in reply["content"]]
+    if reply["isError"]:
+        value = texts[0].removeprefix(f"Error executing tool {name}: ")
+    else:
+        value = reply["structuredContent"]
+        if value is None:
+            value = json.loads(*texts)
+        elif set(value) == {"result"}:
+            value = value["result"]
+    return [name, arguments, dict(isError=reply["isError"], value=value)]
+
+
+def normalised(log):
+    """Replace what differs between two runs of the same calls: ids, times, days and the model download."""
+    ids = {}
+    text = json.dumps(log, ensure_ascii=False, sort_keys=True)
+    text = re.sub(r"\b[0-9a-f]{32}\b", lambda m: ids.setdefault(m[0], f"id{len(ids) + 1}"), text)
+    text = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+\+00:00", "<time>", text)
+    text = re.sub(r"\[\d{4}-\d\d-\d\d\]", "[<day>]", text)
+    text = re.sub(r'(semantic_model\\*": \\*")(missing|downloading|failed)', r"\1<model>", text)
+    # recall adds this key once the download has failed: the last one of the text content, any one of the value.
+    text = re.sub(r',\\n +\\"semantic_help\\": \\"[^"\\]*\\"', "", text)
+    text = re.sub(r'"semantic_help": "[^"]*", ', "", text)
+    text = re.sub(rf'({re.escape(brain.NOTHING_FOUND)})[^"\\]*', r"\1<model>", text)
+    return json.loads(text)
 
 
 def breaks(pinned, current):
@@ -271,13 +394,161 @@ class SchemaTest(Contract):
             self.assertEqual(changed(edit), [])
 
 
+class TransportContract(Contract):
+    def setUp(self):
+        self.called = set()
+
+    async def compare(self, scenario, files=None, transports=TRANSPORTS):
+        """Run one scenario on each transport. Its own checks must pass and the whole results must match."""
+        async def run(transport):
+            async with TRANSPORTS[transport](files=files) as server:
+                return await scenario(server), server.log
+
+        # Side by side, or the file takes over a minute. Every server has its own sandbox.
+        done = await asyncio.gather(*map(run, transports), return_exceptions=True)
+        for transport, result in zip(transports, done):
+            if isinstance(result, BaseException):
+                raise AssertionError(f"the scenario failed over {transport}") from result
+        returned = [result for result, _ in done]
+        logs = {transport: log for transport, (_, log) in zip(transports, done)}
+        self.called.update(name for name, _, _ in logs["stdio"])
+        self.assertEqual(normalised(logs["mcp"]), normalised(logs["stdio"]), "/mcp differs from stdio")
+        if "rest" in logs:
+            self.assertEqual(len(logs["rest"]), len(logs["stdio"]))
+            expected = [as_rest(mcp) if rest else None for mcp, rest in zip(logs["stdio"], logs["rest"])]
+            self.assertTrue(any(expected), "no call went through REST")
+            self.assertEqual(normalised(logs["rest"]), normalised(expected), "REST differs from stdio")
+        return returned
+
+
+MCP_ONLY = ("stdio", "mcp")
+
+
 def row(key, text, project, **extra):
     return dict(id=key, text=text, project=project, created_at="<time>", **extra)
 
 
-class OriginalToolsTest(Contract):
-    """Calls that worked against c82e33c, with the results it returned."""
+def kind(schema):
+    """Reduce one of our argument schemas to the facts recorded for upstream."""
+    inner = next((s for s in schema.get("anyOf", []) if s.get("type") != "null"), schema)
+    found = dict(type=inner.get("type"))
+    if "enum" in inner:
+        found["enum"] = inner["enum"]
+    if "default" in schema:
+        found["default"] = schema["default"]
+    return found
 
+
+def differences(theirs, ours):
+    args, mine = theirs["arguments"], ours["input"]["properties"]
+    required = ours["input"].get("required", [])
+    found = []
+    missing, extra = [n for n in args if n not in mine], [n for n in mine if n not in args]
+    if missing:
+        found.append("missing arguments: " + ", ".join(missing))
+    if extra:
+        found.append("own arguments: " + ", ".join(extra))
+    for name in [n for n in args if n in mine]:
+        old, new = dict(args[name]), kind(mine[name])
+        if old.pop("required") != (name in required):
+            found.append(f"{name}: required differs")
+        for fact in ("type", "default", "enum"):
+            a, b = old.get(fact), new.get(fact)
+            # An empty string, zero, false or null default only means that the argument was left out.
+            if fact == "default":
+                a, b = a or None, b or None
+            if fact == "enum" and a and b:
+                if set(a) != set(b):
+                    changed = [f"{word} {', '.join(sorted(values))}" for word, values in (
+                        ("lacks", set(a) - set(b)), ("adds", set(b) - set(a))) if values]
+                    found.append(f"{name} {'; '.join(changed)}")
+            elif a != b:
+                found.append(f"{name}: {fact} {a} upstream, {b} here")
+    return found
+
+
+def defaults(tool):
+    return [f"{name}={json.dumps(s['default'])}" if "default" in s else name
+            for name, s in tool["input"]["properties"].items()]
+
+
+def transports(current):
+    routed = {tool for _, _, tool, _ in http_api.ROUTES}
+    names = lambda tools: ", ".join(f"`{n}`" for n in sorted(tools))
+    return [
+        "## Transports", "",
+        "test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token) and REST. It compares the "
+        "whole result of each call, and the whole tool list of stdio and `/mcp`. Only IDs, times, dates, "
+        "`request_id` and the state of the search model download are normalised. A tool without a route is called "
+        "through `/mcp` in the REST run and is not compared there. Every registered tool is called, and the test fails "
+        "when a new one is not.", "",
+        "| | stdio | `/mcp` | REST | Reason |", "|---|---|---|---|---|",
+        f"| Tools | all {len(current)} | same list and schemas | {len(routed)} with a route | REST follows upstream "
+        "paths where one exists |",
+        "| Success | MCP content and structured content | identical | the bare JSON value, lists included | REST "
+        "has no MCP envelope |",
+        "| Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, "
+        "`{error, kind, request_id}`, message without the prefix | HTTP has its own error form |",
+        "| Unknown argument | ignored | ignored | error `Unknown parameter` | FastMCP drops it; REST refuses so that "
+        "a misspelled filter does not widen the answer |",
+        "| Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | "
+        "same as `/mcp` | a local port is open to other programs |",
+        "| Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |", "",
+        f"Tools without a REST route: {names(set(current) - routed)}. `GET /list` and `GET /trash` are REST only and "
+        "return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.", ""]
+
+
+def render(upstream, current, legacy):
+    tools, cases = upstream["tools"], upstream["cases"]
+    missing = [n for n in tools if n not in current]
+    rows, partial = [], []
+    for name, theirs in tools.items():
+        if name in missing:
+            continue
+        found = differences(theirs, current[name])
+        found += [f"behavior: {c['id']}" for c in cases if name in c["tool"].split(", ") and not c["same"]]
+        if found:
+            partial.append(name)
+        rows.append(f"| `{name}` | {'partial' if found else 'same arguments'} | {theirs['permission']} | "
+                    f"{'; '.join(found) or '-'} |")
+    lines = [
+        "# Upstream MCP contract", "",
+        f"Generated by test_contract.py from test_contract_upstream.json. Do not edit. Upstream: {upstream['source']}",
+        "", "Regenerate: `UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract`", "",
+        "Permissions below are upstream's. Here every tool acts for one user with access to the private repository; "
+        "there are no identities, teams or author checks.", "",
+        f"## Missing tools ({len(missing)})", "", "| Tool | Upstream permission |", "|---|---|",
+        *[f"| `{n}` | {tools[n]['permission']} |" for n in missing], "",
+        f"## Present tools ({len(rows)}, {len(partial)} partial)", "",
+        "| Tool | Status | Upstream permission | Differences |", "|---|---|---|---|", *rows, "",
+        "Value types and defaults are compared. Limits such as lengths and ranges are not.", "",
+        *transports(current),
+        "## Behavior", "", "Each row is exercised over stdio, Streamable HTTP `/mcp` and, where the tool has a route, "
+        "the local REST API.", "",
+        "| Case | Tool | Condition | Upstream | Here | Same |", "|---|---|---|---|---|---|",
+        *[f"| {c['id']} | {c['tool']} | {c['condition']} | {c['upstream']} | {c['ours']} | "
+          f"{'yes' if c['same'] else 'no'} |" for c in cases], "",
+        "## Upstream errors", "", "Summaries from reading the upstream source. Only the cases above are exercised, on this server.", "",
+        "| Tool | Errors |", "|---|---|",
+        *[f"| `{n}` | {'; '.join(t['errors']) or '-'} |" for n, t in tools.items()], "",
+        "## Original aliases", "", "Not part of upstream. Pinned against commit c82e33c.", "",
+        "| Tool | Arguments and defaults | Errors at c82e33c |", "|---|---|---|",
+        *[f"| `{n}` | {', '.join(defaults(legacy[n]))} | {'; '.join(upstream['aliases'][n])} |" for n in ORIGINAL], "",
+        "## Tools only here", "",
+        ", ".join(f"`{n}`" for n in sorted(current) if n not in tools and n not in ORIGINAL), ""]
+    return "\n".join(lines)
+
+
+BROKEN_ID = "a" * 32
+BROKEN = {"memories.json": '{"format": 2}', f"entries/aa/{BROKEN_ID}.json": json.dumps(dict(
+    id=BROKEN_ID, revision=1, project="default", text="broken", tags=None, status="canonical", links=[],
+    history=[], created_at="2000-01-01T00:00:00+00:00"))}
+
+
+class ScenarioTest(TransportContract):
+    """test_scenarios runs every scenario_ method."""
+
+    # The calls that worked against c82e33c, with the results it returned.
     async def old_calls(self, server):
         ok = self.expect
         a = (await ok(server, dict(id="id1", created=True), "save_memory",
@@ -301,22 +572,81 @@ class OriginalToolsTest(Contract):
         await ok(server, "Limit must be between 1 and 100.", "search_memories", limit=0)
         await ok(server, [row("id1", "Buy soy milk", "home", updated_at="<time>")], "search_memories")
 
-    async def test_new_repository(self):
-        async with serve() as server:
-            await self.old_calls(server)
+    async def scenario_new_repository(self):
+        # The original tools have no REST route.
+        await self.compare(self.old_calls, transports=MCP_ONLY)
 
-    async def test_repository_in_the_original_format(self):
-        async with serve(files={"memories.json": "[]\n"}) as server:
+    async def scenario_original_format(self):
+        async def scenario(server):
             await self.old_calls(server)
             stored = json.loads(server.files()["memories.json"])
             self.assertEqual([set(r) for r in stored], [{"id", "project", "text", "created_at", "updated_at"}])
 
-    async def test_note_written_by_the_old_server(self):
+        await self.compare(scenario, files={"memories.json": "[]\n"}, transports=MCP_ONLY)
+
+    async def scenario_old_note(self):
         note = dict(id="f" * 32, project="home", text="Old note", created_at="2026-12-30T00:00:00+00:00")
-        async with serve(files={"memories.json": json.dumps([note])}) as server:
+
+        async def scenario(server):
             await self.expect(server, [row("id1", "Old note", "home")], "search_memories", query="old")
             await self.expect(server, True, "update_memory", memory_id=note["id"], text="Kept note",
                               project="home", expected_text="Old note", expected_project="home")
+
+        await self.compare(scenario, files={"memories.json": json.dumps([note])}, transports=MCP_ONLY)
+
+    async def scenario_other_tools(self):
+        """The tools that the other scenarios do not need. Those without a REST route go through /mcp there."""
+        async def scenario(server):
+            ok = self.expect
+
+            async def remember(content, **more):
+                return (await server.call("remember", content=content, project="ops", **more))["id"]
+
+            a = await remember("Rotate the deploy key monthly")
+            await remember("Deploy key rotation checklist")
+            await ok(server, dict(mode="keyword", compared=2,
+                                  suggestions=[dict(type="relates_to", shared_words=["deploy", "key"])]),
+                     "suggest_links", project="ops")
+            found = await ok(server, dict(project="ops", omitted=0, saved=[]), "digest", project="ops")
+            sources = [dict(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+            self.assertEqual(len(sources), 2)
+            await ok(server, dict(created=True, status="draft", confirmed=False), "save_digest", project="ops",
+                     text="The deploy key is rotated monthly.", start=found["start"], end=found["end"],
+                     sources=sources)
+
+            old = await remember("The old runner is in use", valid_until="2000-01-01")
+            await ok(server, dict(items=[dict(revision=1, reasons=["expired"])], omitted=0),
+                     "review_stale", project="ops")
+            await ok(server, dict(revision=2), "keep", id=old, expected_revision=1)
+
+            decided = (await ok(server, dict(confidence=80, outcome=None), "record_decision", project="ops",
+                                prediction="The new runner is faster", confidence=80, review_on="2999-01-01"))["id"]
+            await ok(server, [dict(outcome=None)], "list_decisions", project="ops")
+            await ok(server, dict(outcome="right"), "resolve_decision", id=decided, outcome="right", notes="Measured")
+            await ok(server, dict(left_out=0), "calibration", project="ops")
+
+            rule = (await ok(server, dict(created=True), "add_standing_instruction", project="ops",
+                             instruction="Answer briefly", triggers=["deploy"]))["id"]
+            await ok(server, dict(instructions=[dict(text="Answer briefly")]), "standing_instructions",
+                     project="ops", prompt="deploy now")
+            await ok(server, dict(status="deprecated"), "set_standing_instruction", id=rule, action="stop")
+
+            # Its text is for a person, so it is not the JSON of the structured content that call() expects.
+            for arguments in (dict(project="ops"), dict(id=a)):
+                self.assertFalse((await server.raw("explore_memory", arguments)).isError)
+
+        await self.compare(scenario)
+
+    async def test_scenarios(self):
+        scenarios = [getattr(self, n) for n in dir(self) if n.startswith("scenario_")]
+        done = await asyncio.gather(*(scenario() for scenario in scenarios), return_exceptions=True)
+        for scenario, result in zip(scenarios, done):
+            with self.subTest(scenario.__name__):
+                if isinstance(result, BaseException):
+                    raise AssertionError(f"{scenario.__name__} failed") from result
+        async with serve() as server:
+            registered = {t.name for t in (await server.client.list_tools()).tools}
+        self.assertEqual(sorted(registered - self.called), [], "No scenario_ method calls these tools")
 
     async def test_fixture_matches_c82e33c(self):
         source = subprocess.run(["git", "show", "c82e33c:brain.py"], cwd=ROOT, capture_output=True)
@@ -329,10 +659,8 @@ class OriginalToolsTest(Contract):
                 self.assertEqual(await server.contract(), json.loads(LEGACY.read_text()))
                 await self.old_calls(server)
 
-
-class CurrentResultsTest(Contract):
-    async def test_memory_lifecycle(self):
-        async with serve() as server:
+    async def scenario_lifecycle(self):
+        async def scenario(server):
             ok = self.expect
             a = (await ok(server, dict(id="id1", created=True), "remember", content="Renew passport",
                           project="home", tags=["#travel"], source="chat", when="2000-01-01", task=True,
@@ -381,8 +709,10 @@ class CurrentResultsTest(Contract):
             await ok(server, dict(id="id2"), "undo", id=b)
             await ok(server, [dict(id="id2"), dict(id="id1")], "list_recent", n=2, project="home")
 
-    async def test_tasks(self):
-        async with serve() as server:
+        await self.compare(scenario)
+
+    async def scenario_tasks(self):
+        async def scenario(server):
             ok = self.expect
             a = (await server.call("remember", content="Pay the fee", when="2000-01-01"))["id"]
             await server.call("remember", content="Plan the trip", task=True)
@@ -397,8 +727,10 @@ class CurrentResultsTest(Contract):
             for action, gone in (("clear_date", "due"), ("not_a_task", "task")):
                 self.assertNotIn(gone, await ok(server, dict(id="id1"), "resolve", id=a, action=action))
 
-    async def test_prompt_capsule(self):
-        async with serve() as server:
+        await self.compare(scenario)
+
+    async def scenario_prompt_capsule(self):
+        async def scenario(server):
             async def note(text, *tags, status="canonical", target="capsule:core"):
                 key = (await server.call("remember", content=text, tags=[target, *tags]))["id"]
                 await server.call("set_status", id=key, status=status)
@@ -422,136 +754,32 @@ class CurrentResultsTest(Contract):
                               "get_prompt_capsule", kind="project", project="site")
             await self.expect(server, "Enter a project.", "get_prompt_capsule", kind="project")
 
+        await self.compare(scenario)
 
-def kind(schema):
-    """Reduce one of our argument schemas to the facts recorded for upstream."""
-    inner = next((s for s in schema.get("anyOf", []) if s.get("type") != "null"), schema)
-    found = dict(type=inner.get("type"))
-    if "enum" in inner:
-        found["enum"] = inner["enum"]
-    if "default" in schema:
-        found["default"] = schema["default"]
-    return found
+    def test_download_state_is_not_compared(self):
+        def reply(state, **extra):
+            found = dict(mode="keyword", semantic_model=state, results=[], **extra)
+            return [dict(text=json.dumps(found, indent=2), structured=found)]
 
+        self.assertEqual(normalised(reply("failed", semantic_help=brain.MODEL_FAILED.format("OSError"))),
+                         normalised(reply("downloading")))
 
-def differences(theirs, ours):
-    args, mine = theirs["arguments"], ours["input"]["properties"]
-    required = ours["input"].get("required", [])
-    found = []
-    missing, extra = [n for n in args if n not in mine], [n for n in mine if n not in args]
-    if missing:
-        found.append("missing arguments: " + ", ".join(missing))
-    if extra:
-        found.append("own arguments: " + ", ".join(extra))
-    for name in [n for n in args if n in mine]:
-        old, new = dict(args[name]), kind(mine[name])
-        if old.pop("required") != (name in required):
-            found.append(f"{name}: required differs")
-        for fact in ("type", "default", "enum"):
-            a, b = old.get(fact), new.get(fact)
-            # An empty string, zero, false or null default only means that the argument was left out.
-            if fact == "default":
-                a, b = a or None, b or None
-            if fact == "enum" and a and b:
-                if set(a) != set(b):
-                    changed = [f"{word} {', '.join(sorted(values))}" for word, values in (
-                        ("lacks", set(a) - set(b)), ("adds", set(b) - set(a))) if values]
-                    found.append(f"{name} {'; '.join(changed)}")
-            elif a != b:
-                found.append(f"{name}: {fact} {a} upstream, {b} here")
-    return found
+    async def test_tool_lists(self):
+        listed = []
+        for transport in MCP_ONLY:
+            async with TRANSPORTS[transport]() as server:
+                listed.append((await server.client.list_tools()).model_dump(mode="json", by_alias=True))
+        self.assertEqual(*listed)
 
+    async def test_unknown_argument(self):
+        for transport in TRANSPORTS:
+            async with TRANSPORTS[transport]() as server:
+                result = await server.call("brief", projet="x")
+            if transport == "rest":
+                self.assertIn("Unknown parameter.", result)
+            else:
+                self.assertEqual(result, dict(overdue=[], upcoming=[], open_tasks=[]))
 
-def defaults(tool):
-    return [f"{name}={json.dumps(s['default'])}" if "default" in s else name
-            for name, s in tool["input"]["properties"].items()]
-
-
-def render(upstream, current, legacy):
-    tools, cases = upstream["tools"], upstream["cases"]
-    missing = [n for n in tools if n not in current]
-    rows, partial = [], []
-    for name, theirs in tools.items():
-        if name in missing:
-            continue
-        found = differences(theirs, current[name])
-        found += [f"behavior: {c['id']}" for c in cases if name in c["tool"].split(", ") and not c["same"]]
-        if found:
-            partial.append(name)
-        rows.append(f"| `{name}` | {'partial' if found else 'same arguments'} | {theirs['permission']} | "
-                    f"{'; '.join(found) or '-'} |")
-    lines = [
-        "# Upstream MCP contract", "",
-        f"Generated by test_contract.py from test_contract_upstream.json. Do not edit. Upstream: {upstream['source']}",
-        "", "Regenerate: `UPDATE_CONTRACT=1 uv run --locked python -m unittest test_contract`", "",
-        "Permissions below are upstream's. Here every tool acts for one user with access to the private repository; "
-        "there are no identities, teams or author checks.", "",
-        f"## Missing tools ({len(missing)})", "", "| Tool | Upstream permission |", "|---|---|",
-        *[f"| `{n}` | {tools[n]['permission']} |" for n in missing], "",
-        f"## Present tools ({len(rows)}, {len(partial)} partial)", "",
-        "| Tool | Status | Upstream permission | Differences |", "|---|---|---|---|", *rows, "",
-        "Value types and defaults are compared. Limits such as lengths and ranges are not.", "",
-        "## Behavior", "", "Each row is exercised over stdio and the local REST API. The Streamable HTTP `/mcp` endpoint serves the same "
-        "tools but these cases are not run over it, and results of the other tools are not compared over REST.", "",
-        "| Case | Tool | Condition | Upstream | Here | Same |", "|---|---|---|---|---|---|",
-        *[f"| {c['id']} | {c['tool']} | {c['condition']} | {c['upstream']} | {c['ours']} | "
-          f"{'yes' if c['same'] else 'no'} |" for c in cases], "",
-        "## Upstream errors", "", "Summaries from reading the upstream source. Only the cases above are exercised, on this server.", "",
-        "| Tool | Errors |", "|---|---|",
-        *[f"| `{n}` | {'; '.join(t['errors']) or '-'} |" for n, t in tools.items()], "",
-        "## Original aliases", "", "Not part of upstream. Pinned against commit c82e33c.", "",
-        "| Tool | Arguments and defaults | Errors at c82e33c |", "|---|---|---|",
-        *[f"| `{n}` | {', '.join(defaults(legacy[n]))} | {'; '.join(upstream['aliases'][n])} |" for n in ORIGINAL], "",
-        "## Tools only here", "",
-        ", ".join(f"`{n}`" for n in sorted(current) if n not in tools and n not in ORIGINAL), ""]
-    return "\n".join(lines)
-
-
-BROKEN_ID = "a" * 32
-BROKEN = {"memories.json": '{"format": 2}', f"entries/aa/{BROKEN_ID}.json": json.dumps(dict(
-    id=BROKEN_ID, revision=1, project="default", text="broken", tags=None, status="canonical", links=[],
-    history=[], created_at="2000-01-01T00:00:00+00:00"))}
-
-
-@contextlib.contextmanager
-def rest(files=None):
-    """Start http_api.py in a sandbox and yield a function that calls a tool through REST."""
-    with sandbox(files) as (folder, env, state):
-        with open(folder / "stderr", "w") as log:
-            process = subprocess.Popen([sys.executable, str(ROOT / "http_api.py"), "--port", "0"], env=env,
-                                       cwd=folder, stdout=subprocess.PIPE, stderr=log, text=True)
-        try:
-            printed = dict(process.stdout.readline().strip().split(": ", 1) for _ in range(3))
-            token = Path(printed["Token file"]).read_text()
-            routes = {tool: (method, path, fixed) for method, path, tool, fixed in http_api.ROUTES}
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-            async def call(name, /, **arguments):
-                method, path, _ = next(
-                    (m, p, f) for m, p, tool, f in http_api.ROUTES
-                    if tool == name and all(arguments.get(k) == v for k, v in f.items()))
-                arguments = {k: v for k, v in arguments.items() if not (path.endswith(f"/{v}") and k == "kind")}
-                url, body = printed["REST"] + path, None
-                if method == "GET":
-                    url += "?" + urllib.parse.urlencode(arguments)
-                else:
-                    body = json.dumps(arguments).encode()
-                request = urllib.request.Request(url, body, {"Authorization": f"Bearer {token}",
-                                                             "Content-Type": "application/json"}, method=method)
-                try:
-                    with opener.open(request, timeout=30) as reply:
-                        return json.load(reply)
-                except urllib.error.HTTPError as error:
-                    return "Error: " + json.load(error)["error"]
-
-            yield call
-        finally:
-            process.terminate()
-            process.wait(timeout=20)
-            process.stdout.close()
-
-
-class UpstreamTest(Contract):
     def test_table_is_current(self):
         upstream = json.loads(UPSTREAM.read_text())
         self.assertEqual(len(upstream["tools"]), 21)
@@ -628,16 +856,12 @@ class UpstreamTest(Contract):
                          ({"text", "omitted", "complete", "sha256"}, "## identity\nI"))
         return {"capsule-null-tags"}
 
-    async def test_cases_over_stdio_and_rest(self):
+    async def scenario_upstream_cases(self):
         expected = {c["id"] for c in json.loads(UPSTREAM.read_text())["cases"]}
-        async with serve() as server:
-            ran = await self.run_cases(server.call)
-        async with serve(files=BROKEN) as server:
-            self.assertEqual(ran | await self.broken_tags(server.call), expected)
-        with rest() as call:
-            ran = await self.run_cases(call)
-        with rest(files=BROKEN) as call:
-            self.assertEqual(ran | await self.broken_tags(call), expected)
+        ran = await self.compare(lambda server: self.run_cases(server.call))
+        broken = await self.compare(lambda server: self.broken_tags(server.call), files=BROKEN)
+        for cases, rest in zip(ran, broken):
+            self.assertEqual(cases | rest, expected)
 
 
 if __name__ == "__main__":

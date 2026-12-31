@@ -32,13 +32,18 @@ time.sleep(float(os.environ.get("GH_DELAY", 0)))
 from test_brain import FakeGitHub
 if sys.argv[1] == "auth":
     print("synthetic"); sys.exit()
-with open(os.environ["GH_STATE"], "r+") as file:
-    fcntl.flock(file, fcntl.LOCK_EX)
+state = os.environ["GH_STATE"]
+# The state is replaced, not rewritten, so the test never reads half of it. The lock needs a file that stays.
+with open(state + ".lock", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
     fake = FakeGitHub()
-    fake.files, fake.commits = json.load(file)
+    with open(state) as file:
+        fake.files, fake.commits = json.load(file)
     path = next(a for a in sys.argv[2:] if a == "graphql" or a.startswith("repos/"))
     out = fake.api(path, json.load(sys.stdin) if path == "graphql" else None)
-    file.seek(0); file.truncate(); json.dump([fake.files, fake.commits], file)
+    with open(state + ".new", "w") as file:
+        json.dump([fake.files, fake.commits], file)
+    os.replace(state + ".new", state)
 print(json.dumps(out))
 """
 
@@ -883,7 +888,7 @@ class ProcessTest(HookTest):
         return process
 
     def saved(self):
-        files = json.loads(self.state.read_text() or "[{}, 0]")[0]
+        files = json.loads(self.state.read_text())[0]
         return [json.loads(t) for p, t in files.items() if p.startswith("entries/")]
 
     def test_concurrent_end_events_save_once(self):

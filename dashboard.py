@@ -72,6 +72,11 @@ def detail(key):
     row = brain.pick(snapshot, key)
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                  trashed=bool(h["before"].get("deleted_at"))) for h in reversed(row["history"])]
+    states = [*(h["before"] for h in row["history"]), row][::-1]
+    for change, after, before in zip(past, states, states[1:]):
+        values = [decisions.decision(r)["outcome"] for r in (before, after)]
+        if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
+            change["outcome"] = values
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links)
     if "decision" in row["tags"]:
@@ -85,6 +90,13 @@ def seen(row, expected):
     # The original format has no revisions, so the text and project are compared as well.
     if any(row[k] != expected[k] for k in ("revision", "text", "project")):
         raise store.Conflict("This memory changed elsewhere.")
+
+
+def resolve(data):
+    expected = data["expected"]
+    row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
+                                     data.get("since", expected["text"]))
+    return dict(row, changed=changed)
 
 
 def edit(data):
@@ -118,7 +130,7 @@ ACTIONS = dict(
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
-    resolve=lambda d: decisions.resolve(d["id"], d["outcome"], d["notes"], lambda row: seen(row, d["expected"])),
+    resolve=resolve,
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
