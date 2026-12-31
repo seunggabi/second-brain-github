@@ -62,7 +62,10 @@ def cli_examples(text):
         for i, word in enumerate(words):
             if word.endswith("cli.py"):
                 rest = words[i + 1:]
-                found.append(rest[:rest.index("<")] if "<" in rest else rest)
+                end = next((n for n, w in enumerate(rest) if w in ("<", ">")), len(rest))
+                # A shell function passes on what the user types, so it is no example.
+                if not rest or not rest[0].startswith("$@"):
+                    found.append(rest[:end])
     return found
 
 
