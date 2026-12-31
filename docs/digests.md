@@ -1,6 +1,6 @@
 # Digests, stale notes and link suggestions
 
-These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule.
+These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule. [Reminders](reminders.md#run-it-every-hour) can tell you once a week that notes wait for a review.
 
 | Tool | Result |
 | --- | --- |

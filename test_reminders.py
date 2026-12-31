@@ -92,6 +92,25 @@ class ReminderTest(RepositoryTest):
         self.assertEqual(reminders.remind(), 0)
         self.assertEqual(self.bodies(), ["4 notes are due or overdue."])
 
+    def test_the_weekly_review_is_announced_once_a_week(self):
+        # day(0) is a Monday.
+        self.assertEqual(reminders.remind_weekly(), 0)
+        brain.set_status(brain.remember("secret summary", "a", source="digest:2026-06-01/2026-06-08:")["id"], "draft")
+        self.run_mock.side_effect = subprocess.CalledProcessError(1, "osascript")
+        with self.assertRaises(subprocess.CalledProcessError):
+            reminders.remind_weekly()
+        self.run_mock.side_effect = None
+        self.run_mock.reset_mock()
+        # The missed week is not made up for, a week in an earlier time zone is not announced again.
+        for on, count in ((2, 1), (3, 0), (6, 0), (7, 1), (6, 0), (7, 0), (30, 1)):
+            brain.today.return_value = day(on)
+            self.assertEqual((on, reminders.remind_weekly()), (on, count))
+        self.assertEqual(set(self.bodies()), {"Weekly review: 1 note waits for you in the dashboard."})
+        self.assertEqual(reminders.main([]), 0)
+        self.assertEqual(len(self.bodies()), 3)
+        self.assertIn("--weekly", reminders.schedule(weekly=True))
+        self.assertNotIn("--weekly", reminders.schedule())
+
     def test_nothing_due(self):
         brain.remember("later", when=day(3))
         self.assertEqual(reminders.remind(), 0)

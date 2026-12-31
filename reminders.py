@@ -13,9 +13,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import date, timedelta
 from pathlib import Path
 
 import brain
+import digest
 import guard
 import store
 
@@ -100,7 +102,34 @@ def remind(show_text=False):
     return len(rows) if fresh else 0
 
 
-def schedule(show_text=False):
+def remind_weekly():
+    """Notify once a week when something waits for the weekly review. Return how many notes, or 0. Only a count is shown."""
+    today = date.fromisoformat(brain.today())
+    monday = today - timedelta(days=today.weekday())
+    path = store.cache_path(store.repository()).with_suffix(".weekly")
+    try:
+        last = path.read_text("utf-8")
+    except (OSError, ValueError):
+        last = ""
+    # A later week means the clock moved to an earlier time zone.
+    if last in (monday.isoformat(), (monday + timedelta(days=7)).isoformat()):
+        return 0
+    snapshot = store.load()
+    proposals = [r for r in snapshot.entries.values()
+                 if not r.get("deleted_at") and r["status"] == "draft" and digest.is_proposal(r)]
+    count = len(digest.stale(snapshot, "", today.isoformat())) + len(proposals)
+    if not count:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Opened before notifying: if the file cannot be written, fail instead of repeating on every run.
+    with open(path, "a", encoding="utf-8") as file:
+        notify(f"Weekly review: {'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard.")
+        file.truncate(0)
+        file.write(monday.isoformat())
+    return count
+
+
+def schedule(show_text=False, weekly=False):
     """Return instructions for running this every hour. Nothing is installed."""
     repo = store.repository()
     env = {name: os.environ[name] for name in ("BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
@@ -111,7 +140,7 @@ def schedule(show_text=False):
             env[name] = os.path.abspath(env[name])
     env = dict(BRAIN_REPO=repo, **env)
     python, script = sys.executable, str(Path(__file__).resolve())
-    flags = ["--show-text"] if show_text else []
+    flags = ["--show-text"] * show_text + ["--weekly"] * weekly
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
@@ -158,12 +187,16 @@ def main(argv=None):
     parser.add_argument("command", nargs="?", choices=["setup"], help="print how to schedule the reminders")
     parser.add_argument("--show-text", action="store_true",
                         help="include the first line of up to 3 notes, which can appear on a locked screen")
+    parser.add_argument("--weekly", action="store_true",
+                        help="also notify once a week when notes wait for your review")
     args = parser.parse_args(argv)
     try:
         if args.command:
-            print(schedule(args.show_text))
+            print(schedule(args.show_text, args.weekly))
         else:
             remind(args.show_text)
+            if args.weekly:
+                remind_weekly()
     except subprocess.SubprocessError:
         # The default message repeats the command, which holds the notification text.
         print("error: The notification could not be shown.", file=sys.stderr)

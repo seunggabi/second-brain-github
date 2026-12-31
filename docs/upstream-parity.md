@@ -58,11 +58,11 @@ MCP tools were compared by argument names and some routes by their request field
 | Recall | partial | `brain.rank` combines exact words, Korean particles and local vectors, `memo.embed` caches vectors in memory. Missing: full-text index, chunks, rank fusion, match reasons, stored index |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
-| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Missing: insights, changes since the last review, date detection |
+| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Dashboard: changes of the week and dates in the text. Missing: insights |
 | Task board | partial | `brain.move_task` and the dashboard board. Missing: board filters, agent log exclusion |
 | Decision ledger | implemented | `decisions.record_decision`, `decisions.resolve_decision`, `decisions.list_decisions`, `decisions.calibration`. Tools only, no dashboard view |
 | Standing instructions | partial | `decisions.standing_instructions` matches words and phrases, with stop and snooze. Missing: similarity threshold, resurfacing |
-| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. Missing: scheduler, automatic runs, patterns |
+| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. `weekly.week` proposes patterns in the dashboard. `reminders.py --weekly` announces the review. Missing: automatic runs |
 | Reminders | partial | `reminders.remind` shows local notifications. The user schedules it. Missing: push notifications |
 | Dashboard | partial | `index.html`: library, tasks, trash, history, links, undo, theme. Missing: decisions, digests, review, graph, chat, statistics, settings, localization |
 | explore_memory | partial | `explorer.register` with panel, filters, pages and text fallback. Missing: workspace filter |
