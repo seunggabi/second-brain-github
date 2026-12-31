@@ -5,7 +5,6 @@ from difflib import get_close_matches
 
 import brain
 import digest as digests
-import proposals
 import store
 from search_text import PARTICLE, exact_match, fold, phrase_match
 
@@ -295,7 +294,7 @@ def bulk(plan, apply, message, reason=""):
         if problem:
             raise ValueError(f"{problem} Nothing was changed.")
         return dict(shown, applied=True, **(dict(group=stamp) if changed else {})), changed
-    return proposals.mutate(change, message, reason)
+    return store.mutate(change, message, reason)
 
 
 @brain.server.tool()

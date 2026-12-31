@@ -19,7 +19,8 @@ PREFIX = "second-brain/proposal-"
 ALWAYS = ("Move project", "Propose digest")
 # What brain.py and organize.py call a change, and the title of its pull request.
 TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "Undo a bulk change", "Rename tag": "Rename a tag",
-          "Link memories": "Merge notes", "Move project": "Move a project", "Propose digest": "Add a digest"}
+          "Link memories": "Merge notes", "Unlink memories": "Unlink notes", "Undo memory change": "Undo a change",
+          "Set up project": "Set up a project", "Move project": "Move a project", "Propose digest": "Add a digest"}
 SHOWN, TEXT_CHARS, BODY_CHARS, REASON_CHARS = 50, 1500, 50_000, 500
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
@@ -263,7 +264,7 @@ def discard_branch(ref):
         store.graphql(DELETE_REF, input=dict(refId=ref))
 
 
-def propose(snapshot, changed, message, reason="", who="", replaces=0):
+def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     """Open one pull request with these notes, or return the one that already asks for the same."""
     import portability
 
@@ -274,7 +275,7 @@ def propose(snapshot, changed, message, reason="", who="", replaces=0):
     if len(reason) > REASON_CHARS:
         raise ValueError(f"The reason can hold up to {REASON_CHARS} characters.")
     # Everything that can refuse comes before the first thing that is sent.
-    files, repo = store.prepared(snapshot, changed), snapshot.repo
+    repo = snapshot.repo
     guard.check(reason)
     if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
         raise ValueError("These are too many notes for one pull request. Change fewer at a time, or do this yourself in "
@@ -287,7 +288,8 @@ def propose(snapshot, changed, message, reason="", who="", replaces=0):
     def answer(number, existing):
         return dict(number=number, url=link(repo, number), notes=len(changed), already_open=existing,
                     **(dict(overlaps=list(overlaps)) if overlaps else {}),
-                    next="Nothing has changed yet. Give the user this link: they merge the pull request to apply the "
+                    next="Nothing has changed yet. "
+                         + "The older note stays in use until the pull request is merged. " * (message == "Link memories") + "Give the user this link: they merge the pull request to apply the "
                          "change, or close it to discard it.")
 
     def existing():
@@ -326,19 +328,14 @@ def propose(snapshot, changed, message, reason="", who="", replaces=0):
     return answer(number, False)
 
 
-def mutate(change, message, reason=""):
-    """Do what store.mutate does, or propose it if it is a large change by an AI client and the user wants to review those.
+def wanted(changed, message):
+    """Tell whether these changes must become a proposal: more than one note, or a kind that always does."""
+    return bool(len(changed) > 1 or message in ALWAYS) and active()
 
-    Large is a move, a digest, and anything else that changes more than one note.
-    """
-    if not active():
-        return store.mutate(change, message)
-    snapshot = store.load()
-    result, changed = change(snapshot)
-    if len(changed) < 2 and not (changed and message in ALWAYS):
-        return store.mutate(change, message)
-    with activity.recorded(store.activity_path(), message):
-        made = dict(applied=False, proposal=propose(snapshot, changed, message, reason))
+
+def instead(snapshot, changed, files, result, message, reason):
+    """Propose what store.mutate was about to commit, and return the result of the tool with the pull request in it."""
+    made = dict(applied=False, proposal=propose(snapshot, changed, files, message, reason))
     if isinstance(result, tuple):
         return dict(result[0], **made), *result[1:]
     if made["proposal"]["already_open"]:
@@ -424,29 +421,33 @@ def replayed(snapshot, found):
 
 def again(number):
     """Make a proposal again from the notes as they are now, and close the old one."""
+    import brain
+
     snapshot = store.load()
     item = pull(snapshot.repo, number)
     changed, left = replayed(snapshot, rows(snapshot.repo, item))
     if not changed:
         raise ValueError(f"Nothing of proposal {number} can be applied to the notes as they are now. Close it with cli.py "
                          f"proposals close {number}.")
-    if left and any(r["history"] and r["history"][-1]["action"] == "superseded" for r in changed.values()):
-        raise ValueError("One of the two notes of this merge changed in the same place. Close the proposal and merge them anew.")
+    if left and any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for r in changed.values()):
+        raise ValueError("A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.")
     message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
-    made = propose(snapshot, changed, message, who=f"You made proposal #{number} again.", replaces=number)
+    made = propose(snapshot, changed, store.prepared(snapshot, changed), message, who=f"You made proposal #{number} again.", replaces=number)
     close(number)
     return dict(proposal=made, closed=number, left_out=left)
 
 
 def pick(number, ids, apply=False):
     """Preview chosen notes of a proposal, or save them. The pull request stays open with the rest."""
+    import brain
+
     repo = store.repository()
     found = rows(repo, pull(repo, number))
     ids = list(dict.fromkeys(ids or []))
     if not ids or set(ids) - set(found):
         raise ValueError(f"Choose notes of this proposal with --ids: {', '.join(found)}.")
-    if set(ids) != set(found) and any(r["history"] and r["history"][-1]["action"] == "superseded" for _, r in found.values()):
-        raise ValueError("This proposal merges notes, so it can only be applied as a whole.")
+    if set(ids) != set(found) and any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for _, r in found.values()):
+        raise ValueError("This proposal changes links between notes, so it can only be applied as a whole.")
 
     def change(snapshot):
         changed, left = replayed(snapshot, {k: found[k] for k in ids})

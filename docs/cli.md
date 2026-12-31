@@ -172,11 +172,11 @@ This is off until you turn it on, here or in the dashboard under **Large changes
 
 While it is on, a large change by an AI client is not saved. It becomes one pull request in your private data repository, and the client gets its link to show you:
 
-- bulk edits, renamed tags and deletes that change more than one note
-- a merge of two notes, which is a `supersedes` link
+- every change of more than one note at once, such as a bulk edit, a renamed tag, or an `undo` that also changes a linked note
+- a merge of two notes, which is a `supersedes` link. The older note stays in use until you merge the pull request
 - project moves and digests, whatever their size
 
-Saves and edits of one note stay immediate, and so does everything that you do in the dashboard or on the command line. A client that deletes notes one at a time makes single changes, and `undo` brings each one back.
+Saves and edits of one note stay immediate, and so does everything that you do in the dashboard or on the command line. Many single deletes in a row are not collected into a proposal. `undo` brings each note back.
 
 The pull request names the client, the reason it gave and the number of notes, and shows each note before and after. Long texts are cut, and up to 50 notes are shown. The client chooses its own name, so the name is no proof. Text by other people is marked. A change with a likely secret is refused before anything is sent.
 

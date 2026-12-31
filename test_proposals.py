@@ -156,7 +156,7 @@ class OpenTest(ProposalTest):
             return {}, {k: store.revise(snapshot.entries[k], "forget", deleted_at=store.now()) for k in keys}
         token = digest.BY_CLIENT.set(True)
         self.addCleanup(digest.BY_CLIENT.reset, token)
-        self.assertEqual(proposals.mutate(change, "Move memory to trash")["proposal"]["number"], 1)
+        self.assertEqual(store.mutate(change, "Move memory to trash")["proposal"]["number"], 1)
         self.assertEqual(len(brain.live(store.load())), 2)
 
     def test_nothing_unmerged_is_read(self):
@@ -183,6 +183,96 @@ class OpenTest(ProposalTest):
         self.tag(keys)
         last = activity.read(store.activity_path())[-1]
         self.assertEqual((last["operation"], last["result"], last["ids"]), ("Open proposal", "ok", []))
+
+
+class EveryToolTest(ProposalTest):
+    def test_a_change_that_grows_before_a_retry_is_proposed(self):
+        keys = self.notes("one", "two")
+        organize.bulk_edit(keys[:1], ["old"], apply=True)
+
+        def meanwhile():
+            path = store.entry_path(keys[1])
+            self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "tags": ["old"]})
+            self.github.commits += 1
+        self.github.before_commit = meanwhile
+        found = self.ai("rename_tag", source="old", target="new", apply=True)
+        self.assertEqual((found["applied"], found["proposal"]["notes"]), (False, 2))
+        self.assertEqual([self.row(k)["tags"] for k in keys], [["old"], ["old"]])
+
+    def test_a_merge_is_based_on_the_update_before_it(self):
+        keep, older = self.notes("one", "two")
+        self.ai("update", id=keep, content="one and two")
+        found = self.ai("link", source_id=keep, target_id=older, type="supersedes", reason="Same subject")
+        self.assertIn("The older note stays in use", found["proposal"]["next"])
+        self.assertEqual((self.row(keep)["text"], self.row(older)["status"]), ("one and two", "active"))
+        proposals.merge(1)
+        self.assertEqual((self.row(keep)["text"], self.row(older)["status"]), ("one and two", "deprecated"))
+
+    def test_no_tool_changes_two_notes_without_a_proposal(self):
+        """Every tool runs with a call that touches as many notes as it can. A new tool needs a row here."""
+        import decisions
+        import tasks
+
+        new, old, tagged, other = self.notes("new", "old", "tagged", "other")
+        todo, repeating = self.notes("todo", "repeating", task=True, when=brain.today())
+        proposals.switch(False)
+        brain.link(new, old, "supersedes")
+        tasks.set_repeat(repeating, "daily", "UTC")
+        group = organize.bulk_edit([tagged, other], ["t"], apply=True)["group"]
+        for name in ("x", "y"):
+            self.notes(f"in {name}", project=name)
+            organize.set_project(name, aliases=[f"also {name}"], apply=True)
+        brain.move_project("x", "y", True)
+        judged = decisions.record_decision("It works", 60, "2099-01-01", "a")["id"]
+        rule = decisions.add_standing_instruction("Answer in short sentences", "a")["id"]
+        proposals.switch(True)
+        now, row = brain.today(), self.row
+        period = dict(start=str(date.today() - timedelta(days=7)), end=str(date.today() + timedelta(days=1)))
+        calls = dict(
+            save_memory=dict(text="fresh"), remember=dict(content="fresh"), append=dict(id=new, addition="more"),
+            update_memory=dict(memory_id=new, text="newer", project="a", expected_text="new", expected_project="a"),
+            update=dict(id=new, content="newer", tags=["z"], project="b"), delete_memory=dict(memory_id=new), forget=dict(id=new),
+            set_status=dict(id=new, status="deprecated"), undo=dict(id=new), keep=dict(id=new, expected_revision=row(new)["revision"]),
+            link=dict(source_id=tagged, target_id=other, type="supersedes"), unlink=dict(source_id=new, target_id=old),
+            move_project=dict(source="a", target="b", apply=True), rename_tag=dict(source="t", target="u", apply=True),
+            bulk_edit=dict(ids=[tagged, other], add_tags=["v"], apply=True), undo_bulk=dict(group=group, apply=True),
+            set_project=dict(project="y", aliases=["why"], apply=True),
+            save_digest=dict(project="a", text="Summary", sources=[dict(id=tagged, revision=row(tagged)["revision"])], **period),
+            resolve=dict(id=todo, action="done"), move_task=dict(id=todo, state="done"), set_repeat=dict(id=todo, every="weekly", timezone="UTC"),
+            finish_occurrence=dict(id=repeating, occurrence=now, action="done"),
+            record_decision=dict(prediction="It rains", confidence=50, review_on="2099-01-01"),
+            resolve_decision=dict(id=judged, outcome="right"), add_standing_instruction=dict(instruction="Be kind", project="a"),
+            set_standing_instruction=dict(id=rule, action="stop"),
+            # These only read.
+            search_memories={}, recall=dict(query="new"), get=dict(id=new), list_recent={}, history=dict(id=new), list_projects={},
+            connections=dict(id=new), brief={}, get_prompt_capsule=dict(kind="core"), digest=dict(project="a"), review_stale={},
+            suggest_links=dict(project="a"), suggest_merges=dict(project="a"), review_held={}, identity={}, find_memories=dict(query="new"),
+            list_tags={}, check_links={}, blocked_tasks={}, list_decisions={}, calibration={}, explore_memory={},
+            standing_instructions=dict(project="a"))
+        self.assertEqual({t.name for t in asyncio.run(brain.server.list_tools())}, set(calls))
+        files, proposed, wrote = dict(self.github.files), set(), set()
+        for name, arguments in calls.items():
+            with self.subTest(name), patch.dict(os.environ, BRAIN_GH_USER="user"):
+                before = len(self.github.pulls)
+                asyncio.run(brain.server.call_tool(name, arguments))
+                changed = {p for p in {*files, *self.github.files} if files.get(p) != self.github.files.get(p)}
+                self.assertLessEqual(len(changed), 1)
+                if len(self.github.pulls) > before:
+                    self.assertEqual(changed, set())
+                    proposed.add(name)
+                elif changed:
+                    wrote.add(name)
+            self.github.files = dict(files)
+            self.github.commits += 1
+        self.assertEqual(proposed, {"link", "unlink", "undo", "move_project", "rename_tag", "bulk_edit", "undo_bulk", "set_project",
+                                    "save_digest"})
+        self.assertEqual(wrote, set(list(calls)[:26]) - proposed)
+
+    def test_only_store_commits(self):
+        """Tools reach GitHub through store.mutate alone, where the decision is."""
+        for path in Path(__file__).parent.glob("*.py"):
+            if not path.name.startswith(("test_", "check_")) and path.name not in ("store.py", "proposals.py"):
+                self.assertNotRegex(path.read_text("utf-8"), r"store\.(commit|in_batches|COMMIT|graphql)\b", path.name)
 
 
 class RefusalTest(ProposalTest):

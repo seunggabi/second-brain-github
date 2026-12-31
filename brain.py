@@ -1168,14 +1168,15 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         return (report(snapshot), len(changed), total - len(changed)), changed
 
-    found, count, left = proposals.mutate(change, "Move project", reason)
-    while left:
+    found, count, left = store.mutate(change, "Move project", reason)
+    step = found
+    while left and "proposal" not in step:
         try:
-            _, more, left = store.mutate(change, "Move project")
+            step, more, left = store.mutate(change, "Move project", reason)
         except (RuntimeError, ValueError) as error:
             raise RuntimeError(f"{error} The move stopped after {count} notes. Run it again to finish.") from error
         count += more
-    return dict(found, applied="proposal" not in found, notes=count)
+    return dict(step if "proposal" in step else found, applied="proposal" not in step, notes=count)
 
 
 # ---- links ----
@@ -1270,7 +1271,7 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to", reason: str
         if type == "supersedes":
             settle(snapshot, changed, target_id, force=True)
         return dict(created=True), changed
-    return proposals.mutate(change, "Link memories", reason)
+    return store.mutate(change, "Link memories", reason)
 
 
 @server.tool()
@@ -1493,7 +1494,7 @@ def save_digest(project: str, text: str, start: str, end: str,
                             confirmed=not digests.is_proposal(row)), {}
         row = {**store.new_entry(text, project), **fields}
         return dict(id=row["id"], created=True, status="draft", confirmed=False), {row["id"]: row}
-    return proposals.mutate(change, "Propose digest", reason)
+    return store.mutate(change, "Propose digest", reason)
 
 
 @server.tool()
