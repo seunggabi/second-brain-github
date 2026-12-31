@@ -76,6 +76,29 @@ class DecisionTest(RepositoryTest):
         decisions.resolve_decision(item, "right")
         self.assertFalse(decisions.review(item, 30, "no news", seen)["changed"])
 
+    def test_a_preview_of_instructions_agrees_with_the_tool_and_writes_nothing(self):
+        every = decisions.add_standing_instruction("Answer in Korean", "a")["id"]
+        ship = decisions.add_standing_instruction("Run the checks", "a", ["ship", "release"])["id"]
+        later = decisions.add_standing_instruction("Be short", "a")["id"]
+        off = decisions.add_standing_instruction("Old habit", "a")["id"]
+        edited = decisions.add_standing_instruction("Say please", "a")["id"]
+        decisions.add_standing_instruction("Elsewhere", "b")
+        decisions.set_standing_instruction(later, "snooze", "2999-01-01")
+        decisions.set_standing_instruction(off, "stop")
+        brain.update(edited, "Say thanks")
+        before = store.load().entries
+        rows = decisions.preview_instructions("a", "Please ship it", "Tag the build", ["tag"])
+        self.assertEqual({r["id"]: r["reason"] for r in rows},
+                         {every: None, ship: None, later: "snoozed", off: "stopped", edited: "not_approved", "": "no_match"})
+        self.assertEqual(next((r["phrases"], r["hits"]) for r in rows if r["id"] == ship), (["ship", "release"], ["ship"]))
+        self.assertEqual([r["id"] for r in rows if not r["reason"]],
+                         [r["id"] for r in decisions.standing_instructions("a", "Please ship it")["instructions"]])
+        self.assertIsNone(decisions.preview_instructions("a", "tag it", "Tag the build", ["tag"])[-1]["reason"])
+        for i in range(8):
+            decisions.add_standing_instruction(f"rule {i}", "a")
+        self.assertEqual(decisions.preview_instructions("a", "", "One more")[-1]["reason"], "full")
+        self.assertEqual({k: store.load().entries[k] for k in before}, before)
+
     def test_calibration(self):
         for i, outcome in enumerate(("right", "mixed", "unknown")):
             item = decisions.record_decision(f"p{i}", 80, "2030", "a")

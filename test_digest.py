@@ -13,6 +13,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import brain
+import dashboard
 import cli
 import dashboard
 import decisions
@@ -379,7 +380,10 @@ class HiddenEverywhereTest(DigestCase):
     WRITES = {"set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
-    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar"}  # A backup holds everything on purpose.
+    # A backup holds everything on purpose. The others read local files, another service or only record a vote.
+    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
+             "check_cache", "disk", "drill", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
+             "chats", "github_capture", "vote", "walkthrough"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -405,7 +409,7 @@ class HiddenEverywhereTest(DigestCase):
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
-            activity=[[]], privacy_scan=[[]])
+            activity=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():
@@ -491,6 +495,48 @@ class StaleTest(DigestCase):
         self.assertEqual(self.reasons(), {})
         brain.append(keys[0], "again")
         self.assertEqual(brain.review_stale("a")["items"][0]["source_changes"], [dict(id=keys[0], change="changed")])
+
+
+class CitationTest(DigestCase):
+    def note(self, key, source, kind="Unsupported", note="", claim="The roof is done."):
+        return dashboard.annotate(dict(id=key, claim=claim, source=source, kind=kind, note=note))
+
+    def test_notes_on_citations(self):
+        source, other = self.save("The roof is half done"), self.save("Paint is blue")
+        key = self.propose("The roof is done.\nPaint is blue.")
+        brain.set_status(key, "active")
+        brain.update(source, "The roof is finished now")
+        found = {s["id"]: s for s in dashboard.detail(key)["digest"]["sources"]}
+        self.assertEqual((found[source]["text"], found[source]["exact"], found[source]["change"]),
+                         ("The roof is half done", True, "changed"))
+        self.assertEqual(found[other]["change"], None)
+        self.assertTrue(self.note(key, source)["changed"])
+        with patch.object(brain, "today", lambda: "2999-01-01"):
+            self.assertFalse(self.note(key, source)["changed"])
+        self.assertIn("unsupported_evidence", self.reasons()["The roof is done."])
+        for wrong in (dict(source="0" * 32), dict(claim="Never said"), dict(kind="Correction"), dict(kind="Other"),
+                      dict(kind="Correction", note=SECRET)):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                self.note(key, **{"source": source, **wrong})
+        # The user looked again, so it leaves the review.
+        brain.keep(key, store.load().entries[key]["revision"])
+        self.assertEqual(self.reasons(), {})
+        self.note(key, other, "Correction", "Paint is green", "Paint is blue.")
+        # The client that writes the next summary reads the correction.
+        self.assertIn("Paint is green", str(brain.digest("a")["saved"]))
+        # A new summary keeps its own text, and the notes on the old one stay in sight.
+        new = self.propose("A new summary")
+        shown = dashboard.detail(new)["digest"]
+        self.assertEqual((shown["notes"], [a["kind"] for a in shown["earlier"]]), ([], ["Unsupported", "Checked", "Correction"]))
+        brain.forget(source)
+        gone = {s["id"]: s for s in dashboard.detail(key)["digest"]["sources"]}[source]
+        self.assertEqual(gone, dict(id=source, change="trashed"))
+        with self.assertRaisesRegex(ValueError, "Text hidden"):
+            self.note(key, source)
+        self.assertEqual(dashboard.detail(new)["digest"]["earlier"], [])
+
+    def reasons(self):
+        return {r["text"].split("\n")[0]: r["reasons"] for r in brain.review_stale("a")["items"]}
 
 
 class SuggestionTest(DigestCase):

@@ -12,6 +12,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import profiles
+
 KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
@@ -19,8 +21,8 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
-              "Edit several memories", "Undo a bulk change", "Rename tag",
-              "Set repeating task", "Change one occurrence of a task")
+              "Edit several memories", "Undo a bulk change", "Rename tag", "Set repeating task",
+              "Change one occurrence of a task", "Note on a digest")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
@@ -38,7 +40,8 @@ def read(path):
             row = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(row, dict) and set(row) == set(FIELDS):
+        if (isinstance(row, dict) and set(row) == set(FIELDS) and isinstance(row["ids"], list)
+                and all(isinstance(row[k], str) for k in FIELDS[:-1]) and all(isinstance(i, str) for i in row["ids"])):
             rows.append(row)
     return rows
 
@@ -61,6 +64,8 @@ def replace(path, rows):
 
 
 def add(path, operation, result, ids):
+    if profiles.removed():
+        return
     program = Path(sys.argv[0]).stem
     row = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                actor=program if program in PROGRAMS else "other",
@@ -69,7 +74,9 @@ def add(path, operation, result, ids):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Appending keeps the rows of the server, the hooks and the dashboard when they write at once.
-        with open(path, "a", encoding="utf-8") as file:
+        with open(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as file:
+            # A log of an earlier version may be readable by others.
+            os.chmod(path, 0o600)
             file.write(json.dumps(row) + "\n")
         # shortcut: a row appended during this rare cleanup can be lost. Lock the file if that matters.
         if path.stat().st_size > SIZE_LIMIT:

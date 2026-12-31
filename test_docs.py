@@ -162,6 +162,11 @@ class LauncherTest(unittest.TestCase):
     def test_documented_launcher_commands_and_options_exist(self):
         self.assertEqual({p.name: w for p in DOCS if (w := wrong_launcher_uses(p.read_text("utf-8")))}, {})
 
+    def test_the_readme_keeps_its_install_commands(self):
+        section = re.search(r"^## Install\n(.*?)^## ", read("README.md"), re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(section, "README has no Install section")
+        self.assertIn("node bin/second-brain-github.js", "".join(blocks(section[1], "sh")))
+
     def test_a_renamed_option_or_command_is_caught(self):
         readme = read("README.md")
         self.assertIn("--no-capture", readme)
@@ -183,15 +188,23 @@ class ExampleRunTest(RepositoryTest):
         (vault / "Projects" / "Private").mkdir(parents=True)
         for name in ("Projects/plan.md", "Projects/Private/diary.md", "ideas.md"):
             (vault / name).write_text(f"An idea from {name}", "utf-8")
+        ids["THREAD_ID"] = "t1"
+        turn = dict(sender="human", text="Plan a trip")
+        Path(folder.name, "conversations.json").write_text(
+            json.dumps([dict(uuid="t1", chat_messages=[turn, turn, turn])]), "utf-8")
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
         with patch.dict(os.environ, HOME=folder.name):
             for words in examples:
-                if "--help" in words:
+                # These need a model on disk, a thread on GitHub or restic. Their own tests run them.
+                if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_")):
                     continue
                 words = [ids.get(w, os.path.expanduser(w)) for w in words]
+                if words[0] == "export":
+                    # Two sections write the same file, and a reader follows one of them.
+                    Path(words[1]).unlink(missing_ok=True)
                 if words == ["import", "notes.json"]:
                     # The guide loads the file into another repository. Rollback needs notes that the import added.
                     self.github.files = {"README.md": "x"}

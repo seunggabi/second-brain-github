@@ -46,6 +46,11 @@ class PrivacyTest(RepositoryTest):
         self.assertLess(time.process_time() - started, 3)
         self.assertEqual(privacy.kinds("write to first.last+x@example.com"), ["email address"])
 
+    def test_phone_numbers_without_separators(self):
+        for number in ("01012345678", "+821012345678"):
+            self.assertEqual(privacy.kinds(f"call {number} now"), ["phone number"], number)
+        self.assertEqual(privacy.kinds("order 20260101123456 and 12345678"), [])
+
     def test_the_original_format_and_a_clean_note(self):
         self.legacy("Walk every morning", f"my key {SECRET}")
         self.assertEqual(privacy.scan()["findings"], [dict(file="memories.json", place="[1].text", kinds=["provider token"])])

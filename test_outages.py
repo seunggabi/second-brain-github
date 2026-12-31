@@ -1,11 +1,13 @@
 """Provider failures from local fixtures: bounded retries, no duplicate writes and messages that say what to do."""
-import json
+import os
 import subprocess
+import tempfile
+import time
 import unittest
-from datetime import datetime
 from unittest.mock import patch
 
 import brain
+import limits
 import store
 from test_brain import REAL_API
 from test_store import StoreTest
@@ -68,36 +70,23 @@ class OutageTest(StoreTest):
             brain.save_memory("one")
         self.assertEqual(self.github.files, {"README.md": "x"})
 
-    def refused(self, output, limits):
-        """Run a write that GitHub refuses, and answer the question about the limits with `limits`."""
-        def run(args, **_):
-            if args[-1] == "rate_limit":
-                return subprocess.CompletedProcess(args, 0, json.dumps(dict(resources=limits)).encode(), b"")
-            return subprocess.CompletedProcess(args, 1, output.get("stdout", b""), output.get("stderr", b""))
-        with patch.object(store.subprocess, "run", side_effect=run) as calls, \
-                self.assertRaisesRegex(RuntimeError, "rate limit is reached") as caught:
-            REAL_API("graphql", dict(query="mutation"))
-        # Refused, so nothing was saved: not the "may or may not" kind. And the write is sent once.
-        self.assertIs(type(caught.exception), RuntimeError)
-        self.assertEqual([c.args[0][-1] for c in calls.call_args_list], ["-", "rate_limit"])
-        return str(caught.exception)
-
-    def test_a_primary_rate_limit_says_when_to_try_again(self):
-        reset = 1_900_000_000
-        limits = dict(core=dict(remaining=5, reset=reset + 999), graphql=dict(remaining=0, reset=reset))
-        when = f"{datetime.fromtimestamp(reset).astimezone():%Y-%m-%d %H:%M %z}"
-        for output in (dict(stderr=b"gh: API rate limit exceeded for user ID 1. (HTTP 403)"),
-                       dict(stdout=b'{"errors":[{"type":"RATE_LIMITED"}]}')):
-            with self.subTest(output):
-                message = self.refused(output, limits)
-                self.assertIn(f"Try again after {when}.", message)
-                self.assertNotIn("user", message)
-
-    def test_a_secondary_rate_limit_says_to_wait(self):
-        limits = dict(core=dict(remaining=5, reset=1), graphql=dict(remaining=5, reset=1))
-        for stderr in (b"gh: You have exceeded a secondary rate limit (HTTP 403)", b"gh: Too Many (HTTP 429)"):
-            with self.subTest(stderr):
-                self.assertIn("Wait a few minutes", self.refused(dict(stderr=stderr), limits))
+    def test_a_rate_limit_says_when_to_try_again_and_that_nothing_was_saved(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        reset = int(time.time()) + 900
+        for number, head in enumerate((f"HTTP/2.0 403 Forbidden\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: {reset}",
+                                       "HTTP/2.0 429 Too Many Requests\nRetry-After: 900")):
+            answer = subprocess.CompletedProcess([], 1, f"{head}\n\n{{}}".encode(), b"gh: rate limit for user ID 1")
+            with self.subTest(head), patch.dict(os.environ, BRAIN_CACHE_DIR=f"{folder.name}/{number}"), \
+                    patch.dict(limits._until, clear=True), \
+                    patch.object(store.subprocess, "run", return_value=answer) as calls, \
+                    self.assertRaises(RuntimeError) as caught:
+                REAL_API("graphql", dict(query="mutation"))
+            # Refused, so nothing was saved: not the "may or may not" kind. And the write is sent once.
+            self.assertNotIsInstance(caught.exception, store.Unconfirmed)
+            self.assertEqual(calls.call_count, 1)
+            self.assertRegex(str(caught.exception), r"Try again after \d{4}-\d\d-\d\d \d\d:\d\d:\d\d .*Nothing was changed")
+            self.assertNotIn("user", str(caught.exception))
 
     def test_a_hung_or_missing_gh(self):
         for error, message in ((subprocess.TimeoutExpired("gh", 60), "Check your connection and retry"),

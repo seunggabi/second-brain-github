@@ -34,6 +34,10 @@ Adding the text of an existing note of that project turns that note into the ins
 its own. Review what `standing_instructions` returns, and use your client's tool permissions to require
 confirmation.
 
+The Decisions page of the dashboard has **Try standing instructions**. It shows which instructions of one project a sample
+request would bring up, how many trigger phrases match and why the others are left out, also for one that is not saved yet.
+It only reads.
+
 ## Older versions
 
 Older versions keep the `approved` field and do not drop it when they edit or deprecate a note, so a change taken

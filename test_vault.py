@@ -8,6 +8,7 @@ from pathlib import Path
 import brain
 import decisions
 import obsidian
+import portability
 import store
 import tasks
 import vault
@@ -72,6 +73,44 @@ class VaultTest(BulkCase):
         self.assertEqual((report["new"], report["changed"]), ([], []))
         path.write_text(original.replace(key, "../../x"), "utf-8")
         self.assertIn("damaged", obsidian.import_vault(self.root / "vault")["refused"][0]["reason"])
+
+    def test_changed_fields_and_links_are_reported(self):
+        a, b, closed = self.note("a", when="2026-01-31", task=True), self.note("b", task=True), self.note("c", "closed")
+        brain.link(a, b, "depends_on")
+        brain.link(a, closed)
+        self.exclude("closed")
+        path = self.root / "vault" / self.export()[a]["path"]
+        original = path.read_text("utf-8")
+        self.assertEqual(obsidian.import_vault(self.root / "vault")["changed"], [])
+        for old, new in (("2026-01-31", "2026-02-01"), ('due: "2026-01-31"\n', ""), ('"todo"', '"done"'),
+                         ("depends_on " + b, "follows " + b), (f'links: ["depends_on {b}"]\n', "")):
+            with self.subTest(new):
+                self.assertIn(old, original)
+                path.write_text(original.replace(old, new, 1), "utf-8")
+                report = obsidian.import_vault(self.root / "vault")
+                self.assertEqual((report["changed"], report["unchanged"]), (["p/a.md"], ["p/b.md"]))
+        path.write_text(original, "utf-8")
+        brain.unlink(a, b)
+        self.assertEqual(obsidian.import_vault(self.root / "vault")["changed"], ["p/a.md"])
+
+    def test_an_import_names_circles(self):
+        a, b = self.note("a", task=True), self.note("b", task=True)
+        brain.link(a, b, "depends_on")
+        path = self.root / "vault" / self.export()[b]["path"]
+        path.write_text(path.read_text("utf-8").replace("task:", f'links: ["depends_on {a}"]\ntask:'), "utf-8")
+        self.empty()
+        for apply in (False, True):
+            report = obsidian.import_vault(self.root / "vault", apply=apply)
+            self.assertEqual(report["dependency_cycles"], ["p/a.md", "p/b.md"])
+        self.assertNotIn("dependency_cycles", obsidian.import_vault(self.root / "vault"))
+
+    def test_a_missing_folder_is_named(self):
+        self.note("a")
+        for export, name in ((vault.export_vault, "vault"), (tasks.export_calendar, "a.ics"),
+                             (portability.export_notes, "a.json")):
+            with self.subTest(name), self.assertRaises(ValueError) as caught:
+                export(self.root / "missing" / name)
+            self.assertEqual(str(caught.exception), f"The folder {self.root / 'missing'} does not exist.")
 
     def test_names_that_systems_refuse_or_mix_up(self):
         nfd = unicodedata.normalize("NFD", "여행")

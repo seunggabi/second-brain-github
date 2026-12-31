@@ -23,7 +23,9 @@ from pathlib import Path
 import activity
 import digest
 import guard
+import limits
 import memo
+import profiles
 
 INDEX = "memories.json"
 # GraphQL error types that mean nothing was written.
@@ -70,6 +72,12 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def from_others(row):
+    """Tell whether another person wrote the text: it came from a chat archive or a GitHub thread."""
+    # A note in the original format can hold any type here.
+    return str(row.get("source") or "").startswith(("chat:", "github-thread:"))
+
+
 def composed(name):
     """Return a project name in NFC. macOS often gives Korean and accented folder names decomposed."""
     return unicodedata.normalize("NFC", name)
@@ -110,7 +118,9 @@ def account_token(user):
 
 
 def api(path, payload=None):
-    args = ["gh", "api", "--hostname", "github.com", path]
+    if profiles.removed():
+        raise ValueError(profiles.REMOVED)
+    args = ["gh", "api", "--hostname", "github.com", path, "--include"]
     if payload is not None:
         args += ["--method", "POST", "--input", "-"]
     env = dict(os.environ)
@@ -119,8 +129,22 @@ def api(path, payload=None):
     try:
         if env.get("BRAIN_GH_USER"):
             env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
-        result = subprocess.run(args, input=None if payload is None else json.dumps(payload).encode(),
-                                capture_output=True, timeout=60, env=env)
+        who, data = limits.account(env), None if payload is None else json.dumps(payload).encode()
+
+        def send():
+            result = subprocess.run(args, input=data, capture_output=True, timeout=60, env=env)
+            status, headers, result.stdout = limits.split(result.stdout)
+            # Another failure of the last allowed request, such as a 502, can hide a write that was saved.
+            return result, *limits.next_time(status, headers, result.stdout, result.returncode)
+
+        if writes:
+            try:
+                # A refused write saved nothing, so sending it again cannot commit twice.
+                result = limits.patient(who, send)
+            finally:
+                limits.wrote()
+        else:
+            result = limits.shared((who, path, data), lambda: limits.patient(who, send))
     except FileNotFoundError:
         raise RuntimeError("GitHub CLI was not found. Install it from https://cli.github.com") from None
     except subprocess.TimeoutExpired:
@@ -130,9 +154,6 @@ def api(path, payload=None):
         if b"STALE_DATA" in result.stdout or re.search(rb"is at \w+ but expected \w+", result.stdout):
             raise Conflict("The repository changed during this request. Refresh and retry.")
         errors = graphql_errors(result.stdout)
-        status = result.stderr or b""
-        if any(e.get("type") == "RATE_LIMITED" for e in errors) or re.search(rb"HTTP 429|(?i:rate limit)", status):
-            raise RuntimeError(f"GitHub refused the request because a rate limit is reached. {retry_time(env)}")
         if any(e.get("type") == "NOT_FOUND" and e.get("path") == ["repository"] for e in errors):
             raise NotFound("Repository not found, or this account cannot read it.")
         # 408 is a timeout. A lost connection or an internal error may also hide a successful write.
@@ -144,19 +165,6 @@ def api(path, payload=None):
         return json.loads(result.stdout)
     except ValueError:
         raise unclear("GitHub sent an answer that could not be read. Check your connection and retry.") from None
-
-
-def retry_time(env):
-    """Say when the limit ends. Asking for the limits does not count against them."""
-    try:
-        answer = subprocess.run(["gh", "api", "--hostname", "github.com", "rate_limit"], capture_output=True,
-                                timeout=20, env=env)
-        limits = json.loads(answer.stdout)["resources"]
-        reset = max(limits[name]["reset"] for name in ("core", "graphql") if limits[name]["remaining"] == 0)
-        return f"Try again after {datetime.fromtimestamp(reset).astimezone():%Y-%m-%d %H:%M %z}."
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, OverflowError):
-        # A secondary limit has no reset time, and gh does not show the Retry-After header.
-        return "Wait a few minutes and try again."
 
 
 def graphql_errors(output):
@@ -172,6 +180,10 @@ def graphql(query, **variables):
 
 
 def repository():
+    if profiles.removed():
+        raise ValueError(profiles.REMOVED)
+    if profiles.PROBLEM:
+        raise ValueError(profiles.PROBLEM)
     repo = os.environ.get("BRAIN_REPO", "")
     if not re.fullmatch(r"[\w-]+/[\w.-]+", repo, re.ASCII):
         raise ValueError("Set BRAIN_REPO to owner/repo.")
@@ -195,6 +207,8 @@ def read_cache(repo):
 
 def write_cache(repo, head, blobs):
     path = cache_path(repo)
+    if profiles.removed():
+        return
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, temporary = tempfile.mkstemp(dir=path.parent)
@@ -202,6 +216,9 @@ def write_cache(repo, head, blobs):
             with os.fdopen(handle, "w", encoding="utf-8") as file:
                 json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
             os.replace(temporary, path)
+            if profiles.removed():
+                # Uninstall ran while this file was written, so it may have missed it.
+                path.unlink(missing_ok=True)
         finally:
             # It holds note text, and a session hook can be stopped at any point here.
             Path(temporary).unlink(missing_ok=True)
@@ -416,6 +433,7 @@ def commit(snapshot, changes, message):
     additions = [dict(path=p, contents=base64.b64encode(t.encode()).decode())
                  for p, t in changes.items() if t is not None]
     deletions = [dict(path=p) for p, t in changes.items() if t is None]
+    profiles.announce()
     try:
         data = graphql(COMMIT, input=dict(
             branch=dict(repositoryNameWithOwner=snapshot.repo, branchName=snapshot.branch),
@@ -674,7 +692,9 @@ def restore(apply):
     require_complete(snapshot)
     live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
     # A digest with an edited source is still readable, so leaving it out would look like a lost note.
-    kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)]
+    # The original format cannot hold the source, so a note of someone else would turn into one of the user's own.
+    kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)
+            and not from_others(r)]
     rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
     raw = dump(rows)
     if len(raw.encode()) > V1_LIMIT:
@@ -686,5 +706,6 @@ def restore(apply):
         in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
     return dict(status="rolled back" if apply else "dry run", memories=len(rows),
                 trashed_left_out=len(snapshot.entries) - len(live),
-                digests_left_out=len(live) - len(kept),
+                digests_left_out=sum(not from_others(r) for r in live.values()) - len(kept),
+                from_others_left_out=sum(map(from_others, live.values())),
                 deprecated_active_again=sum(r["status"] == "deprecated" for r in kept))
