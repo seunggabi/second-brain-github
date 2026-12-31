@@ -58,8 +58,7 @@ CONDITION = re.compile(r"\b(?:if|unless|when|in\ case|should)\b", re.IGNORECASE)
 COUNTER = re.compile(r"(?:\b(?:chapter|ch|pages?|part|step|lesson|episode|ep|section|slide|unit|vol(?:ume)?|round|phase|scored?)\.?|챕터|단계|진도)\s*$", re.IGNORECASE)
 # 6월 5일생, 내일배움카드 and 3일 후기 only begin like a date.
 GOES_ON = dict(koday=re.compile(r"생(?![일신]\ ?(?:선물|파티|잔치|카드|케이크|여행))"), konear=re.compile("배움|의집"), kodays=re.compile("기"))
-# "June 5, last year we were late" begins another thought.
-LAST_YEAR = re.compile(r",?\ (?:of\ )?last\ year\b(?!(?<=,\ last\ year)\ (?:I|you|he|she|it|we|they|the|my|our|his|her|their|this|that)\b)", re.IGNORECASE)
+LAST_YEAR = re.compile(r",?\ (?:of\ )?last\ year\b", re.IGNORECASE)
 # 2027.6.5 is how a date is written in Korean, and how many programs number their versions.
 DOTTED = re.compile(r"\d{4}\.\d")
 RELEASE = re.compile(r"(?:\b(?:release|build|tag|upgrade|update)(?:d?\ to)?|[=<>@]|릴리[스즈]|빌드|업데이트)\s*$", re.IGNORECASE)
@@ -182,10 +181,10 @@ DOUBTED = re.compile(r"""\?
     | \b(?:if|unless|whether|when|in\ case|otherwise|depend\w*|permitting|provided|subject\ to|maybe|perhaps|probably|possibl[ye]|likely|might|could|would|tentative\w*|provisional\w*|pencill?ed
       |hop(?:e|es|ed|ing|efully)|wish\w*|wants?|wanted|consider\w*|think\w*|thought|guess\w*|assum\w*|suppos\w*|expect\w*|estimat\w*|seem\w*|(?:looks?|sounds?)\ like|suggest\w*|propos(?:e|ed|es|al)|options?|ideas?|candidates?|either
       |tb[acd]|to\ be\ (?:confirmed|decided|announced)|unconfirmed|undecided|unsure|unclear|not\ sure|pending|(?:a?waiting|waits?)|still\ (?:open|need\w*)|plann(?:ed|ing)
-      |around|roughly|approx\w*|circa|or\ (?:so|later|earlier|thereabouts)|sometime|at\ the\ earliest|original(?:ly)?|previous(?:ly)?|former(?:ly)?|old\ (?:date|day|deadline|plan|time|appointment)|used\ to|was|were|instead
+      |around|roughly|approx\w*|circa|or\ (?:so|later|earlier|thereabouts)|sometime|at\ the\ earliest|original(?:ly)?|previous(?:ly)?|former(?:ly)?|old\ (?:date|day|deadline|plan|time|appointment)|used\ to|last\ year|was|were|instead
       |skip\w*|fell\ through|closed|opens|(?:is|are)\ open|sold\ out|(?:comes?|came|is|are)\ out|away|holidays?|sa(?:id|ys)|told|heard|apparently|allegedly|rumou?r\w*|according\ to|some(?:one|body)
       |in\ (?:the|a|this|my|his|her)\ (?:novel|story|film|movie|book|play|series|game|dream))\b
-    | 아마|혹시|만약|[일날]\ ?(?:쯤|경|정도|전후|무렵|즈음|이후|이래|지나|넘)|일\ ?(?:후|뒤)(?:에|로)?(?![가-힣])|깨[졌짐진]|파토|엎어|틀어[졌짐진]|불발|패스|휴무|휴관|공휴일|연휴|매진|품절|입고|개봉|개장|발매|출시
+    | 아마|혹시|만약|작년|지난해|[일날]\ ?(?:쯤|경|정도|전후|무렵|즈음|이후|이래|지나|넘)|(?:월\ ?\d{1,2}|요)일\ ?(?:후|뒤)(?:에|로)?(?![가-힣])|깨[졌짐진]|파토|엎어|틀어[졌짐진]|불발|패스|휴무|휴관|공휴일|연휴|매진|품절|입고|개봉|개장|발매|출시
     | [다라]고\ |(?:[온간한된]|는|[았었했갔왔됐])대(?=\s*(?:$|[.,!]))|미정|미확정|확정\ ?(?:전|안|되|필요)|잠정|가안|조율|후보|제안|고민|고려|검토\ ?중|생각\ ?중|대기|가능|물어|예상|추정|희망
     | 싶|좋겠|좋을|것\ ?같|[는을은]\ ?듯|수도?\ ?있|어때|어떨|어떤지|[는은인을]지(?![가-힣])|(?:되|하|오|으|다|이|나|리|주|보|지)면(?=[\s,])|원래|기존|예전|이었|였던|했던|대신|(?:소설|영화|드라마|만화|게임|꿈)\ ?(?:에서|속)
     """ + rf"|[{_L_ENDING}]까(?:요|\ 말까)?(?=\s*(?:$|[.,!~]))|(?!일)[{_L_ENDING}]지(?:는|도)?(?![가-힣])", re.VERBOSE | re.IGNORECASE)
@@ -325,7 +324,7 @@ ASKED = re.compile(r"""
 BEGINS = re.compile(r"\b(?:chang\w*|differ\w*|moved?|up|down|starting|beginning|counting|increas\w*|days?|weeks?|months?)\ $", re.IGNORECASE)
 GOES_TO = re.compile(r"\s*[-–—]|\ (?:to|until|till|through|onwards?|forward|up)\b|\ on\s*(?:$|[?!.,;])", re.IGNORECASE)
 # Words in quotes are to be found as written. An apostrophe inside or at the end of a word is no quote.
-QUOTED = re.compile(r""""[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|(?<![A-Za-z0-9])['‘](?!\d0s\b)(?:[^'‘’]|(?<=[A-Za-z])['’](?=[A-Za-z]))*['’](?![A-Za-z])""")
+QUOTED = re.compile(r""""[^"]*"|“[^“”]*”|「[^「」]*」|『[^『』]*』|(?<![A-Za-z0-9])['‘](?!\d0s\b|(?:twas|twere|twill|tis|til|em)\b)(?:[^'‘’]|(?<=[A-Za-z])['’](?=[A-Za-z]))*['’](?![A-Za-z])""")
 # A month with its year. Alone, "may", "March" and "3월" are too often something else.
 MONTHLY = re.compile(rf"(?<![\w./-])(?P<month>{MONTH})\ (?P<year>(?:19|20)\d\d)(?![\w-])|(?<!\d)(?P<koyear>\d{{4}})년\ ?(?P<komonth>\d{{1,2}})월(?!\ ?\d)",
                      re.IGNORECASE)

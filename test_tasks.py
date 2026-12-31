@@ -438,6 +438,16 @@ class DueTimeTest(TaskCase):
                 brain.remember("far", when=wrong)
         self.assertEqual(self.due(brain.remember("far", when="9999-06-01")["id"])[0], "9999-06-01")
 
+    def test_a_passing_error_is_not_remembered_as_an_unknown_zone(self):
+        self.addCleanup(tasks.known_zone.cache_clear)
+        tasks.known_zone.cache_clear()
+        with patch.object(tasks, "ZoneInfo", side_effect=OSError(24, "Too many open files")), self.assertRaisesRegex(ValueError, "Unknown time zone"):
+            tasks.zone("Asia/Seoul")
+        self.assertEqual(tasks.zone("Asia/Seoul"), ZoneInfo("Asia/Seoul"))
+        for name in ("Mars/Base", "../UTC", "America"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "Unknown time zone"):
+                tasks.zone(name)
+
     def test_a_list_looks_an_unknown_zone_up_once(self):
         self.addCleanup(tasks.known_zone.cache_clear)
         for n in range(5):

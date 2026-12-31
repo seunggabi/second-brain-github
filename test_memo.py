@@ -301,6 +301,26 @@ class FileTest(MemoTest):
         for path in memo.files("user/notes"):
             self.assertEqual(set(memo.read(("user/notes", path))[1]), {memo.key("beta")})
 
+    def test_the_file_of_an_earlier_version_is_used_and_stays(self):
+        brain.save_memory("alpha")
+        self.restart("one")
+        self.search()
+        earlier = self.path.with_name(self.path.name.split("-")[0] + ".vectors")
+        self.path.rename(earlier)
+        long_ago = time.time() - 40 * 86_400
+        os.utime(earlier, (long_ago, long_ago))
+        self.restart("one")
+        self.search()
+        self.assertEqual(self.model.seen, ["q"])
+        brain.save_memory("beta")
+        self.search()
+        self.assertEqual(self.stored(), {memo.key("alpha"), memo.key("beta")})
+        self.assertTrue(earlier.exists())
+        # Another rule makes its own.
+        self.restart("two")
+        self.search()
+        self.assertEqual(set(self.model.seen), {"q", "alpha", "beta"})
+
     def test_a_file_that_nobody_used_for_long_goes(self):
         brain.save_memory("alpha")
         self.restart("two")

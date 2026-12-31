@@ -735,6 +735,18 @@ class CitationTest(DigestCase):
 
 
 class SuggestionTest(DigestCase):
+    def test_a_text_is_looked_through_once_for_the_list_of_old_notes(self):
+        self.addCleanup(digest.said_of_now.cache_clear)
+        rows = [dict(self.row(i), text=text) for i, text in enumerate(("Nothing of now in this one", "What happened here\nOur rent is $900"))]
+        snapshot = store.Snapshot("user/notes", "main", "0", 2, {}, {r["id"]: r for r in rows})
+        with patch.object(digest, "may_fit", side_effect=digest.may_fit) as looked:
+            first = digest.stale(snapshot, "", "2026-03-01")
+            self.assertEqual([r["id"] for r, _ in first], [rows[1]["id"]])
+            self.assertGreater(looked.call_count, 0)
+            looked.reset_mock()
+            self.assertEqual(digest.stale(snapshot, "", "2026-03-01"), first)
+            self.assertEqual(looked.call_count, 0)
+
     def test_pairs_by_words_are_those_of_a_plain_count(self):
         pick = random.Random(3)
         rows = [dict(self.row(i), text=" ".join(f"word{pick.randrange(12)}" for _ in range(pick.randrange(9)))) for i in range(30)]
