@@ -3111,7 +3111,8 @@ def main():
             patch.object(brain, "embedding_model", StubModel):
         import dashboard
         server = uvicorn.Server(uvicorn.Config(dashboard.app, log_level="error"))
-        threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True).start()
+        running = threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True)
+        running.start()
         import hook
         # The projects that hooks leave out must not come from the home of this computer.
         with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
@@ -3144,6 +3145,8 @@ def main():
                 context.close()
             browser.close()
         server.should_exit = True
+        # A request that still writes would keep the folder from being removed.
+        running.join(10)
     raise SystemExit(f"{len(failed)} failed: {', '.join(failed)}" if failed else None)
 
 
