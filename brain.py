@@ -568,10 +568,11 @@ def evidence(row, query):
     exact = phrase_match(fold(query))(fields)
     if exact:
         reason = "words as typed" if exact == 2 else "words without particles or spacing"
-    elif shared(quoted(fold(query))[1], ["\n".join(fields)])[0] >= MIN_SHARED:
-        reason = "shares part of the words"
-    else:
+    # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
+    elif row.get("similarity", 0) >= MIN_SIMILARITY:
         reason = "similar meaning"
+    else:
+        reason = "shares part of the words"
     return dict(snippet=snippet(fold(query), row["text"]), reason=reason)
 
 
