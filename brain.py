@@ -24,6 +24,7 @@ from pydantic import ValidationError
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import activity
+import dates
 import guard
 import memo
 import operations
@@ -1030,6 +1031,37 @@ def evidence(row, query, by_id=False):
     return dict(snippet="" if tags_only else snippet(query, row["text"]), reason=reason)
 
 
+def in_period(row, period):
+    """Tell whether a note was made, last changed or due on these days. Any of them can be what the question means."""
+    days = digests.local_day(row["created_at"]), digests.changed_on(row), row.get("due") or ""
+    return any(period["after"] <= d < period["before"] for d in days)
+
+
+def worded(rows, query):
+    """Tell whether one of these notes holds every word of a question."""
+    score = phrase_match(fold(query).rstrip(" ?!."))
+    return any(score([fold(t) for t in [r["text"], *r["tags"]]]) for r in rows)
+
+
+def search_days(rows, query, project, period):
+    """Search only the notes of these days. Return them in order, the mode and {ID: the words that found it}.
+
+    Without any, period gets a note that says why the days do not count.
+    """
+    inside, rest = [r for r in rows if in_period(r, period)], period.pop("rest")
+    ranked, used = search(inside, rest, project, "hybrid", drop_weak=True)
+    asked = {r["id"]: rest for r in ranked}
+    # The words for the days can also find a note, as in "it is my turn this week".
+    ranked += [r for r in search(inside, query, project, "hybrid", drop_weak=True)[0] if r["id"] not in asked]
+    if not ranked:
+        period["note"] = "Nothing was found in these days, so the search ran without them."
+    elif not worded(ranked, rest) and worded([r for r in rows if in_project(r, project) and not in_period(r, period)], query):
+        period["note"] = "A memory from another time holds all words of the query, so the search ran without these days."
+    else:
+        return ranked, used, {**{r["id"]: query for r in ranked}, **asked}
+    return [], used, {}
+
+
 @server.tool()
 def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: str = "",
            hops: int = 0, after: str | int = "", before: str | int = "", kind: KINDS | None = None) -> dict:
@@ -1043,6 +1075,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     dates such as 2026-06-15 or milliseconds since 1970. With hops they limit the linked memories too.
     kind: only tasks, only decisions, only notes that are neither, or only events, which can be tasks or notes. With
     hops, linked memories too.
+    dates: words such as "yesterday", "last week" or 지난주 in the query limit it to memories made, last changed or due then,
+    unless after, before or as_of is given. It names the days, and note says when the search ran without them.
     may_be_outdated: why a result may no longer be true, as in review_stale. standing_instruction: with a project, one
     that the user saved for it and whose trigger is in the query.
     """
@@ -1061,9 +1095,15 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         rows = unarchived(snapshot, rows)
     # Ranking keeps this order between equal matches, so a reviewed note comes before a draft.
     rows.sort(key=lambda r: r["status"] == "draft")
-    ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
+    period, asked = None if after or before or as_of else dates.asked(query, on), {}
+    if period:
+        ranked, used, asked = search_days(rows, query, project, period)
+    if asked:
+        rows = [r for r in rows if in_period(r, period)]
+    else:
+        ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    results = [dict(view(r), **evidence(r, query, by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
+    results = [dict(view(r), **evidence(r, asked.get(r["id"], query), by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
@@ -1083,6 +1123,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found = dict(mode=used, semantic_model=model_state(), results=results)
+    if period:
+        found["dates"] = period
     if rule := decisions.fitting(live(snapshot), project, query):
         found["standing_instruction"] = rule
     if used != "hybrid" and _download["error"]:

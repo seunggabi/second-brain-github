@@ -20,6 +20,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `update` with `valid_until` set to `none` removes the end date of a note.
 - `recall`, `list_recent` and the library page can show only tasks, only decisions, only events or only other notes.
 - A date can be the day of an event (`when_kind`). Events are never overdue, in tools, reminders, GitHub issues, session hooks and the dashboard. One that repeats is announced on each date.
+- Words such as "yesterday", "last week" or "지난주" in a question limit `recall` to notes of these days. The answer names the days, and says when nothing was found in them and it searched without them.
 - `recall` says in `may_be_outdated` why a result may no longer be true, and with a project it brings up one standing instruction whose trigger is in the question.
 - `connections` says when each link was made and with which program or AI client, also for links from before this version, as far as the history of the note shows it.
 - The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.

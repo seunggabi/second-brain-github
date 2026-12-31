@@ -26,6 +26,13 @@ In the dashboard, **Explain the order of search results** shows the values that 
 
 Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. A draft has "unreviewed draft" in its reason and comes after a reviewed note that matches equally well. A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
 
+Words for past days in a question limit `recall`: `yesterday`, `today`, `last` or `this` with `week` or `month`, `last 3 days`, and in Korean `어제`, `오늘`, `지난주`, `이번 주`, `지난달`, `이번 달`, `최근 3일`. It then finds notes that were made, last changed or due on these days, and `dates` in the answer names the words and the days. The first day counts and the last one, `before`, does not. A week starts on Monday, and `last week` in English also covers the days of this week up to today, because it can mean the last seven days.
+
+- When nothing is found in these days, `recall` searches without them and says so in `dates`. It does the same when only a note from another time holds all words of the question, such as a note about the "last week report".
+- `after`, `before` or `as_of` in the call come first. Then the words mean nothing special.
+- Words in quotes and words that mean another period, such as `since last week` or `지난주부터`, set no limit.
+- `search_memories` and the dashboard do not read days from a question.
+
 A project that does not exist is an error that names the known ones, in `recall` and in the other tools that read one project. `search_memories` still returns an empty list. A project with only notes in the trash or held for review counts as one that does not exist, except where a tool lists or counts those notes.
 
 `kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. `event` finds what happens on its date, and such a note is a task or another note as well. It is read from the note itself, so notes of any age have a kind. These are not the kinds of upstream, `episodic` and `semantic`, which a language model chooses.

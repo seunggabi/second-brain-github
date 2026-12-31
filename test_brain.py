@@ -22,6 +22,7 @@ from mcp.client.stdio import stdio_client
 
 import activity
 import brain
+import dates
 import guard
 import organize
 import store
@@ -264,6 +265,29 @@ class CompatibilityTest(RepositoryTest):
         found = [brain.search_memories(query, mode=mode, **filters) for mode in dashboard.MODES]
         found += [dashboard.load(dict(page, mode=mode))["rows"] for mode in dashboard.MODES]
         return [[r["id"] for r in rows] for rows in [*found, brain.recall(query, **filters)["results"]]]
+
+    def test_a_note_about_last_week_stays_findable(self):
+        def dated(text):
+            key = brain.save_memory(text)["id"]
+            store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": "2020-01-01T00:00:00+00:00"}}))
+            return key
+        about = dated("How to write the last week report")
+        without = brain.recall("last week report")
+        self.assertEqual([r["id"] for r in without["results"]], [about])
+        self.assertIn("without them", without["dates"]["note"])
+        # The words for the days find a note of these days too.
+        turn = brain.save_memory("my turn this week")["id"]
+        self.ready()
+        self.assertEqual([r["id"] for r in brain.recall("whose turn is it this week")["results"]], [turn])
+        # A note of these days that only resembles the question does not hide it.
+        on = brain.today()
+        key = brain.save_memory("status overview")["id"]
+        first = dates.asked("x last week", on)["after"]
+        store.mutate(lambda s: (None, {key: {**s.entries[key], "created_at": f"{first}T12:00:00+00:00"}}))
+        self.ready(lambda text: 0.5)
+        found = brain.recall("last week report")
+        self.assertEqual(found["results"][0]["id"], about)
+        self.assertIn("all words", found["dates"]["note"])
 
     def test_a_memory_id_finds_its_note_first(self):
         key = brain.save_memory("rent is due", "a")["id"]
@@ -647,6 +671,29 @@ class LifecycleTest(RepositoryTest):
                          {new: None, old: ["unchanged_for_a_year"]})
         # An answer for a past day is about that day.
         self.assertEqual(set(warned(as_of="2021-01-01").values()), {None})
+
+    def test_dates_in_a_question_limit_recall(self):
+        day = lambda n: (date.fromisoformat(brain.today()) + timedelta(days=n)).isoformat()
+        def dated(text, days, **fields):
+            key = brain.save_memory(text)["id"]
+            store.mutate(lambda s: (None, {key: {**{k: v for k, v in s.entries[key].items() if k != "updated_at"},
+                                                 "created_at": f"{day(days)}T12:00:00+00:00", **fields}}))
+            return key
+        old, new = dated("roof repair started", -300), dated("roof repair ended", -1)
+        found = lambda query, **more: [r["id"] for r in brain.recall(query, **more)["results"]]
+        for query, words in (("roof repair yesterday", "yesterday"), ("어제 roof repair", "어제")):
+            self.assertEqual(found(query), [new])
+            self.assertEqual(brain.recall(query)["dates"], dict(words=words, after=day(-1), before=day(0)))
+        self.assertNotIn("dates", brain.recall("roof repair"))
+        self.assertEqual(set(found("roof repair")), {old, new})
+        # Also what changed or is due then.
+        due = dated("roof invoice", -300, due=day(-1))
+        changed = dated("roof colour", -300, updated_at=f"{day(-1)}T12:00:00+00:00")
+        self.assertEqual((found("roof invoice yesterday"), found("roof colour yesterday")), ([due], [changed]))
+        # Dates that the client gives come first, and the original tools read none from the words.
+        self.assertNotIn("dates", brain.recall("roof repair yesterday", after="2020"))
+        self.assertNotIn("dates", brain.recall("roof repair yesterday", as_of=day(-2)))
+        self.assertEqual(brain.search_memories("roof repair yesterday", mode="keyword"), [])
 
     def test_connections_of_one_type(self):
         new, old, other = (brain.save_memory(t)["id"] for t in ("new", "old", "other"))
