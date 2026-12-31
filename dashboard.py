@@ -519,9 +519,11 @@ def edit(data):
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
-        # A time that comes back as it was stays, also in a zone that this computer does not know. An empty one was removed.
+        # A time that comes back as it was stays, also in a zone that this computer does not know. An empty one was removed,
+        # but not one from a later version that the form cannot show.
         same = data.get("due_time") and data["due_time"] == row.get("due_time")
-        fields["due_time"] = row.get("due_time") if same or "due_time" not in data else None
+        shown = re.fullmatch(r"\d\d:\d\d \S+", str(row.get("due_time")))
+        fields["due_time"] = None if data.get("due_time") == "" and shown else row.get("due_time")
         fields.update(tasks.due_of(data["due"] if same else due_text(data, row), row, "Due date"))
         fields["due"] = tasks.unmoved(row, fields["due"], fields)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)

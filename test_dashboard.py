@@ -465,9 +465,13 @@ class ActionTest(RepositoryTest):
         row = dict(store.load().entries[key], due="2030-06-15", due_time="14:00 Mars/Base")
         self.github.files[store.entry_path(key)] = store.dump(row)
         self.github.commits += 1
-        note = self.edit(row, text="call again")
+        note = self.edit(row, text="call again", due_time=row["due_time"])
         self.assertEqual((note["text"], note["due_time"]), ("call again", "14:00 Mars/Base"))
         self.assertIn("Unknown time zone", self.edit(note, 400, due_time="15:00 Mars/Base")["error"])
+        # A form of another version is not shown, so an empty field does not remove it.
+        self.github.files[store.entry_path(key)] = store.dump(dict(store.load().entries[key], due_time="noon"))
+        self.github.commits += 1
+        self.assertEqual(self.edit(note, text="call once more", due_time="")["due_time"], "noon")
 
     def test_the_edit_form_does_not_end_a_repeating_task(self):
         key = self.save("water", due="2026-01-01", task=True)
