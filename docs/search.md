@@ -28,6 +28,14 @@ It uses fixed synthetic notes and queries, and needs the search model in the cac
 | Results that do not answer the query | 144 / 145 | 143 / 145 | 78 / 91 |
 | Results for queries without an answer | 20 / 20 | 20 / 20 | 11 / 11 |
 
+Speed on 5,000 notes, measured once on an Apple M1 Max that was also doing other work, so take it as a rough size.
+
+| | Commit d9a94bf | This version |
+| --- | --- | --- |
+| Keyword, warm p95 | 12.1 ms | 7.4 ms |
+| Hybrid, warm p95 | 32.2 ms | 29.6 ms |
+| Hybrid, peak allocation per search | 7.4 MB | 7.4 MB |
+
 The queries include English questions about Korean notes, which only the similarity of meaning can answer. They score the same before and after.
 
 The limits in steps 2 and 3 were chosen with both halves in view, so the second half is not an untouched check. Ranking long notes by paragraph changed nothing, so it is not used.
