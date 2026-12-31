@@ -10,6 +10,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
+- `migrate` shows before it starts how many commits and requests it takes, and the longest time. `migrate --rollback` names each note that it leaves out and each field that goes, and says how many notes were written or changed after the migration. They stay.
 - `cli.py calendar_import` saves events of an exported `.ics` file as notes, without connecting an account.
 - A due date can have a time of day with its time zone: `when` takes `2026-06-15T14:00`, and the dashboard has **Due time**. Such a task is overdue only after that moment and reminds once more then. `brief`, reminders as GitHub issues, session hooks and the calendar file show the time. `none` after the day, as in `"2026-06-15 none"`, removes only the time. `when_kind` takes `wake`.
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.

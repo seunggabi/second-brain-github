@@ -40,6 +40,7 @@ NOTE_LIMIT = 100_000
 RETRIES = 8
 # GitHub stops requests after about 10 seconds. One commit with 3000 files did not finish.
 FILES_PER_COMMIT = 500
+REQUEST_SECONDS = 10
 # Setup links the gh it found into tools/. Desktop apps have a short PATH, and it may hold another gh.
 os.environ["PATH"] = os.pathsep.join([str(Path(__file__).parent / "tools"), os.environ.get("PATH") or os.defpath])
 # The same command as COMMAND in lib/cli.js. Change both once the npm package is published.
@@ -288,13 +289,7 @@ STATE = """query($owner:String!,$name:String!){repository(owner:$owner,name:$nam
 visibility defaultBranchRef{name target{oid}}}}"""
 
 
-def fetch_blobs(repo, sizes, found=None):
-    """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
-
-    found: a dict to fill, so that the caller has what came before an error.
-    """
-    owner, name = repo.split("/")
-    found = {} if found is None else found
+def blob_batches(sizes):
     batches, used = [[]], 0
     for sha, size in sorted(sizes.items()):
         if len(batches[-1]) == 250 or batches[-1] and used + size > 2_000_000:
@@ -302,7 +297,17 @@ def fetch_blobs(repo, sizes, found=None):
             used = 0
         batches[-1].append(sha)
         used += size
-    for batch in filter(None, batches):
+    return list(filter(None, batches))
+
+
+def fetch_blobs(repo, sizes, found=None):
+    """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
+
+    found: a dict to fill, so that the caller has what came before an error.
+    """
+    owner, name = repo.split("/")
+    found = {} if found is None else found
+    for batch in blob_batches(sizes):
         fields = " ".join(f'b{i}:object(oid:"{sha}"){{...on Blob{{text isTruncated}}}}' for i, sha in enumerate(batch))
         data = graphql(f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{fields}}}}}",
                        owner=owner, name=name)["repository"]
@@ -930,19 +935,53 @@ def backup_path(snapshot, files, path):
     return path.replace(".json", f".{snapshot.head}.json") if path in files else path
 
 
-def past_revisions(snapshot, files):
-    """Return the highest revision of each note that an earlier rollback saved."""
-    stem = ROLLBACK_BACKUP.removesuffix("json")
-    saved = {f["sha"]: f.get("size", 0) for path, f in files.items() if path.startswith(stem)}
+def backup_sizes(files, path):
+    return {f["sha"]: f.get("size", 0) for name, f in files.items() if name.startswith(path.removesuffix("json"))}
+
+
+def backup_rows(snapshot, files, path):
+    """Return {id: [row, ...]} of every backup that began with this name."""
     found = {}
-    for text in fetch_blobs(snapshot.repo, saved).values():
+    for text in fetch_blobs(snapshot.repo, backup_sizes(files, path)).values():
         try:
-            for row in json.loads(text):
-                if type(row["revision"]) is int:
-                    found[row["id"]] = max(found.get(row["id"], 0), row["revision"])
+            rows = [(row["id"], row) for row in json.loads(text)]
+            for key, row in rows:
+                found.setdefault(key, []).append(row)
         except (ValueError, KeyError, TypeError):
-            print("A rollback backup could not be read. Revision numbers may start again.", file=sys.stderr)
+            print("A backup could not be read. Revision numbers may start again.", file=sys.stderr)
     return found
+
+
+def estimate(snapshot, files, changes, backups, switches=1):
+    """Say what the run with apply will take, after the preview has filled the local copy.
+
+    minutes_at_most is no measured speed: GitHub ends a request that takes longer than REQUEST_SECONDS.
+    """
+    commits = -(-len(changes) // FILES_PER_COMMIT) + switches
+    # Each commit is preceded by a check that the repository is private. The other two read the head and the list of files.
+    requests = 2 + sum(len(blob_batches(backup_sizes(files, path))) for path in backups) + 2 * commits
+    return dict(notes=len(snapshot.entries), commits=commits, requests=requests,
+                minutes_at_most=-(-requests * REQUEST_SECONDS // 60))
+
+
+def lost(row):
+    """Return the fields of a note that the original format cannot hold."""
+    return [k for k, v in row.items() if v and k not in (*V1_FIELDS, "revision") and (k, v) != ("status", "active")]
+
+
+def rescued(snapshot, files, paths, saved):
+    """Return a backup of the notes in these files that neither the list nor a backup holds, and their IDs.
+
+    A proposal that is merged after the list took over leaves such a file. saved: see backup_rows.
+    """
+    rows = []
+    for path in paths:
+        row = json.loads(snapshot.files[path])
+        # An interrupted migration leaves copies of the list, which differ from it at most in the revision.
+        same = dict(snapshot.entries.get(row["id"], {}), revision=row["revision"])
+        if row != same and row not in saved.get(row["id"], ()):
+            rows.append(row)
+    return {backup_path(snapshot, files, ROLLBACK_BACKUP): dump(rows)} if rows else {}, [r["id"] for r in rows]
 
 
 def migration_problem(key, row):
@@ -986,7 +1025,8 @@ def convert(apply):
             raise ValueError(f"Note {str(key)[:40]!r} cannot be migrated: {problem}. Fix it in {INDEX} first. "
                              "Nothing was changed.")
     existing = tree_files(snapshot)
-    past = past_revisions(snapshot, existing)
+    saved = backup_rows(snapshot, existing, ROLLBACK_BACKUP)
+    past = {key: max(found) for key, rows in saved.items() if (found := [r["revision"] for r in rows if type(r.get("revision")) is int])}
     # An edit that expects a revision from before the rollback must not match the new copy.
     entries = {key: {**row, "revision": past[key] + 1} if key in past else row
                for key, row in snapshot.entries.items()}
@@ -994,12 +1034,17 @@ def convert(apply):
     switch = {INDEX: dump(dict(format=2)), backup_path(snapshot, existing, BACKUP): snapshot.files[INDEX]}
     if parse(snapshot.repo, snapshot.branch, "", {**files, INDEX: switch[INDEX]}).entries != entries:
         raise ValueError("Verification failed. Nothing was changed.")
-    if apply:
-        changes = {p: t for p, t in files.items() if snapshot.files.get(p) != t}
-        changes.update({p: None for p in snapshot.files if p != INDEX and p not in files})
-        copied = in_batches(snapshot, changes, "Copy memories to format 2")
-        commit_if_private(copied, switch, "Switch memories to format 2")
-    return dict(status="migrated" if apply else "dry run", memories=len(files))
+    changes = {p: t for p, t in files.items() if snapshot.files.get(p) != t}
+    changes.update({p: None for p in snapshot.files if p != INDEX and p not in files})
+    backup, only_there = rescued(snapshot, existing, [p for p in changes if p in snapshot.files], saved)
+    # First, so that no file goes before its copy is there.
+    changes = {**backup, **changes}
+    out = dict(memories=len(files), **(dict(only_in_backup=only_there, backup=next(iter(backup))) if backup else {}))
+    if not apply:
+        return dict(status="dry run", **out, estimate=estimate(snapshot, existing, changes, [ROLLBACK_BACKUP]))
+    copied = in_batches(snapshot, changes, "Copy memories to format 2")
+    commit_if_private(copied, switch, "Switch memories to format 2")
+    return dict(status="migrated", **out)
 
 
 def rollback(apply=False):
@@ -1011,41 +1056,69 @@ def rollback(apply=False):
     return result
 
 
-def restore(apply):
-    """Return to format 1 with the current live notes. A backup file keeps what that format cannot hold.
+def left_out(snapshot, row):
+    """Say why the original format cannot take a note, or return None. It would turn each of these into an ordinary note of the user."""
+    if row.get("deleted_at"):
+        return "in the trash"
+    if from_others(row):
+        return "written by someone else"
+    # A digest with an edited source is still readable, so leaving it out would look like a lost note.
+    if digest.is_proposal(row) or digest.text_withheld(snapshot, row) or digest.is_held(row):
+        return "a digest or note that waits for review"
 
-    Digests that stay out of recall are left out, because format 1 would turn them into ordinary notes.
+
+def restore(apply):
+    """Return to format 1 with the current notes, so what was written after the migration stays.
+
+    What that format cannot hold is named by ID and stays in a backup file: whole notes in left_out, fields of the others
+    in loses.
     """
     snapshot = load()
+    require_complete(snapshot)
+    stale = [p for p in snapshot.files if p != INDEX]
     if snapshot.format == 1:
         # An interrupted rollback switches the format first and leaves note files behind.
-        leftovers = {p: None for p in snapshot.files if p != INDEX}
-        if not leftovers:
+        if not stale:
             return dict(status="already original", memories=len(snapshot.entries))
-        require_complete(snapshot)
-        if apply:
-            in_batches(snapshot, leftovers, "Remove format 2 files")
-        return dict(status="rolled back" if apply else "dry run", memories=len(snapshot.entries))
-    require_complete(snapshot)
-    live = {k: r for k, r in snapshot.entries.items() if not r.get("deleted_at")}
-    # A digest with an edited source is still readable, so leaving it out would look like a lost note.
-    # The original format cannot hold the source, so a note of someone else would turn into one of the user's own.
-    kept = [r for r in live.values() if not digest.is_proposal(r) and not digest.text_withheld(snapshot, r)
-            and not from_others(r) and not digest.is_held(r)]
-    rows = [{k: r[k] for k in V1_FIELDS if k in r} for r in kept]
-    raw = dump(rows)
+        existing = tree_files(snapshot)
+        backup, only_there = rescued(snapshot, existing, stale, backup_rows(snapshot, existing, ROLLBACK_BACKUP))
+        changes = {**backup, **dict.fromkeys(stale)}
+        out = dict(memories=len(snapshot.entries), **(dict(only_in_backup=only_there, backup=next(iter(backup))) if backup else {}))
+        if not apply:
+            return dict(status="dry run", **out, estimate=estimate(snapshot, existing, changes, [ROLLBACK_BACKUP], 0))
+        in_batches(snapshot, changes, "Remove format 2 files")
+        return dict(status="rolled back", **out)
+    reasons = {k: why for k, r in snapshot.entries.items() if (why := left_out(snapshot, r))}
+    kept = [r for k, r in snapshot.entries.items() if k not in reasons]
+    raw = dump([{k: r[k] for k in V1_FIELDS if k in r} for r in kept])
     if len(raw.encode()) > V1_LIMIT:
-        raise ValueError("These memories no longer fit in the original format (950 KB).")
-    if apply:
-        backup = backup_path(snapshot, tree_files(snapshot), ROLLBACK_BACKUP)
-        switched = commit_if_private(snapshot, {INDEX: raw, backup: dump(list(snapshot.entries.values()))},
-                                     "Roll back to format 1")
-        in_batches(switched, {p: None for p in snapshot.files if p != INDEX}, "Remove format 2 files")
-    return dict(status="rolled back" if apply else "dry run", memories=len(rows),
-                trashed_left_out=len(snapshot.entries) - len(live),
-                digests_left_out=sum(not from_others(r) for r in live.values()) - len(kept),
-                from_others_left_out=sum(map(from_others, live.values())),
-                deprecated_active_again=sum(r["status"] == "deprecated" for r in kept))
+        raise ValueError("These memories no longer fit in the original format (950 KB). Nothing was changed.")
+    loses = {}
+    for row in kept:
+        for name in lost(row):
+            loses.setdefault(name, []).append(row["id"])
+    existing = tree_files(snapshot)
+    before = backup_rows(snapshot, existing, BACKUP)
+    changed = [r for r in kept if r["id"] in before and all(
+        (r["text"], r["project"]) != (b.get("text"), b.get("project")) for b in before[r["id"]])]
+    backup = backup_path(snapshot, existing, ROLLBACK_BACKUP)
+    counted = list(reasons.values())
+    out = dict(memories=len(kept), trashed_left_out=counted.count("in the trash"),
+               digests_left_out=counted.count("a digest or note that waits for review"),
+               from_others_left_out=counted.count("written by someone else"),
+               deprecated_active_again=sum(r["status"] == "deprecated" for r in kept),
+               **(dict(written_later=sum(r["id"] not in before for r in kept), changed_later=len(changed)) if before else {}),
+               left_out=reasons, loses=loses, backup=backup)
+    if not apply:
+        return dict(status="dry run", **out, estimate=estimate(snapshot, existing, stale, [BACKUP]))
+    switched = commit_if_private(snapshot, {INDEX: raw, backup: dump(list(snapshot.entries.values()))}, "Roll back to format 1")
+    try:
+        in_batches(switched, dict.fromkeys(stale), "Remove format 2 files")
+    except (RuntimeError, ValueError) as error:
+        error.args = (f"{error} The original format is in use and {backup} holds the notes as they were. Run the rollback again "
+                      "to remove the files that are left.",)
+        raise
+    return dict(status="rolled back", **out)
 
 
 import operations  # noqa: E402  it uses this module
