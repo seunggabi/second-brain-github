@@ -103,6 +103,8 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
 | `record_decision`, `resolve_decision`, `list_decisions`, `calibration` | Record [decisions](docs/decisions.md) and compare your confidence with the outcome. |
 | `add_standing_instruction`, `standing_instructions`, `set_standing_instruction` | Keep [standing instructions](docs/decisions.md#standing-instructions) for a project. |
+| `set_repeat`, `finish_occurrence` | [Tasks that repeat](docs/cli.md#tasks-that-repeat) daily, weekly or monthly. |
+| `blocked_tasks` | See which [tasks wait for others](docs/cli.md#tasks-that-wait-for-others). |
 | `check_links` | Find [notes without links and links that lead nowhere](docs/cli.md#check-links). |
 | `digest`, `save_digest`, `review_stale`, `keep`, `suggest_links` | Write [digests](docs/digests.md), review old notes and find related ones. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |

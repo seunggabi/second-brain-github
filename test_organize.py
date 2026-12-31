@@ -38,6 +38,30 @@ class FilterTest(RepositoryTest):
             with self.subTest(query):
                 self.assertEqual(self.found(query), expected)
 
+    def test_dictionaries_belong_to_their_project(self):
+        for project, text in (("dev", "PR = pull request, merge request\nk8s = cluster\ncluster = kubernetes\nloop = loop, k8s"),
+                              ("press", "pr = public relations")):
+            brain.remember(text, project=project, tags=["search-dictionary"])
+        for project, text in (("dev", "review the pull request"), ("dev", "public relations of dev"), ("dev", "kubernetes"),
+                              ("dev", "cluster"), ("dev", "request to pull"), ("press", "public relations plan"),
+                              ("press", "pull request of the paper"), ("other", "pull request elsewhere"), ("other", "pr here")):
+            brain.remember(text, project=project)
+
+        def found(query, **options):
+            return {r["text"] for r in organize.find_memories(query, 50, **options)["results"]
+                    if "search-dictionary" not in r.get("tags", [])}
+        self.assertEqual(found("PR"), {"review the pull request", "public relations plan", "pr here"})
+        self.assertEqual(found("PR review"), {"review the pull request"})
+        self.assertEqual(found("PR project:press"), {"public relations plan"})
+        self.assertEqual(found("k8s"), {"cluster"})
+        self.assertEqual(found("loop"), set())
+        for query, options in (("PR", dict(expand=False)), ('"PR"', {})):
+            self.assertEqual(found(query, **options), {"pr here"})
+            self.assertEqual(organize.find_memories(query, **options)["expansions"], [])
+        result = organize.find_memories("PR project:dev")
+        self.assertEqual(result["expansions"], [dict(project="dev", word="PR", also=["pull request", "merge request"])])
+        self.assertEqual(organize.find_memories("PR")["results"][0]["text"], "pr here")
+
     def test_parsed_filters_can_be_edited_and_joined(self):
         for query in ('a "b \\" c" -d', 'project:"my app" -tag:"x y"', "\\-x \\tag:y", 'status:Draft after:2026-01',
                       '-"tag:x" a\\b "back\\\\slash"', "http://x.y/z - note:1"):
@@ -58,6 +82,70 @@ class FilterTest(RepositoryTest):
         self.github.commits += 1
         for query in ("zebra", "status:draft", "source:digest", ""):
             self.assertEqual(organize.find_memories(query)["total"], 0)
+
+
+class TypoTest(RepositoryTest):
+    NOTES = """Deploy the staging server with Terraform before the release
+Kubernetes cluster upgrade needs a maintenance window
+The PostgreSQL connection pool is limited to twenty clients
+Authentication tokens expire after thirty minutes
+Dashboard screenshots live in the documentation folder
+Rotate the encryption certificate every quarter
+Elasticsearch replica settings for the archive
+Customer newsletter template uses the summer palette
+Quarterly budget review with the accounting department
+Reservation for the restaurant near the station
+Ticket ABC-1234 covers the login timeout
+Ticket ABC-1243 covers the logout button
+Server web-prod-01 runs the public site
+Release v2.3.1 fixed the export
+Contact Johnson about the garden
+Contact Marta about the violin
+Contact Marla about the piano
+배포 전에 데이터베이스 백업을 확인한다
+고객 만족도 조사 결과를 정리한다
+회의록 작성 방법과 공유 절차
+제주도 여행 숙소 예약 완료
+자동차 보험 갱신 안내
+프로젝트 일정 관리 도구 비교
+냉장고 필터 교체 주기""".split("\n")
+    TYPOS = """terrafrom terraform kuberentes kubernetes postgrsql postgresql authentcation authentication dashbord dashboard
+certficate certificate elasticserach elasticsearch newletter newsletter acounting accounting resturant restaurant
+maintenence maintenance documentaion documentation encrpytion encryption reservaton reservation tempalte template
+quaterly quarterly screnshots screenshots conection connection 데이타베이스 데이터베이스 프로잭트 프로젝트 회의룩 회의록
+냉장거 냉장고""".split()
+    SPACING = ("데이터 베이스", "데이터베이스백업", "고객만족도", "회의 록", "제주도여행", "숙소예약", "자동차보험", "일정관리")
+    OTHER = """ABC-1236 ABC-1253 ABD-1234 ABC1234 web-prod-03 web-prod-10 v2.3.4 v2.3.11 4f3a9c1 Maria Jensen stationary
+replace Martin certify planet expert reverse customs 소화기 제주시 자전거 회의실""".split()
+
+    def setUp(self):
+        super().setUp()
+        self.rows = [dict(text=text, tags=[]) for text in self.NOTES]
+
+    def offered(self, query):
+        return [s["instead"] for s in organize.suggested(organize.parse(query), self.rows)]
+
+    def test_benchmark(self):
+        pairs = list(zip(self.TYPOS[::2], self.TYPOS[1::2]))
+        right = [typo for typo, word in pairs if self.offered(typo) == [word]]
+        self.assertEqual([typo for typo, word in pairs if self.offered(typo) not in ([], [word])], [])
+        self.assertGreaterEqual(len(right), 18, right)
+        self.assertEqual({q: self.offered(q) for q in self.OTHER if self.offered(q)}, {})
+        # These are found as they are, so nothing is offered.
+        for query in self.SPACING:
+            self.assertTrue(any(organize.exact_match(query)([r["text"]]) for r in self.rows), query)
+            self.assertEqual(self.offered(query), [])
+
+    def test_offered_only_when_nothing_was_found_and_never_used(self):
+        brain.remember("Terraform state for ABC-1234", project="p")
+        found = organize.find_memories("terrafrom project:p -draft")
+        self.assertEqual(found["suggestions"], [
+            dict(word="terrafrom", instead="terraform", query="terraform project:p -draft")])
+        self.assertEqual(organize.find_memories(found["suggestions"][0]["query"])["total"], 1)
+        for query in ('"terrafrom"', "ABC-1235", "terraform", "-terrafrom", "terrafrom project:q"):
+            self.assertEqual(organize.find_memories(query)["suggestions"], [], query)
+        brain.remember("terrafrom is a typo", project="p")
+        self.assertEqual(organize.find_memories("terrafrom")["suggestions"], [])
 
 
 class BulkCase(RepositoryTest):
@@ -112,6 +200,14 @@ class BulkEditTest(BulkCase):
         brain.set_status(summary, "active")
         before, commits = rows(), self.github.commits
         self.assertEqual(organize.bulk_edit([rule, summary, note], project="q")["cannot_move"], [rule, summary])
+        self.assertEqual(organize.bulk_edit([capsule, note], project="q")["capsule_tag_stays"], [capsule])
+        self.assertEqual([organize.bulk_edit([note], **change)["digests_hidden"]
+                          for change in (dict(project="q"), dict(add_tags=["t"]))], [1, 0])
+        self.exclude("p")
+        with self.assertRaisesRegex(ValueError, "not found"):
+            organize.bulk_edit([note], project="q")
+        self.exclude()
+        self.assertNotIn("capsule_tag_stays", organize.bulk_edit([capsule, note], ["t"]))
         with self.assertRaisesRegex(ValueError, "cannot be moved"):
             organize.bulk_edit([rule, note], project="q", apply=True)
         self.assertEqual(self.github.commits, commits)
@@ -132,7 +228,8 @@ class BulkEditTest(BulkCase):
         self.assertEqual(organize.bulk_edit([a, b, c], project="q")["conflicts"], [dict(id=b, same_text_as=a)])
         for arguments, problem in (((([a, b, c]), None, None, "q"), "same text"), (([a, "0" * 32], ["t"]), "not found"),
                                    (([], ["t"]), "at least one"), (([a],), "Nothing"), (([a], ["t"], ["t"]), "at once"),
-                                   (([a], ["capsule:core"]), "special"), (([a], None, ["Standing"]), "special")):
+                                   (([a], ["capsule:core"]), "special"), (([a], None, ["Standing"]), "special"),
+                                   (([a], None, ["auto-capture"]), "special")):
             with self.subTest(problem), self.assertRaisesRegex(ValueError, problem):
                 organize.bulk_edit(*arguments, apply=True)
         self.assertEqual(self.github.commits, commits)

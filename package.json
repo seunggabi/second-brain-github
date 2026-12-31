@@ -35,6 +35,8 @@
     "reminders.py",
     "search_text.py",
     "store.py",
+    "tasks.py",
+    "vault.py",
     "index.html",
     "pyproject.toml",
     "uv.lock"

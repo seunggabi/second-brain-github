@@ -641,6 +641,13 @@ class ScenarioTest(TransportContract):
                      project="ops", prompt="deploy now")
             await ok(server, dict(status="deprecated"), "set_standing_instruction", id=rule, action="stop")
 
+            chore = (await server.call("remember", content="Water the plants", project="ops", when="2020-01-31", task=True))["id"]
+            await ok(server, dict(due="2020-01-31"), "set_repeat", id=chore, every="daily", timezone="Asia/Seoul")
+            await ok(server, dict(changed=True, completed=True), "finish_occurrence", id=chore, occurrence="2020-01-31",
+                     action="done")
+            await server.call("link", source_id=chore, target_id=await remember("Buy a can", task=True), type="depends_on")
+            await ok(server, [dict(blocked=True, some_unavailable=False)], "blocked_tasks", project="ops")
+
             # Its text is for a person, so it is not the JSON of the structured content that call() expects.
             for arguments in (dict(project="ops"), dict(id=a)):
                 self.assertFalse((await server.raw("explore_memory", arguments)).isError)

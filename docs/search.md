@@ -46,7 +46,7 @@ Search uses no freshness, link or reranking boost. Freshness boosts lowered the 
 
 ## Filters
 
-`find_memories` and the search box of the dashboard read filters in the query. The dashboard shows each part so that you can change or remove it. The other search tools treat the same text as plain words.
+`find_memories` and the search box of the dashboard read filters in the query. The dashboard shows each part so that you can change or remove it. The other search tools treat the same text as plain words. Like `recall`, `find_memories` also searches the projects that `hooks.json` excludes: that list only stops the automatic recall and capture of the session hooks.
 
 ```sh
 .venv/bin/python cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'
@@ -66,3 +66,30 @@ Search uses no freshness, link or reranking boost. Freshness boosts lowered the 
 Several tags must all match. Several projects, sources or statuses are alternatives. A filter without a value, an unknown status, a wrong date or an open quotation mark is an error. On the command line, put `--` before a query that starts with `-`.
 
 The result has `filters`: how each part was read, with `text` to edit it and join the query again.
+
+## Project dictionaries
+
+A note with the tag `search-dictionary` holds other words for the searches of its project, one word per line:
+
+```text
+PR = pull request, merge request
+k8s = kubernetes
+```
+
+```sh
+.venv/bin/python cli.py remember 'k8s = kubernetes' --project dev --tags search-dictionary
+.venv/bin/python cli.py find_memories k8s
+.venv/bin/python cli.py find_memories k8s --no-expand
+```
+
+- Only `find_memories` uses it. `k8s` then also finds notes of `dev` with `kubernetes`. `expansions` lists each word with the meanings that were added.
+- A dictionary counts only for the notes of its own project, so `PR` can mean something else in another one.
+- It works in one direction and one step. Meanings are not looked up again.
+- Quoted words are never expanded, and `--no-expand` turns it off for one search. Notes with the words as typed come first.
+- Edit, undo or delete it like any other note.
+
+## Spelling suggestions
+
+When no note matches the words, `find_memories` returns `suggestions` with a similar word from the notes and the query to try. It never searches for that by itself.
+
+Quoted text and words with digits, such as `ABC-1234`, get no suggestion. In the test set of `test_organize.py`, plain word search finds none of 22 misspelled words. The suggestion is right for 18 of them, wrong for none, and none of 23 other IDs and real words gets one. Short Korean words with a wrong letter are among the 4 without a suggestion. Other notes will give other numbers. Korean spacing needs no suggestion, because word search already ignores it.
