@@ -21,11 +21,11 @@ def load(name):
         raise ValueError(f"{name} is not registered. Run: cli.py feed add {name} --project PROJECT")
     try:
         data = json.loads(path.read_text())
-        if {"projects", "seen", "cursor", "pending"} <= set(data):
+        if {"repository", "projects", "seen", "cursor", "pending"} <= set(data) and data["repository"] == store.repository():
             return data
     except (ValueError, TypeError, RecursionError):
         pass
-    raise ValueError(f"{path} is damaged. Run: cli.py feed remove {name}, then add it again.")
+    raise ValueError(f"{path} is damaged or belongs to another repository. Run: cli.py feed remove {name}, then add it again.")
 
 
 def save(name, state):
@@ -49,7 +49,7 @@ def add(name, projects):
     old = load(name) if path.exists() else dict(projects=[], seen={})
     seen = {key: value for key, value in old["seen"].items() if value[1] in projects}
     now = current([project for project in projects if project not in old["projects"]])
-    save(name, dict(projects=projects, seen={**seen, **now}, cursor="", pending=None))
+    save(name, dict(repository=store.repository(), projects=projects, seen={**seen, **now}, cursor="", pending=None))
     return dict(consumer=name, projects=projects)
 
 

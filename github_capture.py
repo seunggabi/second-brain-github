@@ -44,6 +44,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     redacted = guard.find(content)
     if redacted:
         content = guard.redact(content)
+    # Others write the thread. Indented, their lines cannot pass for the line that ends the copy.
+    content = re.sub(r"(?m)^(?=(?:Source|Revision):)", "  ", content)
     # The address comes from GitHub, so a renamed repository gets its current name.
     text = f"{content}\n\nSource: {item['html_url']}\nRevision: {item['updated_at']}"
     # The ID stays the same when the repository is renamed or moved.

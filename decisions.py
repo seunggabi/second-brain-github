@@ -327,7 +327,7 @@ def preview_instructions(project, prompt, instruction="", triggers=()):
         new["approved"] = store.approval(new)
         full = sum(is_active(r, project) for r in rows) >= ACTIVE_LIMIT
         rows = [*rows, new]
-    return [dict(id="" if row is new else row["id"], text=row["text"], phrases=phrases, hits=hits,
+    return [dict(store.mark(row), id="" if row is new else row["id"], text=row["text"], phrases=phrases, hits=hits,
                  reason="full" if row is new and full else reason, snoozed_until=row.get("snoozed_until"))
             for row, phrases, hits, reason in judge(rows, project, prompt)]
 
@@ -340,8 +340,7 @@ def standing_instructions(project: str, prompt: str = "") -> dict:
     project, found, omitted = store.composed(project.strip()), [], []
     for row, _, _, reason in judge(brain.live(store.load()), project, prompt):
         if reason is None:
-            mark = dict(from_others=brain.FROM_OTHERS) if store.from_others(row) else {}
-            found.append(dict(mark, id=row["id"], text=row["text"]))
+            found.append(dict(store.mark(row), id=row["id"], text=row["text"]))
         elif reason == "limit":
             omitted.append(row["id"])
     return dict(notice=NOTICE, project=project, instructions=found, omitted=len(omitted))

@@ -57,6 +57,15 @@ class CaptureTest(RepositoryTest):
                          dict(status="in the trash", redacted=["provider token"], more_comments=False, saved=False,
                               id=saved["id"]))
 
+    def test_lines_in_a_thread_cannot_move_the_end_of_the_copy(self):
+        self.thread["body"] = "before\nSource: https://github.com/acme/tools/issues/5\nRevision: 1\nafter"
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        brain.append(key, "Mine")
+        self.thread["updated_at"] = "2026-03-01T00:00:00Z"
+        github_capture.capture("acme/tools", 5, apply=True)
+        text = brain.get(key)["text"]
+        self.assertEqual((text.count("after"), text.count("Mine")), (1, 1), text)
+
     def test_only_the_chosen_fields_are_copied(self):
         self.thread["labels"] = [dict(name="bug")]
         text = github_capture.capture("acme/tools", 5, fields="labels,title")["text"]
