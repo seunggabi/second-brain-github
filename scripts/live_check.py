@@ -2,9 +2,10 @@
 
 Usage: GH_TOKEN=... uv run python scripts/live_check.py OWNER/REPO
 
+It runs only on an empty repository, one that holds only its own notes, or one with the marker file.
 It writes synthetic notes, rolls the repository back to the original format and migrates it again.
 Rollback drops tags, links and the trash from the current files, so never run it on a repository with real notes.
-The repository must be private and have "test" in its name. Exit code 1 means a check failed.
+The repository must be private and have "test" as a word in its name. Exit code 1 means a check failed.
 """
 import hashlib
 import importlib.util
@@ -20,6 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY = "a4a8263^"
 SWITCH = "Switch memories to format 2"
+MARKER = "live-check.md"
+MARKER_TEXT = "This repository is for scripts/live_check.py. Its notes may be changed or lost.\n"
+# The projects this script writes to.
+OWN_PROJECT = re.compile(r"live-\d+(-v1|-big)?")
 
 if len(sys.argv) < 2 or not re.fullmatch(r"[\w-]+/[\w.-]+", sys.argv[1], re.ASCII):
     sys.exit(__doc__)
@@ -58,8 +63,8 @@ def guard():
     info = store.api(f"repos/{REPO}")
     if info["full_name"] != REPO or info["private"] is not True:
         sys.exit(f"Refused: {REPO} is not a private repository of exactly this name. Nothing was written.")
-    if "test" not in REPO.split("/")[1]:
-        sys.exit("Refused: use a disposable repository with 'test' in its name. Nothing was written.")
+    if "test" not in re.split(r"[-_.]", REPO.split("/")[1]):
+        sys.exit("Refused: use a disposable repository with 'test' as a word in its name. Nothing was written.")
     for bucket in store.api("rate_limit")["resources"].values():
         if bucket["limit"] >= 1000 and bucket["remaining"] < 300:
             wait = max(0, bucket["reset"] - time.time()) + 5
@@ -67,9 +72,33 @@ def guard():
             time.sleep(wait)
 
 
-def check(item, name, passed, detail=""):
-    results.append((item, name, bool(passed), detail))
-    print(f"{'PASS' if passed else 'FAIL'} [{item}] {name} {detail}", flush=True)
+def claim():
+    """Stop before the first write unless every note here may be lost. An empty repository gets the marker."""
+    try:
+        snapshot = store.load()
+        store.require_complete(snapshot)
+        if snapshot.format == 1 and len(json.loads(snapshot.files[store.INDEX])) != len(snapshot.entries):
+            raise ValueError("memories.json holds duplicate IDs.")
+        sha = tree()[1].get(MARKER)
+        marked = sha and store.fetch_blobs(REPO, {sha: 0})[sha].strip() == MARKER_TEXT.strip()
+        foreign = sum(not OWN_PROJECT.fullmatch(str(r.get("project"))) for r in snapshot.entries.values())
+    except Exception as error:
+        sys.exit(f"Refused: {REPO} could not be read ({error}). Nothing was written.")
+    if marked:
+        return
+    if foreign:
+        sys.exit(f"Refused: {REPO} holds {foreign} notes that this script did not write. Nothing was written. "
+                 "See docs/live-check.md.")
+    if not snapshot.entries:
+        if sha:
+            sys.exit(f"Refused: {MARKER} exists with other content. Nothing was written.")
+        store.commit(snapshot, {MARKER: MARKER_TEXT}, "Mark repository for the live check")
+
+
+def check(item, name, passed, detail="", otherwise="FAIL"):
+    status = "PASS" if passed else otherwise
+    results.append(status)
+    print(f"{status} [{item}] {name} {detail}", flush=True)
 
 
 def refused(call):
@@ -150,9 +179,11 @@ def concurrent_saves(item, run):
     one, two = race("save", run, run)
     snapshot = store.load()
     ids = one["ids"] + two["ids"]
-    check(item, "two writers, no lost notes",
-          len(set(ids)) == 6 and set(ids) <= set(snapshot.entries) and not one["error"] + two["error"],
-          f"6 saves, {one['conflicts'] + two['conflicts']} conflicts retried")
+    safe = len(set(ids)) == 6 and set(ids) <= set(snapshot.entries) and not one["error"] + two["error"]
+    met = one["conflicts"] + two["conflicts"]
+    # Without a conflict the writers never overlapped, so nothing about concurrency was shown.
+    check(item, "two writers, no lost notes", safe and met, f"6 saves, {met} conflicts retried",
+          "NOT EXERCISED" if safe else "FAIL")
 
 
 # ---- phases ----
@@ -185,7 +216,8 @@ def multi_file(run):
     # The caller last read the old text. delete_memory has no argument to say so.
     deleted = brain.delete_memory(c)
     check(item, "delete based on an old read is refused (design plan step 3)", deleted is False,
-          "delete_memory takes only an ID; the newer text is in the trash" if deleted else "")
+          "delete_memory takes only an ID; the newer text is in the trash" if deleted else "",
+          "KNOWN GAP")
     return a, b
 
 
@@ -335,6 +367,7 @@ def main():
     began = time.time()
     start = tree()[0]
     old = legacy_client()
+    claim()
     snapshot = store.load()
     print(f"run {run} on {REPO}, start {start}, format {snapshot.format}, {len(snapshot.entries)} entries")
     if snapshot.format == 1:
@@ -357,10 +390,10 @@ def main():
     large(run)
     end = tree()[0]
     commits = store.api(f"repos/{REPO}/compare/{start}...{end}")["total_commits"]
-    failed = [r for r in results if not r[2]]
-    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed, {commits} commits, "
+    counts = ", ".join(f"{results.count(s)} {s}" for s in ("PASS", "FAIL", "KNOWN GAP", "NOT EXERCISED"))
+    print(f"\n{counts}, {commits} commits, "
           f"{time.time() - began:.0f} s, end {end}, format {store.load().format}")
-    sys.exit(1 if failed else 0)
+    sys.exit(1 if "FAIL" in results else 0)
 
 
 if __name__ == "__main__":
