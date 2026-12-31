@@ -1,0 +1,36 @@
+import json
+import unittest
+
+import brain
+import feedback
+from test_brain import RepositoryTest
+
+
+class FeedbackTest(RepositoryTest):
+    def test_votes_stay_local_without_text_and_recall_is_unchanged(self):
+        first = brain.remember("PLANTnote engine oil")["id"]
+        second = brain.remember("PLANTnote engine filter")["id"]
+        before, commits = feedback.preview("PLANTquery engine")["now"], self.github.commits
+        query = "engine"
+        order = feedback.preview(query)["now"]
+        feedback.vote(order[0], "irrelevant", query)
+        feedback.vote(order[1], "irrelevant", query)
+        feedback.vote(order[1], "useful", "  ENGINE ")
+        self.assertEqual([v["vote"] for v in feedback.votes()], ["irrelevant", "useful"])
+        report = feedback.preview(query)
+        self.assertEqual((report["now"], report["with_votes"]), (order, order[::-1]))
+        self.assertEqual(feedback.preview(query), report)
+        self.assertEqual(set(order), {first, second})
+        stored = feedback.path().read_text()
+        self.assertNotIn("PLANT", stored)
+        self.assertNotIn("engine", stored)
+        self.assertNotIn(json.loads(stored)["salt"], json.dumps(feedback.votes()))
+        self.assertEqual(self.github.commits, commits)
+        self.assertEqual(feedback.votes(reset=True), [])
+        self.assertFalse(feedback.path().exists())
+        with self.assertRaises(ValueError):
+            feedback.vote("0" * 32, "useful", query)
+
+
+if __name__ == "__main__":
+    unittest.main()

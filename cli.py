@@ -13,6 +13,7 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
+import feedback
 import compare
 import bundle
 import obsidian
@@ -101,6 +102,14 @@ def build_parser(tools):
     sub = command("compare_models", "Try another local model beside the active one on made-up sentences. Changes nothing.")
     sub.add_argument("first", help="a model folder, or `active`")
     sub.add_argument("second", help="a model folder, or `active`")
+    sub = command("vote", "Record on this computer whether a search result was useful.")
+    sub.add_argument("id")
+    sub.add_argument("verdict", choices=feedback.VOTES)
+    sub.add_argument("--query", required=True, help="the query that showed it. Only its fingerprint is kept")
+    command("votes", "Review the votes. Add --json to export them.").add_argument(
+        "--reset", action="store_true", help="delete all votes")
+    command("vote_preview", "Show how the votes would change the order for a query. Changes nothing.").add_argument(
+        "query")
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
@@ -205,6 +214,8 @@ def run(name, arguments, confirmed):
         return action(**arguments)
     if name == "compare_models":
         return compare.compare(**arguments)
+    if name in ("vote", "votes", "vote_preview"):
+        return dict(vote=feedback.vote, votes=feedback.votes, vote_preview=feedback.preview)[name](**arguments)
     if name == "list_page":
         return list_page(**arguments)
     if name == "delete_memory" and not confirmed and store.load().format == 1:

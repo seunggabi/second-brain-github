@@ -17,6 +17,7 @@
     "lib/",
     "activity.py",
     "brain.py",
+    "feedback.py",
     "compare.py",
     "bundle.py",
     "cli.py",

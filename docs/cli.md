@@ -156,6 +156,19 @@ Before you think about another model, run it beside the active one. A model is a
 
 It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
 
+## Search feedback
+
+Say whether a result helped. The vote stays on this computer with the note ID and a salted fingerprint of the query, without any note or query text.
+
+```sh
+.venv/bin/python cli.py vote ID useful --query "holiday plans"
+.venv/bin/python cli.py votes --json
+.venv/bin/python cli.py vote_preview "holiday plans"
+.venv/bin/python cli.py votes --reset
+```
+
+`vote_preview` shows the order of `recall` now and the order with your votes. **Search does not use the votes.** `uninstall` removes them.
+
 ## Export
 
 ```sh
