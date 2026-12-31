@@ -733,24 +733,24 @@
    "tool": "get_prompt_capsule",
    "condition": "Two canonical notes in one slot",
    "upstream": "Slot left out and listed in duplicate_slots with entry IDs",
-   "ours": "Slot only listed in omitted; the conflict is not named",
-   "same": false
+   "ours": "Slot left out and listed in duplicate_slots with note IDs",
+   "same": true
   },
   {
    "id": "capsule-two-slots",
    "tool": "get_prompt_capsule",
    "condition": "One note with two slot tags",
    "upstream": "Reported in invalid_entries (invalid-slot)",
-   "ours": "Ignored without a report",
-   "same": false
+   "ours": "Reported in invalid_entries (invalid-slot)",
+   "same": true
   },
   {
    "id": "capsule-unknown-slot",
    "tool": "get_prompt_capsule",
    "condition": "Unknown or empty slot tag",
    "upstream": "Reported in invalid_entries (invalid-slot)",
-   "ours": "Ignored without a report",
-   "same": false
+   "ours": "Reported in invalid_entries (invalid-slot)",
+   "same": true
   },
   {
    "id": "capsule-two-targets",

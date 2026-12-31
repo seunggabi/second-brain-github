@@ -1155,27 +1155,48 @@ def move_task(id: str, state: Literal["todo", "in_progress", "in_review", "block
 
 @server.tool()
 def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> dict:
-    """Return stable prompt context from canonical memories tagged capsule:<target> and capsule-slot:<slot>."""
+    """Return stable prompt context from canonical memories tagged capsule:<target> and capsule-slot:<slot>.
+
+    omitted lists the empty slots. duplicate_slots names the memories that share a slot, too_long the slots that did
+    not fit, and invalid_entries the memories that were left out: invalid-slot (they need exactly one slot tag that
+    this capsule has), not-canonical or not-valid-today.
+    """
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    snapshot, on, slots, others = store.load(), today(), {}, {}
+    snapshot, on, slots, invalid = store.load(), today(), {}, []
     target = "capsule:core" if kind == "core" else f"capsule:project:{named_project(snapshot, project)}"
     for row in live(snapshot):
+        tags = list(map(store.composed, row["tags"]))
+        if target not in tags or row["status"] == "deprecated":
+            continue
         named = [t[13:] for t in row["tags"] if t.startswith("capsule-slot:")]
-        if target in map(store.composed, row["tags"]) and row["status"] == "canonical" and is_current(row, on) and len(named) == 1:
-            slots.setdefault(named[0], []).append(row["text"])
-            others.update({named[0]: store.mark(row)} if store.from_others(row) else {})
-    text, omitted, mark = "", [], {}
+        # A memory in a core and a project capsule belongs to the one that has its slot.
+        known = {s for k, names in CAPSULE_SLOTS.items() for s in names
+                 if k == kind or any(t.startswith("capsule:core" if k == "core" else "capsule:project:") for t in tags)}
+        if len(named) != 1 or named[0] not in known:
+            invalid.append(dict(id=row["id"], reason="invalid-slot"))
+        elif named[0] not in CAPSULE_SLOTS[kind]:
+            continue
+        elif row["status"] != "canonical":
+            invalid.append(dict(id=row["id"], reason="not-canonical"))
+        elif not is_current(row, on):
+            invalid.append(dict(id=row["id"], reason="not-valid-today"))
+        else:
+            slots.setdefault(named[0], []).append(row)
+    text, omitted, too_long, mark = "", [], [], {}
     for slot in CAPSULE_SLOTS[kind]:
         found = slots.get(slot, [])
-        block = f"## {slot}\n{found[0]}\n\n" if len(found) == 1 else ""
+        block = f"## {slot}\n{found[0]['text']}\n\n" if len(found) == 1 else ""
         if not block or len(text) + len(block) > CAPSULE_LIMIT:
             omitted.append(slot)
+            too_long += [slot] if block else []
         else:
             text += block
-            mark.update(others.get(slot, {}))
+            mark.update(store.mark(found[0]))
     text = text.strip()
-    return dict(mark, text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest())
+    return dict(mark, text=text, omitted=omitted, complete=not omitted, sha256=hashlib.sha256(text.encode()).hexdigest(),
+                duplicate_slots=[dict(slot=s, ids=[r["id"] for r in slots[s]]) for s in omitted if len(slots.get(s, [])) > 1],
+                too_long=too_long, invalid_entries=invalid)
 
 
 # ---- digests and review ----

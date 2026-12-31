@@ -26,7 +26,7 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 | `append` | partial | write; author or admin | missing arguments: volatility, when, when_kind; behavior: missing-id; behavior: empty-addition |
 | `update` | partial | write; author or admin | missing arguments: volatility; own arguments: expected_revision, project, when; behavior: missing-id |
 | `set_status` | partial | write; author or admin | status adds active |
-| `get_prompt_capsule` | partial | read | missing arguments: project_id, workspace, team; own arguments: project; behavior: capsule-conflict; behavior: capsule-two-slots; behavior: capsule-unknown-slot; behavior: capsule-two-targets; behavior: capsule-null-tags; behavior: capsule-core-project |
+| `get_prompt_capsule` | partial | read | missing arguments: project_id, workspace, team; own arguments: project; behavior: capsule-two-targets; behavior: capsule-null-tags; behavior: capsule-core-project |
 | `recall` | partial | read | missing arguments: after, before, kind, workspace, team, explain |
 | `list_recent` | partial | read | missing arguments: after, before, workspace, team, actor |
 | `explore_memory` | partial | read | own arguments: id, page, project, query, tag |
@@ -61,9 +61,9 @@ Each row is exercised over stdio, Streamable HTTP `/mcp` and, where the tool has
 | Case | Tool | Condition | Upstream | Here | Same |
 |---|---|---|---|---|---|
 | capsule-order | get_prompt_capsule | Slots saved out of order | Fixed slot order | Fixed slot order | yes |
-| capsule-conflict | get_prompt_capsule | Two canonical notes in one slot | Slot left out and listed in duplicate_slots with entry IDs | Slot only listed in omitted; the conflict is not named | no |
-| capsule-two-slots | get_prompt_capsule | One note with two slot tags | Reported in invalid_entries (invalid-slot) | Ignored without a report | no |
-| capsule-unknown-slot | get_prompt_capsule | Unknown or empty slot tag | Reported in invalid_entries (invalid-slot) | Ignored without a report | no |
+| capsule-conflict | get_prompt_capsule | Two canonical notes in one slot | Slot left out and listed in duplicate_slots with entry IDs | Slot left out and listed in duplicate_slots with note IDs | yes |
+| capsule-two-slots | get_prompt_capsule | One note with two slot tags | Reported in invalid_entries (invalid-slot) | Reported in invalid_entries (invalid-slot) | yes |
+| capsule-unknown-slot | get_prompt_capsule | Unknown or empty slot tag | Reported in invalid_entries (invalid-slot) | Reported in invalid_entries (invalid-slot) | yes |
 | capsule-two-targets | get_prompt_capsule | One note tagged for two capsules | Rejected (base-tag-mismatch) | Core and project tags: used only in the capsule that has its slot. Two project tags: used in both | no |
 | capsule-null-tags | get_prompt_capsule | A stored note whose tags are not a list | Reported in invalid_entries (malformed-tags); other notes still returned | Left out without a report; other notes still returned | no |
 | capsule-core-project | get_prompt_capsule | A project given for the core capsule | Error | Project ignored | no |
