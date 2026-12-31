@@ -1057,11 +1057,11 @@ def search_days(rows, query, project, period, limit):
         ranked += [r for r in found if r["id"] not in asked]
         asked = {**{r["id"]: words for r in found}, **asked}
     every, used = search(rows, query, project, "hybrid", drop_weak=True)
-    ranked = (ranked + [r for r in every if r["id"] not in asked])[:limit]
-    # The words can also be part of what a note says, as in "last week report", so the best match always has a place.
-    if every and all(r["id"] != every[0]["id"] for r in ranked):
-        ranked[-1] = every[0]
-    return ranked, used, asked
+    ranked += [r for r in every if r["id"] not in asked]
+    # A period may not push out the best notes of the normal search.
+    kept = {r["id"] for r in every[:max(1, min(2, limit // 2))]}
+    kept |= {r["id"] for r in [r for r in ranked if r["id"] not in kept][:limit - len(kept)]}
+    return [r for r in ranked if r["id"] in kept], used, asked
 
 
 @server.tool()

@@ -300,11 +300,16 @@ class CompatibilityTest(RepositoryTest):
         first = dates.asked("x last week", on)["after"]
         for i in range(6):
             dated(f"report draft {i}", first, "How to write the last week report")
-        for places in (5, 1):
-            found = brain.recall("last week report", topK=places, project="How to write the last week report")["results"]
-            self.assertEqual(len(found), places)
-            self.assertEqual((found[-1]["text"], found[-1]["outside_dates"]), ("How to write the last week report", True))
-            self.assertFalse([r for r in found[:-1] if "outside_dates" in r])
+        about = "How to write the last week report"
+        second = dated("last week report of the garden club", "2020-01-02", about)
+        best = [r["id"] for r in brain.recall('"last week" report', topK=2, project=about)["results"]]
+        self.assertIn(second, best)
+        for places, others in ((1, 1), (2, 1), (3, 1), (4, 2), (5, 2), (7, 2)):
+            with self.subTest(places=places):
+                found = brain.recall("last week report", topK=places, project=about)["results"]
+                self.assertEqual(len(found), places)
+                self.assertEqual([r["id"] for r in found if r.get("outside_dates")], best[:others])
+                self.assertFalse([r for r in found[:-others] if "outside_dates" in r])
 
     def test_a_memory_id_finds_its_note_first(self):
         key = brain.save_memory("rent is due", "a")["id"]

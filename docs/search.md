@@ -29,7 +29,7 @@ Each `recall` result has a `snippet` and a `reason`. When the words are only in 
 Words for past days in a question put the notes of these days first in `recall`: `yesterday`, `today`, `last` or `this` with `week` or `month`, `last 3 days`, and in Korean `어제`, `오늘`, `지난주`, `이번 주`, `지난달`, `이번 달`, `최근 3일`. These are notes that were made, last changed or due then, and `dates` in the answer names the words and the days. The first day counts and the last one, `before`, does not. A week starts on Monday, and `last week` in English also covers the days of this week up to today, because it can mean the last seven days.
 
 - Other notes that match the whole question fill the places that are left. Each has `outside_dates`, also when it is only linked to a result.
-- The best match of the search without days always has a place, if need be the last one. So a note about the "last week report" is found in any week.
+- The two best matches of the search without days always have a place, if need be the last ones. With `topK` below 4 it is only the best one. So a note about the "last week report" is found in any week.
 - A repeating event counts with its first and its next date, not with the ones between.
 - `after`, `before` or `as_of` in the call come first. Then the words mean nothing special.
 - Words in quotes and words that mean another period, such as `since last week` or `지난주부터`, mean nothing special either.
