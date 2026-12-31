@@ -126,6 +126,22 @@
   },
   "output": null
  },
+ "check_links": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 50,
+     "type": "integer"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
+ },
  "connections": {
   "input": {
    "properties": {

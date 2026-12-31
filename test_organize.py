@@ -181,5 +181,46 @@ class TagTest(BulkCase):
                 organize.rename_tag(source, target)
 
 
+class LinkTest(BulkCase):
+    def test_orphans_and_broken_links(self):
+        def note(text, project="p", **more):
+            return brain.remember(text, project=project, **more)["id"]
+        alone, a, b = note("alone"), note("cycle a"), note("cycle b")
+        brain.link(a, b)
+        brain.link(b, a)
+        plan, gone, again = note("points on"), note("Budget\nold"), note("Budget\nnew")
+        brain.link(plan, gone)
+        brain.link(again, a)
+        brain.forget(gone)
+        closed = note("private title", "closed")
+        source = note("points in")
+        brain.link(source, closed)
+        row = store.load().entries[source]
+        missing = dict(row, links=[*row["links"], dict(target="f" * 32, type="relates_to")])
+        self.github.files[store.entry_path(source)] = store.dump(missing)
+        self.github.commits += 1
+        commits = self.github.commits
+        self.exclude("closed")
+        found = organize.check_links()
+        self.assertEqual([r["id"] for r in found["unlinked"]], [alone])
+        broken = {r["target"]: (r["reason"], [t["id"] for t in r["possible_targets"]]) for r in found["broken_links"]}
+        self.assertEqual(broken, {gone: ("in the trash", [again]), closed: ("unavailable", []), "f" * 32: ("unavailable", [])})
+        self.assertNotIn("private", str(found))
+        self.assertNotIn("closed", str(found))
+        self.assertEqual(self.github.commits, commits)
+
+    def test_names_in_the_text(self):
+        def note(text, project="p", **more):
+            return brain.remember(text, project=project, **more)["id"]
+        target = note("body", source="obsidian/Sub/여행 Plan.md")
+        note("여행 plan\nother project", "q")
+        text = "see [[여행 plan#Day 1|the plan]] and [[Nowhere]] ![[pic.png]] `[[code]]`\n```\n[[ -f x ]]\n```"
+        row = note(text)
+        names = {r["name"]: [t["id"] for t in r["possible_targets"]] for r in organize.check_links()["unlinked_names"]}
+        self.assertEqual(names, {"여행 plan": [target], "Nowhere": []})
+        brain.link(row, target)
+        self.assertEqual([r["name"] for r in organize.check_links("p")["unlinked_names"]], ["Nowhere"])
+
+
 if __name__ == "__main__":
     unittest.main()

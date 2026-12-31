@@ -292,3 +292,66 @@ def rename_tag(source: str, target: str, project: str = "", apply: bool = False)
                                  and brain.in_project(r, project) for r in snapshot.entries.values())), {
             k: v for k, v in fields.items() if v["tags"] != notes[k]["tags"]}
     return bulk(plan, apply, "Rename tag")
+
+
+# ---- links that lead nowhere ----
+
+WIKI_LINK = re.compile(r"(?<!!)\[\[([^\[\]|#^\n]+)(?:[#^][^\[\]|\n]*)?(?:\|[^\[\]\n]*)?\]\]")
+CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.DOTALL)
+
+
+def names_of(row):
+    """Return the names under which a [[link]] can mean this note: its title and, if it was imported, its file."""
+    source = row.get("source") or ""
+    path = source.removeprefix("obsidian/").removesuffix(".md") if source.startswith("obsidian/") else ""
+    heading = title(row).lstrip("# ")
+    return {fold(name) for name in (heading, path, path.rsplit("/", 1)[-1]) if name}
+
+
+@brain.server.tool()
+def check_links(project: str = "", limit: int = 50) -> dict:
+    """List memories without any link, links that lead nowhere and [[names]] in the text that are not linked. Read-only.
+
+    reason is "in the trash", or "unavailable" when the target does not exist or may not be shown. possible_targets
+    are memories of the same project with that title or file name. Show them to the user and call link only for the
+    ones they confirm.
+    """
+    if not 1 <= limit <= 200:
+        raise ValueError("Limit must be between 1 and 200.")
+    snapshot = store.load()
+    notes, hidden, named = permitted(snapshot), left_out(snapshot), {}
+    for row in notes.values():
+        for name in names_of(row):
+            named.setdefault((row["project"], name), []).append(row["id"])
+    linked = {k for r in notes.values() for e in r["links"] for k in (r["id"], e["target"])}
+    unlinked, broken, references = [], [], []
+
+    def targets(row, names):
+        return [dict(id=k, title=title(notes[k])) for k in dict.fromkeys(
+            k for name in sorted(names) for k in named.get((row["project"], name), []) if k != row["id"])][:5]
+
+    for row in notes.values():
+        if not brain.in_project(row, project):
+            continue
+        about = dict(id=row["id"], title=title(row), project=row["project"])
+        if row["id"] not in linked:
+            unlinked.append(about)
+        for link in row["links"]:
+            if link["target"] in notes:
+                continue
+            target = snapshot.entries.get(link["target"])
+            # Whether a note exists that may not be shown is not said.
+            trashed = bool(target and target.get("deleted_at") and target["project"] not in hidden
+                           and not digests.hidden_reason(snapshot, target))
+            broken.append(dict(about, target=link["target"], type=link["type"],
+                               reason="in the trash" if trashed else "unavailable",
+                               possible_targets=targets(row, names_of(target)) if trashed else []))
+        for name in dict.fromkeys(m.strip() for m in WIKI_LINK.findall(CODE.sub("", row["text"]))):
+            wanted = fold(name).removesuffix(".md")
+            known = named.get((row["project"], wanted), [])
+            near = {e["target"] for e in row["links"]} | {r["id"] for r in notes.values() if any(
+                e["target"] == row["id"] for e in r["links"])} if known else set()
+            if wanted and row["id"] not in known and not near & set(known):
+                references.append(dict(about, name=name, possible_targets=targets(row, {wanted})))
+    found = dict(unlinked=unlinked, broken_links=broken, unlinked_names=references)
+    return dict({k: v[:limit] for k, v in found.items()}, omitted={k: max(0, len(v) - limit) for k, v in found.items()})

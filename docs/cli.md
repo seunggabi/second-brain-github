@@ -114,6 +114,20 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - Notes in the trash (`in_trash`), unconfirmed digests and notes of projects that `hooks.json` excludes keep the old tag. The last two are not counted.
 - Tags with a special meaning, such as `standing`, `decision` or `capsule:...`, are not listed and cannot be renamed.
 
+## Check links
+
+```sh
+.venv/bin/python cli.py check_links --project home
+```
+
+This never writes. It lists:
+
+- `unlinked`: notes without a link from or to another note.
+- `broken_links`: links whose target is `in the trash`, or `unavailable`: it does not exist, or it belongs to a project that `hooks.json` excludes or to a hidden digest. The two are not told apart, so no restricted note is revealed.
+- `unlinked_names`: `[[names]]` in the text, outside code, that no link covers.
+
+`possible_targets` are notes of the same project with that title or file name. Connect one with `link`.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.

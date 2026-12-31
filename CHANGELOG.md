@@ -15,6 +15,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
+- `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `move_project` renames a project or merges it into another one. It shows a report first.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
