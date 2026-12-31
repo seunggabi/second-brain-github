@@ -237,6 +237,7 @@ h1{margin-top:32px}
 <div id="problem" role="alert"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
+<div id="refused"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <div id="captured"></div>
@@ -697,6 +698,29 @@ function offerQueue(place, error, fields, done) {
   }))
 }
 
+/* A kept draft that turned out to hold a secret is stored nowhere any more. Its text is only in this form. */
+function refused(draft, action, message) {
+  const text = el('textarea', {value:draft.text, rows:5, aria:{label:'Text that was refused'}})
+  const told = el('p', {className:'error', role:'alert'}, message), form = el('form', {className:'notice',
+    onsubmit:async event => {
+      event.preventDefault()
+      if (!await submit(form, () => write(action, action === 'append' ? {id:draft.target, text:text.value}
+        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, task:draft.task}))) return
+      form.remove()
+      heading().focus()
+      say('Saved.')
+      load()
+    }}, el('p', {}, 'This draft is no longer kept in this browser. Remove the secret and save, or discard the text.'), text, told,
+    el('div', {className:'row'}, el('button', {className:'primary'}, 'Save'), button('Discard text', () => {
+      if (confirm('Discard this text? It is stored nowhere else.')) { form.remove(); heading().focus() }
+    })))
+  $('refused').append(form)
+  text.focus()
+}
+
+const ago = at => new Intl.RelativeTimeFormat('en-US', {numeric:'auto'})
+  .format(Math.min(0, Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)), 'day')
+
 function queue() {
   const box = $('queue'), all = keptQueue(), key = profile() + JSON.stringify(all)
   // An open preview stays while the list is the same.
@@ -734,6 +758,11 @@ function queue() {
         drop(draft.id, added ? 'Added.' : 'Saved.')
         load()
       } catch (error) {
+        if (error.error?.startsWith('Not saved')) {
+          requeue(draft.id)
+          queue()
+          return refused(now, added ? 'append' : 'save', error.error)
+        }
         send.disabled = false
         requeue(draft.id, {sending:0})
         told.textContent = failed('saved', error) + (lost(error) ? ' The draft stays here. Sending it again does not store it twice.' : '')
@@ -749,7 +778,7 @@ function queue() {
   box.replaceChildren(el('section', {className:'notice'}, el('h2', {}, `Kept in this browser, not in GitHub (${all.length})`),
     el('p', {}, `For ${profile()} only.`), el('ul', {}, all.map(d => {
       const out = el('div')
-      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · ${moment(d.at)}`),
+      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · kept ${ago(d.at)}, ${moment(d.at)}`),
         el('div', {className:'row'}, button('Review and send', () => review(d, out)),
           button('Discard', () => confirm('Discard this draft? It is stored nowhere else.') && drop(d.id, 'Discarded.'))), out)
     }))))
@@ -2383,7 +2412,7 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field]')].some(f => f.value) || $('task').checked || dirty()) event.preventDefault() })
+  if (typed || [...document.querySelectorAll('[data-field]')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 drafts()
 route()

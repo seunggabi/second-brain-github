@@ -1,4 +1,5 @@
 import html
+import contextlib
 import json
 import os
 import secrets
@@ -54,6 +55,9 @@ def review(snapshot, on):
     stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on)}
     draft = lambda r: r["status"] == "draft" and "auto-capture" in r["tags"]
     rows = [r for r in brain.live(snapshot) if draft(r) or r["id"] in stale]
+    # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
+    rows += [r for r in snapshot.entries.values() if "sources_changed" in stale.get(r["id"], [])
+             and not brain.digests.text_withheld(snapshot, r)]
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
@@ -254,7 +258,9 @@ def configure(data):
     if data.get("exclude"):
         for item in hook.waiting():
             if item["excluded"]:
-                hook.settle(item["key"])
+                # One that is being saved right now was approved before.
+                with contextlib.suppress(ValueError):
+                    hook.settle(item["key"])
     return captures()
 
 

@@ -21,6 +21,8 @@ A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `o
 
 `saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that an import left out. `review_stale` lists confirmed digests with such changes.
 
+A confirmed digest with a changed source is listed under **Needs a look** in the dashboard. **Keep** says that it still holds.
+
 A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted.
 
 | Source | Text of the digest | To use it again |
