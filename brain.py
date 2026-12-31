@@ -68,7 +68,7 @@ CAPSULE_LIMIT = 12_000
 # ---- rules shared by every tool ----
 
 def clean(text, project):
-    text, project = text.strip(), project.strip()
+    text, project = text.strip(), store.composed(project.strip())
     if not text or not project:
         raise ValueError("Enter both text and project.")
     return text, project
@@ -143,7 +143,7 @@ def is_current(row, on):
 
 
 def in_project(row, project):
-    return not project or row["project"] == project
+    return not project or row["project"] == store.composed(project)
 
 
 def view(row):
@@ -450,6 +450,7 @@ def update_memory(memory_id: str, text: str, project: str, expected_text: str,
                   expected_project: str) -> bool:
     """Edit a memory only if the original text and project still match."""
     text, project = clean(text, project)
+    expected_project = store.composed(expected_project)
 
     def change(snapshot):
         row = pick(snapshot, memory_id)
@@ -510,7 +511,7 @@ def append(id: str, addition: str) -> dict:
 def update(id: str, content: str = "", tags: list[str] | None = None, project: str = "", when: str = "",
            valid_from: str = "", valid_until: str = "", expected_revision: int = 0) -> dict:
     """Change the given fields of a memory. Pass expected_revision to reject a stale edit."""
-    fields = dict(text=content.strip() or None, project=project.strip() or None, due=day(when, "when"),
+    fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=day(when, "when"),
                   tags=None if tags is None else clean_tags(tags),
                   valid_from=day(valid_from, "valid_from"), valid_until=day(valid_until, "valid_until"))
     fields = {k: v for k, v in fields.items() if v is not None}
@@ -694,6 +695,71 @@ def list_projects() -> list[dict]:
     return [dict(project=name, memories=counts[name]) for name in sorted(counts)]
 
 
+def moved(snapshot, row, source, target):
+    """Return a note under its new project name. Its times stay, because a move is not an edit of the content."""
+    pairs = [(dict(s, project=source), dict(s, project=target)) for k in digests.drawn_from(row)
+             if (s := snapshot.entries.get(k)) and s["project"] in (source, target)]
+    out = store.renamed(row, target, pairs)
+    if out["tags"] != row["tags"]:
+        clean_tags(out["tags"])
+    if row.get("deleted_at"):
+        # undo restores a trashed note from its last recorded state, which must not lead back to the old name.
+        past = list(row["history"])
+        if past and past[-1]["before"]["project"] == source:
+            past[-1] = dict(past[-1], before=store.renamed(past[-1]["before"], target, pairs))
+        return dict(out, revision=row["revision"] + 1, history=past)
+    revised = store.revise(row, "move")
+    return dict(out, revision=revised["revision"], history=revised["history"])
+
+
+@server.tool()
+def move_project(source: str, target: str, apply: bool = False) -> dict:
+    """Rename a project, or merge it into one that exists. Read-only without apply: it then only reports.
+
+    Moves every note of source, trash included. notes counts them, and same_titles lists up to five titles that both
+    projects have. Show the report to the user, and pass apply only after they agree. There is no single undo: undo
+    takes back one note at a time, and moving back after a merge also takes the notes that target had before.
+    """
+    source, target = (store.composed(name.strip()) for name in (source, target))
+    if not source or not target or source == target:
+        raise ValueError("Enter two different project names.")
+
+    def report(snapshot):
+        names = [r["project"] for r in snapshot.entries.values()]
+        if source not in names and target not in names:
+            raise ValueError("Project not found.")
+        titles = {name: dict.fromkeys(r["text"].strip().split("\n")[0].strip() for r in live(snapshot)
+                                      if r["project"] == name) for name in (source, target)}
+        tag = f"capsule:project:{source}"
+        elsewhere = sum(r["project"] != source and tag in map(store.composed, r["tags"]) for r in live(snapshot))
+        return dict(source=source, target=target, applied=False, notes=names.count(source),
+                    target_exists=target in names,
+                    same_titles=[digests.excerpt(t, 80)["text"] for t in titles[source] if t in titles[target]][:5],
+                    **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}))
+
+    if not apply:
+        return report(store.load())
+    import portability
+
+    def change(snapshot):
+        rows = {r["id"]: r for r in snapshot.entries.values() if r["project"] == source}
+        # Digests go last. Their sources have then moved, and no digest has to be written twice.
+        order = sorted(rows.values(), key=digests.is_digest)
+        changed = {r["id"]: moved(snapshot, r, source, target) for r in order}
+        if snapshot.format == 2:
+            changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+        return (report(snapshot), len(changed), len(rows) - len(changed)), changed
+
+    found, count, left = store.mutate(change, "Move project")
+    while left:
+        try:
+            _, more, left = store.mutate(change, "Move project")
+        except (RuntimeError, ValueError) as error:
+            raise RuntimeError(f"{error} The move stopped after {count} notes. Run it again to finish.") from error
+        count += more
+    return dict(found, applied=True, notes=count)
+
+
 # ---- links ----
 
 def neighbors(snapshot, key):
@@ -856,11 +922,11 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """Return stable prompt context from canonical memories tagged capsule:<target> and capsule-slot:<slot>."""
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    target = "capsule:core" if kind == "core" else f"capsule:project:{project}"
+    target = "capsule:core" if kind == "core" else f"capsule:project:{store.composed(project)}"
     on, slots = today(), {}
     for row in live(store.load()):
         named = [t[13:] for t in row["tags"] if t.startswith("capsule-slot:")]
-        if target in row["tags"] and row["status"] == "canonical" and is_current(row, on) and len(named) == 1:
+        if target in map(store.composed, row["tags"]) and row["status"] == "canonical" and is_current(row, on) and len(named) == 1:
             slots.setdefault(named[0], []).append(row["text"])
     text, omitted = "", []
     for slot in CAPSULE_SLOTS[kind]:
@@ -893,7 +959,7 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
     """
     if not project.strip():
         raise ValueError("Enter a project.")
-    project, tag = project.strip(), "".join(clean_tags([tag]))
+    project, tag = store.composed(project.strip()), "".join(clean_tags([tag]))
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
     snapshot = store.load()
     sources, omitted = digests.gather(digests.eligible(snapshot, project, tag, start, end))
@@ -935,7 +1001,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, project, today())
+    found = digests.stale(snapshot, store.composed(project), today())
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
@@ -975,7 +1041,7 @@ def suggest_links(project: str, limit: int = 10) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     ready = model_state() == "ready"
-    pairs, compared = digests.suggest(store.load(), project.strip(), limit, embed if ready else None)
+    pairs, compared = digests.suggest(store.load(), store.composed(project.strip()), limit, embed if ready else None)
     return dict(mode="semantic" if ready else "keyword", compared=compared, suggestions=pairs)
 
 

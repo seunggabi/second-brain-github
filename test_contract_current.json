@@ -403,6 +403,28 @@
    "type": "object"
   }
  },
+ "move_project": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "source": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "source",
+    "target"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "move_task": {
   "input": {
    "properties": {

@@ -12,6 +12,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
+- `move_project` renames a project or merges it into another one. It shows a report first.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.
 - Setup from a copy of the repository for Claude Code, Codex and Cursor, with `doctor`, `dashboard`, `migrate`, `serve` and `uninstall`.
@@ -25,6 +26,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Changed
 
+- A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.
 - While the search model is missing, damaged or cannot be loaded, search matches words and says why. A damaged model is downloaded again.

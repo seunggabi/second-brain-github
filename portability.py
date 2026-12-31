@@ -180,7 +180,7 @@ def read(path):
             reason = refusal(row)
         if reason:
             refused[key] = reason
-    return notes, refused
+    return store.compose_projects(notes), refused
 
 
 # ---- import ----
@@ -250,11 +250,11 @@ def read_receipt(snapshot, path):
             return added
 
 
-def first_batch(rows):
+def first_batch(rows, most=None):
     batch, size = {}, 0
     for key, row in rows.items():
         size += len(store.dump(row).encode())
-        if batch and (size > BATCH_BYTES or len(batch) == BATCH_NOTES):
+        if batch and (size > BATCH_BYTES or len(batch) == (most or BATCH_NOTES)):
             break
         batch[key] = row
     return batch

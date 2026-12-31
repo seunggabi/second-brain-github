@@ -400,6 +400,7 @@ class HiddenEverywhereTest(DigestCase):
             get=[[key], [key, "--revision", "1"]], history=[[key]], list_recent=[[]], list_page=[[]],
             recall=[["zebra"], ["source", "--hops", "2"]], search_memories=[["--query", "zebra"], []],
             explore_memory=[["--query", "zebra"], [], ["--id", key]], connections=[[source]], list_projects=[[]],
+            move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))

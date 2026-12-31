@@ -236,7 +236,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     """
     if os.open not in os.supports_dir_fd:
         raise ValueError("Obsidian import needs macOS or Linux.")
-    vault, project = stored_name(Path(vault).resolve()), project.strip()
+    vault, project = stored_name(Path(vault).resolve()), nfc(project.strip())
     if not vault.is_dir():
         raise ValueError("The vault folder was not found.")
     if not project:

@@ -53,6 +53,30 @@ The first `recall` waits for the search model to download after it prints keywor
 
 The result has `results` and `next_cursor`. Pass `next_cursor` to `--cursor` with the same filters (`--project`, `--tag`, `--in_trash`) until it is `null`. Notes added, edited or deleted between pages do not make other notes repeat or disappear. Notes with a newer date than the last note shown are not included.
 
+## Rename or merge a project
+
+A project often has the name of its folder. After you rename the folder, move the old notes to the new name:
+
+```sh
+.venv/bin/python cli.py move_project "old name" "new name"
+.venv/bin/python cli.py move_project "old name" "new name" --apply
+```
+
+The first command only reports the number of notes, whether the new name is already in use, and up to five titles that both projects have. If the new name is in use, the two projects are merged and equal notes are all kept.
+
+- Notes in the trash move too. IDs, times, links, status and history stay.
+- Standing instructions, project capsules and digests follow the new name.
+- Up to 500 notes are written in one commit. Larger projects, and notes of more than about 950 KB together, need more commits. If one fails, run the command again to finish.
+
+Check these yourself:
+
+- **There is no single undo.** `undo` takes back one note at a time, and a standing instruction then has to be resumed. After a rename you can move the project back. After a merge, moving back also takes the notes that the other project already had.
+- After a merge, a project can have more than 10 standing instructions, or two notes for one capsule slot. The extra instructions and that slot are then left out.
+- A note in another project can be tagged `capsule:project:old name`. It is not changed. The report counts such notes as `capsule_notes_in_other_projects`.
+- `~/.second-brain-github/hooks.json` is not changed. If it names the old project under `exclude` or `projects`, add the new name there **before** you move the notes. Otherwise the hooks may send them to an AI client.
+
+Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
+
 ## Confirm a permanent delete
 
 `delete_memory` normally moves a note to the trash. Repositories in the original format have no trash, so there it needs `--yes`.
