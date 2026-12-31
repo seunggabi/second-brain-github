@@ -5,6 +5,7 @@ Usage: check_browser.py [check ...] [--shots DIR]. Without names every check run
 import argparse
 import hashlib
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -481,8 +482,10 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("today", "tasks", "decisions", "trash"):
+            for view in ("today", "tasks", "decisions", "overview", "trash"):
                 page.click(f"nav a[href='#{view}']")
+                if view == "overview":
+                    expect(page.locator("#numbers svg.bars")).to_be_visible()
                 look(view)
             page.click("nav a[href='#library']")
 
@@ -700,9 +703,11 @@ def scan(page):
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
-        for view in ("tasks", "decisions", "trash"):
+        for view in ("tasks", "decisions", "overview", "trash"):
             page.click(f"nav a[href='#{view}']")
             expect(page.locator(f"#{view}")).to_be_visible()
+            if view == "overview":
+                expect(page.locator("#numbers svg.bars")).to_be_visible()
             look(view)
     assert not problems, "\n" + "\n".join(problems[:30]) + f"\n{len(problems)} problems"
     # The scanner itself must see a fault.
@@ -2197,7 +2202,7 @@ def graph(page):
 
 
 # Elements on the page with any number of notes. Raise it only when a view gets more parts, never for more notes.
-ELEMENTS = 3500
+ELEMENTS = 4000
 
 
 def fill_library(size):
@@ -2246,8 +2251,10 @@ def large_library(page):
         page.evaluate("scrollTo(0, document.body.scrollHeight)")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         scrolled = time.perf_counter() - began
-        for view in ("tasks", "decisions", "trash"):
+        for view in ("tasks", "decisions", "overview", "trash"):
             page.click(f"nav a[href='#{view}']")
+            if view == "overview":
+                expect(page.locator("#numbers .figures")).to_be_visible(timeout=60000)
             counts[size].append(count())
         page.click("nav a[href='#library']")
         heap = next(m["value"] for m in probe.send("Performance.getMetrics")["metrics"] if m["name"] == "JSHeapUsedSize")
@@ -2608,6 +2615,313 @@ def project_list(page):
     assert page.locator("#in-project").input_value() == "travel"
 
 
+def as_ai(action, *args, **more):
+    """Write as an AI client would. The log names the program by the file that was started."""
+    with patch.object(brain.store.activity.sys, "argv", ["/x/brain.py"]):
+        return action(*args, **more)
+
+
+def ai_changes(page):
+    """The changes of AI tools are listed, a group goes back after a preview, and one note alone too."""
+    first, second = note_with("library card")["id"], note_with("tires")["id"]
+    as_ai(brain.append, first, "by the client")
+    as_ai(brain.append, second, "also by the client")
+    as_ai(brain.remember, SCRIPT, "home")
+    page.click("nav a[href='#overview']")
+    group = page.locator("#ai-changes details")
+    expect(group).to_have_count(1)
+    expect(group.locator(".changed li")).to_have_count(3)
+    expect(group).to_contain_text("<script>window.hacked")
+    # A note that changes after the preview stays.
+    commits = world.github.commits
+    group.get_by_role("button", name="Preview undo of 3 changes").click()
+    expect(group).to_contain_text("goes to the trash")
+    assert world.github.commits == commits
+    brain.append(second, "mine")
+    group.get_by_role("button", name="Undo in 3 memories").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
+    assert world.github.commits == commits + 2
+    assert "by the client" not in note_with("library card")["text"] and "mine" in note_with("tires")["text"]
+    expect(group).to_contain_text("It is already as it was before.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories changed back.")
+    assert "by the client" in note_with("library card")["text"]
+    # One note alone, with the keyboard. The focus stays on the page part.
+    third = as_ai(brain.remember, "Only this one", "home")["id"]
+    page.evaluate("load()")
+    group.get_by_role("button", name="Undo: Only this one").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
+    assert store.load().entries[third]["deleted_at"]
+    answered(page)
+    assert page.evaluate("document.activeElement !== document.body")
+    assert not page.evaluate("window.hacked")
+    # The project filter, and a note opened from here gives the focus back.
+    page.select_option("#overview-project", "travel")
+    expect(page.locator("#ai-changes")).to_contain_text("No changes by AI tools")
+    page.select_option("#overview-project", "")
+    opener = group.locator(".item").filter(has_text="Renew")
+    opener.click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.keyboard.press("Escape")
+    expect(opener).to_be_focused()
+
+
+def statistics(page):
+    """The numbers, the chart and its table agree, in each period and project, and the bars name themselves."""
+    page.click("nav a[href='#overview']")
+    box = page.locator("#numbers")
+    expect(box.locator(".figures")).to_contain_text("42")
+    expect(box.locator("svg.bars")).to_have_attribute("aria-label", "Bar chart. Last 30 days: 42 memories new, at most 42 at once. The table below holds every number.")
+    expect(box.locator(".key li")).to_have_text(["Saved directly", "Session capture"])
+    box.get_by_text("Show the chart as a table").click()
+    expect(box.locator("tr").last.locator("td")).to_have_text(["41", "1", "0", "0", "42", "42"])
+    box.locator(".hit").last.hover()
+    expect(box).to_contain_text("42 memories (Saved directly: 41, Session capture: 1)")
+    for period, rows in (("weeks", 13), ("months", 13)):
+        box.get_by_label("Period").focus()
+        box.get_by_label("Period").select_option(period)
+        expect(box.locator("tr")).to_have_count(rows)
+        expect(box.get_by_label("Period")).to_be_focused()
+        fits(page)
+    page.select_option("#overview-project", "travel")
+    expect(box.locator(".figures")).to_contain_text("Open task")
+    expect(box.locator("tr").last.locator("td").last).to_have_text("1")
+    expect(box).to_contain_text("No links yet. 1 memory without a link.")
+
+
+def board_filters(page):
+    """The filters narrow the board without a request, and a new task goes to its column and the filtered project."""
+    page.click("nav a[href='#tasks']")
+    cards, count = page.locator(".card"), page.locator("#task-count")
+    expect(count).to_have_text("4 tasks")
+    page.fill("#task-words", "PAINT hallway")
+    expect(cards).to_have_count(1)
+    expect(count).to_have_text("1 of 4 tasks")
+    page.click("#task-clear")
+    expect(page.locator("#task-words")).to_be_focused()
+    page.select_option("#task-tag", "가족")
+    expect(cards).to_have_count(1)
+    page.select_option("#task-tag", "")
+    page.select_option("#task-project", "home")
+    expect(cards).to_have_count(2)
+    field = page.get_by_label("New task in Blocked")
+    field.fill("Half ty")
+    # A refresh keeps the typed text and the place of the cursor.
+    page.evaluate("load()")
+    answered(page)
+    expect(field).to_be_focused()
+    page.keyboard.type("ped")
+    expect(field).to_have_value("Half typed")
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Added to Blocked in the project home.")
+    expect(page.locator("[data-state=blocked] .card")).to_have_text([re.compile("Half typed")])
+    row = note_with("Half typed")
+    assert (row["task"], row["project"]) == ("blocked", "home"), row
+    expect(field).to_have_value("")
+    field.fill("password: abcd1234")
+    page.keyboard.press("Enter")
+    expect(page.locator("[data-state=blocked] .error")).to_contain_text("looks like it contains")
+    field.fill("")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("[data-state=blocked]")).to_contain_text("No task here matches.")
+    page.check("#task-done")
+    expect(page.locator("[data-state=done]")).to_be_hidden()
+    fits(page)
+
+
+def saved_receipt(page):
+    """After saving, the page says what was stored, offers a date from the text and names a similar note."""
+    day = date.today() + timedelta(days=20)
+    page.fill("#text", f"Paint the hallway by {day.isoformat()} with #Garage help, see #12")
+    offered = page.locator("#offered-tags button")
+    expect(offered).to_have_text(["Add tag #Garage"])
+    offered.click()
+    expect(offered).to_have_count(0)
+    page.click("#capture summary")
+    expect(page.locator("#tags")).to_have_value("Garage")
+    page.fill("#project", "home")
+    page.click("#capture .primary")
+    box = page.locator("#receipt")
+    expect(box).to_contain_text("Saved in the project home, with #Garage.")
+    page.set_viewport_size(dict(width=375, height=900))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    assert "#Garage help" in note_with("Paint the hallway")["text"]
+    box.get_by_role("button", name="Due ").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Due date set to")
+    expect(box).to_contain_text(", due ")
+    expect(box.locator(".dates")).to_have_count(0)
+    assert note_with("Paint the hallway")["due"] == day.isoformat()
+    fits(page)
+    box.get_by_role("button", name="Close").click()
+    expect(box).to_be_hidden()
+    save(page, "Pick a paint color for the hallway soon")
+    expect(box).to_contain_text("You have a similar note:")
+    box.locator(".item").click()
+    expect(page.locator("#sheet .text")).to_contain_text("aint")
+    page.get_by_role("button", name="Move to trash").click()
+    save(page, SCRIPT + " #<b>x</b>")
+    expect(box).to_contain_text("Saved in the project")
+    page.evaluate("load()")
+    assert not page.evaluate("window.hacked")
+
+
+def refresh(page):
+    """Notes of an AI client appear after a click or on coming back, and typed text stays."""
+    page.fill("#text", "half typed")
+    brain.remember("Saved while you were away", "home")
+    page.get_by_role("button", name="Refresh").click()
+    expect(page.locator("#toast")).to_contain_text("Up to date.")
+    expect(article(page, "Saved while you were away")).to_be_visible()
+    back = "document.dispatchEvent(new Event('visibilitychange', {bubbles: true}))"
+    brain.remember("Saved a moment later", "home")
+    # A page that was read a moment ago is not read again.
+    page.evaluate(back)
+    answered(page)
+    expect(article(page, "Saved a moment later")).to_have_count(0)
+    page.evaluate("loaded -= 60000")
+    page.evaluate(back)
+    expect(article(page, "Saved a moment later")).to_be_visible()
+    expect(page.locator("#text")).to_have_value("half typed")
+    # Words of a search that was not sent, and an open form, stay as well.
+    open_note(page, "Saved a moment later")
+    page.get_by_label("Add an update").fill("also half typed")
+    page.evaluate("loaded -= 60000")
+    page.evaluate(back)
+    answered(page)
+    expect(page.get_by_label("Add an update")).to_have_value("also half typed")
+    page.once("dialog", lambda d: d.accept())
+    page.keyboard.press("Escape")
+    world.offline = True
+    page.get_by_role("button", name="Refresh").click()
+    expect(page.locator("#problem")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#toast")).not_to_contain_text("Up to date.")
+
+
+def hints(page):
+    """Each hint goes away for good after one click, with the focus on the control it was about."""
+    hint = page.locator("[data-hint]")
+    expect(hint).to_have_count(3)
+    page.locator("[data-hint=capture] button").click()
+    expect(page.locator("#capture summary")).to_be_focused()
+    page.click("nav a[href='#tasks']")
+    expect(page.locator("#tasks")).to_be_visible()
+    page.locator("[data-hint=tasks] button").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#task-words")).to_be_focused()
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    expect(hint).to_have_count(1)
+    page.evaluate("localStorage.hints = '{\"a\":1}'")
+    page.reload()
+    expect(hint).to_have_count(3)
+
+
+def library_map(page):
+    """The map shows the linked notes, and its lists name the same ones and open them with the keyboard."""
+    keys = [brain.remember(t, "maps")["id"] for t in ("Hub " + SCRIPT, "Beta", "Gamma", "Lonely map note")]
+    brain.link(keys[0], keys[1], "caused_by")
+    brain.link(keys[2], keys[0], "follows")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("46 memories")
+    page.click("nav a[href='#overview']")
+    page.get_by_text("Show the map").click()
+    box = page.locator("#map-body")
+    expect(box.locator("svg circle")).to_have_count(5)
+    expect(box.locator("svg line")).to_have_count(3)
+    expect(box.locator("summary").first).to_contain_text("3 memories around “Hub <script>")
+    page.select_option("#overview-project", "maps")
+    expect(box.locator("svg circle")).to_have_count(3)
+    box.locator("summary").first.focus()
+    page.keyboard.press("Enter")
+    box.locator(".item").filter(has_text="Gamma").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#sheet .text")).to_have_text("Gamma")
+    page.keyboard.press("Escape")
+    expect(box.locator(".item").filter(has_text="Gamma")).to_be_focused()
+    box.get_by_text("1 memory without a link").click()
+    expect(box).to_contain_text("Lonely map note")
+    box.locator("svg circle").nth(1).click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.keyboard.press("Escape")
+    assert not page.evaluate("window.hacked")
+    page.set_viewport_size(dict(width=375, height=900))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    box.scroll_into_view_if_needed()
+
+
+def change_projects(page):
+    """A project gets a description and is archived after a preview, and a move shows what it does first."""
+    page.click("#projectbook summary")
+    box = page.locator("#projectbook")
+    box.locator("select").select_option("travel")
+    box.get_by_label("Description").fill("Trips " + SCRIPT)
+    box.get_by_label("Archived").check()
+    # A refresh keeps the typing.
+    page.evaluate("load()")
+    answered(page)
+    expect(box.get_by_label("Description")).to_have_value("Trips " + SCRIPT)
+    commits = world.github.commits
+    box.get_by_role("button", name="Preview changes").click()
+    expect(box).to_contain_text("It is archived")
+    assert world.github.commits == commits
+    page.set_viewport_size(dict(width=375, height=900))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    fits(page)
+    box.get_by_role("button", name="Apply").click()
+    expect(page.locator("#toast")).to_contain_text("Changed the project travel.")
+    expect(page.locator("#in-project option[value=travel]")).to_have_text("travel (archived)")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("Changed back.")
+    expect(page.locator("#in-project option[value=travel]")).to_have_text("travel")
+    page.click("#projectbook summary")
+    box.locator("select").select_option("journal")
+    box.get_by_label("New name").fill("home")
+    box.get_by_role("button", name="Preview the move").click()
+    expect(box).to_contain_text("Moves 1 memory from journal to home.")
+    expect(box).to_contain_text("exists already")
+    box.get_by_role("button", name="Apply").click()
+    expect(page.locator("#toast")).to_contain_text("1 memory moved to home.")
+    assert note_with("Morning walks")["project"] == "home"
+
+
+def backup_file(page):
+    """A backup is downloaded, and brings notes back after a preview. The import can be taken back."""
+    page.click("nav a[href='#overview']")
+    box = page.locator("#backup")
+    with page.expect_download() as waiting:
+        box.get_by_role("button", name="Download a backup").click()
+    path = waiting.value.path()
+    assert waiting.value.suggested_filename == f"second-brain-{date.today().isoformat()}.json"
+    expect(box).to_contain_text("holds 43 memories")
+    expect(box).to_contain_text("not encrypted")
+    world.github = FakeGitHub()
+    brain.remember("Only here", "home")
+    page.reload()
+    expect(page.locator("#status")).to_have_text("1 memory")
+    choose = box.get_by_label("Bring back notes")
+    choose.set_input_files(files=[dict(name="notes.json", mimeType="application/json", buffer=Path(path).read_bytes())])
+    expect(box).to_contain_text("New: 43")
+    page.set_viewport_size(dict(width=375, height=900))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    expect(page.locator("#status")).to_have_text("1 memory")
+    fits(page)
+    box.get_by_role("button", name="Import 43 memories").click()
+    expect(page.locator("#toast")).to_contain_text("43 memories imported.")
+    expect(page.locator("#numbers .figures")).to_contain_text("43")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("moved to the trash.")
+    choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=b"x" * 2_000_000)])
+    expect(box).to_contain_text("too large for the page")
+    choose.set_input_files(files=[dict(name="bad.json", mimeType="application/json", buffer=b"{")])
+    expect(box).to_contain_text("not valid JSON")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2669,7 +2983,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

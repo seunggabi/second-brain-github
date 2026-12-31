@@ -21,7 +21,7 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
-              "Edit several memories", "Undo a bulk change", "Rename tag", "Set up project", "Settle held memories",
+              "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
@@ -67,7 +67,8 @@ def add(path, operation, result, ids):
     if profiles.removed():
         return
     program = Path(sys.argv[0]).stem
-    row = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    # The full time tells which change of a note this row wrote. See overview.matched.
+    row = dict(at=datetime.now(timezone.utc).isoformat(),
                actor=program if program in PROGRAMS else "other",
                operation=operation if operation in OPERATIONS else "other", result=result,
                ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])

@@ -5,6 +5,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import get_args
@@ -21,6 +22,8 @@ import dates
 import decisions
 import hook
 import organize
+import overview
+import portability
 import store
 import tasks
 import weekly
@@ -49,11 +52,6 @@ def known(value, allowed):
     return value
 
 
-def in_view(snapshot, rows, project):
-    """Return the notes of one project, or without a project those of all that are not archived."""
-    return [r for r in rows if brain.in_project(r, project)] if project else brain.unarchived(snapshot, rows)
-
-
 def about(snapshot, notes):
     """Return {project: count, description, aliases, archived}. A note in several projects counts in each."""
     known_ones, counts = brain.about_projects(snapshot), Counter(p for r in notes for p in brain.projects_of(r))
@@ -74,10 +72,37 @@ def settle_held(data):
 
 
 def save(data):
-    """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember."""
+    """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember.
+
+    task: a state of the board, or true for the first one.
+    """
     text, project = brain.clean(data["text"], data["project"])
+    task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
     return brain._save(text, project, tags=brain.own_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
-                       task="todo" if data["task"] else None)
+                       task=task)
+
+
+def named_dates(snapshot, row):
+    """Return the days that the text names, if the note could still get a due date."""
+    if snapshot.format == 1 or row.get("due") or row.get("task") == "done" or row["status"] == "deprecated" or brain.digests.is_digest(row):
+        return []
+    return dates.proposed(row["text"], weekly.local_day(row["created_at"]), brain.today())
+
+
+def receipt(key):
+    """Say how a note was stored, and which other note of its project is most like it."""
+    snapshot = store.load()
+    row = brain.pick(snapshot, key)
+    out = dict(note=brain.view(row), dates=named_dates(snapshot, row))
+    near = [snapshot.entries[pair["source" if pair["target"]["id"] == key else "target"]["id"]]
+            for pair in brain.digests.suggest(snapshot, row["project"], 5, near=key)[0]]
+    try:
+        near = list(filter(overview.may_show(snapshot), near))
+    except ValueError:  # Settings of the hooks that cannot be read do not say what to leave out.
+        near = []
+    if near:
+        out["similar"] = dict(id=near[0]["id"], text=near[0]["text"][:300])
+    return out
 
 
 def review(snapshot, on, project):
@@ -90,7 +115,7 @@ def review(snapshot, on, project):
     # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
     rows += [r for r in brain.digests.kept(snapshot) if "sources_changed" in stale.get(r["id"], [])
              and not brain.digests.text_withheld(snapshot, r)]
-    rows = in_view(snapshot, rows, project)
+    rows = overview.in_view(snapshot, rows, project)
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
@@ -160,7 +185,7 @@ def load(data):
         filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
-        agenda=brain.agenda([r for r in in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
+        agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
@@ -190,9 +215,7 @@ def detail(key):
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
-    if snapshot.format != 1 and not row.get("due") and row.get("task") != "done" and row["status"] != "deprecated" \
-            and not brain.digests.is_digest(row):
-        out["dates"] = dates.proposed(row["text"], weekly.local_day(row["created_at"]), brain.today())
+    out["dates"] = named_dates(snapshot, row)
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
                              earlier=brain.digests.earlier_notes(snapshot, row))
@@ -336,6 +359,50 @@ def accept(data):
     return brain.edit(data["id"], "status", "Set memory status", lambda row: seen(row, data["expected"]), status="active")
 
 
+def finished(action):
+    """Run a change of several commits. When it stops halfway, the page must show how far it came."""
+    try:
+        return action()
+    except RuntimeError as error:
+        if " stopped after " not in str(error):
+            raise
+        raise ValueError(str(error)) from error
+
+
+def export(data):
+    """Return the file of cli.py export. The folder is only for this user and is gone afterwards."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "notes.json")
+        made = portability.export_notes(path)
+        return dict(name=f"second-brain-{brain.today()}.json", text=path.read_text("utf-8"), count=made["count"], refused=made["refused"])
+
+
+@contextlib.contextmanager
+def uploaded(text):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder, "notes.json")
+        path.write_bytes(text.encode())
+        yield path
+
+
+IMPORT_SHOWN = 20
+
+
+def import_file(data):
+    """Compare a backup with the library, or import it with apply. Both are cli.py import."""
+    with uploaded(data["text"]) as path:
+        found = finished(lambda: portability.import_notes(path, data.get("apply") is True))
+    kinds = ("new", "identical", "conflicting", "refused")
+    return dict({k: found[k][:IMPORT_SHOWN] for k in kinds}, counts={k: len(found[k]) for k in kinds}, held=len(found.get("held", [])),
+                imported=found["imported"])
+
+
+def take_back_import(data):
+    with uploaded(data["text"]) as path:
+        found = finished(lambda: portability.rollback_import(path, True))
+    return dict(removed=found["removed"], kept=len(found["kept"]))
+
+
 ACTIONS = dict(
     load=load,
     model=lambda d: brain.model_state(),
@@ -344,6 +411,7 @@ ACTIONS = dict(
     detail=lambda d: detail(d["id"]),
     graph=graph,
     save=save,
+    receipt=lambda d: receipt(d["id"]),
     settle_held=settle_held,
     edit=edit,
     append=lambda d: brain.append(d["id"], d["text"]),
@@ -370,8 +438,17 @@ ACTIONS = dict(
     bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
+    set_project=lambda d: organize.set_project(d["project"], d["description"], d["aliases"], d["archived"] is True, d.get("apply") is True),
+    move_project=lambda d: finished(lambda: brain.move_project(d["source"], d["target"], d.get("apply") is True)),
+    export=export,
+    take_back_import=take_back_import,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
+    ai_changes=lambda d: overview.changes(store.load(), d["project"]),
+    statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
+    library_map=lambda d: overview.library_map(store.load(), d["project"]),
+    undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
+    **{"import": import_file},
 )
 
 

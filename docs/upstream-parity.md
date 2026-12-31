@@ -15,14 +15,14 @@ MCP tools were compared by argument names and some routes by their request field
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 2 | 26 | 2 | 0 | 30 |
+| Plan items | 3 | 25 | 2 | 0 | 30 |
 | MCP tools | 4 | 15 | 2 | 0 | 21 |
-| src/routes/admin.ts | 1 | 8 | 24 | 0 | 33 |
+| src/routes/admin.ts | 1 | 11 | 21 | 0 | 33 |
 | src/routes/brief.ts | 0 | 1 | 1 | 0 | 2 |
 | src/routes/capture.ts | 0 | 4 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 1 | 1 | 0 | 2 |
-| src/routes/entries.ts | 1 | 10 | 2 | 0 | 13 |
-| src/routes/graph.ts | 0 | 3 | 1 | 0 | 4 |
+| src/routes/entries.ts | 1 | 11 | 1 | 0 | 13 |
+| src/routes/graph.ts | 0 | 4 | 0 | 0 | 4 |
 | src/routes/index.ts | 0 | 0 | 1 | 0 | 1 |
 | src/routes/integrations.ts | 0 | 0 | 2 | 0 | 2 |
 | src/routes/ledger.ts | 0 | 3 | 0 | 0 | 3 |
@@ -33,11 +33,11 @@ MCP tools were compared by argument names and some routes by their request field
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
 | src/routes/recall.ts | 0 | 3 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 2 | 0 | 0 | 2 |
-| public/js | 3 | 18 | 23 | 1 | 45 |
-| integrations | 4 | 0 | 6 | 0 | 10 |
+| public/js | 5 | 22 | 17 | 1 | 45 |
+| integrations | 4 | 3 | 3 | 0 | 10 |
 | src | 1 | 22 | 8 | 3 | 34 |
 | installer/src | 0 | 0 | 15 | 0 | 15 |
-| **All** | 16 | 121 | 100 | 4 | 241 |
+| **All** | 19 | 132 | 86 | 4 | 241 |
 
 ### Plan items
 
@@ -59,12 +59,12 @@ MCP tools were compared by argument names and some routes by their request field
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Dashboard: changes of the week and dates in the text. Missing: insights |
-| Task board | partial | `brain.move_task` and the dashboard board. Missing: board filters, agent log exclusion |
+| Task board | partial | `brain.move_task` and the dashboard board. Filters and new tasks per column. Missing: agent log exclusion |
 | Decision ledger | implemented | `decisions.record_decision`, `decisions.resolve_decision`, `decisions.list_decisions`, `decisions.calibration`. Tools only, no dashboard view |
 | Standing instructions | partial | `decisions.standing_instructions` matches words and phrases, with stop and snooze. Missing: similarity threshold, resurfacing |
 | Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. `weekly.week` proposes patterns in the dashboard. `reminders.py --weekly` announces the review. Missing: automatic runs |
 | Reminders | partial | `reminders.remind` shows local notifications. The user schedules it. Missing: push notifications |
-| Dashboard | partial | `index.html`: library, tasks, trash, history, links, undo, theme. Missing: decisions, digests, review, graph, chat, statistics, settings, localization |
+| Dashboard | partial | `index.html`: library, today, tasks, decisions, trash, history, links, undo, theme, AI changes, statistics, map, projects, backup. Missing: digests, chat, settings, localization |
 | explore_memory | partial | `explorer.register` with panel, filters, pages and text fallback. Missing: workspace filter |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
@@ -177,9 +177,9 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/patterns/resolve` | missing | - |
 | `/stale` | partial | `brain.review_stale`. No REST route |
 | `/stale/keep` | partial | `brain.keep`. No REST route |
-| `/stats` | missing | - |
-| `/stats/activity` | missing | - |
-| `/stats/graph` | missing | - |
+| `/stats` | partial | `overview.statistics` in the dashboard. No REST route |
+| `/stats/activity` | partial | New notes by day, week or month in the dashboard. No REST route |
+| `/stats/graph` | partial | Links by type and most linked notes in the dashboard. No REST route |
 | `/stats/night` | missing | - |
 | `/stats/recalled` | missing | - |
 | `/team/activity` | missing | - |
@@ -235,14 +235,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/tags` | partial | The dashboard lists tags. No REST route |
 | `/trash` | partial | `GET /trash` with pages. No retention period |
 | `/undo` | partial | `POST /undo`. Same limits as `undo` |
-| `/undo/group` | missing | - |
+| `/undo/group` | partial | `overview.undo_changes` in the dashboard, from the log of this computer. No REST route |
 
 ### src/routes/graph.ts
 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/connections` | partial | `GET /connections`. Same limits as `connections` |
-| `/graph` | missing | - |
+| `/graph` | partial | `overview.library_map` in the dashboard. No REST route |
 | `/link` | partial | `POST /link`. Same limits as `link` |
 | `/unlink` | partial | `POST /unlink`. Same limits as `unlink` |
 
@@ -329,26 +329,26 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | missing | - |
+| `ai-changes.js` | partial | Changes of 30 days with undo, from this computer only |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start. No localization |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
 | `board.js` | partial | Home panels. No statistics |
 | `brief.js` | partial | Due notes and open tasks only |
-| `chart.js` | missing | - |
+| `chart.js` | implemented | Stacked bars with a table |
 | `clickable-links.js` | missing | - |
-| `coach.js` | missing | - |
+| `coach.js` | partial | Three hints that can be closed. No guided steps |
 | `confirm-sheet.js` | partial | Browser dialog |
 | `daily-limit-banner.js` | missing | - |
 | `download-app.js` | missing | - |
 | `due.js` | partial | List of due notes. No notifications |
-| `graph-canvas.js` | missing | - |
+| `graph-canvas.js` | partial | A still map with a list. No zoom or dragging |
 | `history-view.js` | partial | Earlier versions. No actor or reason |
 | `home.js` | partial | Separate capture and search forms |
 | `i18n.js` | missing | - |
 | `install-guide.js` | missing | - |
 | `integrations.js` | missing | - |
-| `kanban.js` | partial | Task board. No filters |
+| `kanban.js` | partial | Task board with filters and new tasks. No agent log exclusion |
 | `ledger.js` | missing | - |
 | `loops.js` | partial | Open tasks. No owed items |
 | `memory-crud.js` | partial | Add, edit, append, delete. No review queue |
@@ -356,13 +356,13 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `notifications.js` | missing | - |
 | `patterns.js` | missing | - |
 | `pending-due.js` | missing | - |
-| `projects.js` | missing | - |
+| `projects.js` | partial | Describe, archive, rename and merge. No empty projects |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | partial | Newest first. No bulk selection |
-| `refresh.js` | partial | Reloads after changes and when online again. No refresh button |
-| `remember.js` | partial | Capture form. No list of what was detected |
+| `refresh.js` | implemented | Refresh button, and reloads after changes, when online again and on coming back |
+| `remember.js` | partial | Capture form, and after saving the place, dates and a similar note. Tags only from #words |
 | `settings-panel.js` | missing | - |
-| `settings.js` | missing | - |
+| `settings.js` | partial | Export and import only |
 | `stale.js` | missing | - |
 | `state.js` | implemented | Page script |
 | `team.js` | missing | - |

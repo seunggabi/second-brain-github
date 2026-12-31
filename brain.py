@@ -722,6 +722,11 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
     Pass expected_revision to refuse when the memory changed since it was read. still_deprecated lists memories
     that nothing supersedes any more but that stay deprecated because the same text was saved again.
     """
+    return store.mutate(undoing(id, to_revision, expected_revision), "Undo memory change")
+
+
+def undoing(id, to_revision=0, expected_revision=0):
+    """Return the change that undo makes. overview.py puts several of them into one commit."""
     seen = [expected_revision] if expected_revision else []
 
     def change(snapshot):
@@ -764,7 +769,7 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
         refuse_duplicate(snapshot, changed, row, changed[id])
         kept = [k for target in sorted(old - new) if (k := settle(snapshot, changed, target))]
         return dict(shown(snapshot, changed[id]), **dict(still_deprecated=kept) if kept else {}), changed
-    return store.mutate(change, "Undo memory change")
+    return change
 
 
 # ---- reading ----
