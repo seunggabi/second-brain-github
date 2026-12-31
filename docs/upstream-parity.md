@@ -58,7 +58,7 @@ Of the 155 items that make sense for a local program with one user, **72.6 of 10
 | Projects, tags and sources | implemented | `organize.set_project` (description, aliases, archive), `organize.bulk_edit` (several projects per note), `brain.move_project`, `organize.list_tags`, `organize.rename_tag` |
 | Capture pipeline | partial | `guard.check`, `brain.duplicate`, `brain.suggest_merges`, and a review queue: `digest.hold_reason`, `brain.review_held`, `brain.settle_held`. Missing: automatic classification |
 | Recall | partial | `brain.rank` and `brain.fuse` combine exact words, Korean particles, shared letters and local vectors by rank. `brain.evidence` gives a snippet and a reason. `recall` filters by date. Long notes are compared in parts, with stored vectors. `kind` shows only tasks, decisions or other notes |
-| Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
+| Links | included | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`, `links.accept` and `links.automatic` for proposed links with a confidence, which the history of the note holds |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
 | Brief and resolve | partial | `brain.brief` with stale notes, drafts, what is owed and a count of changes by AI tools, `brain.resolve`, `brain.review_stale`, `brain.keep`. The page shows an older note. Missing: insights, and the list of changes in `brief` |
 | Task board | implemented | `brain.move_task` and `board` in `index.html`, with filters by words, project and tag, and a new task in a column |

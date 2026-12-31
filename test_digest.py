@@ -409,7 +409,7 @@ class HiddenEverywhereTest(DigestCase):
             blocked_tasks=[[]], check_links=[[]], list_tags=[[]], rename_tag=[["capsules", "b"]],
             find_memories=[["zebra"], ["status:draft"]],
             move_project=[["a", "b"]],
-            brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
+            brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]], proposed_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
             activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
             suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]])

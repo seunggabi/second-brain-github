@@ -22,7 +22,7 @@ AI_PROGRAMS = ("brain", "hook", "http_api")
 NAMES = dict(brain="AI client", hook="Session hook", http_api="Program over HTTP", dashboard="Dashboard", cli="Command line",
              phone="Phone")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
-              "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
+              "Undo memory change", "Move project", "Link memories", "Link proposed memories", "Unlink memories", "Propose digest",
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Import from phone", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",

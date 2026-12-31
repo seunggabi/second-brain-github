@@ -29,6 +29,7 @@ import dates
 import decisions
 import hook
 import limits
+import links as proposed_links
 import operations
 import organize
 import overview
@@ -109,6 +110,11 @@ def held(snapshot, project):
     return [dict(id=r["id"], revision=r["revision"], text=r["text"], project=r["project"], created_at=r["created_at"],
                  **brain.digests.held_view(r), earlier=[dict(revision=b["revision"], text=b["text"]) for b in brain.digests.earlier_orders(r)])
             for r in sorted(rows, key=lambda r: r["created_at"])]
+
+
+def accept_links(pairs):
+    made = proposed_links.accept([(p["source"], p["target"]) for p in pairs], True)
+    return dict(made, changed=made["applied"])
 
 
 def ai_changes(snapshot, project):
@@ -339,7 +345,10 @@ def detail(key):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
-    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
+    def origin(n):
+        source, target = (key, n["id"]) if n["direction"] == "outgoing" else (n["id"], key)
+        return proposed_links.origin(brain.made(snapshot.entries[source], target, n["type"]))
+    links = [dict(n, project=snapshot.entries[n["id"]]["project"], **origin(n), **brain.glimpse(snapshot.entries[n["id"]])) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(tasks.current(row)), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
     if by := "Phone" if str(row.get("source")).startswith("phone:") else programs.get(-1):
@@ -658,6 +667,7 @@ ACTIONS = dict(
     statistics=lambda d: dict(overview.statistics(store.load(), d["project"], d["period"]), connected=sync.sources()),
     library_map=lambda d: overview.library_map(store.load(), d["project"]),
     undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
+    accept_links=lambda d: accept_links(d["pairs"]),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
 
@@ -759,4 +769,5 @@ if __name__ == "__main__":
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
     phone.start()
     trash.start()
+    proposed_links.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

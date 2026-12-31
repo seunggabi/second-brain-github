@@ -23,6 +23,7 @@ import compare
 import completions
 import feedback
 import github_capture
+import links
 import obsidian
 import phone
 import portability
@@ -194,6 +195,11 @@ def build_parser(tools):
     sub = command("settle_held", "Release notes that review_held lists, or move them to the trash.")
     sub.add_argument("action", choices=["release", "reject"])
     sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as review_held shows them")
+    sub = command("proposed_links", "Show links that the program proposes in a project, with a confidence, and accept some. Writes only with --apply.")
+    sub.add_argument("project")
+    sub.add_argument("--limit", type=int, default=10, help="how many to show, 1 to 50")
+    sub.add_argument("--accept", action="append", default=[], metavar="ID:ID", help="a pair to link; repeat it")
+    sub.add_argument("--apply", action="store_true", help="save the links of the accepted pairs")
     sub = command("purge", "Delete notes in the trash for good. Git history keeps their text. Writes only with --apply.")
     sub.add_argument("items", nargs="+", metavar="ID:REVISION", help="as list_page --in_trash shows them")
     sub.add_argument("--apply", action="store_true", help="delete the shown notes")
@@ -234,6 +240,20 @@ def build_parser(tools):
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
     command("help_json", "Print every command with its arguments as versioned JSON. Reads no notes.")
     return parser
+
+
+def proposed_links(project, limit, accept, apply):
+    if accept:
+        if not all(re.fullmatch("[0-9a-f]{32}:[0-9a-f]{32}", pair) for pair in accept):
+            raise ValueError("Write each pair as ID:ID, the IDs of its two notes.")
+        return links.accept([tuple(pair.split(":")) for pair in accept], apply)
+    if apply:
+        raise ValueError("Choose the pairs to link with --accept.")
+    if not 1 <= limit <= 50:
+        raise ValueError("limit must be between 1 and 50.")
+    snapshot = store.load()
+    return dict(proposed=[dict(pair=f"{p['source']['id']}:{p['target']['id']}", confidence=p["confidence"], by=p["by"], source=p["source"], target=p["target"])
+                          for p in links.found(snapshot, brain.known_project(snapshot, project), limit)])
 
 
 def versions(items, where):
@@ -370,7 +390,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("settle_held", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("settle_held", "proposed_links", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -386,6 +406,8 @@ def run(name, arguments, confirmed):
         return care.restore_drill(**arguments)
     if name == "settle_held":
         return brain.settle_held(versions(arguments["items"], "review_held"), arguments["action"])
+    if name == "proposed_links":
+        return proposed_links(**arguments)
     if name == "purge":
         return trash.purge(versions(arguments["items"], "list_page --in_trash"), arguments["apply"])
     if name == "retention":
@@ -488,7 +510,7 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped"):
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian", "phone_import") and result.get("refused") else 0
+    return 3 if name in ("export", "drill", "import", "obsidian", "phone_import", "proposed_links") and result.get("refused") else 0
 
 
 if __name__ == "__main__":

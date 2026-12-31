@@ -2665,6 +2665,46 @@ def this_week(page):
     expect(box.locator(".error")).to_contain_text("GitHub could not be reached")
 
 
+def proposed_links(page):
+    """Proposed links show a confidence. Several are accepted at once, the note says where they came from, and Undo takes them back."""
+    texts = ("Kiln shelves need wax", "Kiln shelves need sand", "Kiln shelves need clay")
+    keys = [brain.remember(t, "pottery")["id"] for t in texts]
+    count = lambda: sum(len(store.load().entries[k]["links"]) for k in keys)
+    page.reload()
+    page.select_option("#in-project", "pottery")
+    page.get_by_text("This week", exact=True).click()
+    box, toast = page.locator("#week"), page.locator("#toast")
+    pairs = box.locator("article").filter(has_text="Confidence 100% by meaning")
+    expect(pairs).to_have_count(3)
+    box.get_by_role("button", name="Link the chosen pairs").click()
+    expect(toast).to_contain_text("Choose at least one pair.")
+    commits = world.github.commits
+    pairs.nth(0).get_by_role("checkbox").check()
+    pairs.nth(1).get_by_role("checkbox").check()
+    fits(page)
+    box.get_by_role("button", name="Link the chosen pairs").click()
+    expect(toast).to_contain_text("2 pairs linked.")
+    expect(pairs).to_have_count(1)
+    assert (world.github.commits, count()) == (commits + 1, 2)
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Undone.")
+    expect(pairs).to_have_count(3)
+    assert count() == 0
+    # One that is linked elsewhere in the meantime is refused, and the page says so.
+    for a, b in ((0, 1), (0, 2), (1, 2)):
+        brain.link(keys[a], keys[b])
+    pairs.nth(0).get_by_role("button", name="Link them").click()
+    expect(toast).to_contain_text("1 not linked, because they are not proposed any more.")
+    expect(pairs).to_have_count(0)
+    brain.unlink(keys[0], keys[1])
+    import links
+    links.accept([(keys[0], keys[1])], True)
+    page.reload()
+    page.click("nav a[href='#library']")
+    open_note(page, texts[0])
+    expect(page.locator("#sheet li").filter(has_text="Proposed by the program, accepted by you · Confidence 100% by meaning")).to_have_count(1)
+
+
 def week_proposals(page):
     """An older note, dates without a due date, digests to write and the count of the daily check, each with Dismiss."""
     import weekly
@@ -2681,7 +2721,7 @@ def week_proposals(page):
                     dates=[dict(words="in nine days", around="paint in nine days", days=[day])])],
         digests=[dict(project="home", changed=7, last="", start="2026-12-01", end="2026-12-31", key="digest")],
         links=[dict(source=dict(id=soon["id"], text="Mine"), target=dict(id=late["id"], text="Theirs", from_others=True), type="relates_to",
-                    project="home", shared_words=["paint"], score=0.5, key="link")],
+                    project="home", shared_words=["paint"], score=0.5, confidence=50, by="words", key="link")],
         night=dict(day="2026-12-30", waiting=dict(dates=5, links=7), new=dict(dates=1, links=2), limited=["links"]))
     real = weekly.week
     with patch.object(weekly, "week", lambda *a: {**real(*a), **more}):
@@ -3879,7 +3919,7 @@ def all_settings(page):
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(9)
+    expect(box.locator("form")).to_have_count(10)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -3955,7 +3995,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+CHECKS = dict(all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,

@@ -442,7 +442,7 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of'],
   depends_on:['Waits for','Holds up'], about_person:['About the person','Person in'], part_of_project:['Part of the project','Project of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
-  link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
+  link:'Linked', link_proposed:'Linked from a proposal', link_auto:'Linked by the program', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
   received:'Received', annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
@@ -1691,7 +1691,7 @@ async function week() {
       const saved = await write(action, fields)
       out.querySelector('h3').focus()
       await load()
-      say(message, saved.changed !== false && (async () => {
+      say(typeof message === 'function' ? message(saved) : message, saved.changed !== false && (async () => {
         try { await back(saved); say('Undone.') } catch (error) { say(failed('changed', error)) }
         load()
       }))
@@ -1706,6 +1706,11 @@ async function week() {
     grow(rows, list, render, 10)
     return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
   }
+  const chosen = new Map()
+  // The server looks again whether each pair is still proposed, and stores its confidence with the link.
+  const accept = pairs => save('accept_links', {pairs:pairs.map(p => ({source:p.source.id, target:p.target.id}))},
+    done => (done.linked.length === 1 ? 'Linked.' : `${done.linked.length} pairs linked.`) + (done.refused.length ? ` ${done.refused.length} not linked, because they are not proposed any more.` : ''),
+    async done => { for (const p of done.linked) await write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}) })
   const patterns = open(found.patterns), links = open(found.links), total = found.days.reduce((n, d) => n + d.count, 0)
   const redrawn = document.activeElement.closest('#week'), others = n => n.from_others ? ' · Written by someone else' : ''
   out.replaceChildren(
@@ -1734,8 +1739,10 @@ async function week() {
       el('p', {}, p.by ? `${p.notes.length} notes in ${p.project} are about the same subject${p.words.length ? ': ' : '.'}` : `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
       el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
-      el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
-      el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
+      el('small', {}, [p.project, `Confidence ${p.confidence}% ${BY[p.by]}`, p.shared_words.length && `both have the words ${p.shared_words.join(', ')}`].filter(Boolean).join(' · ')),
+      el('div', {className:'row'}, button('Link them', accept([p])), dismiss(p),
+        links.length > 1 && el('label', {}, el('input', {type:'checkbox', onchange:event => event.target.checked ? chosen.set(p.key, p) : chosen.delete(p.key)}), ' Choose')))),
+    ...links.length > 1 ? [button('Link the chosen pairs', event => chosen.size ? accept([...chosen.values()])(event) : say('Choose at least one pair.'))] : [],
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
       found.night !== undefined && el('li', {}, night(found.night)),
       el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
@@ -1743,6 +1750,9 @@ async function week() {
       el('li', {}, 'Reminders and session hooks run outside this page, so it cannot tell whether they work.')))
   if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
 }
+
+/* How close two notes are, and by what. */
+const BY = {meaning:'by meaning', words:'by shared words'}
 
 /* What the daily check counted for all projects. + stands for a list that was full, so there can be more. */
 function night(found) {
@@ -2099,13 +2109,14 @@ function whatsNew() {
 
 // ---- all settings ----
 
-const SETTING_NAMES = {trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
+const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
   include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
   phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
   source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
 const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
 const SETTING_WARNINGS = {
+  auto_link_confidence:from => `Link notes that are at least ${from}% close in meaning without asking? This happens when the dashboard starts, with at most 50 links each time. Each link says so and can be removed.`,
   review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
   review_captures:() => 'Save captured sessions from now on without asking you first?',
   include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
@@ -3182,6 +3193,7 @@ function connections(note, links) {
     links.length ? el('ul', {}, links.map(l => {
       const name = LINKS[l.type]?.[l.direction === 'outgoing' ? 0 : 1] || l.type
       return el('li', {}, el('small', {}, l.type === 'part_of_project' ? `${name}: ${l.project}` : name), item(l),
+        l.proposed && el('small', {}, (l.proposed === 'automatic' ? 'Linked by the program without asking' : 'Proposed by the program, accepted by you') + (l.by ? ` · Confidence ${l.confidence}% ${BY[l.by]}` : '')),
         button('Remove link', event => change('unlink', {target:l.id, type:l.type}, 'Link removed.')(event.target), 'link'))
     })) : el('small', {}, 'Not linked to anything yet.'),
     el('details', {}, el('summary', {}, 'Link to a memory, a person or a project'), form), graph(note))

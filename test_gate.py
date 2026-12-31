@@ -46,7 +46,7 @@ WRITERS = {
     "brain.py": {"edit", "update_approved", "_save", "update_memory", "delete_memory", "append", "update", "undo", "move_project", "link",
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
-    "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
+    "hook.py": {"save"}, "links.py": {"accept"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
     "phone.py": {"save"}, "trash.py": {"purge"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
@@ -196,6 +196,7 @@ class GateCase(test_digest.DigestCase):
             move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
+            accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),
             unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
 
     def tools(self):
@@ -320,7 +321,7 @@ class Commands:
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"],
-            check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
+            check_cache=[], disk=[], proposed_links=["p"], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
 
 class OutTest(GateCase):

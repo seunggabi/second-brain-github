@@ -371,7 +371,6 @@
   "'Links to consider'": "'연결할 만한 기억'",
   "'No pair of notes looks related.'": "'관련 있어 보이는 기억이 없습니다.'",
   "'Written by someone else'": "'다른 사람이 씀'",
-  "`${p.project} · both have the words ${p.shared_words.join(', ')}`": "`${p.project} · 함께 나오는 단어: ${p.shared_words.join(', ')}`",
   "'Link them'": "'연결하기'",
   "'Linked.'": "'연결했습니다.'",
   "'Maintenance'": "'상태 점검'",
@@ -892,7 +891,23 @@
   "'No source is connected on this computer.'": "'이 컴퓨터에 연결된 출처가 없습니다.'",
   "`${c.name}: its state on this computer is damaged. Disconnect it and connect it again.`": "`${c.name}: 이 컴퓨터에 있는 연결 상태가 손상되었습니다. 연결을 끊고 다시 연결해 주세요.`",
   "' (stopped, because access was taken away)'": "' (접근 권한이 없어져 멈춤)'",
-  "' (paused)'": "' (멈춤)'"
+  "' (paused)'": "' (멈춤)'",
+  "`Confidence ${p.confidence}% ${BY[p.by]}`": "`확신도 ${p.confidence}% ${BY[p.by]}`",
+  "`both have the words ${p.shared_words.join(', ')}`": "`함께 나오는 단어: ${p.shared_words.join(', ')}`",
+  "'by meaning'": "'(뜻으로 비교)'",
+  "'by shared words'": "'(함께 나오는 단어로 비교)'",
+  "`${done.linked.length} pairs linked.`": "`${done.linked.length}쌍을 연결했습니다.`",
+  "` ${done.refused.length} not linked, because they are not proposed any more.`": "` ${done.refused.length}쌍은 이제 제안 대상이 아니라 연결하지 않았습니다.`",
+  "' Choose'": "' 선택'",
+  "'Link the chosen pairs'": "'선택한 쌍 연결'",
+  "'Choose at least one pair.'": "'한 쌍 이상 선택해 주세요.'",
+  "'Link notes without asking from this confidence in percent (60 to 100, 0 is never)'": "'묻지 않고 기억을 연결할 최소 확신도 (60에서 100퍼센트, 0 은 하지 않음)'",
+  "`Link notes that are at least ${from}% close in meaning without asking? This happens when the dashboard starts, with at most 50 links each time. Each link says so and can be removed.`": "`뜻이 ${from}% 이상 가까운 기억을 묻지 않고 연결할까요? 대시보드를 시작할 때 한 번에 50개까지 연결합니다. 이렇게 만든 연결에는 표시가 남고, 언제든 지울 수 있습니다.`",
+  "'Linked from a proposal'": "'제안을 받아 연결'",
+  "'Linked by the program'": "'프로그램이 연결'",
+  "'Linked by the program without asking'": "'프로그램이 묻지 않고 연결함'",
+  "'Proposed by the program, accepted by you'": "'프로그램이 제안하고 직접 받아들임'",
+  "` · Confidence ${l.confidence}% ${BY[l.by]}`": "` · 확신도 ${l.confidence}% ${BY[l.by]}`"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -1083,6 +1098,8 @@
   "random token": "무작위 토큰",
   "resident number": "주민등록번호",
   "labelled resident number": "주민등록번호",
-  "card or resident number": "카드 번호나 주민등록번호"
+  "card or resident number": "카드 번호나 주민등록번호",
+  "Choose 1 to {} pairs.": "1쌍에서 {1}쌍까지 골라 주세요.",
+  "{} to 100, and 0 links nothing without you": "{1}에서 100까지(0 은 묻지 않고 연결하지 않음)의"
  }
 }
