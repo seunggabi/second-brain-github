@@ -667,18 +667,14 @@ def save(client, job):
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return None, {}
-        import digest
-
         row = {**store.new_entry(job["text"], job["project"], source=source),
                "tags": ["auto-capture"],
                "status": "draft"}
-        if reason := digest.hold_reason(row, snapshot):
-            row = digest.hold(row, reason)
         return None, {row["id"]: row}
 
     try:
         guard.check(job["text"], job["project"])
-        store.mutate(change, "Capture session")
+        store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture",))
         claim.write_text("saved", "utf-8")
         claim.with_suffix(".path").unlink(missing_ok=True)
     except BaseException:

@@ -157,7 +157,7 @@ def undo_changes(items, apply=False):
                 else:
                     new = {key: store.revise(brain.pick(now, key), "undo", deleted_at=stamp)}
                 # Checked one by one, so that one note that cannot go back does not stop the others.
-                store.prepared(now, new)
+                store.prepared(now, new, **brain.UNDO)
             except ValueError as error:
                 kept.append(dict(id=key, title=organize.title(before), why=str(error)))
                 continue
@@ -171,7 +171,7 @@ def undo_changes(items, apply=False):
         # A link can change a note again after its own turn.
         back = [dict(b, revision=changed[b["id"]]["revision"]) for b in back]
         return dict(applied=apply, count=len(notes), notes=notes, kept=kept, undo=back), changed
-    return store.mutate(change, "Undo a group of changes") if apply else change(store.load())[0]
+    return store.mutate(change, "Undo a group of changes", **brain.UNDO) if apply else change(store.load())[0]
 
 
 # ---- statistics ----

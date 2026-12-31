@@ -3,13 +3,12 @@
 A digest is a normal note, so the storage format stays the same. Its source field starts with "digest" and its
 drawn_from links name the notes it was written from. Until the user confirms it, it is only a proposal.
 """
-import contextvars
 import hashlib
 import re
 from datetime import date, datetime, timedelta
 
 import guard
-from search_text import FILLER, PARTICLE
+from search_text import FILLER, PARTICLE, fold
 
 MAX_SOURCES = 40
 SOURCE_CHARS = 2_000
@@ -53,6 +52,11 @@ LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
 RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:")
+# Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
+RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
+                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
+                      r"|volatility|owed-by|owed-to):|review:burst$")
+OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger):")
 
 
 def is_held(row):
@@ -81,6 +85,14 @@ def queue_tag(tag):
     return tag.casefold().startswith((HELD, HELD_FROM)) or tag.casefold() == LISTED
 
 
+def has_own_tool(tag):
+    return bool(RESERVED.match(fold(tag))) and not OPEN.match(fold(tag))
+
+
+def reserved_source(source):
+    return bool(MARK.fullmatch(source)) or source.casefold().startswith(RESERVED_SOURCES)
+
+
 def hold(row, reason):
     row = unheld(row)
     return dict(row, status="draft", tags=[*row["tags"], HELD + reason, *(
@@ -103,10 +115,10 @@ def screened_fields(row):
     return [(name, value) for name, value in fields if isinstance(value, str)]
 
 
-def passages(row):
+def passages(row, following=False):
     """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order.
 
-    After a colon the order is in the next line, so that one belongs to it.
+    After a colon the order is in the next line, so that one belongs to it. following: so does the paragraph after it.
     """
     found = []
     for field, value in screened_fields(row):
@@ -117,7 +129,9 @@ def passages(row):
                 continue
             start = line = value.rfind("\n", 0, match.start()) + 1
             done = line_end(value, match.end())
-            while value[line:done].rstrip().endswith((":", "\uff1a")) and (more := re.compile(r"\S").search(value, done)):
+            if following:
+                done = paragraph_end(value, line, done)
+            while not following and value[line:done].rstrip().endswith(COLONS) and (more := re.compile(r"\S").search(value, done)):
                 line, done = more.start(), line_end(value, more.start())
             found.append((field, value[start:done].strip()))
     return list(dict.fromkeys(found))
@@ -128,37 +142,53 @@ def line_end(value, position):
     return end if end >= 0 else len(value)
 
 
+COLONS = (":", "\uff1a")
+DATED = re.compile(r"\[\d{4}-\d\d-\d\d\] ")
+
+
+def paragraph_end(value, line, done):
+    """Return where the text ends that a reader takes for the rest of an order: its paragraph, or else the next one.
+
+    A paragraph that starts with a date is an update from append. It stands for itself, or no released note that ends
+    with the order could get one. After a colon it still counts.
+    """
+    taken = False
+    while more := re.compile(r"\S").search(value, done):
+        if value.count("\n", done, more.start()) > 1 and not value[line:done].rstrip().endswith(COLONS) and (
+                taken or DATED.match(value, more.start())):
+            break
+        blank = re.compile(r"\n\s*\n").search(value, more.start())
+        line, done, taken = more.start(), blank.start() if blank else len(value), True
+    return done
+
+
 def orders_by_others(row, before=None):
     """Tell whether text by other people must wait. With orders anywhere in it, only a text the user has released may pass.
 
     A comparison by line is not enough here: the line after the orders can be the one that changes.
     """
     if not before:
-        return bool(passages(row))
+        return bool(passages(row) or earlier_orders(row))
     released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
     return bool(SUSPICIOUS.search(row["text"])) and row["text"] not in {before["text"], *released}
 
 
-def new_orders(row, before=None):
+def new_orders(row, before=None, following=False):
     """Return the lines of row that read like orders and that the note did not have before.
 
     A release showed the user the earlier versions too, so lines from the history of a released note are not new.
+    following: other text after a known line is new too, but not a line after which nothing is left.
     """
+    found = passages(row, following)
+    if not found:
+        return []
     states = [before] if before else []
     if before and any(h["action"] == "release" for h in before["history"]):
         states += [h["before"] for h in before["history"]]
-    known = {line for state in states for _, line in passages(state)}
-    return [line for _, line in passages(row) if line not in known]
-
-
-# Set while an MCP or HTTP client runs a tool. The dashboard and the command line are the user's own hands.
-BY_CLIENT = contextvars.ContextVar("by_client", default=False)
-
-
-def refuse_orders(row, before):
-    if BY_CLIENT.get() and not is_held(row) and new_orders(row, before):
-        raise ValueError("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the "
-                         "user has reviewed it, or ask the user to make this change in the dashboard.")
+    known = {line for state in states for _, line in passages(state, following)}
+    if following:
+        known |= {line for _, line in passages(row)} & {line for state in states for _, line in passages(state)}
+    return [line for _, line in found if line not in known]
 
 
 def earlier_orders(row):
@@ -174,6 +204,11 @@ def matched(row):
     return list(found.values())
 
 
+def hold_of(row):
+    """Return why a note is held, or None."""
+    return next((t[len(HELD):] for t in row["tags"] if t.startswith(HELD)), None)
+
+
 def held_because(row):
     """Say in words for the user why a note waits."""
     return [*(t[len(HELD):] for t in row["tags"] if t.startswith(HELD)), *(["saved in a burst, in use"] if LISTED in row["tags"] else []),
@@ -187,21 +222,25 @@ def held_view(row):
                 **(dict(repeat_note=note) if note else {}), **origin(row))
 
 
-def hold_reason(row, snapshot=None):
-    """Say why an automatic write must wait: it reads like orders to an AI, or too many notes came at once.
+def recent(value):
+    """Tell whether a stored time counts for a burst. A file edited by hand can hold something else."""
+    try:
+        return datetime.fromisoformat(value).astimezone() > datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
+    except (OverflowError, ValueError):
+        return False
 
-    The history counts too, because undo can bring an earlier version back.
-    """
-    if passages(row) or earlier_orders(row):
-        return "instructions"
-    if snapshot:
-        since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
-        # Imported notes keep the date of their file, and the user has already seen a preview of them.
-        recent = sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and datetime.fromisoformat(r["created_at"]).astimezone() > since
-                     for r in snapshot.entries.values())
-        if recent >= BURST_NOTES:
-            return "burst"
-    return None
+
+def burst(snapshot):
+    """Tell whether too many notes came at once."""
+    # Imported notes keep the date of their file, and the user has already seen a preview of them.
+    return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and recent(r["created_at"])
+               for r in snapshot.entries.values()) >= BURST_NOTES
+
+
+def kept_in_burst(snapshot):
+    """Tell whether too many notes were marked as checked at once."""
+    return sum(r["history"][-1]["action"] == "keep" and recent(r["history"][-1]["at"])
+               for r in snapshot.entries.values() if r["history"]) >= BURST_NOTES
 
 
 def origin(row):
@@ -325,11 +364,6 @@ def draft(snapshot, project, tag, start, end, sources):
                              "Call digest again and rewrite the summary.")
     fields = dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
                   links=[dict(target=k, type="drawn_from") for k in wanted])
-    # A summary of the words of others is still their words. store imports this module.
-    import store
-
-    if any(store.from_others(allowed[k]) for k in wanted):
-        fields["from_others"] = True
     return fields
 
 

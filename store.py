@@ -5,6 +5,7 @@ memories.json into an object, so clients that only know format 1 refuse to write
 """
 import base64
 import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -514,8 +515,115 @@ def written_text(row, previous):
             yield from (str(v) for v in (value if isinstance(value, list) else [value]))
 
 
-def prepared(snapshot, changed):
-    """Return the files that a change writes, or refuse it."""
+# ---- the one check for everything that comes in ----
+
+# An AI client or HTTP program runs its tools as CLIENT. The dashboard and the command line are the user's own hands.
+# OTHERS is text that other people wrote, or that a file or a service brings.
+USER, CLIENT, OTHERS = "user", "client", "others"
+WRITER = contextvars.ContextVar("writer", default=USER)
+# For owns, when a change brings back an earlier state with all its tags.
+ANY = ("",)
+REFUSED = ("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the user has "
+           "reviewed it, or ask the user to make this change in the dashboard.")
+
+
+def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burst="hold", owns=()):
+    """Return a note as it may be saved, or refuse it. before: the stored note, if there is one.
+
+    A way in that says nothing about itself gets the strict answer for an AI client, so a new tool cannot forget a rule.
+
+    writer: who wrote the text, by default whoever runs this call. checked: look for orders and a burst on the command
+    line too. orders: "refuse" or "hold". burst: "hold" keeps a new note out of use when many came at once, and "list"
+    only lists it for a later review. owns: the beginnings of the reserved tags and sources that this way sets itself.
+    Any other one a caller can neither add nor remove.
+    """
+    writer = writer or WRITER.get()
+    strict = checked or writer == CLIENT
+    if snapshot.format == 1:
+        # The original format has no tags, so nothing can wait there.
+        if checked and orders == "refuse" and digest.new_orders(row, before):
+            raise ValueError(REFUSED)
+        return row
+    last = row["history"][-1]["action"] if row["history"] else ""
+    # Only the user ends a hold, and only here.
+    settled = writer == USER and last == "release"
+    waited = digest.is_held(row)
+    row = keep_mark(row, before, snapshot, writer)
+    if writer == OTHERS:
+        # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
+        row = row if before else digest.unheld(row)
+    elif not settled and owns != ANY:
+        row = keep_reserved(row, before, writer, strict, owns)
+    if settled or digest.is_held(row):
+        return row
+
+    reason = None
+    if before and digest.is_held(before):
+        reason = digest.hold_of(before)
+    elif writer == OTHERS:
+        # The user has seen a preview, so many notes at once are no reason to wait.
+        reason = "instructions" if digest.orders_by_others(row, before) else "burst" if waited else None
+    elif strict and digest.new_orders(row, before, following=orders == "refuse"):
+        if orders == "refuse":
+            raise ValueError(REFUSED)
+        reason = "instructions"
+    elif strict and (last == "keep" and digest.kept_in_burst(snapshot) if before else digest.burst(snapshot)):
+        if burst == "list":
+            return dict(row, tags=list(dict.fromkeys([*row["tags"], digest.LISTED])))
+        reason = "burst"
+    return digest.hold(row, reason) if reason else row
+
+
+def keep_mark(row, before, snapshot, writer):
+    """Keep the words of someone else marked as theirs, whoever edits or summarizes them."""
+    if before and from_others(before) and not digest.is_digest(row):
+        return {**row, **{k: before[k] for k in ("source", "from_others") if k in before}}
+    if not before and writer != OTHERS and digest.is_digest(row) and any(
+            from_others(snapshot.entries[k]) for k in digest.drawn_from(row) if k in snapshot.entries):
+        return dict(row, from_others=True)
+    return row
+
+
+def keep_reserved(row, before, writer, strict, owns):
+    """Put back the reserved tags that a caller left out, and refuse those and the sources that it adds."""
+    def fixed(tag):
+        return digest.queue_tag(tag) or (
+            writer == CLIENT and digest.has_own_tool(tag) and not digest.fold(tag).startswith(owns))
+
+    have = [t for t in before["tags"] if fixed(t)] if before else []
+    if wrong := next((t for t in row["tags"] if fixed(t) and t not in have), None):
+        raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
+    source = row.get("source") or ""
+    if (strict and digest.reserved_source(source) and not source.startswith(owns)
+            and source != ((before or {}).get("source") or "")):
+        raise ValueError("This source is reserved for digests, imports and captures. Use another one.")
+    lost = [t for t in have if t not in row["tags"]]
+    if lost and len(row["tags"]) + len(lost) > 64:
+        raise ValueError("Use at most 64 tags of 128 characters each.")
+    return dict(row, tags=[*row["tags"], *lost])
+
+
+def admitted(snapshot, changed, **way):
+    """Return {id: the note to save}. A note that would only repeat one that waits already becomes that one."""
+    rows = {}
+    for key, row in changed.items():
+        before = snapshot.entries.get(key)
+        rows[key] = admit(row, before, snapshot, **way) if row else row
+        if row and not before and way.get("writer") != OTHERS and digest.is_held(rows[key]):
+            rows[key] = next((r for r in digest.waiting(snapshot) if digest.is_held(r) and same_request(r, row)), rows[key])
+    return rows
+
+
+def same_request(one, other):
+    return all(one[k] == other[k] for k in ("text", "project")) and digest.is_digest(one) == digest.is_digest(other) and all(
+        (t in one["tags"]) == (t in other["tags"]) for t in ("decision", "standing"))
+
+
+def prepared(snapshot, changed, **way):
+    """Return the files that a change writes and its notes as they are saved, or refuse it. way: see admit."""
+    rows = admitted(snapshot, changed, **way)
+    # A note that waits already is not written again.
+    changed = {key: row for key, row in rows.items() if not row or row["id"] == key}
     for key, row in changed.items():
         if not row:
             continue
@@ -526,16 +634,14 @@ def prepared(snapshot, changed):
         if any(row.get(f) != previous.get(f) and len(row.get(f) or "") > 200 for f in ("project", "source")):
             raise ValueError("Project and source can hold up to 200 characters.")
         guard.check(*written_text(row, previous))
-        # The original format has no tags, so remember could not hold the text there.
-        if snapshot.format == 2:
-            digest.refuse_orders(row, previous or None)
-    return serialize(snapshot, changed)
+    return serialize(snapshot, changed) if changed else {}, rows
 
 
-def mutate(change, message="Update memories"):
+def mutate(change, message="Update memories", **way):
     """Run change(snapshot) -> (result, {id: entry or None}), re-reading and retrying after a conflict.
 
-    A third value, {path: text}, is written in the same commit.
+    A third value, {path: text}, is written in the same commit. way: how the change comes in, see admit. The check can
+    change a note, so a result that depends on the saved notes is a function of {id: entry}.
     """
     with activity.recorded(activity_path(), message) as entry:
         for attempt in range(RETRIES):
@@ -544,11 +650,15 @@ def mutate(change, message="Update memories"):
             if not changed:
                 return result
             entry["ids"] = list(changed)
-            files = prepared(snapshot, changed)
+            files, rows = prepared(snapshot, changed, **way)
+            if callable(result):
+                result = result(rows)
+            if not files:
+                return result
             try:
                 commit(snapshot, {**files, **(extra[0] if extra else {})}, message)
                 entry["wrote"] = True
-                memo.keep(row for row in {**snapshot.entries, **changed}.values() if row)
+                memo.keep(row for row in {**snapshot.entries, **rows}.values() if row)
                 return result
             except Conflict:
                 if attempt == RETRIES - 1:
@@ -587,8 +697,8 @@ def revise(entry, action, **fields):
     before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
-    # Once off, or about to be, it stays off until add or resume approves it again.
-    if action != "resume" and not (in_force(entry) and in_force(row)):
+    # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
+    if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
         row.pop("approved", None)
     row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-50:]
     return row

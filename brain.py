@@ -37,11 +37,11 @@ ORIGINAL_TOOLS = ("save_memory", "search_memories", "update_memory", "delete_mem
 
 class Server(FastMCP):
     async def call_tool(self, name, arguments, by_user=False):
-        token = digests.BY_CLIENT.set(not by_user)
+        token = store.WRITER.set(store.USER if by_user else store.CLIENT)
         try:
             return await self.checked_call(name, arguments)
         finally:
-            digests.BY_CLIENT.reset(token)
+            store.WRITER.reset(token)
 
     async def checked_call(self, name, arguments):
         tool = self._tool_manager.get_tool(name)
@@ -103,22 +103,6 @@ def clean_tags(tags):
     return tags
 
 
-def own_tags(tags, row=None):
-    """Clean the tags that a caller gives. Reserved tags stay as they are on the note: none is added or removed.
-
-    The user can still set those of other tools in the dashboard and on the command line.
-    """
-    import organize
-
-    def fixed(tag):
-        return digests.queue_tag(tag) or digests.BY_CLIENT.get() and organize.has_own_tool(tag)
-    have = [t for t in row["tags"] if fixed(t)] if row else []
-    tags = clean_tags([*clean_tags(tags), *have])
-    if wrong := next((t for t in tags if fixed(t) and t not in have), None):
-        raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
-    return tags
-
-
 def replacing(tags, new):
     """Add tags to those of a note. How long it holds and who owes it have one answer, so a new one takes the place."""
     alone = [kinds for kinds in ((digests.VOLATILITY,), (OWED_BY, OWED_TO)) if any(t.startswith(kinds) for t in new)]
@@ -127,6 +111,11 @@ def replacing(tags, new):
 
 def holding(volatility):
     return [digests.VOLATILITY + volatility] if volatility else []
+
+
+def tagging(volatility, owed=()):
+    """Return the reserved tags that a call sets through its own arguments, for store.admit."""
+    return (digests.VOLATILITY,) * bool(volatility) + (OWED_BY, OWED_TO) * bool(owed)
 
 
 def owing(by, to):
@@ -258,6 +247,8 @@ def holds(row, on):
 # Projects keep what they need in tags, so every version can read, write and export them.
 # The note tagged PROFILE describes its project, and its ID is the ID of the project.
 PROFILE, ARCHIVED, ALIAS, MEMBER = "project-profile", "project-archived", "project-alias:", "in-project:"
+# What a move rewrites itself. The source of a digest holds marks of the project names.
+MOVED = (PROFILE, ARCHIVED, ALIAS, MEMBER, "digest")
 
 
 def tagged(row, prefix):
@@ -583,47 +574,36 @@ def search(records, query, project, mode, drop_weak=False, explain=False):
 @server.tool()
 def save_memory(text: str, project: str = "default") -> dict:
     """Save a memory at the user's request. Secrets are rejected."""
-    text, project = clean(text, project)
-    if digests.passages(dict(text=text, project=project)):
-        raise ValueError("This text reads like orders to an AI, so save_memory does not save it. "
-                         "Use remember, which holds it until the user has reviewed it.")
-    return _save(text, project, screen="list")
+    # The result has no place for a hold, so orders are refused and notes of a burst are only listed.
+    return _save(*clean(text, project), dict(checked=True, burst="list"))
 
 
 def save_approved(text, project, **fields):
-    """Save text by others that the user approved in a preview. It is still checked for orders, but not for a burst."""
-    text, project = clean(text, project)
-    return _save(text, project, screen="text", **fields)
+    """Save text by others that the user approved in a preview."""
+    return _save(*clean(text, project), dict(writer=store.OTHERS), **fields)
 
 
 def update_approved(id, text, expected_revision=0):
-    """Replace text by others with a version that the user approved in a preview. Orders in it send the note to review."""
+    """Replace text by others with a version that the user approved in a preview. Return why it waits, or None."""
     def change(snapshot):
         row = pick(snapshot, id)
         if expected_revision and row["revision"] != expected_revision:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        fields, held = dict(text=text), snapshot.format == 2 and digests.orders_by_others(dict(row, text=text), row)
-        if held:
-            waits = digests.hold(row, "instructions")
-            fields.update(tags=waits["tags"], status=waits["status"])
-        new = store.revise(row, "update", **fields)
-        refuse_duplicate(snapshot, {}, row, new)
-        return "instructions" if held else None, {id: new}
-    return store.mutate(change, "Update memory")
+        new = store.revise(row, "update", text=text)
+        # A note that waits blocks no other one.
+        refuse_duplicate(snapshot, {}, row, store.admit(new, row, snapshot, store.OTHERS))
+        return lambda rows: digests.hold_of(rows[id]), {id: new}
+    return store.mutate(change, "Update memory", writer=store.OTHERS)
 
 
-def _save(text, project, screen="", **fields):
-    """screen: "text" holds what reads like orders to an AI, "all" also holds a burst, "list" only lists a burst for a
-    later review, and nothing holds no note."""
+def _save(text, project, way=None, **fields):
+    """way: how the text comes in, see store.admit. Without one it is what the user typed."""
 
     def change(snapshot):
-        # The original format has no tags, so nothing can be held there.
-        given = dict(fields, text=text, project=project, tags=fields.get("tags") or [])
-        reason = digests.hold_reason(given, None if screen == "text" else snapshot) if screen and snapshot.format == 2 else None
+        new = {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
         # The same text may be a note the user released, but orders in new tags or a new source must not reach it.
-        if reason == "instructions" and digests.passages(dict(given, text="", project="")):
-            return hold_new(snapshot, reason)
-        for row in live(snapshot):
+        repeat = not way or not digests.passages(dict(new, text="", project=""))
+        for row in live(snapshot) if repeat else ():
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
                 # Saving the same text again must not turn the words of someone else into the user's own.
                 added = {k: v for k, v in fields.items() if v and k != "tags" and row.get(k) != v
@@ -635,23 +615,12 @@ def _save(text, project, screen="", **fields):
                     added["tags"] = replacing(row["tags"], tags)
                 return {"id": row["id"], "created": False}, {
                     row["id"]: store.revise(row, "update", **added)} if added else {}
-        if reason and screen != "list":
-            return hold_new(snapshot, reason)
-        row = new_row()
-        if reason:
-            row["tags"].append(digests.LISTED)
-        return {"id": row["id"], "created": True}, {row["id"]: row}
+        return lambda rows: outcome(rows, new["id"]), {new["id"]: new}
 
-    def new_row():
-        return {**store.new_entry(text, project), **{k: v for k, v in fields.items() if v is not None}}
-
-    def hold_new(snapshot, reason):
-        for row in digests.waiting(snapshot):
-            if digests.is_held(row) and (row["text"], row["project"]) == (text, project):
-                return {"id": row["id"], "created": False, "held": reason}, {}
-        row = digests.hold(new_row(), reason)
-        return {"id": row["id"], "created": True, "held": reason}, {row["id"]: row}
-    return store.mutate(change, "Save memory")
+    def outcome(rows, key):
+        row = rows[key]
+        return {"id": row["id"], "created": row["id"] == key, **({"held": reason} if (reason := digests.hold_of(row)) else {})}
+    return store.mutate(change, "Save memory", **way or {})
 
 
 @server.tool()
@@ -730,9 +699,8 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     start, end = day(valid_from, "valid_from"), day(valid_until, "valid_until")
     if start and end and end <= start:
         raise ValueError("valid_until must be after valid_from.")
-    if digests.MARK.fullmatch(source.strip()) or source.strip().casefold().startswith(digests.RESERVED_SOURCES):
-        raise ValueError("This source is reserved for digests, imports and captures. Use another one.")
-    return _save(text, project, screen="all", tags=replacing(own_tags(tags), [*holding(volatility), *owed]),
+    way = dict(checked=True, orders="hold", owns=tagging(volatility, owed))
+    return _save(text, project, way, tags=replacing(clean_tags(tags), [*holding(volatility), *owed]),
                  source=source.strip() or None, due=day(when, "when"), task="todo" if task or owed else None, valid_from=start, valid_until=end)
 
 
@@ -752,8 +720,8 @@ def append(id: str, addition: str, when: str = "", volatility: HOLDS | None = No
                            **(dict(due=due) if due else {}),
                            **(dict(tags=replacing(before["tags"], holding(volatility))) if volatility else {}))
         refuse_duplicate(snapshot, {}, before, row)
-        return shown(snapshot, row), {id: row}
-    return store.mutate(change, "Append to memory")
+        return lambda rows: shown(snapshot, rows[id]), {id: row}
+    return store.mutate(change, "Append to memory", owns=tagging(volatility))
 
 
 @server.tool()
@@ -781,15 +749,13 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         seen.append(version)
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        given = dict(fields, tags=own_tags(tags, row)) if tags is not None else fields
-        if volatility:
-            given = dict(given, tags=replacing(given.get("tags", row["tags"]), holding(volatility)))
+        given = dict(fields, tags=replacing(fields.get("tags", row["tags"]), holding(volatility))) if volatility else fields
         before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
             check_period(row)
-        return shown(snapshot, row), {id: row}
-    return store.mutate(change, "Update memory")
+        return lambda rows: shown(snapshot, rows[id]), {id: row}
+    return store.mutate(change, "Update memory", owns=tagging(volatility))
 
 
 @server.tool()
@@ -811,7 +777,11 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
     Pass expected_revision to refuse when the memory changed since it was read. still_deprecated lists memories
     that nothing supersedes any more but that stay deprecated because the same text was saved again.
     """
-    return store.mutate(undoing(id, to_revision, expected_revision), "Undo memory change")
+    return store.mutate(undoing(id, to_revision, expected_revision), "Undo memory change", **UNDO)
+
+
+# An earlier version can hold orders that came in before they were checked, also when the user goes back to it.
+UNDO = dict(checked=True, orders="hold", owns=store.ANY)
 
 
 def undoing(id, to_revision=0, expected_revision=0):
@@ -840,12 +810,8 @@ def undoing(id, to_revision=0, expected_revision=0):
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
-        # A held note stays held. Orders come back only if the note has them now, or the user released it.
-        if digests.is_held(row):
-            if not digests.is_held(changed[id]):
-                changed[id] = digests.hold(changed[id], next(t for t in row["tags"] if t.startswith(digests.HELD))[len(digests.HELD):])
-        elif snapshot.format == 2 and not digests.is_held(before) and digests.new_orders(before, row):
-            changed[id] = digests.hold(changed[id], "instructions")
+        # Checked here already, because a note that waits blocks no other one with the same text.
+        changed[id] = store.admit(changed[id], row, snapshot, **UNDO)
         if set(tasks.prerequisites(before)) - set(tasks.prerequisites(row)):
             tasks.refuse_cycle({**snapshot.entries, **changed}, id)
         old, new = supersedes(row), supersedes(before)
@@ -1142,7 +1108,7 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
             raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
                              "Use a name of up to 117 characters.")
         if changed:
-            store.prepared(snapshot, changed)
+            store.prepared(snapshot, changed, owns=MOVED)
         return changed
 
     exclusion = lost_exclusion(source, target)
@@ -1165,10 +1131,10 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         return (report(snapshot), len(changed), total - len(changed)), changed
 
-    found, count, left = store.mutate(change, "Move project")
+    found, count, left = store.mutate(change, "Move project", owns=MOVED)
     while left:
         try:
-            _, more, left = store.mutate(change, "Move project")
+            _, more, left = store.mutate(change, "Move project", owns=MOVED)
         except (RuntimeError, ValueError) as error:
             raise RuntimeError(f"{error} The move stopped after {count} notes. Run it again to finish.") from error
         count += more
@@ -1478,7 +1444,7 @@ def save_digest(project: str, text: str, start: str, end: str,
     text, project = clean(text, project)
     if len(text) > digests.DIGEST_CHARS:
         raise ValueError(f"A digest can hold up to {digests.DIGEST_CHARS} characters.")
-    tag = "".join(own_tags([tag]))
+    tag = "".join(clean_tags([tag]))
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
 
     def change(snapshot):
@@ -1488,8 +1454,13 @@ def save_digest(project: str, text: str, start: str, end: str,
                 return dict(id=row["id"], created=False, status=row["status"],
                             confirmed=not digests.is_proposal(row)), {}
         row = {**store.new_entry(text, project), **fields}
-        return dict(id=row["id"], created=True, status="draft", confirmed=False), {row["id"]: row}
-    return store.mutate(change, "Propose digest")
+
+        def outcome(rows):
+            saved = rows[row["id"]]
+            return dict(id=saved["id"], created=saved["id"] == row["id"], status="draft", confirmed=False,
+                        **digests.held_result(digests.hold_of(saved)))
+        return outcome, {row["id"]: row}
+    return store.mutate(change, "Propose digest", owns=("digest",))
 
 
 @server.tool()
@@ -1525,8 +1496,8 @@ def keep(id: str, expected_revision: int) -> dict:
         if digests.is_proposal(row) or row["status"] == "deprecated":
             raise ValueError("Only a memory in use can be kept. Use set_status to confirm or bring back this one.")
         row = store.revise(row, "keep", **digests.keep_fields(snapshot, row, today()))
-        return view(row), {id: row}
-    return store.mutate(change, "Keep memory")
+        return lambda rows: view(rows[id]), {id: row}
+    return store.mutate(change, "Keep memory", burst="list", owns=("digest",))
 
 
 @server.tool()

@@ -536,13 +536,13 @@ class CaptureTest(HookTest):
         [item] = hook.waiting()
         real, tried = store.mutate, []
 
-        def discard_meanwhile(change, message):
+        def discard_meanwhile(change, message, **way):
             with patch.object(hook, "waiting", return_value=[item]), self.assertRaisesRegex(ValueError, "another window"):
                 hook.settle(item["key"])
             with self.assertRaises(ValueError):
                 hook.settle(item["key"])
             tried.append(1)
-            return real(change, message)
+            return real(change, message, **way)
         with patch.object(store, "mutate", side_effect=discard_meanwhile):
             hook.settle(item["key"], "kept")
         folder = self.home / ".second-brain-github" / "hooks"

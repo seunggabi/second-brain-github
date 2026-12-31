@@ -279,13 +279,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     originals = {copy: key for key, copy in copies.items()}
     written, receipt, given = {}, receipt_path(notes), sources.rules()
 
-    def screened(note, targets, key):
-        """Return a note as it is written. Text from a file that reads like orders to an AI waits for review."""
-        # A file can hold a note that waited where it was exported. It still waits, with tags that this program writes.
-        row = dict(relink(note, targets), id=key)
-        waited, row = brain.digests.is_held(row), brain.digests.unheld(row)
-        reason = brain.digests.hold_reason(row) or waited and "burst"
-        return brain.digests.hold(row, reason) if reason else row
+    def screened(note, targets, key, snapshot):
+        """Return a note as it is written, so that the preview says which ones will wait."""
+        return store.admit(dict(relink(note, targets), id=key), None, snapshot, store.OTHERS)
 
     def plan(snapshot):
         if snapshot.format == 1:
@@ -326,7 +322,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 targets[key] = copies[key] if row else key
                 found["conflicting" if row else "new"].append(dict(item, new_id=copies[key]) if row else item)
                 pending.append(key)
-        rows = {key: screened(notes[key], targets, targets[key]) for key in pending}
+        rows = {key: screened(notes[key], targets, targets[key], snapshot) for key in pending}
         if held := [k for k, row in rows.items() if brain.digests.is_held(row)]:
             found["held"] = held
         # Circles come from another repository or an edited file. They harm no read, so they are named and not refused.
@@ -336,7 +332,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         found["removed_links"] = sum(len(notes[k]["links"]) - len(row["links"]) for k, row in rows.items())
         for key, row in written.items():
             # Someone may take the ID of a note that is still waiting. Links written earlier must then follow the copy.
-            fixed = screened(notes[key], targets, row["id"])
+            fixed = screened(notes[key], targets, row["id"], snapshot)
             if fixed != row and snapshot.entries.get(row["id"]) == row:
                 rows[key] = fixed
         return found, rows
@@ -354,7 +350,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         found, batch, added = None, True, []
         try:
             while batch:
-                latest, batch = store.mutate(write, "Import memories")
+                latest, batch = store.mutate(write, "Import memories", writer=store.OTHERS)
                 found = found or latest
                 written.update(batch)
                 added += [item for item in latest["new"] if item["id"] in batch]

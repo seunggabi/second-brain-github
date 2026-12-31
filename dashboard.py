@@ -78,7 +78,7 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.own_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
+    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
                        task=task)
 
 
@@ -342,7 +342,6 @@ def edit(data):
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
-        fields["tags"] = brain.own_tags(data["tags"], row)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
             raise ValueError("This memory already exists.")
@@ -351,7 +350,7 @@ def edit(data):
         if fields["task"] == "done":
             brain.refuse_repeating(row)
         row = store.revise(row, "update", **fields)
-        return brain.view(row), {row["id"]: row}
+        return lambda rows: brain.view(rows[row["id"]]), {row["id"]: row}
     return store.mutate(change, "Update memory")
 
 
