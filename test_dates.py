@@ -1,7 +1,12 @@
+import sys
 import time
 import unittest
+from pathlib import Path
 
 import dates
+
+sys.path.append(str(Path(__file__).resolve().parent / "benchmarks"))
+import sentences  # noqa: E402
 
 
 class DatesTest(unittest.TestCase):
@@ -52,6 +57,35 @@ class DatesTest(unittest.TestCase):
                 self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])
         self.assertEqual([days for _, days in self.found("pay May 3 and June 5")], [["2027-05-03"], ["2027-06-05"]])
 
+    def test_a_date_beside_other_words_is_offered(self):
+        for text in ("June 5, last year he forgot", "dentist:2027-06-05", "Lunch, dentist:2027-06-05", "bday party June 5", "b-day dinner on June 5", "6월 5일생일파티", "6월 5일생일 선물 사기",
+                     "Read USA Today on June 5", "Call Kim on June 5 about report.pdf"):
+            with self.subTest(text):
+                self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])
+        self.assertEqual(self.found("tomorrow, last year he forgot"), [("tomorrow", ["2026-12-31"])])
+        # Nobody looks at a day that is set, so one that could also be a version stays an offer.
+        self.assertIsNone(dates.certain("dentist:2027-06-05", "2027-01-01"))
+        for text in ("dentist: 2027-06-05", "party:June 5"):
+            self.assertEqual(dates.certain(text, "2027-01-01")["date"], "2027-06-05")
+
+    def test_a_day_of_something_cancelled_is_no_offer(self):
+        for text in ("The dentist on June 5 is cancelled", "Dentist June 5 canceled", "Cancelled: dentist on June 5", "Kim cancelled the dentist on June 5", "The trip on June 5 was called off", "We called off the June 5 trip",
+                     "The June 5 trip fell through", "Dentist on June 5 is cancelled. Call them", "6월 5일 회의 취소", "6월 5일 회의는 취소되었다", "6월 5일 회의 취소됨", "취소: 6월 5일 회의", "취소된 6월 5일 회의", "6월 5일 여행 무산"):
+            with self.subTest(text):
+                self.assertEqual(self.found(text), [])
+        for text in ("Cancel the gym by June 5", "Cancel the gym on June 5", "The dentist is cancelled. New one on June 5", "Dentist cancelled, now June 5", "The refund for the cancelled trip comes by June 5", "Refund on June 5 for the cancelled trip",
+                     "Tell Kim on June 5 that the trip is cancelled", "The dentist on June 5 is not cancelled", "If the trip on June 5 is cancelled, call Kim", "Postponed to June 5",
+                     "6월 5일까지 구독 취소", "6월 5일 구독 취소하기", "회의 취소, 6월 5일 환불", "6월 5일 회의가 취소되면 전화"):
+            with self.subTest(text):
+                self.assertEqual([days for _, days in self.found(text)], [["2027-06-05"]])
+
+    def test_a_name_with_a_date_in_it_is_no_date(self):
+        for text in ("2027-06-05.log", "report 2027-06-05.pdf", "2027-06-05_report.pdf", "2027-06-05_backup", "Screenshot 2027-06-05 at 10.30.15.png", "June 5.pdf", "6월 5일.hwp", "build 2027-06-05", "upgrade to 2027-06-05",
+                     "node:2027-06-05", "my-app:2027-06-05", "me/app:2027-06-05", "a-very-long-name-of-an-app:2027-06-05", "USA Today", "The Today Show", "Black Friday", "Friday the 13th"):
+            with self.subTest(text):
+                self.assertEqual(self.found(text), [])
+        self.assertEqual(self.found("I fly to the USA today", on="2026-12-30"), [("today", ["2026-12-30"])])
+
     def test_only_a_later_day_that_is_clear_is_told(self):
         clear = lambda text: [(d["words"], d["date"]) for d in dates.clear(text, "2027-01-01")]
         self.assertEqual(clear("Call Kim on June 5, then again tomorrow"), [("June 5", "2027-06-05"), ("tomorrow", "2027-01-02")])
@@ -80,9 +114,24 @@ class DatesTest(unittest.TestCase):
         # One meaning of 3/4 has passed, but it still has two.
         self.assertIsNone(day("Pay by 3/4/2027", "2027-03-20"))
         self.assertEqual(dates.clear("Pay by 3/4/2027", "2027-03-20")[0]["date"], "2027-04-03")
-        for text, clock in (("Dentist on June 5 at 3pm", "3pm"), ("Dentist June 5, 14:00", "14:00"), ("6월 5일 오후 3시 치과", "오후 3시"), ("6월 5일 3시간 걸림", None), ("Dentist on June 5", None)):
+        for text, clock in (("Dentist on June 5 at 3pm", "3pm"), ("Dentist June 5, 14:00", "14:00"), ("6월 5일 오후 3시 치과", "오후 3시"), ("6월 5일 회의 3시간 걸림", None), ("Dentist on June 5", None)):
             with self.subTest(text):
                 self.assertEqual(dates.certain(text, "2027-01-01").get("time_not_set"), clock)
+
+    def test_a_day_is_set_only_for_something_to_do(self):
+        day = lambda text: (dates.certain(text, "2027-01-01") or {}).get("date")
+        for text in ("Barber June 5", "Feed the cat on June 5", "I have an exam on June 5", "Dentist\nJune 5", "Dentist\n\nJune 5, 14:00", "6월 5일 고양이 병원", "회의는 6월 5일", "6월 5일 치과 예약했음", "운동 일지 6월 5일까지 제출"):
+            with self.subTest(text):
+                self.assertEqual(day(text), "2027-06-05")
+        for text in ("The strike begins on June 5", "Kim owes me the money by June 5", "Kim has a test on June 5", "Which party is on June 5", "They hold the race on June 5", "June 5 is the backup date", "Is the exam on\nJune 5", "Rome\nJune 5",
+                     "민수가 6월 5일까지 돈 갚기로 함", "옆집은 6월 5일 이사", "6월 5일에 비 소식", "6월 5일 공연 포스터를 봤다", "6월 5일부터 수영 강습"):
+            with self.subTest(text):
+                self.assertIsNone(day(text))
+
+    def test_the_sentences_written_before_the_words(self):
+        for half in ("work", "measured"):
+            right, of, wrong, _ = sentences.result("due", half)
+            self.assertEqual((right, wrong), (of, 0))
 
     def test_the_words_count_from_the_day_of_the_text(self):
         day = lambda text, written: (dates.certain(text, "2027-01-04", written) or {}).get("date")
@@ -95,6 +144,18 @@ class DatesTest(unittest.TestCase):
                 start = time.process_time()
                 self.found(text * 2000)
                 self.assertLess(time.process_time() - start, 1)
+        for text in ("June 5 cancelled ", "cancelled June 5 ", "6월 5일 회의 취소 ", "a:2027-06-05 ", "June 5_", "from yesterday ", "'yesterday ", "“", "「", "'a", "‘a’"):
+            with self.subTest(text):
+                start = time.process_time()
+                self.found(text * 2000)
+                dates.asked(text * 2000, "2026-12-31")
+                self.assertLess(time.process_time() - start, 1)
+        for text in ("가", "가은 ", "a", "ed ", "- ", " ", "갈지", "deadline for ", "I'm "):
+            with self.subTest(text):
+                start = time.process_time()
+                dates.certain(f"June 5 {text * (19_000 // len(text))}", "2026-12-31")
+                dates.certain(f"{text * (19_000 // len(text))} June 5", "2026-12-31")
+                self.assertLess(time.process_time() - start, 0.5)
         for text in ("5 - June 7{}June 9", "June 5{}- June 9", "June 5{}until", "5{}June 7", "last{}June 5", "version{}2027-06-05", "2027.6.5{}버전", "June 5 {}last year", "birthday{}June 5"):
             with self.subTest(text):
                 start = time.process_time()
@@ -119,6 +180,23 @@ class DatesTest(unittest.TestCase):
                 found = dates.asked(text, "2026-12-30")
                 self.assertEqual(((found["after"], found["before"]), found["rest"]), (days, rest))
         self.assertEqual(dates.asked("last month costs", "2027-01-31")["after"], "2026-12-01")
+
+    def test_notes_from_a_day(self):
+        yesterday = "2026-12-29", "2026-12-30"
+        for text, days, rest in (
+                ("notes from yesterday", yesterday, "notes"), ("what is from yesterday?", yesterday, "what is?"), ("Kim's notes from yesterday's meeting", yesterday, "Kim's notes meeting"),
+                ("notes from last week", ("2026-12-21", "2026-12-31"), "notes"), ("tasks from last month", ("2026-11-01", "2026-12-01"), "tasks"), ("notes from the past week", ("2026-12-23", "2026-12-31"), "notes from the"),
+                ("notes from June 5", ("2026-06-05", "2026-06-06"), "notes"), ("어제자 메모", yesterday, "메모"), ("최근 일주일 메모", ("2026-12-23", "2026-12-31"), "메모"), ("지난 한 달 지출", ("2026-11-30", "2026-12-31"), "지출"),
+                ("don't forget what the kids' plan was yesterday", yesterday, "don't forget what the kids' plan was"), ("Kim's 'red' lamp yesterday", yesterday, "Kim's 'red' lamp")):
+            with self.subTest(text):
+                found = dates.asked(text, "2026-12-30")
+                self.assertEqual(((found["after"], found["before"]), found["rest"]), (days, rest))
+        for text in ("from yesterday", "what changed from yesterday to today", "all from yesterday until now", "changes from last week on", "notes from yesterday onwards", "what changed from last week", "3 days from today",
+                     "trip from June 5 to June 9", "changes from June 5 on", "어제부터 적은 것",
+                     "'yesterday' song", "the note 'last week' in the garden", "‘yesterday’ song", "“yesterday” song", "'어제'라는 노래", "「어제」 노래", "the film 'June 5'", "'Kim's yesterday' song",
+                     "USA Today article", "what does Psychology Today say", "the Today Show"):
+            with self.subTest(text):
+                self.assertIsNone(dates.asked(text, "2026-12-30"))
 
     def test_what_a_question_does_not_clearly_say(self):
         for text in ("the day before yesterday", "changes since last week", "the last week of March", "costs vs last month",

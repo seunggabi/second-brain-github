@@ -61,7 +61,7 @@ def already_saved(snapshot):
     return {frozenset(digest.drawn_from(r)) for r in brain.stored(snapshot) if digest.is_digest(r) and r["status"] in ("active", "canonical")}
 
 
-def related(snapshot, project, on):
+def related(snapshot, project, on, saved):
     """Return groups of notes of one project from the last months that are about the same subject, by the local model."""
     end = (date.fromisoformat(on) + timedelta(days=1)).isoformat()
     start = (date.fromisoformat(end) - timedelta(days=MEANING_DAYS)).isoformat()
@@ -71,7 +71,7 @@ def related(snapshot, project, on):
         return []
     # The search of the dashboard keeps the same vectors, so only new notes are computed.
     _, vectors = memo.embed(brain.embedding_model(), "", [r["text"] for r in rows], brain.embed)
-    near, saved, left, out = vectors @ vectors.T >= SUBJECT, already_saved(snapshot), set(range(len(rows))), []
+    near, left, out = vectors @ vectors.T >= SUBJECT, set(range(len(rows))), []
     while left and len(out) < PATTERNS:
         # The note with the most neighbors makes the group, so that a chain of small steps does not join two subjects.
         group = max(([j for j in sorted(left) if near[i][j] or i == j] for i in sorted(left)), key=len)[:digest.MAX_SOURCES]
@@ -87,18 +87,22 @@ def related(snapshot, project, on):
     return out
 
 
-def proposed(snapshot, project, on):
-    """Return the patterns by meaning when the local model works, else those by words. Never starts a download."""
+def proposed(snapshot, project, on, saved=None):
+    """Return the patterns by meaning when the local model works, else those by words. Never starts a download.
+
+    saved: what already_saved returns, for a caller that asks for many projects.
+    """
+    saved = already_saved(snapshot) if saved is None else saved
     if brain.model_state() == "ready":
         try:
-            return related(snapshot, project, on)
+            return related(snapshot, project, on, saved)
         except Exception:
             # As in the search of the dashboard: a damaged model must not take the page down.
             pass
-    return patterns(snapshot, project, on)
+    return patterns(snapshot, project, on, saved)
 
 
-def patterns(snapshot, project, on):
+def patterns(snapshot, project, on, saved):
     """Return words that several notes of one project from this week share. The same notes are proposed once."""
     start, end = digest.period("", "", on)
     # A kept pattern copies first lines, and automatic recall must not get those of other people without their mark.
@@ -108,7 +112,6 @@ def patterns(snapshot, project, on):
         for word in digest.words(row["text"]):
             if not word.isdigit():
                 found.setdefault(word, []).append(row)
-    saved = already_saved(snapshot)
     groups = {}
     for word, notes in found.items():
         if len(notes) >= ENOUGH and {r["id"] for r in notes} not in saved:
@@ -129,16 +132,17 @@ def older(snapshot, rows, on):
     rows = [r for r in rows if r["status"] in ("active", "canonical") and not r.get("task") and not digest.is_digest(r)
             and not store.from_others(r) and brain.is_current(r, on) and "" < digest.changed_on(r) < before]
     closed, about = {}, brain.about_projects(snapshot)
-    for row in sorted(rows, key=lambda r: key(monday, r["id"])):
-        for name in brain.projects_of(row):
-            if name not in closed:
-                try:
-                    closed[name] = hook.left_out(name, about)
-                except (RuntimeError, OSError):
-                    # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
-                    return None
-        if not any(closed[name] for name in brain.projects_of(row)):
-            return dict(id=row["id"], text=row["text"][:300], project=row["project"], on=digest.changed_on(row), key=key(monday, row["id"]))
+    with hook.read_once():
+        for row in sorted(rows, key=lambda r: key(monday, r["id"])):
+            for name in brain.projects_of(row):
+                if name not in closed:
+                    try:
+                        closed[name] = hook.left_out(name, about)
+                    except (RuntimeError, OSError):
+                        # The settings or an excluded folder cannot be read, so nobody knows what is excluded.
+                        return None
+            if not any(closed[name] for name in brain.projects_of(row)):
+                return dict(id=row["id"], text=row["text"][:300], project=row["project"], on=digest.changed_on(row), key=key(monday, row["id"]))
     return None
 
 
@@ -159,14 +163,19 @@ def dated(snapshot, rows, on):
     return out[:DATED]
 
 
+def by_project(snapshot, names):
+    """Return {project: a snapshot with only its notes}, so that a question for each project does not read all notes again."""
+    notes = {name: {} for name in names}
+    for row in digest.kept(snapshot):
+        if row["project"] in notes:
+            notes[row["project"]][row["id"]] = row
+    return {name: replace(snapshot, entries=own) for name, own in notes.items()}
+
+
 def digests_due(snapshot, names, on):
     """List the projects with enough changed notes since their last digest, and the period to give the digest tool."""
     out, end = [], (date.fromisoformat(on) + timedelta(days=1)).isoformat()
-    notes = {}
-    for row in digest.kept(snapshot):
-        notes.setdefault(row["project"], {})[row["id"]] = row
-    for name in names:
-        own = replace(snapshot, entries=notes.get(name, {}))
+    for name, own in by_project(snapshot, names).items():
         # A proposal counts: the project waits for a yes then, not for another digest.
         past = [r for r in own.entries.values() if digest.is_digest(r) and r["status"] != "deprecated" and not digest.MARK.fullmatch(r["source"])[1] and not KEPT.match(r["text"])]
         last = max(past, key=lambda r: r["created_at"], default=None)
@@ -186,14 +195,15 @@ def week(snapshot, project):
     rows = rows if project else brain.unarchived(snapshot, rows)
     seen = changes(rows, on)
     names = [project] if project else list(dict.fromkeys(r["project"] for r in sorted(rows, key=digest.changed_on, reverse=True)))[:PROJECTS]
+    own, saved = by_project(snapshot, names), already_saved(snapshot)
     links = [dict(p, key=key(p["source"]["id"], p["target"]["id"]), project=name)
-             for name in names for p in proposed_links.found(snapshot, name, LINKS)]
+             for name, notes in own.items() for p in proposed_links.found(notes, name, LINKS)]
     summaries = [r for r in brain.stored(snapshot) if r["status"] == "draft"
                  and digest.is_proposal(r) and brain.in_project(r, project)]
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).isoformat()
     log = [r for r in activity.read(store.activity_path()) if r["at"] >= since]
     return dict(seen, older=older(snapshot, rows, on), dates=dated(snapshot, rows, on), digests=digests_due(snapshot, names, on),
-                patterns=[p for name in names for p in proposed(snapshot, name, on)],
+                patterns=[p for name, notes in own.items() for p in proposed(notes, name, on, saved)],
                 links=sorted(links, key=lambda p: -p["confidence"]),
                 summaries=[dict(brain.shown(snapshot, r), ready=not digest.source_changes(snapshot, r)) for r in summaries],
                 night=maintenance.summary(), model=brain.model_state(), writes=len(log), failed=sum(r["result"] != "ok" for r in log))

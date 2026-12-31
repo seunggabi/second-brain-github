@@ -134,6 +134,12 @@ Nothing has been released yet. This is what the first version holds so far.
 - An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It also cannot write a line break into a tag, a source or a project name.
 - `proposals` and the dashboard name notes with the same text that a merge on GitHub left.
 - A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there.
+- `set_clear_dates` sets a day only when the line says that there is something to do then, so far fewer wrong days get in. Some good days are only offered now.
+- The list of notes that are out of date by their words has fewer false alarms: fines, licences, riddles, novels and films are left out. It finds more rents, fees, versions, homes and jobs.
+- The day of something cancelled and a date in the name of a file, a version or a newspaper are no offer any more. `dentist:2027-02-03` and `bday party June 5` are.
+- A question such as "notes from yesterday" gives the period, and a word in single quotes does not.
+- The weekly review, the cards for dates and lists of notes with an unknown time zone take less time with many notes, projects and excluded folders.
+- Two programs that save search vectors at once, or that have different package versions, keep the results of both.
 - A project name in composed and decomposed Unicode form is one project.
 - Exact word search ignores Korean particles and spacing.
 - The search model is pinned to one revision and loaded from the local cache. A computer with another revision downloads it once, about 530 MB.

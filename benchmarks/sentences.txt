@@ -1,0 +1,226 @@
+# New sentences for two guesses: "stale" (review_stale names it as likely_to_change) and "due" (set_clear_dates sets the day).
+# Every second sentence of a group is only for the measurement: do not fit the words to it. Synthetic, see sentences.py.
+[stale yes en]
+The gym membership is $49 a month
+Rent for the studio is 1,200 euros a month
+Netflix costs $15.49 a month
+A ticket to Lyon costs 38 euros
+Coffee beans at the corner shop: $14 a bag
+The parking fee at the office is $12 per day
+The dollar is at 1,380 won
+The standard shipping fee is $6.90
+The server runs Postgres 15.4
+We are on Node 20 in production
+The app is built with React 18
+Our laptops run macOS 14
+The latest release of the firmware is 2.8.1
+Jonas lives in Hamburg with his sister
+My sister works at the city hospital
+Priya is a nurse at St. Mary's
+I am with Vodafone, 30 GB a month
+Tom studies physics in Leiden
+Mia is in third grade
+Our landlord is Mr. Peters
+The team lead is Dana
+The wifi plan includes 500 Mbit
+The dentist appointment is on June 20 at 9am
+Deadline for the grant: June 30
+Call with the architect on June 18
+Interview at Globex on June 25, 2 pm
+[stale no en]
+The fine for speeding costs $150
+In the story, Clara lives in Vienna
+The hero of the novel is a baker. He lives in Paris
+The film is about a spy. She works at Scotland Yard
+In Monopoly the price of Park Lane is $350
+Every mistake in the tax form costs $50
+A missed appointment costs 30 euros
+An hour of downtime costs $8,000
+Each late book costs $0.20
+The bet costs the loser $20
+We use version 2 of the GPL
+We use version 4 of the Creative Commons licence
+My dream: I live in Lisbon by the sea
+In the play Lincoln sits at a desk and he works at Springfield
+Exam question: a pen costs $2, how much are five?
+Exercise: the price of a book is $8. How many can Ann buy?
+Sherlock Holmes: he lives in Baker Street
+In the fairy tale she lives in Arendelle
+In this photo from 1962 he works at Ford
+Grandpa's diary: I live in Dresden and work in a mill
+Losing the key costs $80
+A false alarm of the fire brigade costs $400
+The deposit is $500 and comes back at the end
+The prize is $1,000
+The invoice is $320
+The bill for the roof: $4,200, paid
+He lives in the moment
+She works at night
+The deadline of June 10 was met
+The meeting on June 5 went well
+I want to live in Spain one day
+The loan is 20,000 euros over five years
+[stale yes ko]
+넷플릭스 요금은 월 17,000원
+헬스장 한 달 회비 5만원
+월세 75만원, 관리비 별도
+기름값이 리터당 1,650원이다
+지하철 기본요금은 1,550원
+김밥 한 줄에 3,500원 받는다
+엔화 환율이 910원이다
+전기차 충전은 kWh당 347원
+서버는 우분투 22.04를 쓴다
+앱은 파이썬 3.11로 돌아간다
+안드로이드 최신 버전은 15이다
+회사 노트북은 윈도우 11
+누나는 대전에 산다
+동생은 네이버에 다닌다
+지훈이는 수원에 살고 있어
+민수는 카페에서 일한다
+은서는 초등학교 3학년
+통신사는 KT, 5만 5천원짜리 요금제
+담당 의사는 최 선생님
+우리 팀장은 박지영
+6월 20일 오전 10시 치과 예약
+면접은 6월 25일 오후 2시
+서류 마감은 6월 30일
+6월 18일 건축사 미팅
+[stale no ko]
+소설 주인공은 파리에 살고 있다
+드라마에서 여주인공은 방송국에 다닌다
+게임 속 검의 가격은 500원
+문제: 사과 값은 1000원, 다섯 개는 얼마?
+실수 한 번 값이 10만원이다
+영화 속 형사는 부산에 살고 있다
+흥부는 산골에 살고 있다
+동화에서 콩쥐는 시골에 살고 있다
+북극곰은 북극에 살고 있다
+고래는 바다에 살고 있다
+셜록은 베이커가에 살고 있다
+연습 문제에서 연필 가격은 200원이다
+라이선스는 GPL 3 버전을 쓴다
+CCL 4 버전을 쓰고 있다
+쿠폰 값은 0원이다
+일기: 나는 목포에 살고 있다, 1975년
+과속 벌금은 6만원
+연체료는 하루 100원
+보증금 1000만원은 나갈 때 돌려받는다
+상금은 100만원
+축의금은 10만원
+세뱃돈은 3만원씩
+언젠가 강릉에 살고 싶다
+꿈에서 나는 제주에 살고 있었다
+예전 월세는 50만원이었다
+중고로 8만원에 샀다
+6월 5일 회의에서 색을 정했다
+회의 마감 시간은 잘 지켰다
+[due yes en]
+Dentist June 5
+Submit the tax return by June 5
+Flight to Oslo on June 5 at 7:40
+Pick up the cake on June 5
+Rent is due on June 5
+Mina's school play is on June 5, 6pm
+Return the library books by June 5
+Exam on June 5
+Pay the electricity bill before June 5
+Meeting with the lawyer on June 5
+Passport photo by June 5
+Concert June 5, doors 7pm
+Renew the insurance by June 5
+Send Kim the contract on June 5
+Doctor on June 5 at 10:30, bring the letter
+Car inspection June 5
+Book the hotel by June 5
+Parents' evening on June 5
+The report must be in by June 5
+Moving day: June 5
+Team lunch on June 5 at noon
+Ask the bank for a loan by June 5
+[due no en]
+June 5 is still open, no answer from the band
+Could we meet on June 5?
+Is the dentist on June 5?
+Let's see how June 5 works for Ana
+We thought about June 5 for the party
+June 5 would be good for the trip
+Proposed date: June 5
+June 5 is one option for the meeting
+Waiting for Kim to confirm June 5
+Dinner on June 5, to be confirmed
+Dinner June 5 (tbc)
+Party on June 5?
+Ask Mina about June 5
+The film comes out on June 5
+The shop opens on June 5
+Hopefully the roof is done by June 5
+Planned for June 5, weather permitting
+Kim hopes to finish by June 5
+Someone suggested June 5
+June 5 at the earliest
+After June 5 it gets cheaper
+From June 5 on the bus is free
+In the novel the trial starts on June 5
+I assume the exam is on June 5
+Jonas is away on June 5
+Penciled in June 5 for lunch
+June 5 is a public holiday
+Looks like June 5 for the move
+Trip on June 5, depends on the boss
+Would you like to come on June 5
+Roughly June 5 for the delivery
+June 5 or so for the delivery
+Original deadline: June 5
+The trip was planned for June 5
+Tickets for June 5 are sold out
+I would love to visit Ana on June 5
+[due yes ko]
+6월 5일 치과
+6월 5일까지 세금 신고
+6월 5일 오전 9시 비행기
+6월 5일에 케이크 찾기
+6월 5일 시험
+월세 6월 5일까지 내기
+6월 5일 민아 공연 저녁 7시
+6월 5일 이사
+도서관 책 6월 5일까지 반납
+6월 5일 변호사 상담
+여권 사진 6월 5일까지
+6월 5일 자동차 검사
+보험 갱신 6월 5일까지
+6월 5일 학부모 모임
+보고서 6월 5일 제출
+6월 5일 결혼식 참석
+6월 5일 건강검진, 금식
+6월 5일 팀 점심
+6월 5일 택배 보내기
+계약서 6월 5일까지 보내기
+[due no ko]
+6월 5일 될지 모르겠다
+6월 5일에 만날까?
+6월 5일 어때
+6월 5일 예정인데 미정
+6월 5일 가능한지 물어보기
+민수는 6월 5일에 온대
+6월 5일이 좋을 것 같다
+6월 5일 잠정
+6월 5일 전후로 방문
+6월 5일 이후에 연락
+비 오면 6월 5일은 집에서
+6월 5일 새 영화 개봉
+6월 5일은 공휴일
+원래 6월 5일이었던 약속
+6월 5일로 제안함
+6월 5일은 후보 날짜
+6월 5일 약속 확정 전
+6월 5일 갈지 고민 중
+6월 5일에 가고 싶다
+소설에서 재판은 6월 5일에 열린다
+6월 5일 재고 입고 예상
+6월 5일 여행 계획 엎어짐
+6월 5일 대신 다른 날로
+6월 5일 표 매진
+6월 5일 시간 되면 들르기
+6월 5일 회의 할 수도 있음
+6월 5일까지 될까
+6월 5일 안 되면 다음 주

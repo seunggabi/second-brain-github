@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 from datetime import date, datetime, timedelta, timezone as utc
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, available_timezones
@@ -14,13 +15,21 @@ import organize
 import store
 
 
-def zone(name):
+@lru_cache(maxsize=1_000)
+def known_zone(name):
+    """Return the zone or None. Kept, because an unknown name is searched for on the disk, and a list asks for every note."""
     try:
         return ZoneInfo(name)
     # A folder of the database, such as America, raises an OSError.
     except (KeyError, ValueError, OSError):
-        raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
-                         "installed for Python.") from None
+        return None
+
+
+def zone(name):
+    if found := known_zone(name):
+        return found
+    raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
+                     "installed for Python.")
 
 
 # ---- the time of a due date ----

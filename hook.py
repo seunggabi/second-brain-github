@@ -24,6 +24,7 @@ import re
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import traceback
 import unicodedata
@@ -137,6 +138,33 @@ def repositories(folder):
     return found
 
 
+_kept = threading.local()
+
+
+@contextlib.contextmanager
+def read_once():
+    """Read hooks.json and the folders in it one time for the questions about many projects, not again for each."""
+    before = getattr(_kept, "answers", None)
+    _kept.answers = {} if before is None else before
+    try:
+        yield
+    finally:
+        _kept.answers = before
+
+
+def once(read):
+    @functools.wraps(read)
+    def run(*given):
+        answers = getattr(_kept, "answers", None)
+        if answers is None:
+            return read(*given)
+        if (read, given) not in answers:
+            answers[read, given] = read(*given)
+        return answers[read, given]
+    return run
+
+
+@once
 def locate(folder):
     """Return (repository root or folder, project name). A linked worktree counts as its main repository."""
     folder, user_home = Path(folder).resolve(), Path.home().resolve()
@@ -245,6 +273,7 @@ def content(file):
         return ""
 
 
+@once
 def all_settings():
     """Return settings and the excluded folders as they are spelled on disk."""
     file = settings_file()
@@ -466,14 +495,19 @@ def searched(folders, most, state):
     return found, unknown, cut
 
 
-def below(folders, most=SEARCHED):
+@once
+def changes(folders):
     def changed(folder):
         try:
             return os.stat(folder).st_mtime_ns
         except OSError:
             return 0
     # shortcut: a new folder deep inside is seen up to 30 seconds late. Look each time if that matters. A new entry counts at once.
-    return searched(tuple(folders), most, (*map(changed, folders), int(time.monotonic() // 30)))
+    return (*map(changed, folders), int(time.monotonic() // 30))
+
+
+def below(folders, most=SEARCHED):
+    return searched(tuple(folders), most, changes(tuple(folders)))
 
 
 def search_limit():
@@ -531,7 +565,8 @@ def hidden_projects(snapshot, names):
     import brain
 
     about = brain.about_projects(snapshot)
-    return {name for name in names if left_out(name, about)}
+    with read_once():
+        return {name for name in names if left_out(name, about)}
 
 
 def renamed_here(snapshot, project):

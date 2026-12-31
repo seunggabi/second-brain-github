@@ -4,6 +4,7 @@ import io
 import tempfile
 import json
 import os
+import random
 import sys
 import time
 import unittest
@@ -24,6 +25,9 @@ import portability
 import reminders
 import store
 from test_brain import RepositoryTest
+
+sys.path.append(str(Path(__file__).resolve().parent / "benchmarks"))
+import sentences  # noqa: E402
 
 SECRET = "password: abcd1234"
 
@@ -448,7 +452,7 @@ class HiddenEverywhereTest(DigestCase):
 
 class StaleTest(DigestCase):
     def reasons(self, project="a"):
-        return {i.get("text"): i["reasons"] for i in brain.review_stale(project)["items"]}
+        return {i.get("text"): i["reasons"] for i in brain.review_stale(project, 50)["items"]}
 
     def test_reasons(self):
         past = (date.today() - timedelta(days=1)).isoformat()
@@ -478,7 +482,9 @@ class StaleTest(DigestCase):
 
     CLEAR = ("The price of the oak door is $90", "The lift pass costs 45 euros", "한라봉 가격은 3만원", "환율은 1,350원", "The current version is 3.2",
              "We use version 3 of the parser", "지금 버전은 3.12", "파서는 3 버전을 쓰고 있다", "My phone plan has 20 GB", "통신 요금제는 20기가",
-             "She works at Acme", "I live in Busan", "민지는 부산에 살고 있다")
+             "She works at Acme", "I live in Busan", "민지는 부산에 살고 있다",
+             "Rent for the studio is 1,200 euros a month", "The pool is $9 per person", "Diesel is 1.61 euros", "The server runs Ubuntu 22.04", "We are on Node 20 in production", "My sister works at the airport",
+             "주차료는 월 8만원", "지하철 요금은 1,550원", "서버는 우분투 22.04를 쓴다", "누나는 대전에 산다", "동생은 카페에서 일한다")
     ORDINARY = (
         "Lunch with Kim cost $40", "I paid $90 for the door", "The price was $90 in May", "Never pay more than $40, the price is $30 at most", "Buy it when the price is $40",
         "Prices are shown as $1,234.50 in the format of the shop", "The maximum price is $500", "Set the test price is $1", "Our budget for the trip is $900",
@@ -488,6 +494,9 @@ class StaleTest(DigestCase):
         "Kim prefers morning meetings", "Meeting rooms need a badge", "회의는 30분 안에 끝낸다", "회의실은 3층", "약속은 지킨다", "We decided to use Postgres in the meeting",
         "My favourite price range is $20 to $30", "A wrong deploy costs $1,000 per minute", "A typo here costs $200 to reprint", "We use v2.1 tags for releases",
         "가격이 100원 단위라서 반올림한다", "값이 0원인 행은 무시한다", "기본값은 100원이다", "요금제는 무제한이 편하다", "학교에 다니고 있을 적 이야기",
+        "The fine for speeding costs $150", "The hero of the novel is a baker.\nHe lives in Paris", "In the comic she lives in Gotham", "A missed appointment costs 30 euros", "Losing the key costs $80", "We use version 2 of the GPL", "A divorce costs $9,000",
+        "Exam question: a pen costs $2, how much are five?", "My dream: I live in Lisbon", "In this photo from 1962 he works at Ford", "The game of a day costs $0", "The invoice is $320", "We are on Bus 14 now", "Rent was 900 euros a month",
+        "과속 벌금은 6만원", "소설 주인공은 파리에 살고 있다", "연체료는 100원", "영화 속 형사는 부산에 살고 있다", "라이선스는 GPL 3 버전을 쓴다", "쿠폰 값은 0원이다", "작년 요금은 9천원", "북극곰은 북극에 살고 있다",
         "Robin's birthday is 3 May", "민지 생일은 5월 3일", "Use tabs, not spaces", "커피는 설탕 없이", "The door code is behind the clock")
 
     def test_words_that_say_something_of_now_come_to_the_list(self):
@@ -505,10 +514,23 @@ class StaleTest(DigestCase):
         self.assertEqual(self.reasons(), {t: ["likely_to_change"] for t in self.CLEAR})
         self.assertEqual(store.load().entries, before)
 
+    def test_the_sentences_written_before_the_words(self):
+        for half, least in (("work", 19), ("measured", 12)):
+            right, _, wrong, _ = sentences.result("stale", half)
+            self.assertGreaterEqual(right, least)
+            self.assertEqual(wrong, 0)
+
+    def test_a_long_note_takes_no_time(self):
+        for text in ("the rent ", "The a ", "$1 ", "누나는 ", "서버는 1", "my sister ", "ticket ", "a", "가", " ", "in the "):
+            with self.subTest(text):
+                start = time.process_time()
+                digest.said_of_now((text * digest.SCANNED)[:digest.SCANNED], "2026-06-01")
+                self.assertLess(time.process_time() - start, 0.2)
+
     def test_a_meeting_is_over_after_its_day(self):
         day = lambda ago: (date.today() - timedelta(days=ago)).isoformat()
-        past = (f"Meeting with Kim on {day(20)} at 3pm", f"치과 약속은 {day(20)}", f"회의: {day(20)} 오후 3시, 2층", f"The deadline for the form is {day(20)}", f"{day(20)} 오후 3시 민지 면담")
-        other = (f"Meeting with Kim on {day(-5)}", f"In the meeting on {day(20)} we agreed on red", f"Meeting notes of {day(20)}", f"{day(20)} 회의에서 빨강으로 정했다",
+        past = (f"Meeting with Kim on {day(20)} at 3pm", f"치과 약속은 {day(20)}", f"회의: {day(20)} 오후 3시, 2층", f"The deadline for the form is {day(20)}", f"{day(20)} 오후 3시 민지 면담", f"Interview at Globex on {day(20)}", f"Call with the architect on {day(20)}", f"면접은 {day(20)} 오후 2시")
+        other = (f"In the interview on {day(20)} we learned a lot", f"Meeting with Kim on {day(-5)}", f"In the meeting on {day(20)} we agreed on red", f"Meeting notes of {day(20)}", f"{day(20)} 회의에서 빨강으로 정했다",
                  f"Meeting with Kim on {day(20)} or {day(15)}", f"Meeting with Kim on {day(60)}", f"The roof was new on {day(20)}", f"The meeting point is the gate on {day(20)}", f"회의 자료는 {day(20)} 폴더에 있다", "Meeting every Monday", "The meeting is soon")
         for text in (*past, *other):
             self.save(text, days=50)
@@ -713,6 +735,27 @@ class CitationTest(DigestCase):
 
 
 class SuggestionTest(DigestCase):
+    def test_pairs_by_words_are_those_of_a_plain_count(self):
+        pick = random.Random(3)
+        rows = [dict(self.row(i), text=" ".join(f"word{pick.randrange(12)}" for _ in range(pick.randrange(9)))) for i in range(30)]
+        rows[5]["links"] = [dict(target=rows[4]["id"], type="relates_to")]
+        snapshot = store.Snapshot("user/notes", "main", "0", 2, {}, {r["id"]: r for r in rows})
+        own, expected = [digest.words(r["text"]) for r in rows], []
+        for i, a in enumerate(own):
+            for j, b in enumerate(own[:i]):
+                if len(a & b) > 1 and len(a & b) / len(a | b) >= 0.25 and (i, j) != (5, 4):
+                    expected.append((len(a & b) / len(a | b), i, j))
+        expected = [(rows[j]["id"], rows[i]["id"], round(score, 2)) for score, i, j in sorted(expected, reverse=True)]
+        for limit in (None, 7):
+            # Few words at once, as in a project of long notes.
+            with patch.object(digest, "WORDS_AT_ONCE", 5), patch.object(digest, "marked", side_effect=digest.marked) as marked:
+                found, _ = digest.suggest(snapshot, "a", limit)
+            self.assertEqual([(p["source"]["id"], p["target"]["id"], p["score"]) for p in found], expected[:limit])
+            self.assertEqual(marked.call_count, 2 * len(found))
+
+    def row(self, number):
+        return dict(id=f"{number:032x}", project="a", status="active", tags=[], links=[], history=[], source="", created_at="2026-01-01T00:00:00+00:00")
+
     def test_keyword_suggestions(self):
         one = self.save("The API uses PostgreSQL for storage")
         two = self.save("PostgreSQL storage for the API needs backups")

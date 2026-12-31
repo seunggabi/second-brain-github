@@ -7,9 +7,12 @@ import hashlib
 import json
 import os
 import threading
+import time
 
 # A stopped run loses at most this many texts, about a second of work.
 BATCH = 1000
+# A file that no program used for so long is one of a version that is gone.
+UNUSED_DAYS = 30
 
 _lock = threading.Lock()
 _vectors = {}
@@ -20,24 +23,42 @@ def key(text):
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).digest()
 
 
-def file():
-    """Return the repository and the file of vectors for this account, or None for a process without a repository."""
+def file(rule):
+    """Return the repository and the file of vectors for this account and rule, or None for a process without a repository.
+
+    Each rule has its own file, because two installations with other package versions can share this folder.
+    """
     import store
 
     try:
         repo = store.repository()
     except ValueError:
         return None
-    account = hashlib.sha256(os.environ.get("BRAIN_GH_USER", "").casefold().encode()).hexdigest()[:8]
-    return repo, store.cache_path(repo).with_suffix(f".{account}.vectors")
+    account, made_with = (hashlib.sha256(text.encode()).hexdigest()[:8] for text in (os.environ.get("BRAIN_GH_USER", "").casefold(), rule))
+    return repo, store.cache_path(repo).with_suffix(f".{account}-{made_with}.vectors")
 
 
 def files(repo):
-    """Return the files of vectors of every account that reads this repository here."""
+    """Return the files of vectors of every account and rule that reads this repository here, also those of earlier versions."""
     import store
 
     copy = store.cache_path(repo)
-    return list(copy.parent.glob(f"{copy.stem}.????????.vectors"))
+    return [path for code in ("????????", "????????-????????") for path in copy.parent.glob(f"{copy.stem}.{code}.vectors")]
+
+
+@contextlib.contextmanager
+def alone(repo):
+    """Let one program at a time read and rewrite the files of a repository. In a folder that cannot be written nothing is saved anyway."""
+    import profiles
+    import store
+
+    with contextlib.ExitStack() as held:
+        # The lock is that of no other file here, because a program can hold one of those while it searches.
+        # After an uninstall it would make the folder again.
+        if not profiles.removed():
+            with contextlib.suppress(OSError):
+                held.enter_context(store.locked(store.cache_path(repo).with_suffix(".vectors.all")))
+        yield
 
 
 def read(place, only_keys=False):
@@ -87,7 +108,7 @@ def embed(model, query, texts, compute):
         found = {k: _vectors[k] for k in keys if k in _vectors}
     missing = {k: t for k, t in zip(keys, texts) if k not in found}
     rule = getattr(model, "rule", None)
-    place = file() if missing and isinstance(rule, str) else None
+    place = file(rule) if missing and isinstance(rule, str) else None
 
     def add(new):
         with _lock:
@@ -104,6 +125,9 @@ def embed(model, query, texts, compute):
     if place:
         wanted = compute([query])[0]
         saved = stored()
+        # In use, although nothing may be written.
+        with contextlib.suppress(OSError):
+            os.utime(place[1])
         add({k: np.frombuffer(saved[k], np.float32) for k in missing if k in saved})
         missing = {k: t for k, t in missing.items() if k not in found}
     left = list(missing)
@@ -116,9 +140,19 @@ def embed(model, query, texts, compute):
         new = {k: row.copy() for k, row in zip(batch, computed)}
         add(new)
         if place and new:
-            # Read again, because another program may have added some. What is lost in a race is computed again.
-            write(place, rule, {**stored(), **{k: row.astype(np.float32).tobytes() for k, row in new.items()}})
+            # Read again, because another program may have added some.
+            with alone(place[0]):
+                write(place, rule, {**stored(), **{k: row.astype(np.float32).tobytes() for k, row in new.items()}})
+                drop_unused(place[0])
     return wanted, np.stack([found[k] for k in keys])
+
+
+def drop_unused(repo):
+    """Delete the files that no program used for a long time, so that updates do not leave one after the other."""
+    for path in files(repo):
+        with contextlib.suppress(OSError):
+            if time.time() - path.stat().st_mtime > UNUSED_DAYS * 86_400:
+                path.unlink()
 
 
 def keep(rows):
@@ -126,7 +160,7 @@ def keep(rows):
     from digest import is_held
     from search_text import parts
 
-    place = file()
+    place = file("")
     places = [(place[0], path) for path in files(place[0])] if place else []
     if not _vectors and not places:
         return
@@ -135,16 +169,25 @@ def keep(rows):
     with _lock:
         for stale in [k for k in _vectors if k not in wanted]:
             del _vectors[stale]
-    # All accounts: one that is no longer used would keep the vectors of deleted text.
-    for place in places:
+    # All accounts and rules: one that is no longer used would keep the vectors of deleted text.
+    def clean(place):
         rule, saved = read(place, only_keys=True)
-        if rule and saved.keys() <= wanted:
-            continue
-        rule, saved = read(place)
-        left = {k: row for k, row in saved.items() if k in wanted}
-        if left:
-            write(place, rule, left)
-        else:
-            # Also a damaged file: nobody else would clean it up, and the next search makes a new one.
+        return rule and saved.keys() <= wanted
+
+    if all(map(clean, places)):
+        return
+    with alone(place[0]):
+        for place in places:
+            if clean(place):
+                continue
+            rule, saved = read(place)
+            left = {k: row for k, row in saved.items() if k in wanted}
             with contextlib.suppress(OSError):
-                place[1].unlink()
+                if left:
+                    used = place[1].stat()
+                    write(place, rule, left)
+                    # Taking out text is no use of the vectors.
+                    os.utime(place[1], (used.st_atime, used.st_mtime))
+                else:
+                    # Also a damaged file: nobody else would clean it up, and the next search makes a new one.
+                    place[1].unlink()
