@@ -18,7 +18,7 @@ from test_brain import RepositoryTest
 
 def make_model(folder, dimensions, license=None, sentences=()):
     """Write a real model2vec model whose vectors depend only on the words."""
-    words = ["[UNK]", *sorted({w for text in (**sentences, "car engine oil")
+    words = ["[UNK]", *sorted({w for text in (*sentences, "car engine oil")
                                for w in text.lower().split()})]
     folder.mkdir()
     tokenizer = Tokenizer(models.WordLevel({w: i for i, w in enumerate(words)}, unk_token="[UNK]"))
