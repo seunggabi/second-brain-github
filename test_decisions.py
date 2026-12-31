@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from random import Random
 from unittest.mock import patch
 
+import numpy as np
 from starlette.testclient import TestClient
 
 import brain
@@ -167,6 +168,33 @@ class DashboardDecisionTest(RepositoryTest):
     def resolve(self, note, expect=200, outcome="right", notes="held"):
         return self.call("resolve", expect, id=note["id"], outcome=outcome, notes=notes,
                          expected={k: note[k] for k in ("revision", "text", "project")})
+
+    def test_triggers_match_by_meaning_after_the_words(self):
+        meanings = {"deploy": [1.0, 0.0], "lunch": [0.0, 1.0], "ship it to production": [0.9, 0.1], "deploy now": [1.0, 0.0]}
+
+        def embed(texts):
+            return np.array([meanings[t] for t in texts])
+
+        def matched(prompt):
+            found = decisions.standing_instructions("a", prompt)
+            return {r["text"]: r.get("match") for r in found["instructions"]}, found["omitted"]
+        decisions.add_standing_instruction("Check the runbook", "a", ["deploy"])
+        decisions.add_standing_instruction("Order soup", "a", ["lunch"])
+        self.assertEqual(matched("ship it to production"), ({}, 0))
+        with patch.object(brain, "model_state", return_value="ready"), patch.object(brain, "embed", side_effect=embed) as used:
+            self.assertEqual(matched("ship it to production"), ({"Check the runbook": "similar meaning"}, 0))
+            self.assertEqual(matched("deploy now"), ({"Check the runbook": None}, 0))
+            rows = decisions.preview_instructions("a", "ship it to production")
+            self.assertEqual([(r["hits"], r["reason"], r["by_meaning"]) for r in rows], [(["deploy"], None, True), ([], "no_match", False)])
+            # A word match keeps its place, even if it is newer than one by meaning.
+            meanings["roll out"] = [0.9, 0.1]
+            decisions.add_standing_instruction("Tell the team", "a", ["roll out"])
+            with patch.object(decisions, "ACTIVE_LIMIT", 1):
+                meanings["roll out"], meanings["roll out today"] = [1.0, 0.0], [1.0, 0.0]
+                self.assertEqual(matched("roll out today"), ({"Tell the team": None}, 1))
+            used.side_effect = RuntimeError("no model")
+            self.assertEqual(matched("deploy now"), ({"Check the runbook": None}, 0))
+            self.assertEqual(matched("ship it to production"), ({}, 0))
 
     def test_a_retry_after_an_unanswered_save_stores_once(self):
         note = decisions.record_decision("p", 50, "2030", "a")

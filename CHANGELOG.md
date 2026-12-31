@@ -19,6 +19,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `brief` also says what waits for a decision: old notes, drafts, unconfirmed digests and held notes, and how many notes AI tools changed this week.
 - `recall`, `list_recent` and `GET /list` take a date range with `after` and `before`, and `connections` can show one type of link.
 - `cli.py recalled` and `GET /stats/recalled` list the notes that `recall` returned most often. The counts hold only note IDs, stay on this computer and stop with `--off`.
+- Standing instructions also match a request that means nearly the same as a trigger, after those whose words match.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.
