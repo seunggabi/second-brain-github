@@ -461,11 +461,9 @@ const finishing = note => repeating(note) ? {label:'Done for ' + show(note.repea
   action:'finish', fields:{occurrence:note.repeat.occurrence}} : {label:'Done', said:'Marked done.', action:'settle', fields:{how:'done'}}
 const isAuto = note => note.tags?.includes('auto-capture')
 
-/* Who owes this to whom. A task has at most one such tag. */
-function owed(note) {
-  const [, way, name] = note.tags?.map(t => /^owed-(by|to):(.+)$/.exec(t)).find(Boolean) || []
-  return way && (way === 'by' ? `${name} owes you this` : `You owe this to ${name}`)
-}
+/* Who owes this to whom. The tools keep one such tag on a task, but the user can type more. */
+const owed = note => (note.tags || []).map(t => /^owed-(by|to):(.+)$/.exec(t)).filter(Boolean)
+  .map(([, way, name]) => way === 'by' ? `${name} owes you this` : `You owe this to ${name}`).join(' · ')
 
 function labels(note, project = true, on = data.today) {
   const late = note.due < on && note.task !== 'done'
@@ -479,7 +477,7 @@ function labels(note, project = true, on = data.today) {
     note.hidden_from_recall && el('span', {className:'state'}, 'Hidden from recall: ' + note.hidden_from_recall),
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     owed(note) && el('span', {className:'state'}, owed(note)),
-    (note.tags || []).map(t => t.startsWith('volatility:') && LASTS[t.slice(11)] ? el('span', {className:'state'}, LASTS[t.slice(11)])
+    (note.tags || []).map(t => t.startsWith('volatility:') && Object.hasOwn(LASTS, t.slice(11)) ? el('span', {className:'state'}, LASTS[t.slice(11)])
       : !/^owed-(by|to):/.test(t) && el('span', {className:'tag'}, '#' + t)),
     note.similarity != null && el('span', {}, 'similarity ' + note.similarity.toFixed(2)))
 }
@@ -704,12 +702,12 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#board,#decided,#bin')
+  const box = old.closest('#problem,#held,#about,#drafts,#search-state,#chips,#home,#needs,#list,#plan,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
     : old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
-    : id ? `[data-id="${id}"]` : 'button'
+    : id ? `[data-id="${CSS.escape(id)}"]` : 'button'
   redraw()
   if (!old.isConnected) (box.querySelector(same) || heading()).focus()
 }
@@ -875,6 +873,10 @@ async function captured(given) {
   let found
   try { found = given || await request('captures') } catch { return }
   if (typing()) return
+  // The answer comes after the redraw of the page, when a reader may be on a control in here.
+  const key = JSON.stringify(found), inside = box.contains(document.activeElement)
+  if (!given && box.key === key) return
+  box.key = key
   const {waiting, exclude, review, problem} = found, open = box.querySelector('details')?.open
   const change = (action, fields, message) => async event => {
     event.preventDefault()
@@ -914,6 +916,7 @@ async function captured(given) {
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
         el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out')))))
+  if (inside && !given) box.querySelector('summary').focus()
 }
 
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
@@ -1355,7 +1358,7 @@ function aboutProjects() {
   const rows = el('div')
   grow(rows, names, name => {
     const {memories, description, aliases = [], archived} = data.about[name]
-    return el('div', {data:{project:name}}, el('button', {type:'button', className:'link', onclick:() => { $('in-project').value = name; load() },
+    return el('div', {data:{project:name}}, el('button', {type:'button', className:'link', data:{id:name}, onclick:() => { $('in-project').value = name; load() },
       aria:{label:`Open project ${name}`}}, name), el('small', {}, ` ${memories === 1 ? '1 memory' : memories + ' memories'}`
         + (archived ? ' · Archived, its notes show only when you choose it' : '') + (aliases.length ? ` · Also called ${aliases.join(', ')}` : '')),
       description && el('p', {}, shorten(description, 300)))
@@ -1445,8 +1448,8 @@ function heldNotes() {
       !!note.tags.length && el('p', {}, `Tags: ${note.tags.join(', ')}`), note.repeat_note && el('p', {}, `Note for the next time: ${note.repeat_note}`),
       ...note.matched.map(m => el('p', {data:{matched:m.field}}, `Stopped by the ${m.field}${m.revision ? ` in version ${m.revision}` : ''}: ${m.text}`)),
       ...note.earlier.flatMap(e => [el('small', {}, `Version ${e.revision}, which undo can bring back:`), oldText(e.text, `Text of version ${e.revision}`)]),
-      el('div', {className:'row'}, button('Release', settle(note, 'release', 'Released. It can be found and recalled now.')),
-        button('Reject', settle(note, 'reject', 'Moved to trash. Git history also keeps it.'))))), 10, unfolded('held'))
+      el('div', {className:'row'}, ...[['release', 'Release', 'Released. It can be found and recalled now.'], ['reject', 'Reject', 'Moved to trash. Git history also keeps it.']]
+        .map(([how, label, said]) => el('button', {type:'button', data:{press:how}, onclick:settle(note, how, said)}, label))))), 10, unfolded('held'))
   box.replaceChildren(el('h2', {id:'held-title'}, `Held for review (${notes.length})`),
     el('p', {className:'hint'}, 'Programs saved these notes. No search or recall finds them until you release them, except those marked as in use. Read everything shown first.'), rows)
 }
@@ -1550,7 +1553,7 @@ async function week() {
     ...part('Patterns', patterns, 'No three notes belong together.', p => el('article', {},
       el('p', {}, p.by ? `${p.notes.length} notes in ${p.project} are about the same subject${p.words.length ? ': ' : '.'}` : `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
       el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
-    ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, item(p.source), item(p.target),
+    ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
       el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
       el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
