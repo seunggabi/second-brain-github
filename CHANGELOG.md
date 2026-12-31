@@ -128,7 +128,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 - A standing instruction with a common trigger can be resumed in `default` only if it was switched on there before. A tag, an old version or a move through the trash is not enough. Give an older one that you edited another trigger.
 - The preview of a merge says under `exclusion_spreads` when `hooks.json` excludes another name of the old project, because the notes of the target are then left out too.
-- An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag.
+- An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It also cannot write a line break into a tag, a source or a project name.
 - `proposals` and the dashboard name notes with the same text that a merge on GitHub left.
 - A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there.
 - A project name in composed and decomposed Unicode form is one project.

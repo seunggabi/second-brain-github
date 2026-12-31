@@ -265,18 +265,38 @@ def line_end(value, position):
     return end if end >= 0 else len(value)
 
 
-def changed_orders(row, before):
-    """Tell whether the note holds orders beside a text that it did not have with them, and that the user has not released.
+def ordering(row):
+    """Return (field, whole value) for each field that holds orders. What stands around an order belongs to it, so a line is not enough."""
+    return {(name, value) for name, value in screened_fields(row) if passages(dict(text=value))}
 
-    A comparison by line is not enough here: the line after the orders can be the one that changes. Orders in the source or a
-    tag come before the text in an answer, so for a reader the whole text follows them.
+
+def beside(row, like):
+    """Return what a reader sees around the orders of like: the text, the source, the tags and the note of a repeat.
+
+    Left out is what this program writes itself and what a move changes. The name in owed-by is the words of the caller, so it counts.
+    """
+    own = f"capsule:project:{row['project']}"
+    seen = {"text": row["text"], "tags": [t for t in row["tags"] if t != own and (not has_own_tool(t) or fold(t).startswith(("owed-by:", "owed-to:")))],
+            "source": None if is_digest(row) else row.get("source") or None}
+    # It goes with its date, also when a client finishes that one.
+    if note := dict(screened_fields(like)).get("repeat note"):
+        seen["note"] = note if ("repeat note", note) in screened_fields(row) else None
+    if any(name == "project" for name, _ in ordering(like)):
+        seen["project"] = row["project"]
+    return seen
+
+
+def changed_orders(row, before):
+    """Tell whether the note holds orders together with other words than in any state that it had.
+
+    No comparison of lines can tell what still belongs to an order. For one in the text, the text alone has to be the one that
+    the note has or that the user released. For one in another field, all that is beside it has to be from one state.
     """
     released = {h["before"]["text"] for h in before["history"] if h["action"] == "release"}
     if row["text"] not in {before["text"], *released} and passages(dict(text=row["text"])):
         return True
-    beside = set(passages(dict(row, text="")))
-    return bool(beside) and not any(state["text"] == row["text"] and beside <= set(passages(state))
-                                    for state in (before, *(h["before"] for h in before["history"])))
+    return bool(ordering(dict(row, text=""))) and not any(
+        beside(row, row) == beside(state, row) for state in (before, *(h["before"] for h in before["history"])))
 
 
 def orders_by_others(row, before=None):
@@ -287,18 +307,15 @@ def orders_by_others(row, before=None):
 
 
 def new_orders(row, before=None):
-    """Return the lines of row that read like orders and that the note did not have before.
+    """Return the fields of row that hold orders and that the note did not have before, as (field, whole value).
 
-    A release showed the user the earlier versions too, so lines from the history of a released note are not new.
+    A release showed the user the earlier versions too, so what the history of a released note holds is not new.
     """
-    found = passages(row)
-    if not found:
-        return []
-    states = [before] if before else []
-    if before and any(h["action"] == "release" for h in before["history"]):
-        states += [h["before"] for h in before["history"]]
-    known = {line for state in states for _, line in passages(state)}
-    return [line for _, line in found if line not in known]
+    found = ordering(row)
+    if not found or not before:
+        return found
+    states = [before, *(h["before"] for h in before["history"] if any(h["action"] == "release" for h in before["history"]))]
+    return found - {pair for state in states for pair in screened_fields(state)}
 
 
 def earlier_orders(row):
