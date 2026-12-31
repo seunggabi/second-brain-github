@@ -1,0 +1,280 @@
+"""Tasks that repeat, tasks that wait for others, and a calendar file of due tasks."""
+import calendar
+import os
+import re
+import tempfile
+from datetime import date, datetime, timedelta, timezone as utc
+from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+import brain
+import guard
+import organize
+import store
+
+# ---- repeating tasks ----
+
+# One optional field holds the rule: every, timezone, occurrence, day for monthly, done, and note for one occurrence.
+# Versions that do not know it keep it. done lists the days of each month, so years of a daily task stay small.
+EVERY = ("daily", "weekly", "monthly")
+
+
+def zone(name):
+    try:
+        return ZoneInfo(name)
+    # A folder of the database, such as America, raises an OSError.
+    except (KeyError, ValueError, OSError):
+        raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
+                         "installed for Python.") from None
+
+
+def is_repeat(value):
+    """Say whether a stored rule can be used. Another version may have written something else."""
+    def is_day(text):
+        return isinstance(text, str) and date.fromisoformat(text).isoformat() == text
+
+    try:
+        return (set(value) <= {"every", "timezone", "occurrence", "day", "done", "note"}
+                and value["every"] in (*EVERY, "never") and isinstance(value["timezone"], str)
+                and is_day(value["occurrence"]) and isinstance(value.get("note", ""), str)
+                and (value["every"] != "monthly" or type(value["day"]) is int and 1 <= value["day"] <= 31)
+                and all(type(d) is int and is_day(f"{month}-{d:02}") for month, days in value["done"].items() for d in days))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
+def repeats(row):
+    """Return the rule of an open repeating task."""
+    rule = row.get("repeat")
+    return rule if row.get("task") and is_repeat(rule) and rule["every"] != "never" else None
+
+
+def now():
+    return datetime.now(utc.utc)
+
+
+def following(rule):
+    """Return the first occurrence after this one that is not in the past where the task lives."""
+    last = date.fromisoformat(rule["occurrence"])
+    after = max(last, now().astimezone(zone(rule["timezone"])).date() - timedelta(days=1))
+    if rule["every"] == "daily":
+        return (after + timedelta(days=1)).isoformat()
+    if rule["every"] == "weekly":
+        return (last + timedelta(days=7 * ((after - last).days // 7 + 1))).isoformat()
+    year, month, found = after.year, after.month, last
+    while found <= after:
+        # The chosen day stays in the rule, so a short month does not move the ones after it.
+        found = date(year, month, min(rule["day"], calendar.monthrange(year, month)[1]))
+        year, month = year + month // 12, month % 12 + 1
+    return found.isoformat()
+
+
+@brain.server.tool()
+def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], timezone: str = "") -> dict:
+    """Make a task with a due date repeat from that date, or stop it with never. Completed dates are kept.
+    The same call again changes only the timezone. To start from a new date, stop the task and set it again.
+
+    timezone: where the task lives, such as Asia/Seoul. It decides when a day ends. A monthly task on day 31 falls on
+    the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
+    """
+    if every != "never":
+        zone(timezone)
+
+    def change(snapshot):
+        if snapshot.format == 1:
+            raise ValueError(f"The original format has no tasks. {store.MIGRATE_HINT}")
+        row = brain.pick(snapshot, id)
+        old = row.get("repeat") if is_repeat(row.get("repeat")) else None
+        if every == "never":
+            if not old:
+                raise ValueError("This memory does not repeat.")
+            rule = {**old, "every": "never"}
+        elif not row.get("task") or row["task"] == "done" or not row.get("due") or "decision" in row["tags"]:
+            raise ValueError("Only an open task with a due date can repeat.")
+        elif old and old["every"] == every:
+            # The due date can be a short month or a moved occurrence, so it must not become the new start.
+            rule = {**old, "timezone": timezone}
+        else:
+            rule = dict(every=every, timezone=timezone, occurrence=row["due"], done=(old or {}).get("done", {}))
+            if every == "monthly":
+                rule["day"] = int(row["due"][8:])
+        if rule == old:
+            return brain.shown(snapshot, row), {}
+        new = store.revise(row, "repeat", repeat=rule)
+        return brain.shown(snapshot, new), {id: new}
+    return store.mutate(change, "Set repeating task")
+
+
+@brain.server.tool()
+def finish_occurrence(id: str, occurrence: str, action: Literal["done", "skip", "edit"], when: str = "",
+                      note: str = "") -> dict:
+    """Complete, skip or edit one occurrence of a repeating task. occurrence is repeat.occurrence as last read.
+
+    done and skip move the task to its next date that is not in the past. Repeating the same call changes nothing, so
+    it never completes the next occurrence. edit moves only this occurrence to when, or adds a note to it.
+    """
+    wanted, due = brain.day(occurrence, "occurrence"), brain.day(when, "when")
+    if (action == "edit") != bool(due or note.strip()):
+        raise ValueError("edit needs when or note, and the other actions take neither.")
+
+    def change(snapshot):
+        row = brain.pick(snapshot, id)
+        rule = repeats(row)
+        if not rule:
+            raise ValueError("This is not a repeating task.")
+        done = wanted and int(wanted[8:]) in rule["done"].get(wanted[:7], [])
+        if wanted != rule["occurrence"]:
+            if wanted and wanted < rule["occurrence"] and action != "edit":
+                return dict(brain.shown(snapshot, row), changed=False, completed=done), {}
+            raise ValueError(f"The current occurrence is {rule['occurrence']}.")
+        if action == "edit":
+            new = store.revise(row, "edit_occurrence", due=due or row.get("due"),
+                               repeat={**rule, **(dict(note=note.strip()) if note.strip() else {})})
+        else:
+            try:
+                rule = {k: v for k, v in {**rule, "occurrence": following(rule)}.items() if k != "note"}
+            except OverflowError:
+                raise ValueError("There is no later date. Stop the task with set_repeat never.") from None
+            if action == "done":
+                month = wanted[:7]
+                rule["done"] = {**rule["done"], month: sorted({*rule["done"].get(month, []), int(wanted[8:])})}
+            new = store.revise(row, f"{action}_occurrence", repeat=rule, due=rule["occurrence"], task="todo",
+                               snoozed_until=None)
+        return dict(brain.shown(snapshot, new), changed=True, completed=action == "done"), {id: new}
+    return store.mutate(change, "Change one occurrence of a task")
+
+
+# ---- tasks that wait for others ----
+
+def prerequisites(row):
+    return [e["target"] for e in row["links"] if e["type"] == "depends_on"]
+
+
+def refuse_cycle(entries, key):
+    """Refuse a state in which a task would wait for itself. The path is not named, as part of it may be private."""
+    seen, edge = set(), prerequisites(entries[key])
+    while edge:
+        if key in edge:
+            raise ValueError("This task would wait for itself, directly or through other tasks.")
+        seen.update(edge)
+        edge = [t for k in edge if k in entries for t in prerequisites(entries[k]) if t not in seen]
+
+
+def is_open(row):
+    """Say whether a task holds up those that depend on it. A repeating one does so until its due occurrence is done."""
+    if not row.get("task") or row["task"] == "done" or row["status"] == "deprecated":
+        return False
+    return not repeats(row) or (row.get("due") or "") <= brain.today()
+
+
+@brain.server.tool()
+def blocked_tasks(project: str = "") -> list[dict]:
+    """List open tasks that wait for others, with the open tasks each one waits for. Read-only.
+
+    Connect them with link type depends_on. A task is free again when what it waits for is done, and waits again when
+    that is reopened. some_unavailable: a prerequisite was deleted or may not be shown, so its state is unknown.
+    """
+    snapshot = store.load()
+    notes, found = organize.permitted(snapshot), []
+
+    def about(row):
+        return dict(id=row["id"], title=organize.title(row), project=row["project"], state=row["task"],
+                    **(dict(due=row["due"]) if row.get("due") else {}))
+
+    for row in notes.values():
+        needs = prerequisites(row)
+        if not needs or not row.get("task") or row["task"] == "done" or row["status"] == "deprecated" \
+                or not brain.in_project(row, project):
+            continue
+        waiting = [about(notes[k]) for k in needs if k in notes and is_open(notes[k])]
+        unknown = any(k not in notes for k in needs)
+        if waiting or unknown:
+            found.append(dict(about(row), blocked=bool(waiting), waiting_for=waiting, some_unavailable=unknown))
+    return found
+
+
+# ---- calendar file ----
+
+PRODUCT = "PRODID:-//second-brain-github//due tasks//EN"
+
+
+def content_line(name, value):
+    """Return one line of the file, folded at 75 bytes without splitting a letter."""
+    value = "".join(c for c in value.replace("\r\n", "\n") if c == "\n" or c.isprintable())
+    line, out = f"{name}:{value}".replace("\n", "\\n"), [b""]
+    for letter in line:
+        if len(out[-1]) + len(letter.encode()) > 75:
+            out.append(b" ")
+        out[-1] += letter.encode()
+    return b"\r\n".join(out) + b"\r\n"
+
+
+def escaped(text):
+    return re.sub(r"([\\;,])", r"\\\1", text)
+
+
+def recurrence(rule):
+    if rule["every"] != "monthly":
+        return f"FREQ={rule['every'].upper()}"
+    # A calendar skips months without day 31, so the rule names the last one that exists.
+    days = ",".join(map(str, range(28, rule["day"] + 1)))
+    return f"FREQ=MONTHLY;BYMONTHDAY={days};BYSETPOS=-1" if rule["day"] > 28 else f"FREQ=MONTHLY;BYMONTHDAY={rule['day']}"
+
+
+def events(row, redact):
+    """Return a task as events. A finished or deleted one is cancelled, so a calendar that has it removes it."""
+    def compact(day):
+        return day.replace("-", "")
+
+    deleted, rule = bool(row.get("deleted_at")), None if row.get("deleted_at") else repeats(row)
+    stamp = datetime.fromisoformat(row.get("updated_at") or row["created_at"]).astimezone(utc.utc)
+    summary = "Task" if redact or deleted else organize.title(row).lstrip("# ") or "Task"
+
+    def event(start, *more):
+        return b"".join(content_line(k, v) for k, v in (
+            ("BEGIN", "VEVENT"), ("UID", f"{row['id']}@second-brain-github"), ("DTSTAMP", f"{stamp:%Y%m%dT%H%M%SZ}"),
+            ("SEQUENCE", str(row["revision"])), ("DTSTART;VALUE=DATE", compact(start)), *more,
+            ("SUMMARY", escaped(summary)), ("TRANSP", "TRANSPARENT"),
+            ("STATUS", "CANCELLED" if deleted or row["task"] == "done" else "CONFIRMED"), ("END", "VEVENT")))
+
+    if not rule:
+        return event(row["due"])
+    out = event(rule["occurrence"], ("RRULE", recurrence(rule)), ("X-SECOND-BRAIN-TIMEZONE", rule["timezone"]))
+    if row["due"] != rule["occurrence"] or rule.get("note"):
+        note = [("DESCRIPTION", escaped(guard.redact(rule["note"])))] if rule.get("note") and not redact else []
+        out += event(row["due"], ("RECURRENCE-ID;VALUE=DATE", compact(rule["occurrence"])), *note)
+    return out
+
+
+def export_calendar(path, redact=False):
+    """Write the tasks with a due date to an iCalendar file. Only a file that this export made is replaced."""
+    path, snapshot = Path(path), store.load()
+    store.require_complete(snapshot)
+    hidden = organize.left_out(snapshot)
+    rows = [r for r in [*organize.permitted(snapshot).values(), *(
+        r for r in snapshot.entries.values() if r.get("deleted_at") and r["project"] not in hidden)]
+        if r.get("task") and r.get("due") and r["status"] != "deprecated"]
+    head = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + PRODUCT.encode() + b"\r\n"
+
+    def ours():
+        if path.is_symlink() or not path.is_file():
+            return False
+        with path.open("rb") as file:
+            return file.read(len(head)) == head
+
+    handle, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(head + b"CALSCALE:GREGORIAN\r\n")
+            file.writelines(events(r, redact) for r in sorted(rows, key=lambda r: (r["due"], r["id"])))
+            file.write(b"END:VCALENDAR\r\n")
+        if not ours():
+            # Claiming the name first also protects a file that appears while the notes are loading.
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        os.replace(temporary, path)
+    except FileExistsError:
+        raise ValueError("This file exists and is not a calendar of this command. Choose another name.") from None
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    return dict(file=str(path), count=len(rows))

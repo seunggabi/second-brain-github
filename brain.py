@@ -62,7 +62,7 @@ MODEL = "minishlab/potion-multilingual-128M"
 # A fixed commit, so a change to the model's main branch never reaches users unreviewed.
 MODEL_REVISION = "73908c3438cf03b6a01bcb9611d62b23d0726f08"
 TASKS = ("todo", "in_progress", "in_review", "blocked", "done")
-LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "drawn_from"]
+LINKS = Literal["relates_to", "caused_by", "decided", "follows", "supersedes", "drawn_from", "depends_on"]
 CAPSULE_SLOTS = dict(core=("identity", "preferences", "constraints", "principles"),
                      project=("current-state", "decisions", "open-questions"))
 CAPSULE_LIMIT = 12_000
@@ -336,7 +336,11 @@ def named(rows, query):
     return found[0] if len(found) == 1 else None
 
 
-def rank(records, query, project, mode, drop_weak=False, phrases=False):
+def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=False):
+    """Order notes for a query. explain adds why: the values of this note alone.
+
+    Never add a place or a count to why. Both would tell how many other notes there are.
+    """
     rows = [r for r in records if in_project(r, project)]
     if not query.split() or not rows:
         return rows
@@ -350,12 +354,14 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False):
     if mode == "keyword":
         # Sorting is stable, so notes stay newest first among those that match the same way.
         found = [(3 if i == chosen else score(fields(r)), r) for i, r in enumerate(rows)]
-        return [r for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
+        found = [(rank, r) for rank, r in sorted(found, key=lambda pair: pair[0], reverse=True) if rank]
+        return [dict(r, why=dict(words=rank)) if explain else r for rank, r in found]
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
 
     wanted, vectors = memo.embed(embedding_model(), query, [r["text"] for r in rows], embed)
     similarity = (vectors @ wanted).astype(float).round(4)
+    exact = letters = None
     if mode == "semantic":
         order = (-similarity).argsort(kind="stable")
     else:
@@ -372,7 +378,14 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False):
         order = fuse(exact, similarity, letters, drop_weak)
     if chosen is not None:
         order = [chosen, *(i for i in order if i != chosen)]
-    return [dict(rows[i], similarity=float(similarity[i])) for i in order]
+    found = [dict(rows[i], similarity=float(similarity[i])) for i in order]
+    if explain:
+        for i, row in zip(order, found):
+            row["why"] = dict(words=3 if i == chosen else exact[i] if exact else None, meaning=row["similarity"],
+                              letters=round(float(letters[i]), 2) if exact else None)
+            row["why"]["weak"] = bool(exact and not row["why"]["words"] and similarity[i] < MIN_SIMILARITY
+                                      and letters[i] < MIN_SHARED)
+    return found
 
 
 def fuse(exact, similarity, letters, drop_weak):
@@ -391,7 +404,7 @@ def fuse(exact, similarity, letters, drop_weak):
     return order[~weak[order]] if drop_weak else order
 
 
-def search(records, query, project, mode, drop_weak=False):
+def search(records, query, project, mode, drop_weak=False, explain=False):
     """Rank notes, using keywords while the embedding model is still being downloaded."""
     if query.strip() and mode != "keyword" and records and model_state() == "ready":
         try:
@@ -400,8 +413,8 @@ def search(records, query, project, mode, drop_weak=False):
             pass  # model_state now says failed, and the fallback below applies.
     if query.strip() and mode != "keyword" and model_state() != "ready":
         download_model()
-        return rank(records, query, project, "keyword", phrases=mode == "hybrid"), "keyword"
-    return rank(records, query, project, mode, drop_weak), mode
+        return rank(records, query, project, "keyword", phrases=mode == "hybrid", explain=explain), "keyword"
+    return rank(records, query, project, mode, drop_weak, explain=explain), mode
 
 
 # ---- original tools: names, parameters and results stay compatible ----
@@ -585,6 +598,8 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
+        if set(tasks.prerequisites(before)) - set(tasks.prerequisites(row)):
+            tasks.refuse_cycle({**snapshot.entries, **changed}, id)
         old, new = supersedes(row), supersedes(before)
         # An undo can be followed at once by a status from the links. The version in between was never chosen.
         last = [h["action"] for h in row["history"][:past[-1] + 1]][-2:]
@@ -880,14 +895,14 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
     """Connect two memories, read as source TYPE target. supersedes also deprecates the target.
 
     The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
-    its last 50 changes no longer show the earlier status. Use set_status then.
+    its last 50 changes no longer show the earlier status. Use set_status then. depends_on: the source task waits
+    for the target task.
     """
     if source_id == target_id:
         raise ValueError("A memory cannot link to itself.")
 
     def change(snapshot):
-        source = pick(snapshot, source_id)
-        pick(snapshot, target_id)
+        source, target = pick(snapshot, source_id), pick(snapshot, target_id)
         item = dict(target=target_id, type=type)
         if item in source["links"]:
             return dict(created=False), {}
@@ -895,7 +910,11 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to") -> dict:
             raise ValueError("The sources of a digest cannot be changed. Write a new digest instead.")
         if type == "supersedes" and digests.is_proposal(source):
             raise ValueError("This digest is not confirmed, so it cannot replace a memory. Confirm it first.")
+        if type == "depends_on" and not (source.get("task") and target.get("task")):
+            raise ValueError("Only a task can depend on a task.")
         changed = {source_id: store.revise(source, "link", links=[*source["links"], item])}
+        if type == "depends_on":
+            tasks.refuse_cycle({**snapshot.entries, **changed}, source_id)
         if type == "supersedes":
             settle(snapshot, changed, target_id, force=True)
         return dict(created=True), changed
@@ -953,6 +972,11 @@ def brief(project: str = "") -> dict:
     return agenda([r for r in live(store.load()) if in_project(r, project) and is_current(r, on)], on)
 
 
+def refuse_repeating(row):
+    if tasks.repeats(row):
+        raise ValueError("This task repeats. Use finish_occurrence for one date, or set_repeat never to stop it first.")
+
+
 @server.tool()
 def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "clear_date"],
             until: str = "") -> dict:
@@ -968,13 +992,13 @@ def resolve(id: str, action: Literal["done", "reopen", "not_a_task", "snooze", "
         return edit(id, "snooze", "Snooze item", keep_snooze, snoozed_until=value)
     fields = dict(done=dict(task="done"), reopen=dict(task="todo", snoozed_until=None),
                   not_a_task=dict(task=None), clear_date=dict(due=None, snoozed_until=None))[action]
-    return edit(id, action, "Resolve item", keep_snooze, **fields)
+    return edit(id, action, "Resolve item", refuse_repeating if action == "done" else keep_snooze, **fields)
 
 
 @server.tool()
 def move_task(id: str, state: Literal["todo", "in_progress", "in_review", "blocked", "done"]) -> dict:
     """Move a memory to a task board column."""
-    return edit(id, "task", "Move task", task=state)
+    return edit(id, "task", "Move task", refuse_repeating if state == "done" else None, task=state)
 
 
 @server.tool()
@@ -1114,6 +1138,7 @@ if __name__ == "__main__":
 
 import decisions  # noqa: E402,F401  registers the decision and standing instruction tools
 import organize  # noqa: E402,F401  registers the filter and bulk change tools
+import tasks  # noqa: E402  registers the task tools
 
 if __name__ == "__main__":
     server.run(transport="stdio")

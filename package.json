@@ -15,6 +15,7 @@
   "files": [
     "bin/",
     "lib/",
+    "activity.py",
     "brain.py",
     "cli.py",
     "completions.py",
@@ -30,9 +31,12 @@
     "obsidian.py",
     "organize.py",
     "portability.py",
+    "privacy.py",
     "reminders.py",
     "search_text.py",
     "store.py",
+    "tasks.py",
+    "vault.py",
     "index.html",
     "pyproject.toml",
     "uv.lock"

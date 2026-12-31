@@ -17,6 +17,7 @@ import guard
 import organize
 import portability
 import store
+import vault as vaults
 
 PREFIX = "obsidian/"
 # CRLF line ends and a byte order mark make a file larger than the text it holds.
@@ -264,6 +265,11 @@ def build(vault, path, key, source, project):
         text = file.read(FILE_LIMIT).strip()
     if not text:
         raise ValueError("empty")
+    if exported := vaults.read(text):
+        if not exported["text"]:
+            raise ValueError("empty")
+        return {**store.new_entry(exported["text"], exported["project"]), **exported,
+                "project": store.composed(exported["project"])}
     changed = datetime.fromtimestamp(found.st_mtime, timezone.utc).isoformat()
     return dict(store.new_entry(text, project), id=key, created_at=changed, tags=front_tags(text), source=source)
 
@@ -308,7 +314,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, unchanged, changed, queued = [], {}, [], [], set()
+    notes, names, links, unchanged, changed, queued = [], {}, {}, [], [], set()
     for name, path in files.items():
         key, target = note_id(name), project_of(name)
         try:
@@ -316,8 +322,11 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                 raise ValueError("the file name looks like a secret")
             name.encode()
             note = build(vault, path, key, PREFIX + name, target)
+            # A file that an export wrote names its own note, so it is not imported as another one.
+            exported, key, target = note["id"] != key, note["id"], note["project"]
+            links[key], note["links"] = note["links"], []
             # refusal() limits the source to 200 characters but only says "too large".
-            reason = "path too long" if len(note["source"]) > 200 else portability.refusal(note)
+            reason = "path too long" if len(note.get("source", "")) > 200 else portability.refusal(note)
         except UnicodeError:
             reason = "the file or its name is not UTF-8"
         except OSError:
@@ -326,8 +335,11 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             reason = str(error)
         if reason:
             refused.append(dict(path=shown(name), reason=reason))
+        elif key in names:
+            skipped.append(dict(path=shown(name), reason="same note as another file"))
         elif key in entries:
-            (unchanged if entries[key]["text"] == note["text"] else changed).append(name)
+            same = all(entries[key][k] == note[k] for k in (("text", "project", "tags") if exported else ("text",)))
+            (unchanged if same else changed).append(name)
         elif (target, note["text"]) in texts:
             unchanged.append(name)
         elif (target, note["text"]) in queued:
@@ -336,6 +348,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             queued.add((target, note["text"]))
             names[key] = name
             notes.append(note)
+    for note in notes:
+        # Only notes of the same import can be named, as in an export file.
+        note["links"] = [e for e in links[note["id"]] if e["target"] in names]
     # Only listed: a deleted file never removes its note. The ID shows that the note came from this vault.
     missing = sorted(
         shown(name) for key, row in entries.items()
@@ -373,7 +388,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         fields, problem = front_matter(note["text"])
         details.append(dict(path=names[note["id"]], project=note["project"], tags=note["tags"], other_fields=fields,
                             links=wiki_links(names[note["id"]], note["text"], known),
-                            **(dict(problem=problem) if problem else {})))
+                            **(dict(problem=problem) if problem else {}),
+                            **(dict(status=note["status"]) if note["status"] != "active" else {})))
     unchanged += [names[r["id"]] for r in result["identical"]]
     changed += [names[r["id"]] for r in result["conflicting"]]
     summary = (f"{len(new)} new, {len(unchanged)} unchanged, {len(changed)} changed and left alone, "

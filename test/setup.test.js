@@ -328,7 +328,7 @@ test("duplicates: find aliases and shadowed settings and remove only the chosen 
   assert.deepEqual(snapshot(box.base), before);
   assert.equal(plan.match(/Suggested: remove/g).length, 2, plan);
   assert.equal(plan.match(/Suggested: keep/g).length, 2, plan);
-  assert.match(plan, /used instead of the entry from setup/);
+  assert.match(plan, /may be used instead of the entry from setup/);
   assert.match(plan, /every tool appears twice/);
   assert.match(plan, /another repository or account/);
   assert.match(plan, /delete \[mcp_servers\.second-brain\] from that file yourself/);
@@ -354,6 +354,15 @@ test("duplicates: find aliases and shadowed settings and remove only the chosen 
   fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ ...now, projects: {}, mcpServers: { alias: rest["second-brain"], ...rest } }));
   assert.match(box.ok(["duplicates", "--yes"]), /1 removed/);
   assert.deepEqual(Object.keys(json(box.file(".claude.json")).mcpServers), ["other", "second-brain"]);
+
+  // An entry of setup with old settings is not offered, and nothing is suggested before setup has run.
+  const older = { ...rest["second-brain"], command: "/old/python" };
+  const mixed = JSON.stringify({ mcpServers: { "second-brain": older, alias: rest["second-brain"] } });
+  fs.writeFileSync(box.file(".claude.json"), mixed);
+  const said = box.ok(["duplicates", "--yes"]);
+  assert.match(said, /"alias" in[^]*old settings\. Run setup first/);
+  assert(!said.includes('"second-brain" in'), said);
+  assert.equal(read(box.file(".claude.json")), mixed);
 });
 
 test("a different second-brain entry is shown and kept unless accepted", (t) => {
@@ -795,4 +804,115 @@ test("uninstall removes a hook file that setup made and keeps one that was there
   assert(!fs.existsSync(codex));
   assert(!fs.existsSync(cursor));
   assert.equal(read(claude), "{}\n");
+});
+
+test("the diagnostics report holds no planted secret, name, path or note", (t) => {
+  const box = sandbox(t, { accounts: ["PLANT-account"], clients: ["cursor"] });
+  box.ok(["--yes", "--repo", "PLANT-account/PLANT-repo"]);
+  const secret = "ghp_" + "PLANT".repeat(8);
+  fs.writeFileSync(box.file(".second-brain-github", "hooks.log"),
+    `2026-01-01T00:00:00 cursor end RuntimeError at hook.py:1: PLANT note text ${secret} ${box.home}\n`
+    + `2026-01-01T00:00:00 PLANT-client end PLANT_TYPE PLANT\n`);
+  fs.writeFileSync(box.file(".second-brain-github", "PLANT-notes.json"), secret);
+  const saved = path.join(box.base, "report.gz");
+  assert.match(box.ok(["diagnostics"]), /Nothing was saved/);
+  assert(!fs.existsSync(saved));
+  const shown = box.ok(["diagnostics", "--output", saved]);
+  const report = require("node:zlib").gunzipSync(fs.readFileSync(saved)).toString();
+  for (const bad of ["PLANT", "SENTINEL", box.base, "second-brain-data"]) {
+    assert(!report.includes(bad) && !shown.includes(bad), bad);
+  }
+  const data = JSON.parse(report);
+  assert.equal(data.repository, "ok");
+  assert.equal(data.clients.cursor, "connected");
+  assert.deepEqual(data.hookErrors, { "cursor end RuntimeError": 1 });
+  assert.notEqual(box.run(["diagnostics", "--output", saved]).code, 0, "an existing file is kept");
+});
+
+test("rules that may block commits are shown without a test commit, and only certain cases stop setup", (t) => {
+  const repos = { [DATA]: { visibility: "private", files: ["README.md"], protected: true, rules: [{ type: "pull_request" }] },
+    "octo/old": { visibility: "private", files: ["README.md"], archived: true },
+    "octo/weak": { visibility: "private", files: ["README.md"], scopes: "gist" } };
+  const box = sandbox(t, { clients: ["cursor"], repos });
+  const warned = box.ok(["--yes"]);
+  assert.match(warned, /default branch is protected, so saving may fail[^]*WARNING: repository rule pull_request[^]*Cursor/);
+  assert.doesNotMatch(warned, /bypass|disable/i);
+  assert.match(box.ok(["doctor"]), /ok {4}write access: WARNING/);
+  assert.match(box.ok(["--yes", "--repo", "octo/weak"]), /WARNING: the token has no repo scope/);
+  assert.match(box.run(["--yes", "--repo", "octo/old"]).text, /cannot write to octo\/old/);
+  const calls = read(path.join(box.bin, "gh.log"));
+  // GraphQL reads are sent with POST, so only the other methods count.
+  assert(!/"(PUT|PATCH|DELETE)"|"create"/.test(calls), "nothing was written");
+});
+
+test("a setup profile carries choices to a second computer and nothing private", (t) => {
+  const first = sandbox(t, { accounts: ["PLANT-account"], clients: ["claude", "cursor"], hook: true });
+  first.ok(["--yes", "--repo", "PLANT-account/PLANT-repo", "--recall", "--no-capture"]);
+  const saved = path.join(first.base, "profile.json");
+  first.ok(["profile", "--output", saved]);
+  assert.deepEqual(json(saved), { profile: 1, clients: ["claude", "cursor"], recall: true, capture: false });
+  for (const bad of ["PLANT", "SENTINEL", first.home]) assert(!read(saved).includes(bad), bad);
+
+  const second = sandbox(t, { accounts: ["other"], clients: ["cursor"], hook: true });
+  assert.match(second.ok(["setup", "--yes", "--profile", saved]), /Claude Code is not on this computer. Skipped/);
+  assert.equal(servers(second)["second-brain"].env.BRAIN_GH_USER, "other");
+  assert(servers(second)["second-brain"].command.startsWith(runtime(second)), "paths are those of this computer");
+  assert.match(second.ok(["doctor"]), /Cursor: connected, recall on, capture off/);
+
+  const third = sandbox(t, { clients: ["cursor"], hook: true });
+  fs.writeFileSync(saved, JSON.stringify({ profile: 1, clients: ["cursor"], recall: false, capture: true }));
+  const asked = third.run(["setup", "--profile", saved], "\n");
+  assert.match(asked.text, /capture on[^]*Use these choices\? \[y\/N\][^]*Nothing was changed/);
+  assert(!fs.existsSync(third.file(".cursor", "mcp.json")) && !fs.existsSync(third.file(".cursor", "hooks.json")));
+
+  for (const [data, message] of [[{ profile: 2 }, /newer version/], [{ clients: [] }, /not a setup profile/],
+    [{ profile: 1, clients: ["rm"] }, /not a setup profile/]]) {
+    fs.writeFileSync(saved, JSON.stringify(data));
+    assert.match(second.run(["setup", "--yes", "--profile", saved]).text, message);
+  }
+});
+
+test("disconnect shows what goes, refuses links and can export first", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  const cache = box.file(".cache", "second-brain-github"), elsewhere = path.join(box.base, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, "keep"), "x");
+  fs.rmSync(cache, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  fs.symlinkSync(elsewhere, cache);
+  const before = snapshot(box.home, /\.venv|__pycache__/);
+  assert.match(box.run(["disconnect", "--yes"]).text, /is a link. Nothing was changed/);
+  assert.deepEqual(snapshot(box.home, /\.venv|__pycache__/), before);
+  assert(fs.existsSync(path.join(elsewhere, "keep")));
+  fs.unlinkSync(cache);
+  // rm follows the versions folder, which ends in a separator, so this link is the dangerous one.
+  for (const linked of [box.file(".second-brain-github", "versions"), box.file(".second-brain-github")]) {
+    fs.renameSync(linked, `${linked}.real`);
+    fs.symlinkSync(`${linked}.real`, linked);
+    assert.match(box.run(["disconnect", "--yes"]).text, /is a link. Nothing was changed/);
+    fs.unlinkSync(linked);
+    fs.renameSync(`${linked}.real`, linked);
+    assert(fs.existsSync(runtime(box)));
+  }
+  fs.mkdirSync(cache);
+  fs.writeFileSync(path.join(cache, "octo__second-brain-data.json"), "{}");
+
+  const shown = box.ok(["disconnect"], "n\n");
+  assert.match(shown, /settings of Cursor[^]*1 local files[^]*not touched[^]*--export FILE[^]*Stopped/);
+  assert(fs.existsSync(cache));
+
+  const repos = JSON.stringify(box.github().repos);
+  const notes = path.join(box.base, "notes.json");
+  assert.match(box.run(["disconnect", "--yes", "--export", path.join(box.base, "no", "folder.json")]).text, /Nothing was removed/);
+  assert(fs.existsSync(runtime(box)) && servers(box)["second-brain"]);
+  fs.symlinkSync(cache, path.join(box.base, "way-in"));
+  for (const doomed of [cache, box.file(".second-brain-github", "versions"), path.join(box.base, "way-in")]) {
+    assert.match(box.run(["disconnect", "--yes", "--export", path.join(doomed, "notes.json")]).text, /about to be removed[^]*Nothing was changed/);
+  }
+  assert(fs.existsSync(cache) && fs.existsSync(runtime(box)));
+  box.ok(["disconnect", "--yes", "--export", notes]);
+  assert(fs.existsSync(notes), "the copy is written before anything is removed");
+  assert(!fs.existsSync(cache) && !fs.existsSync(box.file(".second-brain-github")));
+  assert.equal(JSON.stringify(box.github().repos), repos);
 });

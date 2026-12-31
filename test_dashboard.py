@@ -4,6 +4,7 @@ import subprocess
 import sys
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
@@ -45,6 +46,9 @@ class DashboardTest(unittest.TestCase):
 class ActionTest(RepositoryTest):
     def setUp(self):
         super().setUp()
+        hooks = patch("hook.home", lambda: Path(os.environ["BRAIN_CACHE_DIR"]))
+        hooks.start()
+        self.addCleanup(hooks.stop)
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
 
@@ -91,6 +95,55 @@ class ActionTest(RepositoryTest):
         self.assertIn("deleted_at", trashed["facts"])
         self.assertNotIn("links", first["facts"])
         self.assertEqual((first["saved"], linked["saved"]), (found["note"]["created_at"], first["at"]))
+
+    def test_many_notes_change_and_return_together(self):
+        a, b, c = (self.save(text, "x") for text in "abc")
+        fields = dict(ids=[a, b], add=["t"], remove=[], project="y")
+        self.assertEqual(self.call("bulk", **fields)["applied"], False)
+        self.assertEqual(self.load()["projects"], ["x"])
+        group = self.call("bulk", **fields, apply=True)["group"]
+        self.assertEqual([r["project"] for r in self.load()["rows"]].count("y"), 2)
+        self.assertEqual(self.call("undo_bulk", group=group)["count"], 2)
+        self.assertEqual((self.load()["projects"], self.load()["tags"]), (["x"], []))
+        self.call("bulk", 400, **dict(fields, ids=[]))
+
+    def test_the_order_is_explained_without_other_notes(self):
+        import numpy as np
+
+        for text in ("red car", "red cars and more", "blue sky", "제주에서 산다"):
+            self.save(text)
+        meaning = {"red car": 1.0, "red cars and more": 0.5, "blue sky": 0.1, "제주에서 산다": 0.3, "private zebra": 0.9}
+
+        def embed(model, query, texts, _):
+            return np.array([1.0]), np.array([[meaning[t]] for t in texts])
+
+        def ask(query, mode="hybrid", **more):
+            with patch.object(brain, "model_state", lambda: "ready"), patch.object(brain, "embedding_model"), \
+                    patch.object(brain.memo, "embed", embed):
+                return self.call("load", query=query, project="a", tag="", mode=mode, explain=True, **more)["rows"]
+        first = ask("red car")
+        self.assertEqual({r["text"]: r["why"] for r in first}["red car"], dict(words=2, meaning=1.0, letters=1.0, weak=False))
+        self.assertEqual((first[-1]["text"], first[-1]["why"]["weak"]), ("blue sky", True))
+        self.assertEqual({r["text"]: r["why"]["words"] for r in ask("제주")}["제주에서 산다"], 2)
+        self.assertEqual(ask("red car", "semantic")[0]["why"], dict(words=None, meaning=1.0, letters=None, weak=False))
+        self.assertEqual(ask("red", "keyword")[0]["why"], dict(words=2))
+        # Notes in another project and in the trash change nothing in any answer.
+        self.save("private zebra", project="b")
+        self.call("forget", id=self.save("private zebra"))
+        self.assertEqual(ask("red car"), first)
+        self.assertNotIn("why", self.load("red", mode="keyword")["rows"][0])
+
+    def test_filters_in_the_query(self):
+        self.save("red car", project="집", tags=["Ops"])
+        self.save("red bike", project="b", tags=["ops", "old"])
+        hidden = self.save("red secret", project="b")
+        self.call("forget", id=hidden)
+        texts = lambda query, **more: [r["text"] for r in self.load(query, **more)["rows"]]
+        self.assertEqual(texts("red -tag:old"), ["red car"])
+        self.assertEqual(texts("tag:ops", project="b"), ["red bike"])
+        self.assertEqual(texts("project:집 red", project="b"), [])
+        self.assertEqual(self.load('-tag:"o')["query_error"][:16], "A quotation mark")
+        self.assertEqual([p["text"] for p in self.load("red -tag:old")["filters"]], ["red", "-tag:old"])
 
     def test_agenda_follows_the_project(self):
         late = (date.today() - timedelta(days=1)).isoformat()

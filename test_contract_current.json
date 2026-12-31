@@ -49,6 +49,32 @@
   },
   "output": null
  },
+ "blocked_tasks": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
  "brief": {
   "input": {
    "properties": {
@@ -251,6 +277,10 @@
  "find_memories": {
   "input": {
    "properties": {
+    "expand": {
+     "default": true,
+     "type": "boolean"
+    },
     "limit": {
      "default": 10,
      "type": "integer"
@@ -261,6 +291,41 @@
    },
    "required": [
     "query"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "finish_occurrence": {
+  "input": {
+   "properties": {
+    "action": {
+     "enum": [
+      "done",
+      "skip",
+      "edit"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "note": {
+     "default": "",
+     "type": "string"
+    },
+    "occurrence": {
+     "type": "string"
+    },
+    "when": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "occurrence",
+    "action"
    ],
    "type": "object"
   },
@@ -383,7 +448,8 @@
       "decided",
       "follows",
       "supersedes",
-      "drawn_from"
+      "drawn_from",
+      "depends_on"
      ],
      "type": "string"
     }
@@ -898,6 +964,34 @@
    "type": "object"
   }
  },
+ "set_repeat": {
+  "input": {
+   "properties": {
+    "every": {
+     "enum": [
+      "daily",
+      "weekly",
+      "monthly",
+      "never"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timezone": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "every"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "set_standing_instruction": {
   "input": {
    "properties": {
@@ -1043,7 +1137,8 @@
         "decided",
         "follows",
         "supersedes",
-        "drawn_from"
+        "drawn_from",
+        "depends_on"
        ],
        "type": "string"
       },

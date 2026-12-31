@@ -1,0 +1,299 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import brain
+import portability
+import store
+import tasks
+from test_organize import BulkCase
+
+
+class TaskCase(BulkCase):
+    def task(self, text="water the plants", due="2026-01-31", project="p"):
+        return brain.remember(text, project=project, when=due, task=True)["id"]
+
+    def at(self, moment):
+        clock = patch.object(tasks, "now", return_value=datetime.fromisoformat(moment))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def row(self, key):
+        return store.load().entries[key]
+
+
+class RepeatTest(TaskCase):
+    def test_the_same_rule_again_keeps_the_day_the_weekday_and_the_note(self):
+        self.at("2026-01-31T09:00+00:00")
+        monthly, weekly = self.task(), self.task("take out the bins", "2026-02-06")
+        tasks.set_repeat(monthly, "monthly", "Asia/Seoul")
+        self.finish(monthly)
+        self.assertEqual(self.row(monthly)["due"], "2026-02-28")
+        before = self.row(monthly)
+        tasks.set_repeat(monthly, "monthly", "Asia/Seoul")
+        self.assertEqual(self.row(monthly), before)
+        tasks.set_repeat(monthly, "monthly", "UTC")
+        self.assertEqual(self.row(monthly)["repeat"], {**before["repeat"], "timezone": "UTC"})
+        self.finish(monthly)
+        self.assertEqual(self.row(monthly)["due"], "2026-03-31")
+
+        tasks.set_repeat(weekly, "weekly", "UTC")
+        self.finish(weekly, "edit", when="2026-02-09", note="late")
+        before = self.row(weekly)
+        tasks.set_repeat(weekly, "weekly", "UTC")
+        self.assertEqual(self.row(weekly), before)
+        self.finish(weekly)
+        self.assertEqual(self.row(weekly)["due"], "2026-02-13")
+
+    def finish(self, key, action="done", **more):
+        return tasks.finish_occurrence(key, self.row(key)["repeat"]["occurrence"], action, **more)
+
+    def test_month_end_and_leap_day(self):
+        self.at("2024-01-01T00:00:00+00:00")
+        for due, expected in (("2024-01-31", ["2024-02-29", "2024-03-31", "2024-04-30"]),
+                              ("2027-01-29", ["2027-02-28", "2027-03-29"]), ("2024-02-29", ["2024-03-29"]),
+                              ("2024-12-15", ["2025-01-15"])):
+            key = self.task(due, due)
+            tasks.set_repeat(key, "monthly", "Asia/Seoul")
+            self.assertEqual([self.finish(key)["due"] for _ in expected], expected)
+        key = self.task("w", "2024-02-26")
+        tasks.set_repeat(key, "weekly", "UTC")
+        self.assertEqual(self.finish(key)["due"], "2024-03-04")
+
+    def test_the_time_zone_decides_what_is_past(self):
+        # Clocks in New York go forward on 2026-03-08 and back on 2026-11-01.
+        for moment, zone, expected in (("2026-03-09T03:30:00+00:00", "America/New_York", "2026-03-08"),
+                                       ("2026-03-09T04:30:00+00:00", "America/New_York", "2026-03-09"),
+                                       ("2026-11-02T04:30:00+00:00", "America/New_York", "2026-11-01"),
+                                       ("2026-11-02T05:30:00+00:00", "America/New_York", "2026-11-02"),
+                                       ("2026-03-08T16:00:00+00:00", "Asia/Seoul", "2026-03-09")):
+            with self.subTest(moment, zone=zone):
+                self.at(moment)
+                key = self.task(moment + zone, "2026-02-20")
+                tasks.set_repeat(key, "daily", zone)
+                self.assertEqual(self.finish(key)["due"], expected)
+        self.at("2026-03-10T12:00:00+00:00")
+        key = self.task("late", "2026-02-20")
+        tasks.set_repeat(key, "weekly", "UTC")
+        self.assertEqual(self.finish(key)["due"], "2026-03-13")
+
+    def test_a_repeated_delivery_changes_nothing(self):
+        self.at("2026-01-31T00:00:00+00:00")
+        key = self.task()
+        tasks.set_repeat(key, "daily", "UTC")
+        self.assertEqual(tasks.finish_occurrence(key, "2026-01-31", "done")["changed"], True)
+        commits, row = self.github.commits, self.row(key)
+        for action in ("done", "skip"):
+            again = tasks.finish_occurrence(key, "2026-01-31", action)
+            self.assertEqual((again["changed"], again["completed"], again["due"]), (False, True, "2026-02-01"))
+        self.assertEqual((self.github.commits, self.row(key)), (commits, row))
+        with self.assertRaisesRegex(ValueError, "current occurrence"):
+            tasks.finish_occurrence(key, "2026-02-02", "done")
+
+    def test_two_deliveries_at_once_complete_one(self):
+        self.at("2026-01-31T00:00:00+00:00")
+        key = self.task()
+        tasks.set_repeat(key, "daily", "UTC")
+        self.github.before_commit = lambda: tasks.finish_occurrence(key, "2026-01-31", "done")
+        self.assertEqual(tasks.finish_occurrence(key, "2026-01-31", "done")["changed"], False)
+        self.assertEqual(self.row(key)["repeat"]["done"], {"2026-01": [31]})
+
+    def test_skip_edit_and_history(self):
+        self.at("2026-01-01T00:00:00+00:00")
+        key = self.task()
+        tasks.set_repeat(key, "monthly", "UTC")
+        edited = self.finish(key, "edit", when="2026-02-03", note="bring the ladder")
+        self.assertEqual((edited["due"], edited["repeat"]["note"]), ("2026-02-03", "bring the ladder"))
+        row = self.finish(key)
+        self.assertEqual((row["due"], row["repeat"]), ("2026-02-28", dict(
+            every="monthly", timezone="UTC", occurrence="2026-02-28", day=31, done={"2026-01": [31]})))
+        self.assertEqual(self.finish(key, "skip")["due"], "2026-03-31")
+        self.assertEqual(self.row(key)["repeat"]["done"], {"2026-01": [31]})
+        brain.undo(key)
+        brain.undo(key, to_revision=3)
+        self.assertEqual((self.row(key)["due"], self.row(key)["repeat"]["done"]), ("2026-02-03", {}))
+        self.finish(key)
+        tasks.set_repeat(key, "never")
+        self.assertEqual(brain.resolve(key, "done")["repeat"]["done"], {"2026-01": [31]})
+        brain.resolve(key, "reopen")
+        self.assertEqual(tasks.set_repeat(key, "daily", "UTC")["repeat"]["done"], {"2026-01": [31]})
+
+    def test_wrong_use_is_refused(self):
+        key, plain = self.task(), brain.remember("plain", project="p")["id"]
+        for call in (lambda: tasks.set_repeat(key, "daily"), lambda: tasks.set_repeat(key, "daily", "Mars/Base"),
+                     lambda: tasks.set_repeat(key, "daily", "America"), lambda: tasks.set_repeat(key, "daily", "../UTC"),
+                     lambda: tasks.set_repeat(plain, "daily", "UTC"), lambda: tasks.set_repeat(key, "never"),
+                     lambda: tasks.finish_occurrence(key, "2026-01-31", "done")):
+            with self.assertRaises(ValueError):
+                call()
+        tasks.set_repeat(key, "daily", "UTC")
+        for call in (lambda: brain.resolve(key, "done"), lambda: brain.move_task(key, "done"),
+                     lambda: self.finish(key, "edit"), lambda: self.finish(key, "done", note="x")):
+            with self.assertRaises(ValueError):
+                call()
+        self.assertEqual(brain.move_task(key, "in_progress")["task"], "in_progress")
+
+    def test_years_of_completions_and_other_versions(self):
+        key = self.task(due="2026-01-01")
+        tasks.set_repeat(key, "daily", "Asia/Seoul")
+        row = self.row(key)
+        row["repeat"]["done"] = {f"{y}-{m:02}": list(range(1, 29)) for y in range(2016, 2026) for m in range(1, 13)}
+        self.github.files[store.entry_path(key)] = store.dump(row)
+        self.github.commits += 1
+        self.at("2026-01-01T00:00:00+00:00")
+        self.finish(key)
+        self.assertLess(len(self.github.files[store.entry_path(key)]), 150_000)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "notes.json")
+            self.assertEqual(portability.export_notes(path)["refused"], [])
+        # A rule from a later version is kept and simply not used.
+        row = dict(self.row(key), repeat=dict(every="yearly", more=1))
+        self.github.files[store.entry_path(key)] = store.dump(row)
+        self.github.commits += 1
+        brain.append(key, "more")
+        self.assertEqual(self.row(key)["repeat"], dict(every="yearly", more=1))
+        self.assertEqual(portability.note_problem(self.row(key), {key}), "missing or invalid repeat")
+
+
+class DependencyTest(TaskCase):
+    def waiting(self, **options):
+        return {r["title"]: ([w["title"] for w in r["waiting_for"]], r["blocked"], r["some_unavailable"])
+                for r in tasks.blocked_tasks(**options)}
+
+    def test_completing_reopening_and_removing(self):
+        paint, wall, buy = self.task("paint"), self.task("wall"), self.task("buy")
+        brain.link(paint, wall, "depends_on")
+        brain.link(paint, buy, "depends_on")
+        self.assertEqual(self.waiting(), {"paint": (["wall", "buy"], True, False)})
+        self.assertEqual(self.waiting(project="q"), {})
+        brain.resolve(wall, "done")
+        brain.resolve(buy, "done")
+        self.assertEqual(self.waiting(), {})
+        brain.resolve(wall, "reopen")
+        self.assertEqual(self.waiting(), {"paint": (["wall"], True, False)})
+        brain.forget(wall)
+        self.assertEqual(self.waiting(), {"paint": ([], False, True)})
+        brain.undo(wall)
+        brain.unlink(paint, wall, "depends_on")
+        self.assertEqual(self.waiting(), {})
+
+    def test_cycles_are_refused(self):
+        a, b, c = self.task("a"), self.task("b"), self.task("c")
+        plain = brain.remember("plain", project="p")["id"]
+        brain.link(a, b, "depends_on")
+        brain.link(b, c, "depends_on")
+        for source, target, problem in ((a, a, "itself"), (c, a, "itself"), (b, a, "itself"), (a, plain, "Only a task")):
+            with self.subTest(problem), self.assertRaisesRegex(ValueError, problem):
+                brain.link(source, target, "depends_on")
+        brain.link(c, a, "relates_to")
+        # An undo must not bring back the other half of a circle.
+        brain.unlink(a, b, "depends_on")
+        brain.link(c, a, "depends_on")
+        with self.assertRaisesRegex(ValueError, "itself"):
+            brain.undo(a)
+
+    def test_a_restricted_prerequisite_looks_like_a_deleted_one(self):
+        paint, secret, gone = self.task("paint"), self.task("secret plan", project="closed"), self.task("gone")
+        other = self.task("other")
+        brain.link(paint, secret, "depends_on")
+        brain.link(other, gone, "depends_on")
+        brain.link(secret, other, "depends_on")
+        brain.forget(gone)
+        self.exclude("closed")
+        found = {r["title"]: {k: r[k] for k in ("waiting_for", "blocked", "some_unavailable")} for r in tasks.blocked_tasks()}
+        self.assertEqual(sorted(found), ["other", "paint"])
+        self.assertEqual(found["paint"], found["other"])
+        self.assertNotIn("secret", str(tasks.blocked_tasks()))
+        self.assertNotIn("closed", str(tasks.blocked_tasks()))
+        with self.assertRaises(ValueError) as caught:
+            brain.link(other, paint, "depends_on")
+        self.assertNotIn("secret", str(caught.exception))
+
+    def test_a_repeating_prerequisite_blocks_until_its_occurrence_is_done(self):
+        paint, check = self.task("paint"), self.task("check", "2026-01-31")
+        brain.link(paint, check, "depends_on")
+        tasks.set_repeat(check, "daily", "UTC")
+        with patch.object(brain, "today", return_value="2026-01-31"):
+            self.at("2026-01-31T10:00:00+00:00")
+            self.assertEqual(self.waiting(), {"paint": (["check"], True, False)})
+            tasks.finish_occurrence(check, "2026-01-31", "done")
+            self.assertEqual(self.waiting(), {})
+
+
+class CalendarTest(TaskCase):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name, "tasks.ics")
+
+    def export(self, **options):
+        """Read the file with a small parser: unfold, split and undo the escapes. Returns the events by ID."""
+        tasks.export_calendar(self.path, **options)
+        raw = self.path.read_bytes()
+        self.assertTrue(raw.endswith(b"\r\n") and all(len(line) <= 75 for line in raw.split(b"\r\n")))
+        found, event = {}, None
+        for line in raw.decode().replace("\r\n ", "").split("\r\n"):
+            name, _, value = line.partition(":")
+            if line == "BEGIN:VEVENT":
+                event = {}
+            elif line == "END:VEVENT":
+                found.setdefault(event["UID"].removesuffix("@second-brain-github"), []).append(event)
+            elif event is not None:
+                event[name.split(";")[0]] = value
+        return found
+
+    def test_states_of_a_task(self):
+        key, done, gone = self.task("긴 제목, with; marks \\ " + "가" * 60 + "\nsecond line"), self.task("done"), self.task("gone")
+        closed = self.task("private", project="closed")
+        brain.remember("no task", project="p", when="2026-01-31")
+        brain.resolve(done, "done")
+        brain.forget(gone)
+        self.exclude("closed")
+        first = self.export()
+        self.assertEqual({k: (e[0]["STATUS"], e[0]["DTSTART"]) for k, e in first.items()}, {
+            key: ("CONFIRMED", "20260131"), done: ("CANCELLED", "20260131"), gone: ("CANCELLED", "20260131")})
+        self.assertTrue(first[key][0]["SUMMARY"].startswith("긴 제목\\, with\\; marks \\\\ 가"))
+        self.assertNotIn("gone", self.path.read_text("utf-8").replace(gone, ""))
+        self.assertNotIn(closed, first)
+        brain.update(key, when="2026-02-05")
+        moved = self.export(redact=True)[key][0]
+        self.assertEqual((moved["DTSTART"], moved["SUMMARY"]), ("20260205", "Task"))
+        self.assertGreater(int(moved["SEQUENCE"]), int(first[key][0]["SEQUENCE"]))
+
+    def test_repeating_tasks(self):
+        self.at("2026-01-01T00:00:00+00:00")
+        key = self.task()
+        tasks.set_repeat(key, "monthly", "Asia/Seoul")
+        event, = self.export()[key]
+        self.assertEqual((event["DTSTART"], event["RRULE"], event["X-SECOND-BRAIN-TIMEZONE"]),
+                         ("20260131", "FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", "Asia/Seoul"))
+        tasks.finish_occurrence(key, "2026-01-31", "edit", when="2026-02-02", note="ladder")
+        event, moved = self.export()[key]
+        self.assertEqual((event["DTSTART"], moved["RECURRENCE-ID"], moved["DTSTART"], moved["DESCRIPTION"]),
+                         ("20260131", "20260131", "20260202", "ladder"))
+        self.assertNotIn("DESCRIPTION", self.export(redact=True)[key][1])
+        tasks.finish_occurrence(key, "2026-01-31", "done")
+        event, = self.export()[key]
+        self.assertEqual(event["DTSTART"], "20260228")
+
+    def test_only_its_own_file_is_replaced(self):
+        self.task()
+        self.path.write_text("BEGIN:VCALENDAR\r\nmine", "utf-8")
+        with self.assertRaisesRegex(ValueError, "Choose another name"):
+            tasks.export_calendar(self.path)
+        self.assertIn("mine", self.path.read_text("utf-8"))
+        real = self.path.with_name("real.ics")
+        tasks.export_calendar(real)
+        self.path.unlink()
+        self.path.symlink_to(real)
+        with self.assertRaisesRegex(ValueError, "Choose another name"):
+            tasks.export_calendar(self.path)
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["real.ics", "tasks.ics"])
+
+
+if __name__ == "__main__":
+    unittest.main()

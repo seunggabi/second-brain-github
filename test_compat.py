@@ -57,6 +57,8 @@ class CompatibilityTest(unittest.TestCase):
             dict(id=4, method="tools/call", params=dict(name="get", arguments=dict(id="bad"))),
         ]
         with sandbox() as (folder, env, _):
+            # A print that nobody flushes would otherwise arrive after the answers, or never.
+            env["PYTHONUNBUFFERED"] = "1"
             process = subprocess.Popen([sys.executable, str(self.server)], env=env, cwd=folder, text=True,
                                        encoding="utf-8", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.DEVNULL)

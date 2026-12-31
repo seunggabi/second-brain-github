@@ -1,0 +1,92 @@
+"""A local log of writes: when, which program, which operation, which note IDs and how it ended.
+
+It never holds text, queries, project names, repository names or account names. Every value comes from a fixed list,
+except the time and the random note IDs.
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
+PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
+OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
+              "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
+              "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
+              "Import memories", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
+              "Resolve item", "Move task", "Migrate", "Roll back format",
+              "Edit several memories", "Undo a bulk change", "Rename tag",
+              "Set repeating task", "Change one occurrence of a task")
+RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
+# Matched by class name, so that this module does not import store, which imports it.
+ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
+FIELDS = ("at", "actor", "operation", "result", "ids")
+
+
+def read(path):
+    try:
+        lines = path.read_text("utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(row, dict) and set(row) == set(FIELDS):
+            rows.append(row)
+    return rows
+
+
+def keep(path, days=KEEP_DAYS):
+    """Return the rows of the last days, the newest KEEP_ROWS of them."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    return [r for r in read(path) if str(r["at"]) >= cutoff][-KEEP_ROWS:]
+
+
+def replace(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.writelines(json.dumps(r) + "\n" for r in rows)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def add(path, operation, result, ids):
+    program = Path(sys.argv[0]).stem
+    row = dict(at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               actor=program if program in PROGRAMS else "other",
+               operation=operation if operation in OPERATIONS else "other", result=result,
+               ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Appending keeps the rows of the server, the hooks and the dashboard when they write at once.
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(json.dumps(row) + "\n")
+        # shortcut: a row appended during this rare cleanup can be lost. Lock the file if that matters.
+        if path.stat().st_size > SIZE_LIMIT:
+            replace(path, keep(path)[-KEEP_ROWS // 2:])
+    except OSError:
+        # The log must never make a write fail, or look failed.
+        pass
+
+
+@contextmanager
+def recorded(path, operation):
+    """Add one row for the block. Set wrote on the yielded entry, or nothing is logged for a success."""
+    entry = dict(ids=[], wrote=False)
+    try:
+        yield entry
+    except Exception as error:
+        add(path, operation, ERRORS.get(type(error).__name__, "failed"), entry["ids"])
+        raise
+    if entry["wrote"]:
+        add(path, operation, "ok", entry["ids"])
