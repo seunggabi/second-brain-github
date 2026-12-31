@@ -956,7 +956,8 @@
   "It is already as it was before.": "이미 이전 상태와 같습니다.",
   "A memory changed, or is not in the trash. Look at the trash again. Nothing was deleted.": "기억이 바뀌었거나 휴지통에 없습니다. 휴지통을 다시 봐 주세요. 삭제한 것은 없습니다.",
   "The first try is still running, so it may or may not have been saved. Try again in a moment.": "첫 시도가 아직 진행 중이라 저장되었는지 알 수 없습니다. 잠시 뒤에 다시 시도해 주세요.",
-  "An earlier try may or may not have been saved. Read the note before you try again.": "앞선 시도가 저장되었는지 알 수 없습니다. 다시 시도하기 전에 기억을 읽어 봐 주세요.",
+  "An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.": "앞선 시도가 저장되었는지 알 수 없습니다. 기억을 읽어 보고, 글이 없으면 기억을 닫았다가 다시 열어 추가해 주세요.",
+  "This note changed too much since you read it, so these words may or may not have been saved. Read the note before you try again.": "읽은 뒤로 기억이 너무 많이 바뀌어 이 글이 저장되었는지 알 수 없습니다. 다시 시도하기 전에 기억을 읽어 봐 주세요.",
   "There is no such group of changes.": "그런 변경 묶음이 없습니다."
  }
 }
