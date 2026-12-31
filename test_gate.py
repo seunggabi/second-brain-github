@@ -196,7 +196,7 @@ class GateCase(test_digest.DigestCase):
             instructions=dict(project="p", prompt="short", text="x", triggers=[]), link=dict(id=k["plain"], target=k["other"], type="follows"),
             bulk=dict(ids=[k["plain"], k["theirs"]], add=["new"], remove=[], project="", apply=True), tags={},
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
-            move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""), large_changes={}, take_back=dict(key="0" * 32, apply=True),
+            move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""), large_changes=dict(project=""), take_back=dict(key="0" * 32, apply=True),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), settings={}, set_setting=dict(name="excluded", value=["secret"], seen=[], apply=True), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
             accept_links=dict(pairs=[dict(source=k["plain"], target=k["other"])]),

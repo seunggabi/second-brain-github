@@ -844,14 +844,23 @@ class ActionTest(RepositoryTest):
         self.call("append", id=first[1], text="more")
         self.call("append", id=self.save("mine"), text=f"See {first[2]}")
         dashboard.RUNS.clear()
-        self.assertEqual([(c["key"], c["kind"], c["count"]) for c in self.call("large_changes")], [(two, "import", 1), (one, "import", 3)])
+        self.assertEqual([(c["key"], c["kind"], c["count"]) for c in self.call("large_changes", project="")["changes"] if c["kind"] in ("import", "rename")], [(two, "import", 1), (one, "import", 4)])
         plan, commits = self.call("take_back", key=one), self.github.commits
         self.assertEqual((plan["count"], [(n["id"], n["why"]) for n in plan["kept"]], self.load()["total"]), (2, [(first[1], "changed since the import")], 5))
         self.assertEqual(self.github.commits, commits)
         self.assertEqual(self.call("take_back", key=one, apply=True)["count"], 2)
         self.assertEqual({r["text"].split("\n")[0] for r in self.load()["rows"]} & {f"note {n}" for n in range(4)}, {store.load().entries[k]["text"].split("\n")[0] for k in first[:2]})
-        self.assertEqual([c["key"] for c in self.call("large_changes")], [two])
+        self.assertEqual([c["key"] for c in self.call("large_changes", project="")["changes"] if c["kind"] in ("import", "rename")], [two])
         self.assertIn("no longer kept", self.call("take_back", 400, key=one, apply=True)["error"])
+        # The undo of an import can be taken back too, and that once more.
+        there = lambda: {k for k, r in store.load().entries.items() if not r.get("deleted_at")}
+        now = there()
+        for kind in ("unimport", "reimport", "unimport"):
+            change, = [c for c in self.call("large_changes", project="")["changes"] if c["kind"] != "import"]
+            self.assertEqual((change["kind"], change["count"]), (kind, 2))
+            self.assertEqual(self.call("take_back", key=change["key"])["count"], 2)
+            self.assertEqual(self.call("take_back", key=change["key"], apply=True)["count"], 2)
+            self.assertEqual(len(there() ^ now), 2 if kind == "unimport" else 0)
 
     def test_an_import_does_not_take_back_what_another_computer_imported_at_the_same_time(self):
         self.save("one")
@@ -868,15 +877,15 @@ class ActionTest(RepositoryTest):
             return real(*args)
         with patch.object(store, "commit", commit):
             self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 0)
-        self.assertEqual((self.load()["total"], self.call("large_changes")), (2, []))
+        self.assertEqual((self.load()["total"], self.call("large_changes", project="")["changes"]), (2, []))
 
     def test_a_rename_in_the_page_can_be_taken_back_later(self):
         key = self.save("fence", "b")
         self.assertNotIn("undo", self.call("move_project", source="b", target="c"))
-        self.assertEqual(self.call("large_changes"), [])
+        self.assertEqual(self.call("large_changes", project=""), dict(changes=[], not_shown=0))
         made = self.call("move_project", source="b", target="c", apply=True)
         self.assertEqual(self.call("take_back", key=made["undo"], apply=True)["count"], 1)
-        self.assertEqual((store.load().entries[key]["project"], self.call("large_changes")), ("b", []))
+        self.assertEqual((store.load().entries[key]["project"], [c["kind"] for c in self.call("large_changes", project="")["changes"]]), ("b", ["back"]))
 
     def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
         for n in range(450):
