@@ -123,6 +123,8 @@ A repository in the original format accepts plain notes only and has no trash, s
 - **A deleted note stays in Git history.** Anyone who can read the repository can read that history. The server rejects text that looks like a secret, but do not rely on it.
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
+- The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form. Do not leave it on in a browser that others use.
+- Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ## Connect another MCP client

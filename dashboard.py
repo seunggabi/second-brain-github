@@ -70,7 +70,8 @@ def load(data):
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
-        repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
+        # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
+        account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
         mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
@@ -80,18 +81,29 @@ def load(data):
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
+def facts(snapshot, version):
+    """Everything about one version of a note but its text, with links in words."""
+    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    if version["links"]:
+        texts = {n["target"]: snapshot.entries.get(n["target"], {}).get("text", "a missing note")[:60] for n in version["links"]}
+        found["links"] = [f"{n['type']}: {texts[n['target']]}" for n in version["links"]]
+    return found
+
+
 def detail(key):
     snapshot = store.load()
     row = brain.pick(snapshot, key)
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
-                 trashed=bool(h["before"].get("deleted_at"))) for h in reversed(row["history"])]
+                 trashed=bool(h["before"].get("deleted_at")), facts=facts(snapshot, h["before"]),
+                 saved=h["before"].get("updated_at") or h["before"]["created_at"]) for h in reversed(row["history"])]
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
-    out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links)
+    out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
+               facts=facts(snapshot, row))
     if "decision" in row["tags"]:
         found = decisions.decision(row)
         out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"])
