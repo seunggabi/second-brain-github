@@ -8,6 +8,7 @@ from unittest.mock import patch
 import brain
 import dashboard
 import portability
+import reminders
 import store
 import tasks
 from test_organize import BulkCase
@@ -95,6 +96,35 @@ class RepeatTest(TaskCase):
                 self.assertEqual((done["due"], done["repeat"]["done"]), ("2026-01-12", {"2026-01": [11]}))
                 self.assertFalse(tasks.finish_occurrence(key, "2026-01-11", "done")["changed"])
                 self.assertEqual(tasks.finish_occurrence(key, "2026-01-12", "done")["due"], "2026-01-13")
+
+    def test_a_damaged_repeat_rule_breaks_no_read(self):
+        def note(text, due, **rule):
+            key = brain.remember(text, project="p", when="2026-01-05", when_kind="event", task=True)["id"]
+            rule = dict(dict(every="daily", timezone="UTC", occurrence=due, done={}), **rule)
+            store.mutate(lambda s: (None, {key: store.revise(s.entries[key], "repeat", repeat=rule, due="2020-01-01")}))
+            return key
+        bad = [note("daily at the end", "9999-12-31"), note("weekly at the end", "9999-12-30", every="weekly"),
+               note("monthly at the end", "9999-12-31", every="monthly", day=31), note("no date", "9999-99-99"),
+               note("no list of days", "2026-01-05", done=[5]), note("no zone", "9999-12-31", timezone="Mars/Base")]
+        good = brain.remember("good one", project="p", when=brain.today(), task=True)["id"]
+        for key in bad:
+            self.assertEqual((brain.get(key)["due"], tasks.current(self.row(key))["due"]), ("2020-01-01",) * 2)
+        found = dashboard.load(dict(query="", mode="keyword", project="", tag=""))
+        for rows in (found["rows"], found["tasks"], brain.list_recent(20), brain.search_memories("good"),
+                     brain.recall("good one")["results"], brain.brief()["upcoming"], reminders.due_notes()):
+            self.assertIn(good, [r["id"] for r in rows])
+        self.assertEqual(dashboard.detail(bad[0])["note"]["due"], "2020-01-01")
+        for key in bad[:3]:
+            with self.assertRaisesRegex(ValueError, "no later date"):
+                tasks.finish_occurrence(key, self.row(key)["repeat"]["occurrence"], "done")
+        late = self.task("too late", "9999-12-31")
+        with self.assertRaisesRegex(ValueError, "cannot repeat"):
+            tasks.set_repeat(late, "daily", "UTC")
+        # A rule that started very long ago is worked out at once, not date by date.
+        old = note("very old", "0001-01-01")
+        with patch.object(tasks, "following", wraps=tasks.following) as asked:
+            tasks.finish_occurrence(old, brain.today(), "done")
+        self.assertLess(asked.call_count, 6)
 
     def test_the_same_rule_again_keeps_the_day_the_weekday_and_the_note(self):
         self.at("2026-01-31T09:00+00:00")
