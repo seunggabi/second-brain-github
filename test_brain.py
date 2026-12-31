@@ -105,6 +105,13 @@ class CompatibilityTest(RepositoryTest):
         self.assertIs(brain.delete_memory(item["id"]), False)
         self.assertEqual(len(brain.search_memories()), 1)
 
+    def test_recall_says_why_and_quotes_the_note(self):
+        brain.save_memory("first line\nThe night shift desk is the emergency contact")
+        found = brain.recall("emergency contact")["results"][0]
+        self.assertEqual((found["snippet"], found["reason"]),
+                         ("The night shift desk is the emergency contact", "words as typed"))
+        self.assertNotIn("snippet", brain.search_memories("emergency")[0])
+
     def test_search_limit_keeps_matches_as_typed(self):
         brain.save_memory("고양이 사료 주문")
         for i in range(12):
@@ -844,7 +851,12 @@ class RankingTest(unittest.TestCase):
                 self.assertEqual(brain.rank(rows, query, "", "keyword"), rows[1:] if found else [])
                 with patch.object(brain, "embedding_model") as model:
                     model.return_value.encode.return_value = np.array([[1, 0], [1, 0], [0, 1]])
-                    self.assertEqual(brain.rank(rows, query, "", "hybrid")[0]["text"], text if found else "zzz")
+                    first = brain.rank(rows, query, "", "hybrid")[0]["text"]
+                    if found:
+                        self.assertEqual(first, text)
+                    else:
+                        # Shared letters may still lift the note, but it does not count as a word match.
+                        self.assertFalse(brain.evidence(rows[1], query)["reason"].startswith("words"))
         rows = [dict(text="x", project="a", tags=["전기", "요금"])]
         self.assertEqual(brain.rank(rows, "전기요금", "", "keyword"), [])
         self.assertEqual(brain.rank(rows, "요금을", "", "keyword"), rows)
@@ -870,6 +882,29 @@ class RankingTest(unittest.TestCase):
             model.return_value.encode.return_value = np.array([[1, 0], *[[1, 0]] * 12, *[[1, 1]] * 2])
             self.assertEqual(brain.rank(rows, "고양이", "", "hybrid"), [
                 dict(r, similarity=s) for group, s in ((older, 0.7071), (newer, 1.0)) for r in group])
+
+    def hybrid(self, query, texts, similarity):
+        """Rank texts with a stub model that gives each one the wanted similarity to the query."""
+        import numpy as np
+
+        rows = [dict(text=t, project="a") for t in texts]
+        vectors = [[1, 0], *[[s, (1 - s * s) ** 0.5] for s in similarity]]
+        with patch.object(brain, "embedding_model") as model, patch.object(brain, "prepare", lambda t, _: t):
+            model.return_value.encode.return_value = np.array(vectors)
+            return [r["text"] for r in brain.rank(rows, query, "", "hybrid")]
+
+    def test_hybrid_fuses_shared_letters_with_meaning(self):
+        texts = ["weather report", "일출을 보는 성산", "lunch menu"]
+        self.assertEqual(self.hybrid("성산일출", texts, [0.5, 0.45, 0.3])[0], "일출을 보는 성산")
+
+    def test_hybrid_leaves_out_weak_matches(self):
+        self.assertEqual(self.hybrid("skiing pass", ["alpha", "beta", "a pass"], [0.21, 0.1, 0.0]),
+                         ["a pass", "alpha"])
+        self.assertEqual(self.hybrid("ski resort", ["gamma"], [0.19]), [])
+
+    def test_hybrid_reads_quoted_words_as_a_phrase(self):
+        texts = ["notes of the release", "the release notes"]
+        self.assertEqual(self.hybrid('"release notes"', texts, [0.9, 0.3]), texts[::-1])
 
     def test_long_blank_runs_are_fast(self):
         rows = [dict(text="a" + " " * 99_000 + "b", project="a")]
