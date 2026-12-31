@@ -33,6 +33,9 @@ def exact_match(query):
     return score
 
 
+MAX_GRAMS = 64
+
+
 def quoted(query):
     """Return the quoted phrases of a folded query, and the query without its quote marks."""
     phrases = [" ".join(p.split()) for p in re.findall(r'"([^"]+)"', query) if p.strip()]
@@ -67,11 +70,17 @@ def grams(query):
     return found
 
 
+def compared(query):
+    """Return the grams to look up, or none for a query so long that looking them up would take seconds."""
+    found = grams(query)
+    return list(found) if len(found) <= MAX_GRAMS else []
+
+
 def shared(query, texts):
     """Return for each text the share of the query's grams it holds, where a rare gram counts for more."""
     import numpy as np
 
-    wanted, held, count = list(grams(query)), bytearray(), 0
+    wanted, held, count = compared(query), bytearray(), 0
     for text in texts:
         held.extend([gram in text for gram in wanted])
         count += 1
@@ -82,7 +91,7 @@ def shared(query, texts):
 
 def snippet(query, text, size=200):
     """Return the line of the note that holds most of the query, cut to size around the first match."""
-    wanted = grams(query)
+    wanted = compared(query)
     line = max((part for part in text.split("\n") if part.strip()),
                key=lambda part: sum(g in part.casefold() for g in wanted), default="")
     starts = [at for at in (line.casefold().find(g) for g in wanted) if at >= 0]
