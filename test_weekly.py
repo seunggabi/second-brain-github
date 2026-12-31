@@ -26,7 +26,7 @@ class WeekTest(RepositoryTest):
         self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": "2020-01-01T00:00:00+00:00"})
         self.github.commits += 1
         self.save("elsewhere", "b")
-        hidden = self.save("summary private", source="digest:2026-01-01/2026-01-08:")
+        hidden = brain._save("summary private", "a", source="digest:2026-01-01/2026-01-08:")["id"]
         brain.set_status(hidden, "draft")
         brain.forget(self.save("gone"))
         found = self.week()

@@ -62,9 +62,9 @@ def about(snapshot, notes):
 
 def held(snapshot, project):
     """List the notes that wait for a decision, with their whole text, because the user must read it before releasing it."""
-    rows = [r for r in snapshot.entries.values() if brain.digests.is_held(r) and not r.get("deleted_at") and brain.in_project(r, project)]
+    rows = [r for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)]
     return [dict(id=r["id"], revision=r["revision"], text=r["text"], project=r["project"], created_at=r["created_at"],
-                 held=brain.tagged(r, brain.digests.HELD), **brain.digests.origin(r)) for r in sorted(rows, key=lambda r: r["created_at"])]
+                 held=brain.digests.held_because(r), **brain.digests.origin(r)) for r in sorted(rows, key=lambda r: r["created_at"])]
 
 
 def settle_held(data):
@@ -87,7 +87,7 @@ def review(snapshot, on, project):
     draft = lambda r: r["status"] == "draft" and "auto-capture" in r["tags"]
     rows = [r for r in brain.live(snapshot) if draft(r) or r["id"] in stale]
     # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
-    rows += [r for r in snapshot.entries.values() if "sources_changed" in stale.get(r["id"], [])
+    rows += [r for r in brain.digests.kept(snapshot) if "sources_changed" in stale.get(r["id"], [])
              and not brain.digests.text_withheld(snapshot, r)]
     rows = in_view(snapshot, rows, project)
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))

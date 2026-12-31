@@ -122,13 +122,14 @@ def trusted(row):
         t == "standing" or t.startswith("capsule:") for t in row["tags"])
 
 
-def held(text, counts):
-    """Return the tag that sends synced text to the review queue. The preview replaces the check for bursts."""
-    reason = digests.hold_reason(text)
-    if not reason:
-        return []
+def screened(row, counts):
+    """Send a synced note to the review queue if needed. The preview replaces the check for bursts."""
+    reason = digests.hold_reason(dict(row, history=[]))
+    # A held note keeps its hold, so that new text cannot release it.
+    if not reason or digests.is_held(row):
+        return row
     counts["held"] += 1
-    return [digests.HELD + reason]
+    return digests.hold(row, reason)
 
 
 def plan(snapshot, name, state, items, earlier):
@@ -166,16 +167,16 @@ def plan(snapshot, name, state, items, earlier):
                 changed[key] = store.revise(row, "forget", deleted_at=store.now())
         elif row:
             counts["updated"] += 1
-            # A held note keeps its tag, so that new text cannot release it.
-            tags = row["tags"] if digests.is_held(row) else [*row["tags"], *held(text, counts)]
-            changed[key] = store.revise(row, "update", text=text, tags=tags, source_checksum=checksum(text))
+            new = screened(dict(row, text=text), counts)
+            changed[key] = store.revise(row, "update", text=text, tags=new["tags"], status=new["status"],
+                                        source_checksum=checksum(text))
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])
                  for other in entries.values()):
             counts["echoes"] += 1
         else:
             counts["added"] += 1
-            changed[key] = dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
-                                id=key, tags=[tag(name, item["scope"]), *held(text, counts)])
+            changed[key] = screened(dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
+                                         id=key, tags=[tag(name, item["scope"])]), counts)
     return counts, changed
 
 

@@ -244,7 +244,7 @@ class ActionTest(RepositoryTest):
                                      (a, d, "relates_to"), (c, far, "follows")):
             brain.link(source, target, kind)
         brain.forget(d)
-        hidden = brain.remember("summary", "a", source="digest:2026-01-01/2026-01-08:")["id"]
+        hidden = brain._save("summary", "a", source="digest:2026-01-01/2026-01-08:")["id"]
         brain.link(a, hidden, "relates_to")
         brain.set_status(hidden, "draft")
         found = lambda **more: self.call("graph", **{**dict(id=a, depth=1, project=False), **more})
@@ -269,7 +269,7 @@ class ActionTest(RepositoryTest):
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]
         old = brain.remember("old price", "a", valid_until="2020-01-01")["id"]
-        hidden = brain.remember("summary", "a", ["auto-capture"], source="digest:2026-01-01/2026-01-08:")["id"]
+        hidden = brain._save("summary", "a", tags=["auto-capture"], source="digest:2026-01-01/2026-01-08:")["id"]
         brain.set_status(auto, "draft")
         brain.set_status(hidden, "draft")
         # A confirmed digest whose source is in the trash is stale by the same rules, but hidden as well.

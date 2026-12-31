@@ -1012,7 +1012,7 @@ def appended_twice(page):
 
 
 def hidden_digest(page):
-    key = brain.remember("Weekly summary of the garden", "home", source="digest:2026-01-01/2026-01-08:")["id"]
+    key = brain._save("Weekly summary of the garden", "home", source="digest:2026-01-01/2026-01-08:")["id"]
     brain.set_status(key, "draft")
     page.reload()
     badge = "Hidden from recall: unconfirmed digest"
@@ -1284,7 +1284,7 @@ def needs_a_look(page):
     for text in ("Captured one", "Captured two", "Captured three"):
         brain.set_status(brain.remember(text, "home", ["auto-capture"])["id"], "draft")
     old = brain.remember("The old price is 5", "home", valid_until="2020-01-01")["id"]
-    digest = brain.remember("Weekly summary", "home", ["auto-capture"], source="digest:2026-01-01/2026-01-08:")["id"]
+    digest = brain._save("Weekly summary", "home", tags=["auto-capture"], source="digest:2026-01-01/2026-01-08:")["id"]
     brain.set_status(digest, "draft")
     page.set_viewport_size(dict(width=375, height=800))
     page.reload()

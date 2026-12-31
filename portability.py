@@ -282,12 +282,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
     def screened(note, targets, key):
         """Return a note as it is written. Text from a file that reads like orders to an AI waits for review."""
         row = dict(relink(note, targets), id=key)
-        if (reason := brain.digests.hold_reason(row["text"])) and not brain.digests.is_held(row):
-            row["tags"] = [*row["tags"], brain.digests.HELD + reason]
+        if (reason := brain.digests.hold_reason(row)) and not brain.digests.is_held(row):
+            row = brain.digests.hold(row, reason)
         return row
-
-    def as_given(row):
-        return dict(row, tags=[t for t in row["tags"] if t != f"{brain.digests.HELD}instructions"])
 
     def plan(snapshot):
         if snapshot.format == 1:
@@ -305,7 +302,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
                 continue
             row, item = snapshot.entries.get(key), dict(
                 id=key, project=note["project"], text=" ".join(note["text"].split())[:80])
-            if row and (matches(row, note, originals, refusals) or matches(as_given(row), note, originals, refusals)):
+            if row and (matches(row, note, originals, refusals) or matches(brain.digests.unheld(row), note, originals, refusals)):
                 targets[key] = key
                 found["identical"].append(item)
             elif copies[key] in snapshot.entries:

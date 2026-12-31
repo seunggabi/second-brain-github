@@ -18,7 +18,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.
-- Automatic notes that look like orders to an AI, or come in a burst, wait in a queue: `review_held` lists them and `settle_held` releases or rejects them. `suggest_merges` previews near duplicates.
+- Automatic notes that look like orders to an AI, or come in a burst, wait in a queue: `review_held` lists them, and only you can release or reject them, in the dashboard or with `cli.py settle_held`. `save_memory` refuses text that looks like orders. `suggest_merges` previews near duplicates.
 - `recall` with `as_of` also finds a note that was replaced later, for the days in its validity period.
 - `cli.py sources` limits session capture and imports to the sources and projects that you list, after a preview.
 - `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
@@ -32,7 +32,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py check_cache` compares the local copy of your notes with GitHub, and `--repair` reads damaged or missing files again.
 - `cli.py disk` shows the space used on this computer, and `--clear` clears the copy of the current repository after a preview.
 - `cli.py drill` restores an export file into a separate folder and compares it, to prove that the backup works. With `--restic` it takes the file from an encrypted restic snapshot.
-- `BRAIN_PROFILE` selects a profile with its own repository, account, local copy and settings. `cli.py profile_add` creates one.
+- `BRAIN_PROFILE` selects a profile with its own repository, account, local copy and settings. `cli.py profile_add` creates one, the tool `identity` names the one in use, and each has its own reminder schedule.
 - A server or dashboard that still runs after `uninstall` stops answering and does not write its local copy again.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
