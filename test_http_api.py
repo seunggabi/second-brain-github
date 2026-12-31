@@ -54,6 +54,14 @@ class ServerTest(RepositoryTest):
 
 
 class DigestTest(ServerTest):
+    def test_general_instructions_and_a_date_that_was_set(self):
+        rule = brain.decisions.add_standing_instruction("Tell the team", "default", ["deploy"])["id"]
+        with patch.object(brain.dates, "sets_due", lambda: True), patch.object(brain, "today", lambda: "2027-01-01"):
+            made = self.post("/capture", content="The deploy is on June 5", project="a")
+        self.assertEqual((made["date_set"]["date"], self.get("/entry", id=made["id"])["due"]), ("2027-06-05", "2027-06-05"))
+        found = self.get("/recall", query="deploy", project="a")
+        self.assertEqual([r["id"] for r in found["general_instructions"]], [rule])
+
     def test_lists_treat_digests_like_the_tools(self):
         """The list leaves out proposals and marks a digest whose source is in the trash."""
         source = brain.remember("zebra source", project="a")["id"]

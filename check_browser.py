@@ -4450,13 +4450,42 @@ def proposed_changes(page):
     expect(box).to_have_count(0)
 
 
+def date_set_at_save(page):
+    """With the setting on, a saved note gets the one day of its text, the page says so, and one click takes the day back."""
+    brain.dates.set_due(True)
+    year = date.today().year + 1
+    page.locator("#text").fill(f"Return the ladder on {year}-03-09")
+    page.locator("#text").press("ControlOrMeta+Enter")
+    box = page.locator("#receipt")
+    try:
+        expect(box).to_contain_text("The due date comes from the text.")
+        # The toast says the same, and its Undo leaves the note there. A task that is added on the board has the same one.
+        page.click("nav a[href='#tasks']")
+        page.locator(".add textarea, .add input").first.fill(f"Paint the fence by {year}-04-02")
+        page.locator(".add button").first.click()
+        expect(page.locator("#toast")).to_contain_text("Undo removes only this date.")
+        page.locator("#toast").get_by_role("button", name="Undo").click()
+        expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+        [task] = [r for r in store.load().entries.values() if r["text"].startswith("Paint the fence")]
+        assert "due" not in task and task["task"] and not task.get("deleted_at"), task
+        page.go_back()
+    finally:
+        # The checks share one folder for settings.
+        brain.dates.set_due(False)
+    box.get_by_role("button", name="Undo the date").click()
+    expect(box).to_contain_text("It names a date, but has no due date.")
+    expect(box).not_to_contain_text("comes from the text")
+    [row] = [r for r in store.load().entries.values() if r["text"].startswith("Return the ladder on")]
+    assert "due" not in row and not row.get("deleted_at")
+
+
 def all_settings(page):
     """Every setting is shown, one that can delete asks first, an invalid value is named, and one is set back."""
     import hook
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
-    expect(box.locator("form")).to_have_count(12)
+    expect(box.locator("form")).to_have_count(13)
     versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
     expect(versions).to_have_value("50")
     asked, agree = [], [False]
@@ -4549,7 +4578,7 @@ CHECKS = dict(clip=clip, all_settings=all_settings, trash_rows=trash_rows, what_
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
-              refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week,
+              refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,

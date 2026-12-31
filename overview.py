@@ -70,10 +70,10 @@ def matched(note, rows):
     for place, row in rows:
         end = written(row)
         near = [(i, kind) for i, kind, at in events if i not in taken and end - COMMIT <= at <= end]
-        # A link sets the status of its target in the same commit.
-        own = [i for i, kind in near if kind not in brain.DERIVED] or [i for i, _ in near][:1]
+        # A link sets the status of its target in the same commit, and a new note can get its date there.
+        own = [i for i, kind in near if kind not in brain.BESIDE] or [i for i, _ in near][:1]
         if len(own) == 1:
-            found[place] = [i for i, kind in near if i == own[0] or kind in brain.DERIVED and i > own[0]]
+            found[place] = [i for i, kind in near if i == own[0] or kind in brain.BESIDE and i > own[0]]
         taken |= {i for i, _ in near}
     return found
 
