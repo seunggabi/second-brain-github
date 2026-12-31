@@ -1679,7 +1679,7 @@ function projectbook(chosen) {
       made => { if ($('in-project').value === name) { $('in-project').append(new Option(target, target)); $('in-project').value = target }
         $('projectbook').open = false; say(`${notes(made.notes)} moved to ${target}.`, made.undo && (() => takeLarge(made.undo))) })
   }}, el('label', {}, 'New name, or a project to merge it into', to), el('button', {}, 'Preview the move'), move)
-  const gone = el('div', {role:'status'}), into = el('select', {onchange:() => gone.replaceChildren()}, [...new Set(['default', ...data.projects])].filter(p => p !== name).map(p => new Option(p, p)))
+  const gone = el('div', {role:'status'}), into = el('select', {onchange:() => { gone.turn = null; gone.replaceChildren() }}, [...new Set(['default', ...data.projects])].filter(p => p !== name).map(p => new Option(p, p)))
   const remove = el('form', {onsubmit:event => { event.preventDefault(); deleteProject(name, into.value, gone) }},
     el('label', {}, 'Delete the project and move its notes to', into), el('button', {}, 'Preview the delete'), gone)
   const summary = el('div', {data:{project:name}}, el('p', {}, 'Loading…'))
@@ -1689,11 +1689,14 @@ function projectbook(chosen) {
 /* Show what a delete would do, and make it after a click. A run that stopped halfway goes on, and one Undo covers all runs. */
 const halves = {}
 async function deleteProject(name, target, box) {
+  const turn = box.turn = {}
   box.replaceChildren(el('p', {}, 'Checking…'))
   let r
   try { r = await request('delete_project', {project:name, target}) } catch (error) {
-    return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
+    return box.turn === turn && box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
   }
+  // The plan must be for the project that is chosen now.
+  if (box.turn !== turn) return
   const {about, settings} = r, still = ['folders', 'rules', 'feeds', 'services', 'unreadable'].flatMap(k => settings[k] || [])
   const unsent = [$('project').value, ...keptQueue().map(d => d.project), ...drafts().map(d => d.fields.project)].filter(p => isText(p) && [name, ...about.aliases || []].includes(p.trim())).length
   const lines = [`Moves ${notes(r.count)} to ${r.target}. Whoever reads ${r.target} finds them there.`, r.in_trash > 0 && `Notes in the trash that move too, and stay in the trash: ${r.in_trash}.`,

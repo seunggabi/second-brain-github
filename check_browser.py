@@ -3844,6 +3844,19 @@ def delete_project(page):
         box.get_by_role("button", name="Preview the delete").click()
     page.reload()
     page.click("nav a[href='#settings']")
+    # The answer for the project that was chosen before is not shown.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "delete_project" else r.continue_())
+    plan("home")
+    expect(box).to_contain_text("Checking…")
+    box.get_by_label("Delete the project and move its notes to").select_option("work")
+    page.wait_for_timeout(200)
+    held[0].continue_()
+    answered(page)
+    assert box.get_by_role("button", name="Delete the project").count() == 0
+    page.unroute("**/api")
+    box.locator("select").first.select_option("barn")
+    page.locator("#projectbook > summary").click()
     plan("home")
     expect(box).to_contain_text("Moves 3 memories to home.")
     expect(box).to_contain_text("The description goes to the trash: The old barn <script>")
@@ -4008,11 +4021,14 @@ def ai_changes(page):
     held = []
     page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "undo_changes" else r.continue_())
     group.get_by_role("button", name="Undo in 3 memories").focus()
+    # As if "Show more" was pressed.
+    page.evaluate("document.querySelector('#ai-changes [data-shown]').dataset.shown = 20")
     page.evaluate("overview()")
     expect(group).to_contain_text("Checking…")
     held[0].continue_()
     page.unroute("**/api")
     expect(group.get_by_role("button", name="Undo in 3 memories")).to_be_focused()
+    assert page.locator("#ai-changes [data-shown]").first.get_attribute("data-shown") == "20"
     brain.append(second, "mine")
     group.get_by_role("button", name="Undo in 3 memories").click()
     expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
