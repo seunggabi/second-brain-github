@@ -985,7 +985,24 @@ def ledger(page):
     expect(page.locator("#decided")).to_contain_text("No resolved decisions yet")
 
 
-CHECKS = dict(ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+def undone_outcome(page):
+    """After Undo the form shows what is saved, so that the next Save does not record the undone outcome."""
+    import decisions
+    key = decisions.record_decision("The launch slips", 60, "2030-01-01", "ledger")["id"]
+    page.reload()
+    page.click("nav a[href='#decisions']")
+    page.get_by_label("Project of decisions").select_option("ledger")
+    expect(page.locator("#decided .item")).to_have_count(1)
+    page.locator("#decided .item").click()
+    outcome = page.get_by_label("How did it turn out?")
+    outcome.select_option("right")
+    page.get_by_role("button", name="Save outcome").click()
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#sheet")).to_contain_text("Not resolved yet.")
+    expect(outcome).to_have_value("")
+
+
+CHECKS = dict(undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 
