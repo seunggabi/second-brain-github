@@ -196,7 +196,8 @@ class GateCase(test_digest.DigestCase):
             move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), purge=dict(id=k["gone"], revision=2), retention=dict(days=30), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
-            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"))
+            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), ask=dict(question="roof", project="p"), newest={}, import_progress=dict(run="none"),
+            settings={}, set_setting=dict(name="trash_days", value=30, seen=0, apply=True))
 
     def tools(self):
         return {t.name: t.inputSchema for t in asyncio.run(brain.server.list_tools())}
@@ -320,7 +321,7 @@ class Commands:
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
             walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"],
-            check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[])
+            check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
 
 class OutTest(GateCase):
