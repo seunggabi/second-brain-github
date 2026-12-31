@@ -327,7 +327,7 @@ def view(row):
 
 def glimpse(row, limit=300):
     """Return the start of a note for a list or a link. Unlike live(), a link can lead to a note that waits for review."""
-    return dict(text=digests.HELD_TEXT if digests.is_held(row) else row["text"][:limit], **store.mark(row))
+    return dict(text=digests.masked(row)["text"][:limit], **store.mark(row))
 
 
 def hidden_mark(snapshot, row):
@@ -342,8 +342,7 @@ def shown(snapshot, row, version=None, asked=False):
     """
     out = dict(view(version or row), **hidden_mark(snapshot, row))
     if digests.is_held(row) and not asked and store.WRITER.get() == store.CLIENT:
-        out = {k: v for k, v in out.items() if k not in ("source", "repeat")}
-        out.update(text=digests.HELD_TEXT, tags=[t for t in out.get("tags", []) if digests.queue_tag(t)])
+        out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
         out["text"] = digests.WITHHELD
     return out
