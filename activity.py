@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-KEEP_DAYS, KEEP_ROWS = 90, 2000
+KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
@@ -41,7 +41,7 @@ def read(path):
     return rows
 
 
-def keep(path, days):
+def keep(path, days=KEEP_DAYS):
     """Return the rows of the last days, the newest KEEP_ROWS of them."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     return [r for r in read(path) if str(r["at"]) >= cutoff][-KEEP_ROWS:]
@@ -50,9 +50,12 @@ def keep(path, days):
 def replace(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=path.parent)
-    with os.fdopen(handle, "w", encoding="utf-8") as file:
-        file.writelines(json.dumps(r) + "\n" for r in rows)
-    os.replace(temporary, path)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.writelines(json.dumps(r) + "\n" for r in rows)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def add(path, operation, result, ids):
@@ -62,8 +65,13 @@ def add(path, operation, result, ids):
                operation=operation if operation in OPERATIONS else "other", result=result,
                ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])
     try:
-        # shortcut: two processes that write at once can lose a line. Lock the file if that matters.
-        replace(path, [*keep(path, KEEP_DAYS), row])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Appending keeps the rows of the server, the hooks and the dashboard when they write at once.
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(json.dumps(row) + "\n")
+        # shortcut: a row appended during this rare cleanup can be lost. Lock the file if that matters.
+        if path.stat().st_size > SIZE_LIMIT:
+            replace(path, keep(path)[-KEEP_ROWS // 2:])
     except OSError:
         # The log must never make a write fail, or look failed.
         pass

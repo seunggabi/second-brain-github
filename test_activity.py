@@ -61,6 +61,9 @@ class ActivityTest(RepositoryTest):
     def test_a_log_that_cannot_be_written_does_not_fail_the_write(self):
         store.activity_path().mkdir(parents=True)
         self.assertTrue(brain.remember("one")["id"])
+        with self.assertRaises(OSError):
+            activity.replace(store.activity_path(), [])
+        self.assertEqual(list(store.activity_path().parent.glob("tmp*")), [])
 
     def test_every_operation_of_the_code_has_a_name_in_the_log(self):
         source = "".join(p.read_text("utf-8") for p in Path(__file__).parent.glob("*.py")

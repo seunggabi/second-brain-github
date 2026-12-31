@@ -113,7 +113,7 @@ Standard error can also hold progress and model download messages, even when the
 
 ## Activity log
 
-Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows are kept 90 days, at most 2,000 of them, and `uninstall` removes the log.
+Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs and the result. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
 
 ```sh
 .venv/bin/python cli.py activity

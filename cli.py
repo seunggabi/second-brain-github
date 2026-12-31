@@ -178,7 +178,10 @@ def show_activity(since, operation, result, redact, keep_days):
         if keep_days < 0:
             raise ValueError("keep_days cannot be negative.")
         activity.replace(path, activity.keep(path, keep_days) if keep_days else [])
-    rows = [r for r in activity.read(path) if r["at"] >= since and operation in ("", r["operation"])
+    kept = activity.keep(path)
+    if len(kept) != len(activity.read(path)):
+        activity.replace(path, kept)
+    rows = [r for r in kept if r["at"] >= since and operation in ("", r["operation"])
             and result in ("", r["result"])]
     return [{k: len(v) if redact and k == "ids" else v for k, v in r.items()} for r in rows]
 
