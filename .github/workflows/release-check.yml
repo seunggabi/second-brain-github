@@ -33,6 +33,10 @@ jobs:
             uv run --locked python .github/scripts/check_package.py "$RUNNER_TEMP/second-brain-github-$version.tgz" | tee /dev/stderr
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: List dependencies and licenses
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          uv run --locked python .github/scripts/inventory.py "$RUNNER_TEMP/sbom.json" "$RUNNER_TEMP/second-brain-github-$version.tgz"
       - name: Install and start the package outside the checkout
         run: |
           version="$(node -p 'require("./package.json").version')"
