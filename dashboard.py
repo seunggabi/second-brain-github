@@ -137,6 +137,9 @@ def detail(key):
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
+    if brain.digests.is_digest(row):
+        out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
+                             earlier=brain.digests.earlier_notes(snapshot, row))
     if "decision" in row["tags"]:
         found = decisions.decision(row)
         out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"],
@@ -156,6 +159,30 @@ def resolve(data):
     row, changed = decisions.resolve(data["id"], data["outcome"], data["notes"], lambda row: seen(row, expected),
                                      data.get("since", expected["text"]))
     return dict(row, changed=changed)
+
+
+def annotate(data):
+    """Add a note about one line of a digest and one of its sources to the end of its text."""
+    digests, kind, said = brain.digests, known(data["kind"], brain.digests.KINDS), " ".join(data["note"].split())
+    claim = " ".join(data["claim"].split())[:digests.CLAIM_CHARS]
+
+    def change(snapshot):
+        row = brain.pick(snapshot, data["id"])
+        if not digests.is_digest(row):
+            raise ValueError("This memory is not a digest.")
+        if digests.text_withheld(snapshot, row):
+            raise ValueError(digests.WITHHELD)
+        if data["source"] not in digests.drawn_from(row) or not claim or claim not in " ".join(row["text"].split()):
+            raise ValueError("This line or source is no longer in the digest.")
+        if kind == "Correction" and not said:
+            raise ValueError("Enter the correction.")
+        last = [a for a in digests.annotations(row) if (a["claim"], a["source"]) == (claim, data["source"])][-1:]
+        # The same note again is a retry, also on another day.
+        if last and (last[0]["kind"], last[0]["note"]) == (kind, said):
+            return dict(brain.view(row), changed=False), {}
+        row = store.revise(row, "annotate", text=digests.annotated(row, brain.today(), kind, claim, data["source"], said))
+        return dict(brain.view(row), changed=True), {row["id"]: row}
+    return store.mutate(change, "Note on a digest")
 
 
 def edit(data):
@@ -195,6 +222,7 @@ ACTIONS = dict(
     settle=lambda d: brain.resolve(d["id"], known(d["how"], ("done", "snooze")), d.get("until", "")),
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
+    annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),

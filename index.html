@@ -302,9 +302,10 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
   keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
-  repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
+  annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
+  unsupported_evidence:'You marked a line that its source does not support',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year'}
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
@@ -1530,8 +1531,45 @@ function sheet() {
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
     ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
-    ...[open.decision && outcomeForm(note, open.decision), addition(note), v2 && connections(note, links),
+    ...[open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
       v2 && past(note, history)].filter(Boolean))
+}
+
+const NOTED = {Correction:'Correction', Unsupported:'Not supported by its source', Checked:'Checked, supported'}
+
+/* A line of a digest next to a source as it was when the digest was written, and a note about the two. */
+function citations(note, {sources, notes, earlier}) {
+  const isNote = line => notes.some(a => line.startsWith(`[${a.on}] ${a.kind} “${a.claim}”`))
+  const claims = [...new Set(note.text.split(/\r\n?|\n/).map(l => l.trim()).filter(l => l && !isNote(l)))]
+  const said = list => el('ul', {}, list.map(a => el('li', {}, el('strong', {}, `${NOTED[a.kind]}: `), `“${a.claim}”`, a.note && ` ${a.note}`, el('small', {}, ` · ${show(a.on)}`))))
+  const claim = el('select', {data:{draft:'claim'}}, claims.map(c => new Option(shorten(c, 90), c)))
+  const source = el('select', {data:{draft:'source'}}, sources.map((s, n) => new Option(`Source ${n + 1}: ${s.text ? shorten(s.text, 60) : 'not available'}`, s.id)))
+  const kind = el('select', {data:{draft:'kind'}}, options(NOTED)), words = el('textarea', {rows:2, data:{draft:'citation'}})
+  const pair = el('div', {className:'compare'})
+  const draw = () => {
+    const s = sources.find(x => x.id === source.value)
+    pair.replaceChildren(el('p', {}, claim.value), s.text == null ? el('p', {}, `This source is ${s.change === 'trashed' ? 'in the trash' : 'missing'}, so it cannot be compared.`)
+      : el('div', {}, el('small', {}, s.exact ? `Version ${s.revision}, as summarized${s.change ? '. The source changed since.' : ''}` : `Version ${s.revision}, now. The summarized version is not available.`),
+        oldText(s.text, 'Cited source')))
+  }
+  const form = el('form', {onchange:draw, onsubmit:async event => {
+    event.preventDefault()
+    let result
+    if (!await submit(form, async () => { result = await write('annotate', {id:note.id, claim:claim.value, source:source.value, kind:kind.value, note:words.value}) })) return load()
+    words.value = ''
+    if (form.isConnected && $('detail').open) await view(note.id)
+    say('Note added.', result.changed && (() => undo(result)))
+    load()
+  }}, el('div', {className:'fields'}, el('label', {}, 'Line of the summary', claim), el('label', {}, 'Source', source)), pair,
+    el('label', {}, 'What you found', kind), el('label', {}, 'Correction or comment', words),
+    el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Add note'))
+  const box = el('details', {open:notes.length > 0}, el('summary', {}, 'Check this summary against its sources'),
+    notes.length > 0 && said(notes), earlier.length > 0 && [el('p', {}, 'Your notes on other summaries of this project:'), said(earlier)],
+    claims.length && sources.length ? form : el('p', {}, 'No sources are linked to this summary.'))
+  if (claims.length && sources.length) draw()
+  // A redraw puts the earlier choices back after this, so the pair is drawn once more.
+  queueMicrotask(() => claims.length && sources.length && draw())
+  return box
 }
 
 function editor() {

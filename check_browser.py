@@ -2121,6 +2121,34 @@ def three_versions(page):
     assert store.load().entries[key].get("deleted_at")
 
 
+def digest_citations(page):
+    """A line of a summary stands next to its source, and a note about it stays with the summary."""
+    source = brain.remember("The fence needs <b>two</b> days", "garden")["id"]
+    found = brain.digest("garden")
+    key = brain.save_digest("garden", "The fence is done.\nNothing else.", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
+    brain.set_status(key, "active")
+    brain.update(source, "The fence is done")
+    page.reload()
+    open_note(page, "Nothing else")
+    page.get_by_text("Check this summary against its sources").click()
+    pair = page.locator("#sheet form .compare")
+    expect(pair).to_contain_text("The fence needs <b>two</b> days")
+    expect(pair).to_contain_text("Version 1, as summarized. The source changed since.")
+    page.get_by_label("Line of the summary").select_option("Nothing else.")
+    expect(pair.locator("p").first).to_have_text("Nothing else.")
+    page.get_by_label("What you found").select_option("Unsupported")
+    page.get_by_label("Correction or comment").fill("Never said")
+    page.get_by_role("button", name="Add note").click()
+    expect(page.locator("#toast")).to_contain_text("Note added.")
+    expect(page.locator("#sheet")).to_contain_text("Not supported by its source: “Nothing else.” Never said")
+    expect(page.get_by_label("Line of the summary").locator("option")).to_have_count(2)
+    page.keyboard.press("Escape")
+    # A digest with a changed source is hidden from recall, and this list leaves those out.
+    brain.update(source, "The fence needs <b>two</b> days")
+    page.reload()
+    expect(page.locator("#needs")).to_contain_text("its source does not support")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2182,7 +2210,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
