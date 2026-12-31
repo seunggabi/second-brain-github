@@ -355,8 +355,10 @@ function explain(error) {
   }[error.kind] || [error.error || 'Something went wrong.', '']
 }
 const sentence = error => explain(error).join(' ').trim()
-/* The change may be in GitHub although no answer says so. */
-const lost = error => !error.unsaved && ['stopped', 'github', 'unknown', 'unconfirmed'].includes(error.kind)
+/* The change may be in GitHub although no answer says so. The github and signin kinds mean that nothing was written,
+   so after them only an earlier try of the same save can be there. */
+const lost = error => !error.unsaved && (['stopped', 'unknown', 'unconfirmed'].includes(error.kind)
+  || error.unsure && ['github', 'signin', 'install'].includes(error.kind))
 // The text of an unconfirmed save says by itself that it may be stored.
 const failed = (prefix, error) => (error.kind === 'unconfirmed' ? '' : lost(error) ? 'It may have been saved. ' : prefix + ' ') + sentence(error)
 
@@ -372,12 +374,15 @@ function write(action, fields) {
 async function submit(form, job) {
   const controls = [...form.elements].filter(c => !c.disabled), focused = document.activeElement
   const send = form.querySelector('.primary'), label = send.textContent, error = form.querySelector('.error')
+  const typed = JSON.stringify(controls.map(c => c.value))
   error.textContent = ''
   send.textContent = 'Saving…'
   form.setAttribute('aria-busy', 'true')
   controls.forEach(c => c.disabled = true)
   let failure
   try { await job() } catch (problem) { failure = problem }
+  if (failure && form.unsure === typed) failure.unsure = true
+  form.unsure = failure && lost(failure) && typed
   controls.forEach(c => c.disabled = false)
   send.textContent = label
   form.removeAttribute('aria-busy')
@@ -460,12 +465,13 @@ async function load(message = '') {
   $('status').textContent = data ? (query ? 'Searching…' : 'Refreshing…') : 'Loading your notes from GitHub…'
   $('list').ariaBusy = 'true'
   try {
-    const fresh = await request('load', {query, mode, project:$('in-project').value, tag:$('in-tag').value,
+    const project = $('in-project').value
+    const fresh = await request('load', {query, mode, project, tag:$('in-tag').value,
       decision_project:$('decision-project').value})
     // A newer request or an unfinished write would make this answer outdated.
     if (mine !== turn) return
     if (waiting) return writes.then(() => mine === turn && load(message))
-    data = fresh
+    data = {...fresh, project}
     going.clear()
     keep(() => {
       $('problem').replaceChildren()
@@ -553,15 +559,15 @@ async function watch(mine) {
 const unfolded = name => Math.max(3, +(document.querySelector(`[data-rows="${name}"]`)?.dataset.shown || 0))
 
 function home() {
-  const {overdue, upcoming, open_tasks} = data.agenda
+  const {overdue, upcoming, open_tasks} = data.agenda, where = data.project && ` in ${data.project}`
   $('home').hidden = !upgraded() || !data.total
-  $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late.'], ['Next 7 days', upcoming, 'Nothing is due soon.'],
-    ['Open, no date', open_tasks, 'No open tasks.']].map(([title, all, none]) => {
+  $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late'], ['Next 7 days', upcoming, 'Nothing is due soon'],
+    ['Open, no date', open_tasks, 'No open tasks']].map(([title, all, none]) => {
       const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
       grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), note.due && el('small', {}, show(note.due)),
         upkeep(note, 'home')), 3, unfolded(title))
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
-        el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none))
+        el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
     }))
 }
 
@@ -754,6 +760,7 @@ function outcomeForm(note, decision) {
         result = await write('resolve', {id:note.id, ...sent, expected, since:tried ? tried.text : expected.text})
       } catch (error) {
         conflict = error.kind === 'conflict'
+        error.unsure = !!tried
         if (open && lost(error) && !tried) open.tried = {...sent, text:expected.text}
         throw error
       }
@@ -813,8 +820,8 @@ async function view(id, from = document.activeElement) {
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
     const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value === f.dataset.was ? '' : f.value]) : []
-    // An update that may be saved is remembered only while its text is still in the field.
-    const added = again && drafts.some(([name, value]) => name === 'add' && value.trim() === open.added?.text) && open.added
+    // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
+    const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
     open = {...fresh, tried:again && open.tried, added}
     sheet()
     for (const [name, value] of drafts) {
@@ -960,35 +967,36 @@ function editor() {
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}})
   // The saved note, if an earlier attempt added this text although its answer was lost.
-  const landed = async () => {
+  const landed = async tried => {
     const now = (await request('detail', {id:note.id})).note
     // Another device may have added its own update after this one.
     const count = body => (body + '\n\n[').split('] ' + text.value.trim() + '\n\n[').length
-    return count(now.text) > count(open.added.was) && now
+    return count(now.text) > count(tried.was) && now
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    let result
+    const sent = text.value.trim()
+    let result, tried = open.added.get(sent)
     const saved = await submit(form, async () => {
-      const sent = text.value.trim()
-      if (open.added?.text === sent && (result = await landed())) return
       try {
+        if (tried && (result = await landed(tried))) return
         result = await write('append', {id:note.id, text:text.value})
-        open.added = null
+        tried = null
       } catch (error) {
+        error.unsure = !!tried
         if (!lost(error)) throw error
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (open.added?.text !== sent) open.added = {text:sent, was:note.text, revision:note.revision}
-        result = await landed().catch(() => null)
+        if (!tried) open.added.set(sent, tried = {was:note.text, revision:note.revision})
+        result = await landed(tried).catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
       }
     })
     if (!saved) return
     // Undo reverses the latest change, which is another one if something followed this update.
-    const latest = !open?.added || result.revision === open.added.revision + 1
+    const latest = !tried || result.revision === tried.revision + 1
     text.value = ''
-    if (open) open.added = null
+    open?.added.clear()
     if (form.isConnected && $('detail').open) await view(note.id)
     say('Added.', upgraded() && latest && (() => undo(result)))
     load()
