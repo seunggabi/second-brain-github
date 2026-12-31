@@ -659,7 +659,7 @@ class LifecycleTest(RepositoryTest):
     def tagged(self, text, *tags, **fields):
         """Save a note with tags that only a tool sets, as an import or another version does."""
         key = brain.remember(text, **fields)["id"]
-        store.mutate(lambda s: (None, {key: dict(s.entries[key], tags=list(tags))}))
+        store.mutate(lambda s: (None, {key: dict(s.entries[key], tags=list(tags))}), owns=store.ANY)
         return key
 
     def test_who_owes_what_to_whom(self):

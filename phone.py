@@ -181,8 +181,8 @@ def save(issue, others):
         except Refused as error:
             # Returned, because the log of writes would list an exception as a failed write at every start.
             return error, {}
-        return row, {key: row}
-    found = store.mutate(change, "Import from phone")
+        return lambda rows: rows[key], {key: row}
+    found = store.mutate(change, "Import from phone", writer=writer_of(others))
     if isinstance(found, Refused):
         raise found
     return found
@@ -192,6 +192,10 @@ def holds(row, text, project, tags, due):
     """Tell whether the user already made the same change in the note."""
     return ((row["text"], row["project"].casefold(), row.get("due")) == (text, (project or "default").casefold(), due)
             and set(tags) <= set(row["tags"]))
+
+
+def writer_of(others):
+    return store.OTHERS if others else store.USER
 
 
 def new_note(snapshot, given, others, fields):
@@ -204,10 +208,8 @@ def new_note(snapshot, given, others, fields):
         row["due"] = due
     if others:
         row["from_others"] = True
-    if others and digests.passages(row):
-        row = digests.hold(row, "instructions")
     try:
-        store.prepared(snapshot, {row["id"]: row})
+        store.prepared(snapshot, {row["id"]: row}, writer=writer_of(others))
     except ValueError:
         # Without this, one issue would stop the import of all later ones.
         raise Refused("it did not pass the checks for a new note.") from None

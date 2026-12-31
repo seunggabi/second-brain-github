@@ -29,6 +29,7 @@ from starlette.routing import Route
 
 import brain
 import dashboard
+import operations
 import store
 from cli import Parser
 
@@ -236,16 +237,24 @@ def tool_route(method, path, name, fixed):
                 return problem(request_id, 422, "This Idempotency-Key was used for another request.", "invalid")
             if result is None:
                 return problem(request_id, 409, "This request is still running.", "running")
-            return JSONResponse(*result, {"Idempotency-Replayed": "true"})
+            async def access():
+                await run_in_threadpool(lambda: store.repository_info(store.repository()))
+            # The result can hold the text of notes, and the account can have changed or lost access.
+            denied, status = await answer(request, access)
+            return JSONResponse(denied, status) if status != 200 else JSONResponse(*result, {"Idempotency-Replayed": "true"})
         if len(keys) >= REMEMBERED_KEYS:
             # Forgetting a running request would let its repeat run a second time.
             finished = next((k for k, (_, result) in keys.items() if result is not None), None)
             if finished is None:
                 return problem(request_id, 503, "Too many requests are running. Try again later.", "busy")
             del keys[finished]
-        # shortcut: keys are kept in memory for this run. Store them on disk if clients must retry after a restart.
         keys[key] = digest, None
-        result = await answer(request, work)
+        # The keys here last for this run. The operation is remembered on disk, so a repeat after a restart is safe too.
+        token = operations.CURRENT.set(hashlib.sha256(f"{path} {key}".encode()).hexdigest())
+        try:
+            result = await answer(request, work)
+        finally:
+            operations.CURRENT.reset(token)
         if result[1] in (400, 409):
             # Nothing was written, so the same key may try again. Any other failure may have reached GitHub.
             keys.pop(key, None)
