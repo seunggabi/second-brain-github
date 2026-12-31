@@ -11,7 +11,7 @@ Nothing has been released yet. This is what the first version holds so far.
 ### Added
 
 - All settings are in one place: **Settings** in the dashboard and `cli.py settings`, each with a range and a default. New is how many earlier versions a note keeps. `GET /config` shows them, `GET /trash` says after how many days a note goes, and the dashboard says once what is new after an update.
-- The dashboard speaks Korean when you choose it in **Settings**. English stays the default.
+- The dashboard speaks Korean when you choose it in **Settings**, also in errors that hold a value. English stays the default.
 - **Ask** in the dashboard shows the notes of one project that may answer a question, with IDs that open them, or says that there is no evidence. No model writes an answer.
 - **Settings** in the dashboard says how to connect a client, check an installation and update it. It can tell you about newer versions, which is off until you turn it on.
 - **Show formatted** makes links only of http and https addresses. A `mailto:` address stays text.
@@ -27,7 +27,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - The history of a note names the program that made each change, with the name of the AI client, and the reason if one was given. `append`, `update`, `set_status`, `forget` and `undo` take a `reason`. It is stored with the note, so it no longer depends on the log of one computer.
 - `undo` takes a `group`: what a bulk change returned, or `latest` for the latest changes by AI clients. Notes that changed since then stay, with the reason.
 - Notes in the trash can be deleted for good, in the dashboard or with `cli.py purge`, or after a number of days with `cli.py retention`. It is off until you set it. AI clients cannot do it, and Git history keeps the text.
-- `GET /graph` returns the notes and links of the map over HTTP. The map shows up to 1,000 linked notes instead of 150, and its lists show 50 notes of a group at a time.
+- `GET /graph` returns the notes and links of the map over HTTP, also around one note (`seed`) and up to a `limit`. The map shows up to 1,000 linked notes instead of 150, says how many are left out, and its lists show 50 notes of a group at a time.
 - `GET /stats` returns the numbers of the Overview over HTTP. The capsule routes send an `ETag` and answer 304 when nothing changed.
 - `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue. It also saves the notes that you sent from a phone.
 - A change can carry an operation ID: `Idempotency-Key` over HTTP, also after a restart, or `second-brain-github/operation-id` in the `_meta` of an MCP call. A repeated request does not write twice.

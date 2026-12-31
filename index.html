@@ -2364,7 +2364,7 @@ function libraryMap({groups, links, linked, alone, alone_total}) {
       return el('details', {}, el('summary', {}, `${notes(group.length)} around “${shorten(group[0].text.split('\n')[0], 40)}”`), list)
     }, 10)
     // The button of a longer list gives the focus to the next group.
-    parts.push(linked > all.length && el('p', {className:'hint'}, `${all.length} of ${linked} linked memories are on the map, the largest groups first.`), rows)
+    parts.push(linked > all.length && el('p', {className:'hint'}, `${linked - all.length} of ${linked} linked memories are left out. The map shows ${all.length}, the largest groups first.`), rows)
   } else parts.push(el('p', {}, 'No memory is linked yet. Open one and choose “Link to a memory, a person or a project”.'))
   grow(single, alone, n => el('li', {}, item(n), el('small', {}, n.project)), 20)
   if (alone_total) parts.push(el('details', {}, el('summary', {}, `${notes(alone_total)} without a link`), single, alone_total > alone.length && el('p', {className:'hint'}, `The first ${alone.length} are listed.`)))

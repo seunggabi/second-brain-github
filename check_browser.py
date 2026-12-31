@@ -3630,7 +3630,7 @@ def large_map(page):
     expect(items.nth(50)).to_be_focused()
     with patch.object(overview, "MAP_NOTES", 100):
         page.evaluate("load()")
-        expect(box).to_contain_text("100 of 400 linked memories are on the map, the largest groups first.")
+        expect(box).to_contain_text("300 of 400 linked memories are left out. The map shows 100, the largest groups first.")
     expect(box.locator("svg circle")).to_have_count(100)
 
 

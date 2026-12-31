@@ -294,34 +294,53 @@ def statistics(snapshot, project="", period="days"):
 
 # ---- map ----
 
-# With 1,500, moving the map was no longer smooth in Safari, and opening it took over two seconds on a slow computer.
-MAP_NOTES, ALONE = 1000, 100
+# With 1,500, dragging the enlarged map took 0.4 s per frame in WebKit, and opening it took over two seconds on a slow
+# computer. Only answers over HTTP, which draw nothing, may be larger.
+MAP_NOTES, MAP_LIMIT, ALONE = 1000, 1500, 100
 
 
-def library_map(snapshot, project=""):
-    """Return the linked notes in groups that hang together, largest first, and the notes without a link."""
-    notes = {r["id"]: r for r in in_view(snapshot, organize.permitted(snapshot).values(), project)}
+def around(start, beside, steps=None):
+    """Return the notes that hang together with this one, nearest first."""
+    group, edge, seen = [], [start], {start}
+    while edge:
+        group += edge
+        if steps == 0:
+            break
+        steps = steps and steps - 1
+        edge = [k for k in dict.fromkeys(t for key in edge for t in sorted(beside[key])) if k not in seen]
+        seen.update(edge)
+    return group
+
+
+def library_map(snapshot, project="", seed="", limit=None):
+    """Return the linked notes in groups that hang together, largest first, and the notes without a link.
+
+    seed: the ID of a note. The answer is then that note and those up to two links away, nearest first, whatever their project.
+    """
+    notes = organize.permitted(snapshot).values()
+    notes = {r["id"]: r for r in (notes if seed else in_view(snapshot, notes, project))}
+    if seed and seed not in notes:
+        raise ValueError("Memory not found.")
     links = sorted({(r["id"], e["target"], e["type"]) for r in notes.values() for e in r["links"] if e["target"] in notes and e["target"] != r["id"]})
     beside = {}
     for source, target, _ in links:
         beside.setdefault(source, set()).add(target)
         beside.setdefault(target, set()).add(source)
-    seen, groups = set(), []
-    for start in beside:
-        if start in seen:
-            continue
-        # The most linked notes come first, so a limit cuts at the edge of a group and not through its middle.
-        group, edge = [], [start]
-        seen.add(start)
-        while edge:
-            group += edge
-            edge = [k for k in dict.fromkeys(t for key in edge for t in sorted(beside[key])) if k not in seen]
-            seen.update(edge)
-        groups.append(sorted(group, key=lambda k: (-len(beside[k]), k)))
-    groups.sort(key=lambda g: (-len(g), g))
-    shown, room = [], MAP_NOTES
+    if seed:
+        groups = [around(seed, beside, 2)] if seed in beside else []
+        notes = {k: notes[k] for k in (groups[0] if groups else [seed])}
+    else:
+        seen, groups = set(), []
+        for start in beside:
+            if start not in seen:
+                group = around(start, beside)
+                seen.update(group)
+                # The most linked notes come first, so a limit cuts at the edge of a group and not through its middle.
+                groups.append(sorted(group, key=lambda k: (-len(beside[k]), k)))
+        groups.sort(key=lambda g: (-len(g), g))
+    shown, room = [], min(limit or MAP_NOTES, MAP_LIMIT)
     for group in groups:
-        if room > 1:
+        if room > 1 or not shown:
             shown.append(group[:room])
             room -= len(shown[-1])
     kept = {k for group in shown for k in group}
@@ -329,4 +348,4 @@ def library_map(snapshot, project=""):
     about = lambda row: dict(id=row["id"], project=row["project"], **brain.glimpse(row))
     return dict(groups=[[dict(about(notes[k]), links=len(beside[k])) for k in group] for group in shown],
                 links=[dict(source=s, target=t, type=kind) for s, t, kind in links if s in kept and t in kept],
-                linked=len(beside), alone=[about(r) for r in alone[:ALONE]], alone_total=len(alone))
+                linked=sum(map(len, groups)), alone=[about(r) for r in alone[:ALONE]], alone_total=len(alone))

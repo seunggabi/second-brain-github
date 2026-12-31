@@ -244,7 +244,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/connections` | partial | `GET /connections` with `type`. Same limits as `connections` |
-| `/graph` | partial | `overview.library_map` shows the library, up to 150 linked notes, and `dashboard.graph` up to 40 around one note. Upstream shows up to 1,500 |
+| `/graph` | partial | `overview.library_map` with `seed` and `limit` as upstream, up to 1,500 linked notes over HTTP. Without `limit` it gives 1,000, as the map of the dashboard does, because moving 1,500 was not smooth in WebKit. The answer has another shape |
 | `/link` | partial | `POST /link`. Same limits as `link` |
 | `/unlink` | partial | `POST /unlink`. Same limits as `unlink` |
 
