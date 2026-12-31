@@ -484,6 +484,59 @@ class CaptureTest(HookTest):
             claim.unlink()
         self.assertEqual(len(self.finish("claude", transcript_path=path)), 1)
 
+    def test_a_capture_waits_for_the_user(self):
+        self.config('{"review": true, "projects": {}}')
+        path = self.transcript("claude", claude(ONE), claude(f"{TWO} {KEY}"), claude(TWO), claude(THREE))
+        for _ in range(2):
+            self.assertEqual(self.finish("claude", transcript_path=path), [])
+        folder = self.home / ".second-brain-github" / "hooks"
+        [item] = hook.waiting()
+        self.assertEqual((item["project"], item["folder"], item["secrets"], item["excluded"]), ("acme", str(self.project), 1, False))
+        self.assertNotIn(KEY, "".join(f.read_text("utf-8") for f in folder.iterdir()))
+        self.assertEqual(oct(next(folder.glob("*.review")).stat().st_mode)[-3:], "600")
+        # A refused or failed save leaves the capture where it is.
+        for text, problem in ((f"mine {KEY}", None), ("  ", None), ("fine", RuntimeError("GitHub request failed."))):
+            with self.subTest(text), patch.object(store, "mutate", side_effect=problem), self.assertRaises((ValueError, RuntimeError)):
+                hook.settle(item["key"], text)
+            self.assertEqual(self.finish("claude", transcript_path=path), [])
+            self.assertEqual(hook.waiting(), [item])
+        hook.settle(item["key"], "Only this line")
+        saved = self.finish("claude", transcript_path=path)
+        self.assertEqual([(r["text"], r["status"], r["project"]) for r in saved], [("Only this line", "draft", "acme")])
+        with self.assertRaisesRegex(ValueError, "already saved or discarded"):
+            hook.settle(item["key"], "again")
+        # A discarded session stays away, and the number of messages with a secret is shown.
+        path = self.transcript("claude", claude(ONE), claude(TWO), claude(f"{TWO} {KEY}"), name="b.jsonl")
+        self.finish("claude", session_id="s2", transcript_path=path)
+        [item] = hook.waiting()
+        self.assertEqual(item["secrets"], 1)
+        hook.settle(item["key"])
+        self.assertEqual((len(self.finish("claude", session_id="s2", transcript_path=path)), hook.waiting()), (1, []))
+
+    def test_exclusions_are_edited_without_losing_other_settings(self):
+        self.config('{"review": true, "projects": {"/x/app": "mapped"}}')
+        path = self.transcript("claude", claude(ONE), claude(TWO))
+        self.finish("claude", transcript_path=path)
+        [item] = hook.waiting()
+        hook.configure(exclude=item["folder"])
+        self.assertTrue(hook.excluded(self.project))
+        with self.assertRaisesRegex(ValueError, "excluded"):
+            hook.settle(item["key"], "text")
+        self.finish("claude", session_id="s2", transcript_path=path)
+        self.assertEqual(len(hook.waiting()), 1)
+        before = hook.raw_settings()
+        self.assertEqual(before, {"review": True, "projects": {"/x/app": "mapped"}, "exclude": [str(self.project)]})
+        for wrong in ("client/", "a*", "/no/such/folder", ""):
+            with self.subTest(wrong), self.assertRaises((ValueError, RuntimeError)):
+                hook.configure(exclude=wrong)
+        self.assertEqual(hook.raw_settings(), before)
+        hook.configure(include=str(self.project), review=False)
+        self.assertFalse(hook.excluded(self.project))
+        self.config("{broken")
+        with self.assertRaises(RuntimeError):
+            hook.configure(exclude="acme")
+        self.assertEqual((self.home / ".second-brain-github" / "hooks.json").read_text(), "{broken")
+
     def test_failed_save_can_be_retried(self):
         path = self.transcript("claude", claude(ONE), claude(TWO))
         with patch.object(store, "api", side_effect=RuntimeError(f"quoted {ONE}")):

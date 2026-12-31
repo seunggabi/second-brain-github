@@ -9,6 +9,7 @@ import shlex
 import tempfile
 import unicodedata
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ import brain
 import cli
 import hook
 import http_api
+import tasks
 from test_brain import RepositoryTest
 
 ROOT = Path(__file__).parent
@@ -175,6 +177,9 @@ class ExampleRunTest(RepositoryTest):
                    TARGET_ID=brain.remember("holiday plans", "home")["id"])
         ids["ID"] = ids["SOURCE_ID"]
         ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
+        # These examples need a task. The first date in the guide is its due date.
+        task = brain.remember("clean the gutter", "home", when="2026-01-31", task=True)["id"]
+        ids["NEEDED_ID"] = brain.remember("buy a ladder", "home", task=True)["id"]
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -186,11 +191,13 @@ class ExampleRunTest(RepositoryTest):
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
-        with patch.dict(os.environ, HOME=folder.name):
+        with patch.dict(os.environ, HOME=folder.name), \
+                patch.object(tasks, "now", return_value=datetime(2026, 1, 15, tzinfo=timezone.utc)):
             for words in examples:
                 if "--help" in words:
                     continue
-                words = [ids.get(w, os.path.expanduser(w)) for w in words]
+                own = dict(ids, ID=task) if words[0] in ("set_repeat", "finish_occurrence") or "depends_on" in words else ids
+                words = [own.get(w, os.path.expanduser(w)) for w in words]
                 if words == ["import", "notes.json"]:
                     # The guide loads the file into another repository. Rollback needs notes that the import added.
                     self.github.files = {"README.md": "x"}

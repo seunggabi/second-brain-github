@@ -2327,6 +2327,54 @@ def kept_for_later(page):
     assert "Late thought" in texts() and store.load().entries[walks].get("deleted_at")
 
 
+def captured_sessions(page):
+    """A capture is shown, shortened and saved or discarded, and its project can be left out from then on."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+    places = {}
+    for name in ("one", "two", "three"):
+        places[name] = Path(tempfile.mkdtemp(dir=hook.home())).resolve()
+        (folder / f"{name}.saved").write_text("waiting")
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
+            folder=str(places[name]), secrets=int(name == "one"), at=f"2026-01-01T00:00:0{len(name)}+00:00")))
+    try:
+        page.reload()
+        box = page.locator("#captured")
+        expect(box.locator("h2")).to_contain_text("(3)")
+        one, two, three = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
+        expect(one).to_contain_text("[A message with a possible secret left out]")
+        one.locator("textarea").fill("password: abcd1234")
+        one.get_by_role("button", name="Save as a draft").click()
+        expect(one.locator(".error")).to_contain_text("looks like it contains")
+        one.locator("textarea").fill("Only this")
+        one.get_by_role("button", name="Save as a draft").click()
+        expect(page.locator("#toast")).to_contain_text("Saved as a draft.")
+        assert note_with("Only this")["status"] == "draft"
+        two.get_by_role("button", name="Discard", exact=True).click()
+        expect(box.locator("h2")).to_contain_text("(1)")
+        three.get_by_role("button", name="never capture").click()
+        expect(box.locator("h2")).to_have_count(0)
+        assert hook.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
+        assert not any("Said in" in r["text"] for r in store.load().entries.values())
+        page.get_by_text("Automatic capture").click()
+        page.get_by_label("Show captured sessions here").check()
+        expect(page.locator("#toast")).to_contain_text("wait here")
+        page.get_by_label("Project name, or full path").fill("client/")
+        page.get_by_role("button", name="Leave out").click()
+        expect(box.locator(".error")).to_contain_text("Enter a project name")
+        page.get_by_label("Project name, or full path").fill("secret-client")
+        page.get_by_role("button", name="Leave out").click()
+        expect(box).to_contain_text("secret-client")
+        page.once("dialog", lambda d: d.accept())
+        box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
+        expect(box).not_to_contain_text("secret-client")
+        assert hook.raw_settings() == {"exclude": [str(places["three"])], "review": True}
+    finally:
+        (hook.home() / "hooks.json").unlink(missing_ok=True)
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2388,7 +2436,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

@@ -239,6 +239,7 @@ h1{margin-top:32px}
 <div id="queue"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
+<div id="captured"></div>
 <section id="library">
 <div id="home" hidden></div>
 <section id="needs" aria-labelledby="needs-title" hidden></section>
@@ -753,6 +754,54 @@ function queue() {
     }))))
 }
 
+/* Sessions that the hooks captured and that wait for a yes, and the projects that the hooks leave out. */
+async function captured(given) {
+  const box = $('captured')
+  // Text that is being trimmed is not replaced by a refresh.
+  if (!given && [...box.querySelectorAll('textarea')].some(f => !same(f))) return
+  let found
+  try { found = given || await request('captures') } catch { return }
+  const {waiting, exclude, review, problem} = found, open = box.querySelector('details')?.open
+  const change = (action, fields, message) => async event => {
+    event.preventDefault()
+    const form = event.target.closest('li,form'), told = form?.querySelector('.error')
+    if (told) told.textContent = ''
+    event.target.disabled = true
+    try {
+      const now = await write(action, typeof fields === 'function' ? fields() : fields)
+      await captured(now)
+      heading().focus()
+      say(message)
+      load()
+    } catch (error) {
+      event.target.disabled = false
+      told ? told.textContent = failed('saved', error) : say(failed('changed', error))
+    }
+  }
+  const told = () => el('p', {className:'error', role:'alert'})
+  const session = c => {
+    const text = el('textarea', {rows:6, defaultValue:c.text, aria:{label:`Captured from ${c.project}`}})
+    return el('li', {}, el('p', {}, `${c.project} · ${moment(c.at)}`),
+      c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
+      c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded.') : text, told(),
+      el('div', {className:'row'}, !c.excluded && button('Save as a draft', change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')),
+        button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
+        // The home folder holds every other project.
+        !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
+  }
+  const entry = el('input', {required:true, placeholder:'~/work/client'})
+  box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
+      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '',
+    el('details', {open:!!open}, el('summary', {}, 'Automatic capture'), problem ? el('p', {className:'error'}, problem) : el('div', {},
+      el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
+        change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Show captured sessions here before they are saved'),
+      el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
+      exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
+        confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
+      el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
+        el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out')))))
+}
+
 const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
@@ -940,6 +989,7 @@ function render(query, mode, message) {
   listNotes(message)
   offerDrafts()
   queue()
+  captured()
   chips()
   bulk()
   searches()

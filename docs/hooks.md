@@ -32,6 +32,16 @@ node bin/second-brain-github.js migrate
 node bin/second-brain-github.js migrate --apply
 ```
 
+## Review before saving
+
+Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Automatic capture** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
+
+- The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
+- A session that waits, was saved or was discarded is not captured again when it ends another time.
+- The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it.
+- **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
+- Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
+
 ## Leave projects out
 
 Create `~/.second-brain-github/hooks.json`. The list applies to the automatic recall and capture of these hooks. The `recall` tool and the other search tools still find notes of these projects when a client calls them.
@@ -45,7 +55,7 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 
-The only keys are `exclude` and `projects`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+The only keys are `exclude`, `projects` and `review`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
 
 Patterns are not supported. `*` and `?` are never allowed. A path with `[ ] { } $` or `%` is allowed only if exactly that folder exists, because some real folders have names such as `[id]`. A name cannot contain these characters, so use the full path for such a folder. **A path that does not exist excludes nothing.** `hooks.log` names such paths at each `start` and `end`, so look there after you change the list. A name is not checked.
 
