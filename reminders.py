@@ -25,8 +25,10 @@ if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
 import brain
 import digest
 import guard
+import maintenance
 import profiles
 import store
+import weekly
 
 TITLE = "Second brain"
 SIGN_IN = ("Scheduled runs do not get GH_TOKEN. Sign in with: gh auth login. With several accounts, set "
@@ -111,7 +113,7 @@ def remind(show_text=False):
 
 
 def remind_weekly():
-    """Notify once a week when something waits for the weekly review. Return how many notes, or 0. Only a count is shown."""
+    """Notify once a week when something waits for the weekly review. Return how many notes and projects, or 0. Only counts are shown."""
     today = date.fromisoformat(brain.today())
     monday = today - timedelta(days=today.weekday())
     path = store.cache_path(store.repository()).with_suffix(".weekly")
@@ -126,18 +128,22 @@ def remind_weekly():
     proposals = [r for r in digest.kept(snapshot)
                  if r["status"] == "draft" and digest.is_proposal(r)]
     count = len(digest.stale(snapshot, "", today.isoformat())) + len(proposals)
-    if not count:
+    rows = brain.unarchived(snapshot, brain.live(snapshot))
+    due = len(weekly.digests_due(snapshot, {r["project"] for r in rows}, today.isoformat()))
+    if not count and not due:
         return 0
+    waiting = [f"{'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard."] * bool(count)
+    waiting += [f"{'1 project has' if due == 1 else f'{due} projects have'} enough changes for a new digest."] * bool(due)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Opened before notifying: if the file cannot be written, fail instead of repeating on every run.
     with open(path, "a", encoding="utf-8") as file:
-        notify(f"Weekly review: {'1 note waits' if count == 1 else f'{count} notes wait'} for you in the dashboard.")
+        notify("Weekly review: " + " ".join(waiting))
         file.truncate(0)
         file.write(monday.isoformat())
-    return count
+    return count + due
 
 
-def schedule(show_text=False, weekly=False):
+def schedule(show_text=False, weekly=False, maintain=False):
     """Return instructions for running this every hour. Nothing is installed."""
     repo = store.repository()
     env = {name: os.environ[name] for name in ("BRAIN_PROFILE", "BRAIN_GH_USER", "BRAIN_CACHE_DIR", "GH_CONFIG_DIR")
@@ -150,7 +156,7 @@ def schedule(show_text=False, weekly=False):
     python, script = sys.executable, str(Path(__file__).resolve())
     # Each profile gets its own schedule. One name for all would replace the schedule of the other profile.
     profile, own = profiles.chosen(), f"-{profiles.chosen()}" * bool(profiles.chosen())
-    flags = ["--show-text"] * show_text + ["--weekly"] * weekly
+    flags = ["--show-text"] * show_text + ["--weekly"] * weekly + ["--maintain"] * maintain
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
         if profile:
@@ -202,17 +208,24 @@ def main(argv=None):
                         help="include the first line of up to 3 notes, which can appear on a locked screen")
     parser.add_argument("--weekly", action="store_true",
                         help="also notify once a week when notes wait for your review")
+    parser.add_argument("--maintain", action="store_true",
+                        help="also count once a day what waits for you. No note is changed")
     parser.add_argument("--profile", default="", help="use this profile, as setup writes it for Windows")
     args = parser.parse_args(argv)
     try:
         if args.profile and args.profile != profiles.chosen():
             raise ValueError("Write the profile as: --profile NAME, or set BRAIN_PROFILE.")
         if args.command:
-            print(schedule(args.show_text, args.weekly))
+            print(schedule(args.show_text, args.weekly, args.maintain))
         else:
-            remind(args.show_text)
-            if args.weekly:
-                remind_weekly()
+            try:
+                remind(args.show_text)
+                if args.weekly:
+                    remind_weekly()
+            finally:
+                # Last, so that a problem here cannot hold back a reminder, and also after a notification that failed.
+                if args.maintain:
+                    maintenance.daily()
     except subprocess.SubprocessError:
         # The default message repeats the command, which holds the notification text.
         print("error: The notification could not be shown.", file=sys.stderr)

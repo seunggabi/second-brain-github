@@ -15,6 +15,7 @@ import activity
 import brain
 import feed
 import walkthrough
+import webpage
 import bundle
 import care
 import chats
@@ -137,6 +138,10 @@ def build_parser(tools):
     sub.add_argument("number", type=int)
     sub.add_argument("--fields", default=github_capture.DEFAULT_FIELDS,
                      help="comma-separated: title, body, comments (up to 100), labels, state")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--apply", action="store_true", help="save the shown text")
+    sub = command("save_page", "Preview the page that the bookmark copied, and save it. Writes only with --apply.")
+    sub.add_argument("page", help="the copied text, or - to read it from standard input")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown text")
     sub = command("walkthrough", "Save a first memory and see that a second client reads it. Saves only with --apply.")
@@ -298,6 +303,8 @@ def run(name, arguments, confirmed):
         return chats.chats(**arguments)
     if name == "github_capture":
         return github_capture.capture(**arguments)
+    if name == "save_page":
+        return webpage.save_page(**arguments)
     if name == "walkthrough":
         return walkthrough.walkthrough(**arguments)
     if name == "feed":

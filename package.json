@@ -39,6 +39,7 @@
     "hook.py",
     "http_api.py",
     "limits.py",
+    "maintenance.py",
     "memo.py",
     "obsidian.py",
     "organize.py",
@@ -53,6 +54,7 @@
     "sync.py",
     "tasks.py",
     "vault.py",
+    "webpage.py",
     "index.html",
     "pyproject.toml",
     "uv.lock"

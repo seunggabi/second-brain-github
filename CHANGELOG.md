@@ -8,7 +8,12 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
-- `setup --recall-in` turns on recall in Gemini CLI, VS Code Copilot and Devin.
+- A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.
+- Patterns in **This week** compare notes by meaning over 90 days when the local search model is there.
+- `maintenance.py`, or `reminders.py setup --maintain`, counts once a day what waits for you and what is new. It changes no note.
+- **This week** lists notes that name a later day but have no due date, and projects with enough changes for a new digest. The weekly reminder counts those projects.
+- **This week** in the dashboard brings back one note a week that nobody touched for 60 days.
+- `setup --recall-in` turns on recall in Gemini CLI, VS Code Copilot, Devin and OpenCode.
 - The `repair` command installs the server again for the clients that already use it, without creating a repository.
 - `cli.py feed` lets a registered local tool read which notes changed, without note text.
 - MCP server that keeps notes in your own private GitHub repository, with the tools `save_memory`, `search_memories`, `update_memory` and `delete_memory`.

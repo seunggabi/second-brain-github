@@ -42,18 +42,19 @@ Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under
 - **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
 - Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
 
-## Gemini CLI, VS Code Copilot and Devin
+## Gemini CLI, VS Code Copilot, Devin and OpenCode
 
-These get **recall only**. Turn it on with `setup --recall-in gemini,copilot,devin` (any of them), and off with `setup --no-recall`, which turns recall off everywhere. Setup does not add the memory server to these clients. Recall sends your notes to the provider of that client.
+These get **recall only**. Turn it on with `setup --recall-in gemini,copilot,devin,opencode` (any of them), and off with `setup --no-recall`, which turns recall off everywhere. Setup does not add the memory server to these clients. Recall sends your notes to the provider of that client.
 
 | Client | Recall | Capture | Settings file | Documentation read on 2026-12-31 |
 | --- | --- | --- | --- | --- |
 | Gemini CLI | `SessionStart` | not supported | `~/.gemini/settings.json` | [hooks reference](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/hooks/reference.md), release v0.74.1 |
 | VS Code Copilot | `sessionStart` | not supported | `~/.copilot/hooks/second-brain.json` (or below `COPILOT_HOME`) | [hooks](https://code.visualstudio.com/docs/copilot/customization/hooks), dated 12/15/2026, and the [GitHub reference](https://docs.github.com/en/copilot/reference/hooks-reference), no version stated |
 | Devin | `SessionStart` | not supported | `~/.config/devin/config.json` | [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks), no version stated |
-| OpenCode | not supported | not supported | - | [plugin hooks](https://opencode.ai/docs/build/plugins/server/), release 2.7.0: hooks exist only inside a JavaScript plugin, which setup does not install |
+| OpenCode | `session.created` | not supported | `~/.config/opencode/plugins/second-brain.js` (or below `XDG_CONFIG_HOME`) | [server plugins](https://opencode.ai/docs/build/plugins/server/) and the [source of release 2.7.0](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/schema/src/session-event.ts) |
 
-- **No capture:** none of these pages describes the format of a transcript, so there is nothing that could be read safely.
+- **No capture:** none of these pages describes the format of a transcript, so there is nothing that could be read safely. Devin does document the text of each prompt (`UserPromptSubmit`), but using it would mean to keep every prompt on this computer until the session ends.
+- **OpenCode** has no command hooks, so setup writes a small plugin that starts `hook.py` for each new session and adds the notes with `ctx.session.synthetic`. It does not start an answer. Subagent sessions get no notes. Your first message does not wait for the notes, so a message sent at once may be answered without them.
 - **Devin** also reads the hook files of Claude Code. Our Claude Code hook stays silent there when the event names no transcript, as in the documented input of Devin, so nothing is recalled twice.
 - **Copilot:** the CLI and the app of Copilot read the same folder, so they recall as well.
 - **Comments:** setup does not edit a settings file with comments. Add the hook by hand there.

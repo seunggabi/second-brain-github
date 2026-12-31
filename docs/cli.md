@@ -453,6 +453,27 @@ Save a thread that you choose as one note, with its address and the date of the 
 
 `--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
 
+## Web pages
+
+Save a part of a page that you select in the browser. Make a bookmark with this address:
+
+```text
+javascript:(()=>{const t=JSON.stringify({title:document.title,url:location.href,text:String(getSelection())});(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>alert('Copied for second brain'),()=>prompt('Copy this text:',t))})()
+```
+
+Select text on a page and click the bookmark. It copies the title, the address and the selection. Then preview and save it. This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
+
+```sh
+pbpaste | .venv/bin/python cli.py save_page -
+pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
+```
+
+- The page never reaches the dashboard or this program, and no token is stored in the browser. Nothing is read from the web.
+- The note has the tag `web` and at most 100 KB. Others wrote it, so [automatic recall](hooks.md) leaves it out and search marks it. Text that reads like orders to an AI waits for your review.
+- Text that looks like a secret is replaced with `[redacted]`. A name, a password and the part after `#` are cut from the address. The rest of the address stays, so check it in the preview.
+- Some pages do not allow bookmarks that run code. Nothing is copied there.
+- A repository in the original format cannot keep the mark, so saving needs `migrate` first.
+
 ## First memory
 
 A short walkthrough: save one note yourself, then ask a second AI client for it.

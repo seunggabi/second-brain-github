@@ -17,7 +17,7 @@ MCP tools were compared by argument names and some routes by their request field
 | --- | --: | --: | --: | --: | --: |
 | Plan items | 3 | 25 | 2 | 0 | 30 |
 | MCP tools | 4 | 15 | 2 | 0 | 21 |
-| src/routes/admin.ts | 2 | 11 | 20 | 0 | 33 |
+| src/routes/admin.ts | 2 | 15 | 16 | 0 | 33 |
 | src/routes/brief.ts | 0 | 1 | 1 | 0 | 2 |
 | src/routes/capture.ts | 0 | 4 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 1 | 1 | 0 | 2 |
@@ -34,10 +34,10 @@ MCP tools were compared by argument names and some routes by their request field
 | src/routes/recall.ts | 0 | 3 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 2 | 0 | 0 | 2 |
 | public/js | 5 | 22 | 17 | 1 | 45 |
-| integrations | 4 | 3 | 3 | 0 | 10 |
-| src | 1 | 22 | 8 | 3 | 34 |
+| integrations | 4 | 5 | 1 | 0 | 10 |
+| src | 1 | 23 | 7 | 3 | 34 |
 | installer/src | 0 | 0 | 15 | 0 | 15 |
-| **All** | 20 | 132 | 85 | 4 | 241 |
+| **All** | 20 | 139 | 78 | 4 | 241 |
 
 ### Plan items
 
@@ -62,7 +62,7 @@ MCP tools were compared by argument names and some routes by their request field
 | Task board | partial | `brain.move_task` and the dashboard board. Filters and new tasks per column. Missing: agent log exclusion |
 | Decision ledger | implemented | `decisions.record_decision`, `decisions.resolve_decision`, `decisions.list_decisions`, `decisions.calibration`. Tools only, no dashboard view |
 | Standing instructions | partial | `decisions.standing_instructions` matches words and phrases, with stop and snooze. Missing: similarity threshold, resurfacing |
-| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. `weekly.week` proposes patterns in the dashboard. `reminders.py --weekly` announces the review. Missing: automatic runs |
+| Nightly maintenance and weekly review | partial | `maintenance.run` counts proposals once a day and what is new, and changes no note. The user schedules it with `reminders.py --maintain`. `weekly.week` proposes patterns, links, dates and projects that need a digest. `reminders.py --weekly` announces the review. Missing: digests and links written without the user |
 | Reminders | partial | `reminders.remind` shows local notifications. The user schedules it. Missing: push notifications |
 | Dashboard | partial | `index.html`: library, today, tasks, decisions, trash, history, links, undo, theme, AI changes, statistics, map, projects, backup. Missing: digests, chat, settings, localization |
 | explore_memory | partial | `explorer.register` with panel, filters, pages and text fallback. Missing: workspace filter |
@@ -71,7 +71,7 @@ MCP tools were compared by argument names and some routes by their request field
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
-| Browser, phone and other client capture | partial | `hook.py` for three clients. Missing: extension, bookmarklet, shortcuts, other clients |
+| Browser, phone and other client capture | partial | `hook.py` for three clients. A bookmark and `webpage.save_page` for a selected part of a page. Missing: extension, shortcuts, other clients |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -166,14 +166,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/due` | partial | `brain.brief`. No REST route of its own, use `GET /brief` |
 | `/due/clear` | partial | `brain.resolve` through `POST /loops/resolve` |
 | `/due/snooze` | partial | `brain.resolve` through `POST /loops/resolve` |
-| `/extract/dry-run` | missing | - |
+| `/extract/dry-run` | partial | `weekly.dated` lists the newest 500 notes that name a later day, in the `week` action of the dashboard |
 | `/health` | partial | `GET /health` says only that the server runs |
-| `/insights/accrue` | missing | - |
-| `/insights/dry-run` | missing | - |
+| `/insights/accrue` | partial | `maintenance.run` records when a pattern first came up. No model writes a text |
+| `/insights/dry-run` | partial | `weekly.related` groups notes by meaning and writes nothing |
 | `/loops` | partial | `brain.brief`. No REST route of its own, use `GET /brief` |
 | `/loops/move` | implemented | `POST /loops/move` |
 | `/loops/resolve` | partial | `POST /loops/resolve`. Same limits as `resolve` |
-| `/patterns` | missing | - |
+| `/patterns` | partial | `weekly.proposed`, in the `week` action of the dashboard |
 | `/patterns/resolve` | missing | - |
 | `/stale` | partial | `brain.review_stale`. No REST route |
 | `/stale/keep` | partial | `brain.keep`. No REST route |
@@ -379,14 +379,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `agent-hooks-core` | implemented | `hook.py` |
-| `bookmarklet.js` | missing | - |
+| `bookmarklet.js` | partial | A bookmark in `docs/cli.md` that copies the selection. `webpage.save_page` previews and saves it |
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | partial | `hook.py`, recall only |
+| `devin-hooks` | partial | `hook.py`, recall only. The format of the transcript is not documented |
 | `gemini-cli-hooks` | partial | `hook.py`, recall only |
 | `ios-shortcuts` | missing | - |
-| `opencode-plugin` | missing | - |
+| `opencode-plugin` | partial | `lib/opencode-plugin.js`, recall only |
 | `vscode-copilot-hooks` | partial | `hook.py`, recall only |
 
 ### src
@@ -406,7 +406,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `env.ts` | replaced | Environment variables |
 | `graph` | partial | `brain.link`, `brain.neighbors` |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
-| `insight` | missing | - |
+| `insight` | partial | `weekly.related`. The AI client writes the text on request |
 | `integrations` | partial | `obsidian.py` only |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
@@ -426,7 +426,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `text` | partial | `search_text.py`. No chunks or date detection |
 | `ui` | partial | `explorer.html` |
 | `vectorize` | partial | `memo.embed`, in memory only |
-| `when` | partial | `brain.day` reads explicit dates |
+| `when` | partial | `brain.day` reads explicit dates. `dates.proposed` finds dates in a text, `weekly.dated` in the newest notes |
 
 ### installer/src
 

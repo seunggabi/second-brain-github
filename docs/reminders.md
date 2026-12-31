@@ -20,7 +20,9 @@ This prints the launchd, cron or Task Scheduler setup for your system. It instal
 
 Each [profile](cli.md#profiles-for-several-accounts) has its own schedule. Run `setup` once for each, with `BRAIN_PROFILE` set.
 
-Add `--weekly` to also get one notification a week when digests wait for a yes or notes may be out of date. It shows only a count. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
+Add `--weekly` to also get one notification a week when digests wait for a yes, notes may be out of date or projects have enough changes for a new digest. It shows only counts. Look at them under **This week** and **Needs a look** in the dashboard. Nothing is changed or written for you.
+
+Add `--maintain` to also run the [daily check](#daily-check). The flags can be combined, for example `reminders.py setup --weekly --maintain`.
 
 A scheduler does not see the variables of your terminal, such as `GH_TOKEN`. Sign in with `gh auth login` so that scheduled runs can read your notes. If `gh` has several accounts, set `BRAIN_GH_USER` to the one that reads your notes before you run `setup`. If a scheduled run shows nothing, run `reminders.py` by hand to see the error.
 
@@ -34,9 +36,22 @@ A computer that is asleep or switched off shows nothing. The next run announces 
 | Linux | `notify-send`, usually from the `libnotify` package, and a running desktop session. |
 | Windows | Windows PowerShell, included. |
 
+## Daily check
+
+```sh
+.venv/bin/python maintenance.py
+```
+
+This counts what waits for you: links, patterns and summaries to confirm, notes that may be out of date, notes that name a day, notes [held for review](cli.md#review-held-notes) and projects that need a digest. It also says how many of them are new today. A plus sign after a number means that there can be more, because the lists have a limit. **This week** in the dashboard uses the last run.
+
+- It changes no note and confirms nothing. Proposals stay out of search and recall until you say yes.
+- It keeps one small file beside the local copy of your notes, one for each profile, with codes, days and counts. The file holds no text and no names.
+- Running it again on the same day changes nothing unless your notes changed. On the first run nothing counts as new. A proposal that was gone for up to 30 days is not new again.
+- With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it. It shows no notification.
+
 ## Dates in the text of a note
 
-A note without a due date shows the dates that its text names when you open it in the dashboard, such as `by March 5`, `3월 5일`, `내일` or `next Friday`. Pick one to set the due date.
+A note without a due date shows the dates that its text names when you open it in the dashboard, such as `by March 5`, `3월 5일`, `내일` or `next Friday`. Pick one to set the due date. **This week** lists the newest notes that name a later day.
 
 - A date without a year is the next one. "Tomorrow" counts from the day the note was made, or from the date of an added line. After you rewrite a note, check the day that is offered.
 - `3/4` and `next Friday` have more than one meaning, so you choose the day.
