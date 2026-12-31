@@ -179,7 +179,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/patterns/resolve` | replaced | `weekly.keep_pattern` saves one. Dismissing is remembered in the browser |
 | `/stale` | replaced | `brain.review_stale`, and **Needs a look** in the dashboard |
 | `/stale/keep` | replaced | `brain.keep`, and **Keep** in the dashboard |
-| `/stats` | partial | `overview.statistics`: notes, projects, open tasks and links. No importance, no REST route. `organize.list_tags` counts tags |
+| `/stats` | partial | `overview.statistics`: notes, projects, open tasks and links, also through `GET /stats`. No importance. `organize.list_tags` counts tags |
 | `/stats/activity` | replaced | `overview.statistics`: new notes by source for 30 days, 12 weeks or 12 months, in the Overview |
 | `/stats/graph` | replaced | `overview.statistics` counts links by type and notes without a link. `organize.check_links` lists broken links |
 | `/stats/night` | partial | `maintenance.py` counts once a day what waits and what is new, if you schedule it. **This week** shows the result. It writes no links, digests or insights |
@@ -297,8 +297,8 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/` | partial | Listed upstream without a method. Capsules are the two routes below |
-| `/prompt-capsules/core` | partial | `GET /prompt-capsules/core`. A checksum in the answer, no `ETag` header and no 304 |
-| `/prompt-capsules/projects/` | partial | `GET /prompt-capsules/project` with `project`. A checksum in the answer, no `ETag` header and no 304 |
+| `/prompt-capsules/core` | partial | `GET /prompt-capsules/core`. `ETag` and 304 |
+| `/prompt-capsules/projects/` | partial | `GET /prompt-capsules/project` with `project`. `ETag` and 304 |
 
 ### src/routes/push.ts
 
@@ -416,7 +416,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `migration` | partial | `store.migrate`. No stored embeddings to rebuild |
 | `oauth` | missing | - |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
-| `prompt-capsule` | partial | `brain.get_prompt_capsule`. No `ETag` for a conditional read |
+| `prompt-capsule` | partial | `brain.get_prompt_capsule`, with an `ETag` over HTTP |
 | `push` | missing | - |
 | `quarantine` | implemented | `digest.hold_reason`, `brain.review_held`, `brain.settle_held`, and **Held for review** in the dashboard |
 | `recall` | partial | `brain.recall`, `brain.rank`, `brain.fuse`, `brain.evidence`. No filter by date or kind, no source trust in the order |
