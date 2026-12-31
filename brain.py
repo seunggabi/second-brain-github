@@ -145,8 +145,53 @@ def is_current(row, on):
             and on < (row.get("valid_until") or "9999"))
 
 
+# Projects keep what they need in tags, so every version can read, write and export them.
+# The note tagged PROFILE describes its project, and its ID is the ID of the project.
+PROFILE, ARCHIVED, ALIAS, MEMBER = "project-profile", "project-archived", "project-alias:", "in-project:"
+
+
+def tagged(row, prefix):
+    return [store.composed(t[len(prefix):]) for t in row.get("tags", []) if t.startswith(prefix)]
+
+
+def projects_of(row):
+    """Return the project of a note, then the others it was added to."""
+    return list(dict.fromkeys([row["project"], *tagged(row, MEMBER)]))
+
+
 def in_project(row, project):
-    return not project or row["project"] == store.composed(project)
+    return not project or store.composed(project) in projects_of(row)
+
+
+def about_projects(snapshot):
+    """Return {project: dict(profile, aliases, archived)} for the projects that have a description or an alias."""
+    found = {}
+    for row in sorted(live(snapshot), key=lambda r: r["created_at"]):
+        aliases = tagged(row, ALIAS)
+        if row["status"] in ("active", "canonical") and (PROFILE in row["tags"] or aliases):
+            item = found.setdefault(row["project"], dict(profile=None, aliases=[], archived=False))
+            item["aliases"] += [a for a in aliases if a not in item["aliases"]]
+            if PROFILE in row["tags"] and not item["profile"]:
+                item.update(profile=row, archived=ARCHIVED in row["tags"])
+    return found
+
+
+def named_project(snapshot, name):
+    """Return the project that a name, an alias or a project ID means. A project of that name always comes first."""
+    name = store.composed(name)
+    if not name or any(name in projects_of(r) for r in snapshot.entries.values()):
+        return name
+    found = [project for project, item in about_projects(snapshot).items()
+             if name.casefold() in map(str.casefold, item["aliases"]) or item["profile"] and item["profile"]["id"] == name]
+    if len(found) > 1:
+        raise ValueError("More than one project has this alias. Use the name of the project.")
+    return found[0] if found else name
+
+
+def unarchived(snapshot, rows):
+    """Leave out notes that are only in archived projects. For reads that name no project."""
+    closed = {project for project, item in about_projects(snapshot).items() if item["archived"]}
+    return [r for r in rows if not closed.issuperset(projects_of(r))] if closed else rows
 
 
 def view(row):
@@ -169,6 +214,7 @@ def shown(snapshot, row, version=None):
 
 def listed(snapshot, project, tag, in_trash):
     """Return the notes to browse. Unconfirmed digests are left out, and other hidden ones say why."""
+    project = named_project(snapshot, project)
     return [shown(snapshot, r) for r in snapshot.entries.values()
             if bool(r.get("deleted_at")) == in_trash and in_project(r, project) and (not tag or tag in r["tags"])
             and (in_trash or not digests.is_proposal(r))]
@@ -456,7 +502,11 @@ def search_memories(query: str = "", project: str = "", limit: int = 10,
     """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
-    rows = [r for r in live(store.load()) if r["status"] != "deprecated" and in_project(r, project)]
+    snapshot = store.load()
+    project = named_project(snapshot, project)
+    rows = [r for r in live(snapshot) if r["status"] != "deprecated" and in_project(r, project)]
+    if not project:
+        rows = unarchived(snapshot, rows)
     found, used = search(rows, query, project, mode)
     # An empty list would read as "no such memory", although meaning was never compared.
     if not found and rows and used != mode:
@@ -646,7 +696,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     Each result has a snippet and the reason it was found. Weak matches are left out, so fewer than topK results,
     or none, can come back. An unreviewed draft is named as such in its reason.
 
-    as_of: answer for a past date. hops: also follow links, up to 3 steps.
+    as_of: answer for a past date. hops: also follow links, up to 3 steps. project: also an alias. Archived projects
+    are searched only by name.
     """
     if not query.strip():
         raise ValueError("Enter a query.")
@@ -654,7 +705,10 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         raise ValueError("topK must be 1 to 50 and hops 0 to 3.")
     on = day(as_of, "as_of") or today()
     snapshot = store.load()
+    project = named_project(snapshot, project)
     rows = [r for r in live(snapshot) if is_current(r, on) and (not tag or tag in r["tags"])]
+    if not project:
+        rows = unarchived(snapshot, rows)
     # Ranking keeps this order between equal matches, so a reviewed note comes before a draft.
     rows.sort(key=lambda r: r["status"] == "draft")
     ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
@@ -709,11 +763,43 @@ def history(id: str) -> list[dict]:
 
 @server.tool()
 def list_projects() -> list[dict]:
-    """List projects with their memory counts."""
-    counts = {}
-    for row in live(store.load()):
-        counts[row["project"]] = counts.get(row["project"], 0) + 1
-    return [dict(project=name, memories=counts[name]) for name in sorted(counts)]
+    """List projects with their memory counts. A memory in several projects counts in each.
+
+    A project set up with set_project also has an id that no rename changes, a description, aliases and archived.
+    """
+    snapshot, counts = store.load(), {}
+    about = about_projects(snapshot)
+    for row in live(snapshot):
+        for name in projects_of(row):
+            counts[name] = counts.get(name, 0) + 1
+    return [dict(project=name, memories=counts[name], **project_view(about.get(name))) for name in sorted(counts)]
+
+
+def project_view(item):
+    if not item:
+        return {}
+    # A merged project leaves its ID as an alias, so that it still leads here.
+    aliases = [a for a in item["aliases"] if not re.fullmatch("[0-9a-f]{32}", a)]
+    profile = item["profile"]
+    return dict(**(dict(id=profile["id"], description=profile["text"]) if profile else {}),
+                aliases=aliases, archived=item["archived"])
+
+
+def rejoined(row, source, target):
+    """Return the tags of a note after source was renamed. A note is never added to its own project."""
+    tags = [f"{MEMBER}{target}" if t.startswith(MEMBER) and store.composed(t) == f"{MEMBER}{source}" else t
+            for t in row["tags"]]
+    return list(dict.fromkeys(t for t in tags if store.composed(t) != f"{MEMBER}{row['project']}"))
+
+
+def rejoin(row, source, target):
+    """Return a note of another project that was also in source."""
+    tags = rejoined(row, source, target)
+    if not row.get("deleted_at"):
+        return store.revise(row, "move", tags=tags)
+    past = [dict(h, before=dict(h["before"], tags=rejoined(h["before"], source, target))) if h is row["history"][-1] else h
+            for h in row["history"]]
+    return dict(row, tags=tags, revision=row["revision"] + 1, history=past)
 
 
 def moved(snapshot, row, source, target):
@@ -721,7 +807,17 @@ def moved(snapshot, row, source, target):
     pairs = [(dict(s, project=source), dict(s, project=target)) for k in digests.drawn_from(row)
              if (s := snapshot.entries.get(k)) and s["project"] in (source, target)]
     out = store.renamed(row, target, pairs)
-    if out["tags"] != row["tags"] and len(target) > 112:
+    out["tags"] = rejoined(out, source, target)
+    if PROFILE in out["tags"]:
+        # The old name and, after a merge, the old project ID keep leading to these notes.
+        about = about_projects(snapshot).get(target)
+        merged = bool(about and about["profile"])
+        exists = any(r["project"] == target for r in snapshot.entries.values())
+        drop = {f"{ALIAS}{target}", *([PROFILE] if merged else []), *([ARCHIVED] if exists else [])}
+        new = [f"{ALIAS}{source}"] if len(source) <= 128 - len(ALIAS) else []
+        out["tags"] = clean_tags([t for t in out["tags"] if store.composed(t) not in drop] + new
+                                 + ([f"{ALIAS}{row['id']}"] if merged else []))
+    if len(target) > 112 and any(t.startswith("capsule:project:") for t in set(out["tags"]) - set(row["tags"])):
         raise ValueError("A note is tagged capsule:project: with the project name, and a tag can hold up to 128 "
                          "characters. Use a name of up to 112 characters.")
     if row.get("deleted_at"):
@@ -767,7 +863,8 @@ def lost_exclusion(source, target):
 def move_project(source: str, target: str, apply: bool = False) -> dict:
     """Rename a project, or merge it into one that exists. Read-only without apply: it then only reports.
 
-    Moves every note of source, trash included. notes counts them, and same_titles lists up to five titles that both
+    source must be the name itself, not an alias. If it was set up with set_project, the old name stays as an alias.
+    Moves every note of source, trash included, and keeps notes of other projects that were added to it. notes counts them, and same_titles lists up to five titles that both
     projects have. Show the report to the user, and pass apply only after they agree. There is no single undo: undo
     takes back one note at a time, and moving back after a merge also takes the notes that target had before.
 
@@ -781,17 +878,20 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
         raise ValueError("Enter two different project names.")
 
     def report(snapshot):
-        names = [r["project"] for r in snapshot.entries.values()]
+        names = [name for r in snapshot.entries.values() for name in projects_of(r)]
         if source not in names and target not in names:
             raise ValueError("Project not found.")
         titles = {name: dict.fromkeys(r["text"].strip().split("\n")[0].strip() for r in live(snapshot)
                                       if r["project"] == name) for name in (source, target)}
         tag = f"capsule:project:{source}"
         elsewhere = sum(r["project"] != source and tag in map(store.composed, r["tags"]) for r in live(snapshot))
+        added = sum(r["project"] != source and in_project(r, source) for r in snapshot.entries.values())
         damaged = len(snapshot.skipped) if snapshot.format == 2 else 0
         return dict(source=source, target=guard.redact(target) if guard.find(target) else target, applied=False, notes=names.count(source),
                     target_exists=target in names,
                     same_titles=[digests.excerpt(t, 80)["text"] for t in titles[source] if t in titles[target]][:5],
+                    **(dict(notes_added_from_other_projects=added) if added else {}),
+                    **(dict(target_archived=True) if about_projects(snapshot).get(target, {}).get("archived") else {}),
                     **(dict(capsule_notes_in_other_projects=elsewhere) if elsewhere else {}),
                     **(dict(damaged_files_not_moved=damaged) if damaged else {}))
 
@@ -801,6 +901,11 @@ def move_project(source: str, target: str, apply: bool = False) -> dict:
         # Digests go last. Their sources have then moved, and no digest has to be written twice.
         order = sorted(rows.values(), key=digests.is_digest)
         changed = {r["id"]: moved(snapshot, r, source, target) for r in order}
+        changed.update({r["id"]: rejoin(r, source, target) for r in snapshot.entries.values()
+                        if r["project"] != source and in_project(r, source)})
+        if len(target) > 128 - len(MEMBER) and any(target in tagged(r, MEMBER) for r in changed.values()):
+            raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
+                             "Use a name of up to 117 characters.")
         if changed:
             store.prepared(snapshot, changed)
         return changed
@@ -969,7 +1074,10 @@ def agenda(rows, on):
 def brief(project: str = "") -> dict:
     """Show overdue items, items due within a week and open tasks. Mention only what matters now."""
     on = today()
-    return agenda([r for r in live(store.load()) if in_project(r, project) and is_current(r, on)], on)
+    snapshot = store.load()
+    project = named_project(snapshot, project)
+    rows = [r for r in live(snapshot) if in_project(r, project) and is_current(r, on)]
+    return agenda(rows if project else unarchived(snapshot, rows), on)
 
 
 def refuse_repeating(row):
@@ -1006,9 +1114,9 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
     """Return stable prompt context from canonical memories tagged capsule:<target> and capsule-slot:<slot>."""
     if kind == "project" and not project:
         raise ValueError("Enter a project.")
-    target = "capsule:core" if kind == "core" else f"capsule:project:{store.composed(project)}"
-    on, slots = today(), {}
-    for row in live(store.load()):
+    snapshot, on, slots = store.load(), today(), {}
+    target = "capsule:core" if kind == "core" else f"capsule:project:{named_project(snapshot, project)}"
+    for row in live(snapshot):
         named = [t[13:] for t in row["tags"] if t.startswith("capsule-slot:")]
         if target in map(store.composed, row["tags"]) and row["status"] == "canonical" and is_current(row, on) and len(named) == 1:
             slots.setdefault(named[0], []).append(row["text"])
@@ -1046,6 +1154,7 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
     project, tag = store.composed(project.strip()), "".join(clean_tags([tag]))
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
     snapshot = store.load()
+    project = named_project(snapshot, project)
     sources, omitted = digests.gather(digests.eligible(snapshot, project, tag, start, end))
     return dict(project=project, tag=tag, start=start, end=end, sources=sources, omitted=omitted,
                 saved=digests.saved(snapshot, project, tag))
@@ -1085,7 +1194,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, store.composed(project), today())
+    found = digests.stale(snapshot, named_project(snapshot, project), today())
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
@@ -1125,7 +1234,8 @@ def suggest_links(project: str, limit: int = 10) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     ready = model_state() == "ready"
-    pairs, compared = digests.suggest(store.load(), store.composed(project.strip()), limit, embed if ready else None)
+    snapshot = store.load()
+    pairs, compared = digests.suggest(snapshot, named_project(snapshot, project.strip()), limit, embed if ready else None)
     return dict(mode="semantic" if ready else "keyword", compared=compared, suggestions=pairs)
 
 

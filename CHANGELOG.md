@@ -14,6 +14,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
+- `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.
 - `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
 - `set_repeat` makes a task repeat daily, weekly or monthly in a time zone, and `finish_occurrence` completes, skips or edits one date.
 - The link type `depends_on` lets a task wait for another one, and `blocked_tasks` shows what each task waits for.

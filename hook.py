@@ -343,6 +343,9 @@ def start(client, payload, folders):
 
     project, on = project_for(folders[0]), brain.today()
     rows = [r for r in brain.live(store.load()) if brain.in_project(r, project) and brain.is_current(r, on)]
+    # A note that is also in a project that is left out must not come along.
+    others = {name: True in project_exclusion(name) for name in {p for r in rows for p in brain.projects_of(r)} - {project}}
+    rows = [r for r in rows if not any(others.get(p) for p in brain.projects_of(r))]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {r['due']}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"due {r['due']}", r, 300) for r in plan["upcoming"][:10]]

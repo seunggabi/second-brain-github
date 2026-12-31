@@ -648,6 +648,10 @@ class ScenarioTest(TransportContract):
             await server.call("link", source_id=chore, target_id=await remember("Buy a can", task=True), type="depends_on")
             await ok(server, [dict(blocked=True, some_unavailable=False)], "blocked_tasks", project="ops")
 
+            await ok(server, dict(project="ops", applied=True, before={}, after=dict(description="Our servers", aliases=["infra"],
+                                                                                     archived=False)),
+                     "set_project", project="ops", description="Our servers", aliases=["infra"], apply=True)
+
             # Its text is for a person, so it is not the JSON of the structured content that call() expects.
             for arguments in (dict(project="ops"), dict(id=a)):
                 self.assertFalse((await server.raw("explore_memory", arguments)).isError)

@@ -21,7 +21,7 @@ OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to t
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
-              "Edit several memories", "Undo a bulk change", "Rename tag",
+              "Edit several memories", "Undo a bulk change", "Rename tag", "Set up project",
               "Set repeating task", "Change one occurrence of a task")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.

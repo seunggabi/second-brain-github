@@ -36,7 +36,8 @@ def due_notes():
     """Return the overdue notes and those due today, by the same rules as brain.brief."""
     # One date for both steps, so a run across midnight cannot drop yesterday's notes and announce them again.
     on = brain.today()
-    agenda = brain.agenda([r for r in brain.live(store.load()) if brain.is_current(r, on)], on)
+    snapshot = store.load()
+    agenda = brain.agenda(brain.unarchived(snapshot, [r for r in brain.live(snapshot) if brain.is_current(r, on)]), on)
     return agenda["overdue"] + [r for r in agenda["upcoming"] if r["due"] == on]
 
 

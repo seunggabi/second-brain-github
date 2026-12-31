@@ -56,7 +56,9 @@ def decision(row):
 
 
 def decisions(project, snapshot=None):
-    return [decision(r) for r in brain.live(snapshot or store.load())
+    snapshot = snapshot or store.load()
+    project = brain.named_project(snapshot, project)
+    return [decision(r) for r in brain.live(snapshot)
             if "decision" in r["tags"] and r["status"] != "deprecated" and brain.in_project(r, project)]
 
 

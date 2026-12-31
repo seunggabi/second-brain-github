@@ -101,6 +101,26 @@ Check these yourself:
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
 
+## Describe, share and archive projects
+
+```sh
+.venv/bin/python cli.py set_project home --description "Our flat" --aliases flat --aliases house --apply
+.venv/bin/python cli.py bulk_edit --ids ID1 --add_projects home --apply
+.venv/bin/python cli.py set_project home --archived --apply
+```
+
+Without `--apply` each command only shows what it would change.
+
+- `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
+- **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
+- `--aliases` replaces the whole list. `--aliases ""` removes all.
+- After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
+- `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
+- The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
+- An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
+
+All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
+
 ## Change several notes
 
 ```sh

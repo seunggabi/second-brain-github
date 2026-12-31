@@ -90,6 +90,20 @@
  "bulk_edit": {
   "input": {
    "properties": {
+    "add_projects": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "add_tags": {
      "anyOf": [
       {
@@ -117,6 +131,20 @@
     "project": {
      "default": "",
      "type": "string"
+    },
+    "remove_projects": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "remove_tags": {
      "anyOf": [
@@ -963,6 +991,53 @@
    ],
    "type": "object"
   }
+ },
+ "set_project": {
+  "input": {
+   "properties": {
+    "aliases": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "archived": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "description": {
+     "default": "",
+     "type": "string"
+    },
+    "project": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "type": "object"
+  },
+  "output": null
  },
  "set_repeat": {
   "input": {
