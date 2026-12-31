@@ -57,7 +57,7 @@ OF_NOW = {name: re.compile(words) for name, words in dict(
           r"|\b(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er) (?:phone|data|mobile|insurance) plan (?:has|is|costs|includes|covers)\b|요금제(?:는|:) .{0,20}\d"
           r"|\b(?:I|[Hh]e|[Ss]he) (?:now |currently |still )?(?:lives? in|works? at) [A-Z]|에 ?(?:살고|다니고) ?있(?:다|어|음|습니다)|에 ?다닌다").items()}
 # Without one of these no line can fit.
-CUE = re.compile(r"\d|[Ll]ive|[Ww]ork|[Pp]lan|[Tt]omorrow|day\b|내일|모레|요일|살고|다니|다닌")
+CUE = re.compile(r"price|fare|rate|cost|version| v\d|plan|live|work|meeting|appointment|deadline|가격|시세|환율|월세|값|버전|요금제|살고|다니|다닌|회의|미팅|면담|약속|마감", re.IGNORECASE)
 MEETING = re.compile(r"\b(?:meeting|appointment|deadline)\b|회의|미팅|면담|약속|마감", re.IGNORECASE)
 # The day must belong to it: "meeting with Kim on June 5" and "6월 5일 오후 3시 회의", not "the meeting point is ... June 5".
 BEFORE_DAY = re.compile(r"(?:\b(?:meeting|appointment|deadline)(?: (?:with|for|about) [^,;:]{1,40}?)?(?: is)?(?: on)?|(?:회의|미팅|면담|약속|마감)(?:은|는|이|가)?)\s*[:,]?\s*$", re.IGNORECASE)
@@ -602,7 +602,7 @@ def announced(line, written):
 @lru_cache(maxsize=10_000)
 def said_of_now(text, written):
     """Return (how long what the lines say holds, the days of the meetings that they announce)."""
-    lines = [line for line in text[:SCANNED].split("\n") if not NOT_OF_NOW.search(line)]
+    lines = [line for line in text.split("\n") if not NOT_OF_NOW.search(line)]
     return (frozenset(name for name, words in OF_NOW.items() if any(map(words.search, lines))),
             [day for line in lines if (day := announced(line, written))])
 
@@ -612,7 +612,7 @@ def sounds_outdated(row, on, age):
     # The age first: most notes are out before any text is read.
     if age < VOLATILE_DAYS["volatile"] or not CUE.search(row["text"]) or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
         return False
-    holds, days = said_of_now(row["text"], local_day(row["created_at"]))
+    holds, days = said_of_now(row["text"][:SCANNED], local_day(row["created_at"]))
     # Somebody who changed the note after the day has seen it since.
     return any(age >= VOLATILE_DAYS[name] for name in holds) or not row.get("due") and any(changed_on(row) < day < on for day in days)
 

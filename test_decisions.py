@@ -201,7 +201,7 @@ class DecisionTest(RepositoryTest):
             self.assertEqual(general(), [])
         self.assertEqual(general(), [second])
         # One that is shown in a project in use too stays out as well.
-        store.mutate(lambda s: (None, {second: store.revise(s.entries[second], "update", tags=[*s.entries[second]["tags"], "in-project:b"])}))
+        store.mutate(lambda s: (None, {second: store.revise(s.entries[second], "update", tags=[*s.entries[second]["tags"], brain.MEMBER + "b"])}))
         self.assertEqual(general(), [second])
         brain.organize.set_project("default", "Notes for all", archived=True, apply=True)
         self.assertEqual(general(), [])
