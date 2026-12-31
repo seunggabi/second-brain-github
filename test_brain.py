@@ -786,9 +786,10 @@ class GuardTest(RepositoryTest):
         for text in ("a-" * 50_000, "token" * 20_000, "password" + " " * 90_000, " \n" * 45_000, "a " * 45_000, "secret-" * 14_000, "aA1" * 33_000,
                      "4" * 99_000, "eyJ" + "a" * 99_000, "://" + "a" * 99_000, "bearer " * 14_000, "sk-" * 33_000,
                      "-----BEGIN PRIVATE KEY-----" * 3_000, "eyJ-" * 25_000, "4 " * 49_000, "4444 " * 19_000, "4111 1111 1111 1111 " * 4_500):
-            start = time.perf_counter()
+            # Processor time, because a busy computer makes the wait longer.
+            start = time.process_time()
             guard.find(text)
-            self.assertLess(time.perf_counter() - start, 1, text[:12])
+            self.assertLess(time.process_time() - start, 1, text[:12])
 
     def test_old_secret_can_still_be_removed(self):
         rows = self.legacy("DB_PASSWORD=hunter")

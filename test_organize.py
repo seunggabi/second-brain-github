@@ -1,0 +1,346 @@
+import json
+import os
+import tempfile
+import unicodedata
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import brain
+import decisions
+import digest
+import organize
+import store
+from test_brain import RepositoryTest
+
+
+class FilterTest(RepositoryTest):
+    def found(self, query):
+        return sorted(r["text"] for r in organize.find_memories(query)["results"])
+
+    def test_filters_combine(self):
+        # The day of the notes is a local day, as in digest.
+        self.day = digest.changed_on(dict(created_at=store.now()))
+        brain.remember("red car", project="my app", tags=["Ops"], source="mail")
+        brain.remember("red bike", project="my app", tags=["ops", "old"])
+        brain.remember("release of notes", project="b")
+        brain.remember("the release notes", project="b")
+        brain.set_status(brain.remember("red past", project="b")["id"], "deprecated")
+        brain.remember("5 tag:x", project=unicodedata.normalize("NFD", "집"))
+        for query, expected in {
+                'red project:"my app"': ["red bike", "red car"], "red -bike": ["red car"], "TAG:OPS -tag:old": ["red car"],
+                "tag:ops tag:old": ["red bike"], "source:MAIL": ["red car"], '"release notes"': ["the release notes"],
+                'release -"release notes"': ["release of notes"], "status:deprecated": ["red past"],
+                "project:집": ["5 tag:x"], '"tag:x"': ["5 tag:x"], "\\tag:x": ["5 tag:x"],
+                f"red after:{self.day}": ["red bike", "red car"], f"red before:{self.day}": [], "tag:ops": ["red bike", "red car"],
+                "red after:2999": [], "red before:2999 -source:mail": ["red bike"],
+                "-project:b -red": ["5 tag:x"], "project:b project:집 -release": ["5 tag:x"]}.items():
+            with self.subTest(query):
+                self.assertEqual(self.found(query), expected)
+
+    def test_dictionaries_belong_to_their_project(self):
+        for project, text in (("dev", "PR = pull request, merge request\nk8s = cluster\ncluster = kubernetes\nloop = loop, k8s"),
+                              ("press", "pr = public relations")):
+            brain.remember(text, project=project, tags=["search-dictionary"])
+        for project, text in (("dev", "review the pull request"), ("dev", "public relations of dev"), ("dev", "kubernetes"),
+                              ("dev", "cluster"), ("dev", "request to pull"), ("press", "public relations plan"),
+                              ("press", "pull request of the paper"), ("other", "pull request elsewhere"), ("other", "pr here")):
+            brain.remember(text, project=project)
+
+        def found(query, **options):
+            return {r["text"] for r in organize.find_memories(query, 50, **options)["results"]
+                    if "search-dictionary" not in r.get("tags", [])}
+        self.assertEqual(found("PR"), {"review the pull request", "public relations plan", "pr here"})
+        self.assertEqual(found("PR review"), {"review the pull request"})
+        self.assertEqual(found("PR project:press"), {"public relations plan"})
+        self.assertEqual(found("k8s"), {"cluster"})
+        self.assertEqual(found("loop"), set())
+        for query, options in (("PR", dict(expand=False)), ('"PR"', {})):
+            self.assertEqual(found(query, **options), {"pr here"})
+            self.assertEqual(organize.find_memories(query, **options)["expansions"], [])
+        result = organize.find_memories("PR project:dev")
+        self.assertEqual(result["expansions"], [dict(project="dev", word="PR", also=["pull request", "merge request"])])
+        self.assertEqual(organize.find_memories("PR")["results"][0]["text"], "pr here")
+
+    def test_parsed_filters_can_be_edited_and_joined(self):
+        for query in ('a "b \\" c" -d', 'project:"my app" -tag:"x y"', "\\-x \\tag:y", 'status:Draft after:2026-01',
+                      '-"tag:x" a\\b "back\\\\slash"', "http://x.y/z - note:1"):
+            with self.subTest(query):
+                parts = organize.parse(query)
+                again = organize.parse(" ".join(p["text"] for p in parts))
+                self.assertEqual([(p["field"], p["value"], p["exclude"]) for p in again],
+                                 [(p["field"], p["value"], p["exclude"]) for p in parts])
+
+    def test_malformed_queries_are_refused(self):
+        for query in ('"open', '"a"b', '""', "tag:", 'tag:""', "status:wrong", "after:soon", "-after:2026"):
+            with self.subTest(query), self.assertRaises(ValueError):
+                organize.parse(query)
+
+    def test_a_hidden_digest_stays_hidden(self):
+        row = dict(store.new_entry("zebra", "a"), status="draft", source="digest:2026-01-01/2026-01-08:abcd")
+        self.github.files[store.entry_path(row["id"])] = store.dump(row)
+        self.github.commits += 1
+        for query in ("zebra", "status:draft", "source:digest", ""):
+            self.assertEqual(organize.find_memories(query)["total"], 0)
+
+
+class TypoTest(RepositoryTest):
+    NOTES = """Deploy the staging server with Terraform before the release
+Kubernetes cluster upgrade needs a maintenance window
+The PostgreSQL connection pool is limited to twenty clients
+Authentication tokens expire after thirty minutes
+Dashboard screenshots live in the documentation folder
+Rotate the encryption certificate every quarter
+Elasticsearch replica settings for the archive
+Customer newsletter template uses the summer palette
+Quarterly budget review with the accounting department
+Reservation for the restaurant near the station
+Ticket ABC-1234 covers the login timeout
+Ticket ABC-1243 covers the logout button
+Server web-prod-01 runs the public site
+Release v2.3.1 fixed the export
+Contact Johnson about the garden
+Contact Marta about the violin
+Contact Marla about the piano
+배포 전에 데이터베이스 백업을 확인한다
+고객 만족도 조사 결과를 정리한다
+회의록 작성 방법과 공유 절차
+제주도 여행 숙소 예약 완료
+자동차 보험 갱신 안내
+프로젝트 일정 관리 도구 비교
+냉장고 필터 교체 주기""".split("\n")
+    TYPOS = """terrafrom terraform kuberentes kubernetes postgrsql postgresql authentcation authentication dashbord dashboard
+certficate certificate elasticserach elasticsearch newletter newsletter acounting accounting resturant restaurant
+maintenence maintenance documentaion documentation encrpytion encryption reservaton reservation tempalte template
+quaterly quarterly screnshots screenshots conection connection 데이타베이스 데이터베이스 프로잭트 프로젝트 회의룩 회의록
+냉장거 냉장고""".split()
+    SPACING = ("데이터 베이스", "데이터베이스백업", "고객만족도", "회의 록", "제주도여행", "숙소예약", "자동차보험", "일정관리")
+    OTHER = """ABC-1236 ABC-1253 ABD-1234 ABC1234 web-prod-03 web-prod-10 v2.3.4 v2.3.11 4f3a9c1 Maria Jensen stationary
+replace Martin certify planet expert reverse customs 소화기 제주시 자전거 회의실""".split()
+
+    def setUp(self):
+        super().setUp()
+        self.rows = [dict(text=text, tags=[]) for text in self.NOTES]
+
+    def offered(self, query):
+        return [s["instead"] for s in organize.suggested(organize.parse(query), self.rows)]
+
+    def test_benchmark(self):
+        pairs = list(zip(self.TYPOS[::2], self.TYPOS[1::2]))
+        right = [typo for typo, word in pairs if self.offered(typo) == [word]]
+        self.assertEqual([typo for typo, word in pairs if self.offered(typo) not in ([], [word])], [])
+        self.assertGreaterEqual(len(right), 18, right)
+        self.assertEqual({q: self.offered(q) for q in self.OTHER if self.offered(q)}, {})
+        # These are found as they are, so nothing is offered.
+        for query in self.SPACING:
+            self.assertTrue(any(organize.exact_match(query)([r["text"]]) for r in self.rows), query)
+            self.assertEqual(self.offered(query), [])
+
+    def test_offered_only_when_nothing_was_found_and_never_used(self):
+        brain.remember("Terraform state for ABC-1234", project="p")
+        found = organize.find_memories("terrafrom project:p -draft")
+        self.assertEqual(found["suggestions"], [
+            dict(word="terrafrom", instead="terraform", query="terraform project:p -draft")])
+        self.assertEqual(organize.find_memories(found["suggestions"][0]["query"])["total"], 1)
+        for query in ('"terrafrom"', "ABC-1235", "terraform", "-terrafrom", "terrafrom project:q"):
+            self.assertEqual(organize.find_memories(query)["suggestions"], [], query)
+        brain.remember("terrafrom is a typo", project="p")
+        self.assertEqual(organize.find_memories("terrafrom")["suggestions"], [])
+
+
+class BulkCase(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        env = patch.dict(os.environ, HOME=folder.name, USERPROFILE=folder.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.settings = Path(folder.name, ".second-brain-github", "hooks.json")
+        self.settings.parent.mkdir()
+
+    def exclude(self, *names):
+        self.settings.write_text(json.dumps(dict(exclude=names)), "utf-8")
+
+    def state(self):
+        return {k: (r["text"], r["project"], sorted(r["tags"])) for k, r in store.load().entries.items()}
+
+
+class BulkEditTest(BulkCase):
+    def test_edit_is_one_commit_and_can_be_undone(self):
+        a, b, c = (brain.remember(t, project="p", tags=["x"])["id"] for t in ("one", "two", "three"))
+        before, commits = self.state(), self.github.commits
+        shown = organize.bulk_edit([a, b, a], ["new"], ["x"], "q")
+        self.assertEqual((shown["count"], shown["applied"], self.github.commits), (2, False, commits))
+        self.assertEqual(shown["notes"][0], dict(id=a, title="one", project="p", new_project="q", added=["new"],
+                                                 removed=["x"]))
+        done = organize.bulk_edit([a, b], ["new"], ["x"], "q", apply=True)
+        self.assertEqual(self.github.commits, commits + 1)
+        self.assertEqual(self.state(), {a: ("one", "q", ["new"]), b: ("two", "q", ["new"]), c: before[c]})
+        self.assertEqual(organize.bulk_edit([a, b], ["new"], ["x"], "q", apply=True)["count"], 0)
+        self.assertEqual(self.github.commits, commits + 1)
+        brain.append(b, "later")
+        self.assertEqual(organize.undo_bulk(done["group"])["kept"], [b])
+        organize.undo_bulk(done["group"], apply=True)
+        self.assertEqual(self.state()[a], before[a])
+        self.assertEqual(self.state()[b][1:], ("q", ["new"]))
+        self.assertEqual(self.state()[c], before[c])
+        with self.assertRaisesRegex(ValueError, "no such"):
+            organize.undo_bulk("2026-01-01")
+
+    def test_undo_restores_every_kind_of_note(self):
+        def rows():
+            return {k: {a: b for a, b in r.items() if a not in ("history", "revision", "updated_at")}
+                    for k, r in store.load().entries.items()}
+        rule = decisions.add_standing_instruction("Always use tabs", "p")["id"]
+        capsule = brain.remember("cap", project="p", tags=["capsule:project:p"])["id"]
+        note = brain.remember("source", project="p", tags=["x"])["id"]
+        found = brain.digest("p")
+        summary = brain.save_digest("p", "sum", found["start"], found["end"], [brain.Source(id=note, revision=1)])["id"]
+        brain.set_status(summary, "active")
+        before, commits = rows(), self.github.commits
+        self.assertEqual(organize.bulk_edit([rule, summary, note], project="q")["cannot_move"], [rule, summary])
+        self.assertEqual(organize.bulk_edit([capsule, note], project="q")["capsule_tag_stays"], [capsule])
+        self.assertNotIn("capsule_tag_stays", organize.bulk_edit([capsule, note], ["t"]))
+        with self.assertRaisesRegex(ValueError, "cannot be moved"):
+            organize.bulk_edit([rule, note], project="q", apply=True)
+        self.assertEqual(self.github.commits, commits)
+        for ids, change in (([capsule, note], dict(project="q")), ([rule, capsule, note, summary], dict(add_tags=["t"]))):
+            done = organize.bulk_edit(ids, apply=True, **change)
+            self.assertNotEqual(rows(), before)
+            organize.undo_bulk(done["group"], apply=True)
+            self.assertEqual(rows(), before)
+        done = organize.rename_tag("x", "y", apply=True)
+        organize.undo_bulk(done["group"], apply=True)
+        self.assertEqual(rows(), before)
+
+    def test_nothing_changes_when_one_note_cannot(self):
+        a, b = brain.remember("same", project="p")["id"], brain.remember("same", project="r")["id"]
+        c = brain.remember("fine", project="p")["id"]
+        commits = self.github.commits
+        # Neither is in the new project yet: they collide with each other.
+        self.assertEqual(organize.bulk_edit([a, b, c], project="q")["conflicts"], [dict(id=b, same_text_as=a)])
+        for arguments, problem in (((([a, b, c]), None, None, "q"), "same text"), (([a, "0" * 32], ["t"]), "not found"),
+                                   (([], ["t"]), "at least one"), (([a],), "Nothing"), (([a], ["t"], ["t"]), "at once"),
+                                   (([a], ["capsule:core"]), "special"), (([a], None, ["Standing"]), "special"),
+                                   (([a], None, ["auto-capture"]), "special")):
+            with self.subTest(problem), self.assertRaisesRegex(ValueError, problem):
+                organize.bulk_edit(*arguments, apply=True)
+        self.assertEqual(self.github.commits, commits)
+
+    def test_excluded_projects_are_never_mentioned(self):
+        a, hidden = brain.remember("one", project="open")["id"], brain.remember("private text", project="closed")["id"]
+        self.exclude("closed")
+        errors = []
+        for key in (hidden, "0" * 32):
+            with self.assertRaises(ValueError) as caught:
+                organize.bulk_edit([a, key], ["t"], apply=True)
+            errors.append(str(caught.exception).replace(key, "ID"))
+        self.assertEqual(*errors)
+        with self.assertRaisesRegex(ValueError, "cannot be moved"):
+            organize.bulk_edit([a], project="closed")
+        self.settings.write_text("{", "utf-8")
+        with self.assertRaisesRegex(ValueError, "cannot be read"):
+            organize.bulk_edit([a], ["t"])
+
+    def test_a_hidden_digest_cannot_be_selected(self):
+        row = dict(store.new_entry("zebra", "a"), status="draft", source="digest:2026-01-01/2026-01-08:abcd")
+        self.github.files[store.entry_path(row["id"])] = store.dump(row)
+        self.github.commits += 1
+        with self.assertRaisesRegex(ValueError, "not found"):
+            organize.bulk_edit([row["id"]], ["t"])
+
+    def test_a_concurrent_edit_is_kept(self):
+        a = brain.remember("one", project="p")["id"]
+        self.github.before_commit = lambda: brain.append(a, "meanwhile")
+        organize.bulk_edit([a], ["t"], apply=True)
+        self.assertIn("meanwhile", self.state()[a][0])
+        self.assertEqual(self.state()[a][2], ["t"])
+
+
+class TagTest(BulkCase):
+    def test_list_shows_counts_and_spellings(self):
+        nfd = unicodedata.normalize("NFD", "여행")
+        for text, tags in (("a", ["Front End"]), ("b", ["front-end", "standing"]), ("c", ["front-end", "여행"]), ("d", [nfd])):
+            brain.remember(text, project="p", tags=tags)
+        brain.remember("e", project="closed", tags=["private", "front_end"])
+        brain.remember("f", project="p", tags=["capsule:project:closed"])
+        self.exclude("closed")
+        found = {t["tag"]: (t["memories"], t["variants"]) for t in organize.list_tags()}
+        self.assertEqual(found, {"Front End": (1, ["front-end"]), "front-end": (2, ["Front End"]),
+                                 "여행": (1, [nfd]), nfd: (1, ["여행"])})
+
+    def test_merge_is_previewed_repeatable_and_undone(self):
+        a, b, c = (brain.remember(t, project="p", tags=tags)["id"] for t, tags in (
+            ("a", ["Ops", "z"]), ("b", ["Ops", "ops"]), ("c", ["ops"])))
+        trashed = brain.remember("d", project="p", tags=["Ops"])["id"]
+        brain.forget(trashed)
+        hidden = brain.remember("private", project="closed", tags=["Ops"])["id"]
+        self.exclude("closed")
+        before, commits = self.state(), self.github.commits
+        shown = organize.rename_tag("Ops", "ops")
+        self.assertEqual({k: shown[k] for k in ("count", "target_in_use", "has_both", "in_trash")},
+                         dict(count=2, target_in_use=2, has_both=1, in_trash=1))
+        self.assertNotIn(hidden, str(shown))
+        self.assertNotIn("closed", str(shown))
+        self.assertEqual(self.github.commits, commits)
+        done = organize.rename_tag("Ops", "ops", apply=True)
+        self.assertEqual(self.state(), {**before, a: ("a", "p", ["ops", "z"]), b: ("b", "p", ["ops"])})
+        self.assertEqual(organize.rename_tag("Ops", "ops", apply=True)["count"], 0)
+        self.assertEqual(self.github.commits, commits + 1)
+        organize.undo_bulk(done["group"], apply=True)
+        self.assertEqual(self.state(), before)
+
+    def test_forms_of_unicode_are_one_tag_and_reserved_tags_stay(self):
+        nfd = unicodedata.normalize("NFD", "여행")
+        key = brain.remember("a", project="p", tags=[nfd])["id"]
+        organize.rename_tag("여행", "여행", apply=True)
+        self.assertEqual(self.state()[key][2], ["여행"])
+        for source, target in (("capsule:core", "x"), ("x", "Capsule-Slot:identity"), ("standing", "x")):
+            with self.assertRaisesRegex(ValueError, "special"):
+                organize.rename_tag(source, target)
+
+
+class LinkTest(BulkCase):
+    def test_orphans_and_broken_links(self):
+        def note(text, project="p", **more):
+            return brain.remember(text, project=project, **more)["id"]
+        alone, a, b = note("alone"), note("cycle a"), note("cycle b")
+        brain.link(a, b)
+        brain.link(b, a)
+        plan, gone, again = note("points on"), note("Budget\nold"), note("Budget\nnew")
+        brain.link(plan, gone)
+        brain.link(again, a)
+        brain.forget(gone)
+        closed = note("private title", "closed")
+        source = note("points in")
+        brain.link(source, closed)
+        row = store.load().entries[source]
+        missing = dict(row, links=[*row["links"], dict(target="f" * 32, type="relates_to")])
+        self.github.files[store.entry_path(source)] = store.dump(missing)
+        self.github.commits += 1
+        commits = self.github.commits
+        self.exclude("closed")
+        found = organize.check_links()
+        self.assertEqual([r["id"] for r in found["unlinked"]], [alone])
+        broken = {r["target"]: (r["reason"], [t["id"] for t in r["possible_targets"]]) for r in found["broken_links"]}
+        self.assertEqual(broken, {gone: ("in the trash", [again]), closed: ("unavailable", []), "f" * 32: ("unavailable", [])})
+        self.assertNotIn("private", str(found))
+        self.assertNotIn("closed", str(found))
+        self.assertEqual(self.github.commits, commits)
+
+    def test_names_in_the_text(self):
+        def note(text, project="p", **more):
+            return brain.remember(text, project=project, **more)["id"]
+        target = note("body", source="obsidian/Sub/여행 Plan.md")
+        note("여행 plan\nother project", "q")
+        text = "see [[여행 plan#Day 1|the plan]] and [[Nowhere]] ![[pic.png]] `[[code]]`\n```\n[[ -f x ]]\n```"
+        row = note(text)
+        names = {r["name"]: [t["id"] for t in r["possible_targets"]] for r in organize.check_links()["unlinked_names"]}
+        self.assertEqual(names, {"여행 plan": [target], "Nowhere": []})
+        brain.link(row, target)
+        self.assertEqual([r["name"] for r in organize.check_links("p")["unlinked_names"]], ["Nowhere"])
+
+
+if __name__ == "__main__":
+    unittest.main()

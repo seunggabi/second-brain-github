@@ -9,6 +9,8 @@
 5. `"quoted words"` must appear together on one line to count as a word match. This also holds while hybrid search and `recall` match words only because the model is not ready.
 6. When the whole query is the ID of a note, or at least its first 8 characters, that note comes first in every mode. If several of the notes searched begin that way, none is moved. Filters apply before, so an ID finds only what other words could find.
 
+In the dashboard, **Explain the order of search results** shows the values that placed each result: word match, similarity of meaning, and shared letters and words. It names no other note and no place in a list, because a place would tell how many other notes there are.
+
 Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. A draft has "unreviewed draft" in its reason and comes after a reviewed note that matches equally well. A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
 
 ## Benchmark
@@ -41,3 +43,53 @@ The queries include English questions about Korean notes, which only the similar
 The limits in steps 2 and 3 were chosen with both halves in view, so the second half is not an untouched check. Ranking long notes by paragraph changed nothing, so it is not used.
 
 Search uses no freshness, link or reranking boost. Freshness boosts lowered the scores. Link and reranking boosts were not measured, so there is no evidence that they help. An old note, such as one with an old ticket number, ranks by its words and meaning only. Newer notes come first only when notes match equally well. An identifier also matches inside a longer one, so `v2.1` finds `v2.10` too.
+
+## Filters
+
+`find_memories` and the search box of the dashboard read filters in the query. The dashboard shows each part so that you can change or remove it. The other search tools treat the same text as plain words.
+
+```sh
+.venv/bin/python cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'
+```
+
+| Part | Meaning |
+|---|---|
+| `"release notes"` | These words together, in this order. Write `\"` for a quotation mark inside. |
+| `-draft`, `-"old plan"`, `-tag:old` | Leave out notes with this word, phrase or filter value. |
+| `project:home` | The exact project name. |
+| `tag:ops` | A tag, in any case. |
+| `source:obsidian/` | Text that the source holds. |
+| `status:draft` | `active`, `canonical`, `draft` or `deprecated`. Without it, deprecated notes are left out. |
+| `after:2026-01`, `before:2026-02` | Created on or after the first day, and before the second one. |
+| `\tag:x`, `\-x` | The text itself, not a filter. Quotes do the same. |
+
+Several tags must all match. Several projects, sources or statuses are alternatives. A filter without a value, an unknown status, a wrong date or an open quotation mark is an error. On the command line, put `--` before a query that starts with `-`.
+
+The result has `filters`: how each part was read, with `text` to edit it and join the query again.
+
+## Project dictionaries
+
+A note with the tag `search-dictionary` holds other words for the searches of its project, one word per line:
+
+```text
+PR = pull request, merge request
+k8s = kubernetes
+```
+
+```sh
+.venv/bin/python cli.py remember 'k8s = kubernetes' --project dev --tags search-dictionary
+.venv/bin/python cli.py find_memories k8s
+.venv/bin/python cli.py find_memories k8s --no-expand
+```
+
+- Only `find_memories` uses it. `k8s` then also finds notes of `dev` with `kubernetes`. `expansions` lists each word with the meanings that were added.
+- A dictionary counts only for the notes of its own project, so `PR` can mean something else in another one.
+- It works in one direction and one step. Meanings are not looked up again.
+- Quoted words are never expanded, and `--no-expand` turns it off for one search. Notes with the words as typed come first.
+- Edit, undo or delete it like any other note.
+
+## Spelling suggestions
+
+When no note matches the words, `find_memories` returns `suggestions` with a similar word from the notes and the query to try. It never searches for that by itself.
+
+Quoted text and words with digits, such as `ABC-1234`, get no suggestion. In the test set of `test_organize.py`, plain word search finds none of 22 misspelled words. The suggestion is right for 18 of them, wrong for none, and none of 23 other IDs and real words gets one. Short Korean words with a wrong letter are among the 4 without a suggestion. Other notes will give other numbers. Korean spacing needs no suggestion, because word search already ignores it.

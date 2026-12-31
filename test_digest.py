@@ -376,12 +376,12 @@ class DigestTest(DigestCase):
 class HiddenEverywhereTest(DigestCase):
     """Runs every command against a hidden digest. A new tool fails here until someone decides what it may show."""
 
-    WRITES = {"save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
+    WRITES = {"set_repeat", "finish_occurrence", "bulk_edit", "undo_bulk", "save_memory", "update_memory", "delete_memory", "remember", "append", "update", "set_status", "forget",
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
-    FILES = {"export", "import", "rollback", "obsidian", "model_export", "model_check", "model_import",
-             "compare_models", "chats", "github_capture", "vote"}
+    FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
+             "model_export", "model_check", "model_import", "compare_models", "chats", "github_capture", "vote"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -402,6 +402,8 @@ class HiddenEverywhereTest(DigestCase):
             get=[[key], [key, "--revision", "1"]], history=[[key]], list_recent=[[]], list_page=[[]],
             recall=[["zebra"], ["source", "--hops", "2"]], search_memories=[["--query", "zebra"], []],
             explore_memory=[["--query", "zebra"], [], ["--id", key]], connections=[[source]], list_projects=[[]],
+            blocked_tasks=[[]], check_links=[[]], list_tags=[[]], rename_tag=[["capsules", "b"]],
+            find_memories=[["zebra"], ["status:draft"]],
             move_project=[["a", "b"]],
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],

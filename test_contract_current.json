@@ -49,6 +49,32 @@
   },
   "output": null
  },
+ "blocked_tasks": {
+  "input": {
+   "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
  "brief": {
   "input": {
    "properties": {
@@ -61,9 +87,78 @@
   },
   "output": null
  },
+ "bulk_edit": {
+  "input": {
+   "properties": {
+    "add_tags": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "ids": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "remove_tags": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "ids"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "calibration": {
   "input": {
    "properties": {
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
+ },
+ "check_links": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 50,
+     "type": "integer"
+    },
     "project": {
      "default": "",
      "type": "string"
@@ -175,6 +270,63 @@
      "type": "string"
     }
    },
+   "type": "object"
+  },
+  "output": null
+ },
+ "find_memories": {
+  "input": {
+   "properties": {
+    "expand": {
+     "default": true,
+     "type": "boolean"
+    },
+    "limit": {
+     "default": 10,
+     "type": "integer"
+    },
+    "query": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "query"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "finish_occurrence": {
+  "input": {
+   "properties": {
+    "action": {
+     "enum": [
+      "done",
+      "skip",
+      "edit"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "note": {
+     "default": "",
+     "type": "string"
+    },
+    "occurrence": {
+     "type": "string"
+    },
+    "when": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "occurrence",
+    "action"
+   ],
    "type": "object"
   },
   "output": null
@@ -296,7 +448,8 @@
       "decided",
       "follows",
       "supersedes",
-      "drawn_from"
+      "drawn_from",
+      "depends_on"
      ],
      "type": "string"
     }
@@ -381,6 +534,32 @@
      "type": "string"
     },
     "tag": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": {
+   "properties": {
+    "result": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "result"
+   ],
+   "type": "object"
+  }
+ },
+ "list_tags": {
+  "input": {
+   "properties": {
+    "project": {
      "default": "",
      "type": "string"
     }
@@ -565,6 +744,32 @@
    },
    "required": [
     "content"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "rename_tag": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "source",
+    "target"
    ],
    "type": "object"
   },
@@ -759,6 +964,34 @@
    "type": "object"
   }
  },
+ "set_repeat": {
+  "input": {
+   "properties": {
+    "every": {
+     "enum": [
+      "daily",
+      "weekly",
+      "monthly",
+      "never"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "timezone": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "every"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "set_standing_instruction": {
   "input": {
    "properties": {
@@ -868,6 +1101,24 @@
   },
   "output": null
  },
+ "undo_bulk": {
+  "input": {
+   "properties": {
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "group": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "group"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "unlink": {
   "input": {
    "properties": {
@@ -886,7 +1137,8 @@
         "decided",
         "follows",
         "supersedes",
-        "drawn_from"
+        "drawn_from",
+        "depends_on"
        ],
        "type": "string"
       },

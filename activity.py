@@ -16,9 +16,11 @@ KEEP_DAYS, KEEP_ROWS, SIZE_LIMIT = 90, 2000, 1_000_000
 PROGRAMS = ("brain", "cli", "dashboard", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
-              "Keep memory", "Resolve decision", "Change standing instruction",
+              "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
               "Import memories", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
-              "Resolve item", "Move task", "Migrate", "Roll back format")
+              "Resolve item", "Move task", "Migrate", "Roll back format",
+              "Edit several memories", "Undo a bulk change", "Rename tag",
+              "Set repeating task", "Change one occurrence of a task")
 RESULTS = ("ok", "denied", "refused", "conflict", "unconfirmed", "failed")
 # Matched by class name, so that this module does not import store, which imports it.
 ERRORS = dict(NotFound="denied", Conflict="conflict", Unconfirmed="unconfirmed", ValueError="refused")
@@ -34,7 +36,7 @@ def read(path):
     for line in lines:
         try:
             row = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(row, dict) and set(row) == set(FIELDS):
             rows.append(row)

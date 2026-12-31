@@ -12,6 +12,18 @@ Nothing has been released yet. This is what the first version holds so far.
 - Keyword, semantic and hybrid search. Embeddings run on your computer.
 - Local web dashboard with views for memories, tasks and trash: capture, edit, history, undo, and messages for conflicts, missing sign-in and offline use.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
+- `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
+- `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
+- `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
+- `set_repeat` makes a task repeat daily, weekly or monthly in a time zone, and `finish_occurrence` completes, skips or edits one date.
+- The link type `depends_on` lets a task wait for another one, and `blocked_tasks` shows what each task waits for.
+- A note tagged `search-dictionary` gives the acronyms and synonyms of its project to `find_memories`.
+- `find_memories` offers a spelling when no note holds a word, and never uses it by itself.
+- `cli.py vault` writes the current notes as a folder of Markdown files with relative links and a manifest of what they cannot hold. The Obsidian import reads them back as the same notes.
+- `cli.py calendar` writes tasks with a due date to an iCalendar file, with `--redact` for no titles.
+- `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
+- `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
+- The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.
 - `move_project` renames a project or merges it into another one. It shows a report first.
 - Command line with every memory tool, plus export and import. `list_page` goes through all notes.
 - Exports with a checksum, as JSON or JSON Lines. Imports show a preview first and can be rolled back.

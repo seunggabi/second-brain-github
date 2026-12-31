@@ -39,7 +39,8 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | Command | What it does |
 | --- | --- |
 | `node bin/second-brain-github.js` | Install, update or change your choices. Safe to run again. |
-| `node bin/second-brain-github.js doctor` | Check the tools, the repository and each client. |
+| `node bin/second-brain-github.js duplicates` | Find other registrations of the server, also in project folders, and choose which to remove. Other servers stay. |
+| `node bin/second-brain-github.js doctor` | Check the tools and the repository, and start the server of each client as the client would. A failure names the step and what to do. |
 | `node bin/second-brain-github.js diagnostics` | Show a support report with versions and check results, without names, paths or notes. `--output FILE` saves it. |
 | `node bin/second-brain-github.js profile --output FILE` | Save your client and automatic memory choices for another computer. `setup --profile FILE` shows them, asks before it uses them and asks for the account there. `--yes` accepts them. |
 | `node bin/second-brain-github.js dashboard` | Start a local web page for your memories. Open the address it prints. Set `BRAIN_PORT` to use another port. |
@@ -93,7 +94,10 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | Tools | Use |
 | --- | --- |
 | `remember`, `append`, `update`, `set_status` | Save and maintain memories. |
+| `find_memories` | Search with [filters](docs/search.md#filters) such as `tag:ops -draft`. |
 | `recall`, `get`, `list_recent`, `list_projects`, `history` | Find and read them. |
+| `bulk_edit`, `undo_bulk` | [Change tags or the project of several notes](docs/cli.md#change-several-notes) after a preview, and take it back. |
+| `list_tags`, `rename_tag` | List tags with their other spellings, and [rename or merge](docs/cli.md#rename-or-merge-a-tag) them after a preview. |
 | `move_project` | [Rename or merge a project](docs/cli.md#rename-or-merge-a-project). Reports first, and writes only with `apply`. |
 | `forget`, `undo` | Move a memory to the trash, or restore it. |
 | `link`, `unlink`, `connections` | Connect related memories. |
@@ -101,9 +105,16 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 | `explore_memory` | Browse memories read-only. Clients with MCP Apps also show a panel. |
 | `record_decision`, `resolve_decision`, `list_decisions`, `calibration` | Record [decisions](docs/decisions.md) and compare your confidence with the outcome. |
 | `add_standing_instruction`, `standing_instructions`, `set_standing_instruction` | Keep [standing instructions](docs/decisions.md#standing-instructions) for a project. |
+| `set_repeat`, `finish_occurrence` | [Tasks that repeat](docs/cli.md#tasks-that-repeat) daily, weekly or monthly. |
+| `blocked_tasks` | See which [tasks wait for others](docs/cli.md#tasks-that-wait-for-others). |
+| `check_links` | Find [notes without links and links that lead nowhere](docs/cli.md#check-links). |
 | `digest`, `save_digest`, `review_stale`, `keep`, `suggest_links` | Write [digests](docs/digests.md), review old notes and find related ones. |
 | `get_prompt_capsule` | Get stable context from confirmed memories. |
 | `save_memory`, `search_memories`, `update_memory`, `delete_memory` | The original tools. They still work. `delete_memory` now moves a note to the trash, and `undo` restores it. |
+
+The **Today** view of the dashboard lists open tasks and due notes. Choose when your day starts, pick priorities and put them in order. The order stays in your browser, for each account and repository. A priority that you do not finish stays for the next day, and a snooze never changes the due date.
+
+In the dashboard, **Show formatted** displays the Markdown of a note: headings, lists, tables, quotes, code and links. HTML in a note stays text, and pictures are named and not loaded.
 
 More ways to use your notes:
 
@@ -123,6 +134,9 @@ A repository in the original format accepts plain notes only and has no trash, s
 - **A deleted note stays in Git history.** Anyone who can read the repository can read that history. The server rejects text that looks like a secret, but do not rely on it.
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes is cached in `~/.cache/second-brain-github`. Uninstall removes it.
+- The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form. Do not leave it on in a browser that others use.
+- Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
+- Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
 
 ## Connect another MCP client

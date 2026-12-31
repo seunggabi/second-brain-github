@@ -63,7 +63,10 @@ def cli_examples(text):
         for i, word in enumerate(words):
             if word.endswith("cli.py"):
                 rest = words[i + 1:]
-                found.append(rest[:rest.index("<")] if "<" in rest else rest)
+                end = next((n for n, w in enumerate(rest) if w in ("<", ">")), len(rest))
+                # A shell function passes on what the user types, so it is no example.
+                if not rest or not rest[0].startswith("$@"):
+                    found.append(rest[:end])
     return found
 
 
@@ -171,6 +174,8 @@ class ExampleRunTest(RepositoryTest):
         ids = dict(SOURCE_ID=brain.remember("first note", "old name")["id"],
                    TARGET_ID=brain.remember("holiday plans", "home")["id"])
         ids["ID"] = ids["SOURCE_ID"]
+        ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
+        ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID")})
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -196,10 +201,12 @@ class ExampleRunTest(RepositoryTest):
                     # The guide loads the file into another repository. Rollback needs notes that the import added.
                     self.github.files = {"README.md": "x"}
                     self.github.commits += 1
-                problems = io.StringIO()
+                problems, answer = io.StringIO(), io.StringIO()
                 with self.subTest(" ".join(words)), patch("sys.stdin", io.StringIO("a note from standard input")), \
-                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(problems):
+                        contextlib.redirect_stdout(answer), contextlib.redirect_stderr(problems):
                     self.assertEqual(cli.main(words), 0, problems.getvalue())
+                    if words[0] == "bulk_edit" and "--apply" in words:
+                        ids["GROUP"] = re.search(r"^group: (.+)$", answer.getvalue(), re.MULTILINE)[1]
 
 
 class SetupStepsTest(RepositoryTest):

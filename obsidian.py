@@ -14,8 +14,10 @@ from pathlib import Path
 
 import brain
 import guard
+import organize
 import portability
 import store
+import vault as vaults
 
 PREFIX = "obsidian/"
 # CRLF line ends and a byte order mark make a file larger than the text it holds.
@@ -72,6 +74,9 @@ def front_tags(text):
         item = re.match(r"[ \t]*-[ \t]+(.*)", line)
         if key:
             value = key[1].strip()
+            if value.startswith("[") and "]" not in value:
+                listing = False
+                continue
             inline = re.match(r"\[(.*)\][ \t]*(#.*)?$", value)
             if inline:
                 value = inline[1]
@@ -84,6 +89,51 @@ def front_tags(text):
         elif line.strip() and not line.lstrip().startswith("#"):
             listing = False
     return brain.clean_tags([unquoted(v) for v in values])
+
+
+def front_matter(text):
+    """Return the other field names of the front matter and what is wrong with it, for the preview."""
+    if not re.match(r"---[ \t]*\n[\w-]+[ \t]*:", text):
+        return [], None
+    block = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.DOTALL | re.MULTILINE)
+    if not block:
+        return [], "the front matter is not closed, so its tags are not read"
+    keys = re.findall(r"^([\w-]+)[ \t]*:", block[1], re.MULTILINE)
+    broken = re.search(r"^tags?[ \t]*:[ \t]*\[[^\]\n]*$", block[1], re.IGNORECASE | re.MULTILINE)
+    return ([k for k in keys if k.lower() not in ("tag", "tags")],
+            "the list of tags is not closed on its line, so it is not read" if broken else None)
+
+
+def wiki_links(name, text, known):
+    """Say which file of `known`, by its folded name without .md, each [[link]] means."""
+    found, folder = [], posixpath.dirname(name)
+    for target in dict.fromkeys(m.strip() for m in organize.WIKI_LINK.findall(organize.CODE.sub("", text))):
+        path = nfc(target).replace("\\", "/")
+        relative_path = path.startswith(("./", "../"))
+        path = posixpath.normpath(posixpath.join(folder, path) if relative_path else path)
+        if path.startswith("/") or path.split("/")[0] == ".." or re.match(r"[A-Za-z]:", path):
+            found.append(dict(name=target, files=[], reason="outside the vault"))
+            continue
+        path = path.casefold().removesuffix(".md")
+        paths = [known[path]] if path in known else [] if relative_path else [
+            f for key, f in known.items() if key.endswith("/" + path)]
+        found.append(dict(name=target, files=paths[:5], **(
+            {} if len(paths) == 1 else dict(reason="several files have this name" if paths else "not in this import"))))
+    return found
+
+
+def folder_projects(vault, given, importable):
+    """Read FOLDER=PROJECT. A folder that is not there is most likely a typo."""
+    found = {}
+    for item in given or []:
+        folder, _, project = item.rpartition("=")
+        folder, project = posixpath.normpath(nfc(folder).strip()).casefold(), nfc(project.strip())
+        if not project or not any(name.casefold().startswith(folder + "/") for name in importable):
+            raise ValueError(f"--map {shown(item)} must be FOLDER=PROJECT with a folder of the vault that holds Markdown "
+                             "files. Nothing was imported.")
+        if found.setdefault(folder, project) != project:
+            raise ValueError("--map names a folder twice. Nothing was imported.")
+    return found
 
 
 def scan(vault):
@@ -215,6 +265,11 @@ def build(vault, path, key, source, project):
         text = file.read(FILE_LIMIT).strip()
     if not text:
         raise ValueError("empty")
+    if exported := vaults.read(text):
+        if not exported["text"]:
+            raise ValueError("empty")
+        return {**store.new_entry(exported["text"], exported["project"]), **exported,
+                "project": store.composed(exported["project"])}
     changed = datetime.fromtimestamp(found.st_mtime, timezone.utc).isoformat()
     return dict(store.new_entry(text, project), id=key, created_at=changed, tags=front_tags(text), source=source)
 
@@ -228,7 +283,7 @@ def recorded(record):
         return True
 
 
-def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None):
+def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None):
     """Preview the notes a vault would add. Write them only when apply is set.
 
     Files that already have a note are never rewritten, so an import cannot undo edits.
@@ -243,9 +298,15 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         raise ValueError("Enter a project.")
     present, importable, unreadable = scan(vault)
     files, skipped, refused = find_files(vault, paths, exclude_patterns(vault, exclude, importable))
+    mapped = folder_projects(vault, folders, importable)
     entries = store.load().entries
 
+    def project_of(name):
+        inside = [f for f in mapped if name.casefold().startswith(f + "/")]
+        return mapped[max(inside, key=len)] if inside else project
+
     def note_id(name):
+        project = project_of(name)
         # Earlier imports hashed a decomposed project name as it was given.
         key, old = (hashlib.sha256("\0".join(("obsidian", nfc(vault.name), form, name)).encode(
             "utf-8", "surrogateescape")).hexdigest()[:32] for form in (project, unicodedata.normalize("NFD", project)))
@@ -253,16 +314,19 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, unchanged, changed, queued = [], {}, [], [], set()
+    notes, names, links, unchanged, changed, queued = [], {}, {}, [], [], set()
     for name, path in files.items():
-        key = note_id(name)
+        key, target = note_id(name), project_of(name)
         try:
             if secret_name(name):
                 raise ValueError("the file name looks like a secret")
             name.encode()
-            note = build(vault, path, key, PREFIX + name, project)
+            note = build(vault, path, key, PREFIX + name, target)
+            # A file that an export wrote names its own note, so it is not imported as another one.
+            exported, key, target = note["id"] != key, note["id"], note["project"]
+            links[key], note["links"] = note["links"], []
             # refusal() limits the source to 200 characters but only says "too large".
-            reason = "path too long" if len(note["source"]) > 200 else portability.refusal(note)
+            reason = "path too long" if len(note.get("source", "")) > 200 else portability.refusal(note)
         except UnicodeError:
             reason = "the file or its name is not UTF-8"
         except OSError:
@@ -271,16 +335,22 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             reason = str(error)
         if reason:
             refused.append(dict(path=shown(name), reason=reason))
+        elif key in names:
+            skipped.append(dict(path=shown(name), reason="same note as another file"))
         elif key in entries:
-            (unchanged if entries[key]["text"] == note["text"] else changed).append(name)
-        elif (project, note["text"]) in texts:
+            same = all(entries[key][k] == note[k] for k in (("text", "project", "tags") if exported else ("text",)))
+            (unchanged if same else changed).append(name)
+        elif (target, note["text"]) in texts:
             unchanged.append(name)
-        elif note["text"] in queued:
+        elif (target, note["text"]) in queued:
             skipped.append(dict(path=shown(name), reason="same text as another file"))
         else:
-            queued.add(note["text"])
+            queued.add((target, note["text"]))
             names[key] = name
             notes.append(note)
+    for note in notes:
+        # Only notes of the same import can be named, as in an export file.
+        note["links"] = [e for e in links[note["id"]] if e["target"] in names]
     # Only listed: a deleted file never removes its note. The ID shows that the note came from this vault.
     missing = sorted(
         shown(name) for key, row in entries.items()
@@ -311,11 +381,20 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             raise
     refused += [dict(path=names[r["id"]], reason=r["reason"]) for r in result["refused"]]
     new = [names[r["id"]] for r in result["new"]]
+    details, by_id = [], {note["id"]: note for note in notes}
+    # Files that were left out are not named. Built once, because every note looks its links up here.
+    known = {f[:-3].casefold(): f for f in files if not secret_name(f)}
+    for note in (by_id[r["id"]] for r in result["new"]):
+        fields, problem = front_matter(note["text"])
+        details.append(dict(path=names[note["id"]], project=note["project"], tags=note["tags"], other_fields=fields,
+                            links=wiki_links(names[note["id"]], note["text"], known),
+                            **(dict(problem=problem) if problem else {}),
+                            **(dict(status=note["status"]) if note["status"] != "active" else {})))
     unchanged += [names[r["id"]] for r in result["identical"]]
     changed += [names[r["id"]] for r in result["conflicting"]]
     summary = (f"{len(new)} new, {len(unchanged)} unchanged, {len(changed)} changed and left alone, "
                f"{len(missing)} no longer in the vault, {len(refused)} refused, {len(skipped)} skipped")
-    report = dict(new=new, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
+    report = dict(new=new, details=details, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
     if undo and result["imported"]:
         report["rollback"] = undo

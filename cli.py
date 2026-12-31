@@ -13,15 +13,18 @@ from mcp.types import CallToolResult
 
 import activity
 import brain
-import github_capture
-import chats
-import feedback
-import compare
 import bundle
+import chats
+import compare
+import completions
+import feedback
+import github_capture
 import obsidian
 import portability
 import privacy
 import store
+import tasks
+import vault
 
 
 class ConfirmationRequired(ValueError):
@@ -127,6 +130,11 @@ def build_parser(tools):
     sub = command("export", "Save every note, including trash, history and links, to one private file.")
     sub.add_argument("path")
     sub.add_argument("--overwrite", action="store_true", help="replace an existing file")
+    sub = command("vault", "Write your current notes as Markdown files to a new or empty folder.")
+    sub.add_argument("folder")
+    sub = command("calendar", "Write the tasks with a due date to an iCalendar file.")
+    sub.add_argument("path")
+    sub.add_argument("--redact", action="store_true", help="write no titles or notes")
     sub = command("import", "Compare an export file with your notes. Writes only with --apply.")
     sub.add_argument("path")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
@@ -137,8 +145,14 @@ def build_parser(tools):
     sub.add_argument("vault")
     sub.add_argument("paths", nargs="*", help="files or folders inside the vault, all of it by default")
     sub.add_argument("--project", default="default")
+    sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
+                     help="put the notes of this folder in another project")
     sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("completions", "Print a completion script for a shell. Reads no notes.")
+    sub.add_argument("shell", choices=completions.SHELLS)
+    sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
+    command("help_json", "Print every command with its arguments as versioned JSON. Reads no notes.")
     return parser
 
 
@@ -239,13 +253,17 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("export", "import", "rollback", "obsidian"):
+    if name not in ("export", "vault", "calendar", "import", "rollback", "obsidian"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
         print("Reading your notes from GitHub...", file=sys.stderr, flush=True)
     if name == "export":
         return portability.export_notes(**arguments)
+    if name == "vault":
+        return vault.export_vault(**arguments)
+    if name == "calendar":
+        return tasks.export_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
     run_import = obsidian.import_vault if name == "obsidian" else portability.import_notes
@@ -280,6 +298,11 @@ def main(argv=None):
     name, as_json = arguments.pop("_command"), arguments.pop("_json", False)
     confirmed = arguments.pop("_yes", False)
     try:
+        if name in ("completions", "help_json"):
+            about = completions.describe(parser)
+            print(json.dumps(about, ensure_ascii=False, indent=2) if name == "help_json"
+                  else completions.script(arguments["shell"], arguments["name"], about["commands"]))
+            return 0
         if list(arguments.values()).count("-") > 1:
             raise ValueError("Only one value can come from standard input.")
         if arguments.get("path") == "-" and name in ("export", "import", "rollback"):

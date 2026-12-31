@@ -608,6 +608,13 @@ class ScenarioTest(TransportContract):
             await ok(server, dict(mode="keyword", compared=2,
                                   suggestions=[dict(type="relates_to", shared_words=["deploy", "key"])]),
                      "suggest_links", project="ops")
+            done = await ok(server, dict(applied=True, count=1, unchanged=0), "bulk_edit", ids=[a], add_tags=["new"],
+                            apply=True)
+            await ok(server, dict(broken_links=[], unlinked_names=[]), "check_links", project="ops")
+            await ok(server, [dict(tag="new", memories=1, variants=[])], "list_tags", project="ops")
+            await ok(server, dict(applied=False, count=1, has_both=0), "rename_tag", source="new", target="newer")
+            await ok(server, dict(applied=True, count=1, kept=[]), "undo_bulk", group=done["group"], apply=True)
+            await ok(server, dict(total=1), "find_memories", query="deploy project:ops -checklist")
             await ok(server, dict(applied=False, notes=2, target_exists=False, same_titles=[]), "move_project",
                      source="ops", target="new ops")
             found = await ok(server, dict(project="ops", omitted=0, saved=[]), "digest", project="ops")
@@ -633,6 +640,13 @@ class ScenarioTest(TransportContract):
             await ok(server, dict(instructions=[dict(text="Answer briefly")]), "standing_instructions",
                      project="ops", prompt="deploy now")
             await ok(server, dict(status="deprecated"), "set_standing_instruction", id=rule, action="stop")
+
+            chore = (await server.call("remember", content="Water the plants", project="ops", when="2020-01-31", task=True))["id"]
+            await ok(server, dict(due="2020-01-31"), "set_repeat", id=chore, every="daily", timezone="Asia/Seoul")
+            await ok(server, dict(changed=True, completed=True), "finish_occurrence", id=chore, occurrence="2020-01-31",
+                     action="done")
+            await server.call("link", source_id=chore, target_id=await remember("Buy a can", task=True), type="depends_on")
+            await ok(server, [dict(blocked=True, some_unavailable=False)], "blocked_tasks", project="ops")
 
             # Its text is for a person, so it is not the JSON of the structured content that call() expects.
             for arguments in (dict(project="ops"), dict(id=a)):

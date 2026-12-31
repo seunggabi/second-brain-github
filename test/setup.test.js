@@ -259,6 +259,112 @@ test("a server that cannot reach gh fails the handshake", (t) => {
   assert.match(result.text, /FAIL {2}Cursor/);
 });
 
+test("doctor names the failed step of a client and what to do", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  const file = box.file(".cursor", "mcp.json"), good = read(file), venv = path.join(runtime(box), ".venv");
+  const cursor = () => /FAIL {2}Cursor: (.*)/.exec(box.run(["doctor"]).text)?.[1];
+  const change = (edit) => {
+    const data = JSON.parse(good);
+    edit(data.mcpServers["second-brain"]);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return cursor();
+  };
+  assert.match(change((entry) => (entry.command = path.join(box.base, "gone"))), /^missing program: .* does not exist\. Run setup/);
+  assert.match(change((entry) => (entry.command = "/bin/sh")), /^wrong Python: .*\/bin\/sh\. Run setup/);
+  const old = change((entry) => Object.assign(entry.env, { BRAIN_REPO: "octo/old", API_TOKEN: "SENTINEL" }));
+  assert.match(old, /^old settings: BRAIN_REPO changed\. Run setup/);
+  fs.writeFileSync(file, good);
+
+  const github = box.github();
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ ...github, repos: {} }));
+  assert.match(cursor(), /^repository check failed: .*cannot read it.*gh auth status.*octo can read octo\/second-brain-data/);
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify(github));
+  const log = path.join(box.bin, "gh.log");
+  assert(!/mutation|PUT/.test(read(log)));
+
+  fs.rmSync(venv);
+  assert.match(cursor(), /^start failed: missing program: .*python cannot be run\. Run setup/);
+  fs.mkdirSync(path.join(venv, "bin"), { recursive: true });
+  const python = path.join(venv, "bin", "python");
+  fs.writeFileSync(python, "#!/bin/sh\necho \"ModuleNotFoundError: No module named 'mcp' gho_SENTINEL_x\" >&2\nexit 1\n", { mode: 0o755 });
+  assert.match(cursor(), /^initialize failed: wrong Python: .*No module named 'mcp' \*\*\*.*Run setup/);
+  fs.writeFileSync(python, `#!/bin/sh\nread line\necho '{"jsonrpc":"2.0","id":1,"result":{}}'\nread line\nexit 1\n`);
+  assert.match(cursor(), /^tools\/list failed: the server stopped/);
+  assert(!box.output.join("").includes("SENTINEL"));
+});
+
+test("duplicates: find aliases and shadowed settings and remove only the chosen ones", (t) => {
+  const box = sandbox(t);
+  // The settings are reached through a linked home, and the work profile has its own files.
+  const real = box.home, link = path.join(box.base, "linked home"), project = path.join(box.base, "project");
+  fs.symlinkSync(real, link);
+  box.env.HOME = link;
+  box.env.CODEX_HOME = path.join(link, ".codex");
+  fs.mkdirSync(path.join(project, ".cursor"), { recursive: true });
+  fs.mkdirSync(path.join(project, ".codex"));
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ mcpServers: { other: { command: "x" } } }));
+  const work = box.file("work"), untouched = JSON.stringify({ mcpServers: { brain: { command: "y", env: { BRAIN_REPO: DATA } } } });
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, ".claude.json"), untouched);
+  box.ok(["--yes"]);
+  assert.match(box.ok(["duplicates"]), /at most one registration/);
+
+  const claude = json(box.file(".claude.json")), main = claude.mcpServers["second-brain"];
+  const stale = { ...main, command: "/old/python", env: { ...main.env, API_TOKEN: "SENTINEL" } };
+  claude.projects = { [project]: { mcpServers: { "second-brain": stale, linter: { command: "z" } } }, "/gone": {} };
+  claude.mcpServers.home = { ...main, env: { ...main.env, BRAIN_REPO: "octo/other" } };
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify(claude));
+  const cursor = json(box.file(".cursor", "mcp.json"));
+  // The same program by its real path is still the same server.
+  cursor.mcpServers.memory = { command: main.command.replace(link, real), args: main.args, env: main.env };
+  fs.writeFileSync(box.file(".cursor", "mcp.json"), JSON.stringify(cursor));
+  const shared = JSON.stringify({ mcpServers: { "second-brain": main } });
+  fs.writeFileSync(path.join(project, ".mcp.json"), shared);
+  fs.writeFileSync(path.join(project, ".codex", "config.toml"), '[mcp_servers.second-brain]\ncommand = "x"\n');
+
+  const before = snapshot(box.base);
+  const plan = box.ok(["duplicates", "--dry-run"]);
+  assert.deepEqual(snapshot(box.base), before);
+  assert.equal(plan.match(/Suggested: remove/g).length, 2, plan);
+  assert.equal(plan.match(/Suggested: keep/g).length, 2, plan);
+  assert.match(plan, /may be used instead of the entry from setup/);
+  assert.match(plan, /every tool appears twice/);
+  assert.match(plan, /another repository or account/);
+  assert.match(plan, /delete \[mcp_servers\.second-brain\] from that file yourself/);
+  assert.match(box.ok(["doctor"]), /note {2}5 other registrations/);
+
+  // The questions come in this order: the other notes, the project entry, the alias and the shared file.
+  box.ok(["duplicates"], "\nn\ny\n\n");
+  let now = json(box.file(".claude.json"));
+  assert.deepEqual(Object.keys(now.mcpServers), ["other", "second-brain", "home"]);
+  assert(now.projects[project].mcpServers["second-brain"], "an entry stays without a yes");
+  assert.deepEqual(Object.keys(servers(box)), ["second-brain"]);
+  assert.match(box.ok(["duplicates", "--yes"]), /1 removed/);
+  now = json(box.file(".claude.json"));
+  assert.deepEqual(now.projects[project].mcpServers, { linter: { command: "z" } });
+  assert.equal(read(path.join(project, ".mcp.json")), shared);
+  assert.equal(read(path.join(work, ".claude.json")), untouched);
+  box.ok(["doctor"]);
+  assert(!box.output.join("").includes("SENTINEL"));
+
+  // An alias with the same settings that comes first in the file is still the one to remove.
+  now = json(box.file(".claude.json"));
+  const { home, ...rest } = now.mcpServers;
+  fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ ...now, projects: {}, mcpServers: { alias: rest["second-brain"], ...rest } }));
+  assert.match(box.ok(["duplicates", "--yes"]), /1 removed/);
+  assert.deepEqual(Object.keys(json(box.file(".claude.json")).mcpServers), ["other", "second-brain"]);
+
+  // An entry of setup with old settings is not offered, and nothing is suggested before setup has run.
+  const older = { ...rest["second-brain"], command: "/old/python" };
+  const mixed = JSON.stringify({ mcpServers: { "second-brain": older, alias: rest["second-brain"] } });
+  fs.writeFileSync(box.file(".claude.json"), mixed);
+  const said = box.ok(["duplicates", "--yes"]);
+  assert.match(said, /"alias" in[^]*old settings\. Run setup first/);
+  assert(!said.includes('"second-brain" in'), said);
+  assert.equal(read(box.file(".claude.json")), mixed);
+});
+
 test("a different second-brain entry is shown and kept unless accepted", (t) => {
   const box = sandbox(t, { clients: ["cursor"] });
   const text = '{"mcpServers":{"second-brain":{"command":"mine"}}}';
@@ -800,6 +906,11 @@ test("disconnect shows what goes, refuses links and can export first", (t) => {
   const notes = path.join(box.base, "notes.json");
   assert.match(box.run(["disconnect", "--yes", "--export", path.join(box.base, "no", "folder.json")]).text, /Nothing was removed/);
   assert(fs.existsSync(runtime(box)) && servers(box)["second-brain"]);
+  fs.symlinkSync(cache, path.join(box.base, "way-in"));
+  for (const doomed of [cache, box.file(".second-brain-github", "versions"), path.join(box.base, "way-in")]) {
+    assert.match(box.run(["disconnect", "--yes", "--export", path.join(doomed, "notes.json")]).text, /about to be removed[^]*Nothing was changed/);
+  }
+  assert(fs.existsSync(cache) && fs.existsSync(runtime(box)));
   box.ok(["disconnect", "--yes", "--export", notes]);
   assert(fs.existsSync(notes), "the copy is written before anything is removed");
   assert(!fs.existsSync(cache) && !fs.existsSync(box.file(".second-brain-github")));

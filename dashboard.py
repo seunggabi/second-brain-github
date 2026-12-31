@@ -16,6 +16,7 @@ from starlette.routing import Route
 
 import brain
 import decisions
+import organize
 import store
 
 HOST = "127.0.0.1"
@@ -53,26 +54,55 @@ def review(snapshot, on):
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
 
+def narrow(notes, query):
+    """Apply the filters in a query. Returns (notes, the words to look for, the parts of the query, what is wrong)."""
+    try:
+        parts = organize.parse(query)
+    except ValueError as error:
+        return [], "", [], str(error)
+    if all(p["field"] == "text" and not p["exclude"] for p in parts):
+        return notes, query, parts, ""
+    # As in organize.find_memories.
+    words = " ".join('"' + p["value"].replace('"', " ") + '"' if p["phrase"] else p["value"].replace('"', " ")
+                     for p in parts if p["field"] == "text" and not p["exclude"])
+    return list(filter(organize.matcher(parts), notes)), words, parts, ""
+
+
+def rename_tag(data):
+    """Rename or merge a tag, and name the saved searches of the page that look for the old one."""
+    wanted, using = organize.fold(data["source"]), []
+    for search in data["searches"]:
+        try:
+            parts = organize.parse(search.get("query", ""))
+        except ValueError:
+            parts = []
+        if wanted in [organize.fold(v) for v in (search.get("tag", ""), *(p["value"] for p in parts if p["field"] == "tag"))]:
+            using.append(search["name"])
+    return dict(organize.rename_tag(data["source"], data["target"], "", data.get("apply") is True), searches=using)
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, broken = [r for r in notes if not tag or tag in r["tags"]], False
+    wanted, query, parts, wrong = narrow([r for r in notes if not tag or tag in r["tags"]], query)
+    broken = False
     try:
-        rows, used = brain.search(wanted, query, data["project"], mode)
+        rows, used = brain.search(wanted, query, data["project"], mode, explain=data.get("explain") is True)
     except Exception:
         # A damaged or unloadable model must not take exact word search down with it.
-        rows, used = brain.search(wanted, query, data["project"], "keyword")
+        rows, used = brain.search(wanted, query, data["project"], "keyword", explain=data.get("explain") is True)
         broken = True
     trash = [r for r in snapshot.entries.values() if r.get("deleted_at")]
     decided = decisions.decisions(data.get("decision_project", ""), snapshot)
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided),
-        repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
+        # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
+        account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
-        mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
         review=review(snapshot, on),
         agenda=brain.agenda([r for r in brain.live(snapshot)
@@ -80,21 +110,33 @@ def load(data):
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
+def facts(snapshot, version):
+    """Everything about one version of a note but its text, with links in words."""
+    found = {k: v for k, v in brain.view(version).items() if k not in ("id", "text", "revision", "created_at", "updated_at")}
+    if version["links"]:
+        texts = {n["target"]: snapshot.entries.get(n["target"], {}).get("text", "a missing note")[:60] for n in version["links"]}
+        found["links"] = [f"{n['type']}: {texts[n['target']]}" for n in version["links"]]
+    return found
+
+
 def detail(key):
     snapshot = store.load()
     row = brain.pick(snapshot, key)
     past = [dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
-                 trashed=bool(h["before"].get("deleted_at"))) for h in reversed(row["history"])]
+                 trashed=bool(h["before"].get("deleted_at")), facts=facts(snapshot, h["before"]),
+                 saved=h["before"].get("updated_at") or h["before"]["created_at"]) for h in reversed(row["history"])]
     states = [*(h["before"] for h in row["history"]), row][::-1]
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
-    out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links)
+    out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
+               facts=facts(snapshot, row))
     if "decision" in row["tags"]:
         found = decisions.decision(row)
-        out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"])
+        out["decision"] = dict(confidence=found["confidence"], outcome=found["outcome"],
+                               reviews=len(decisions.reviews(row)), next_interval=decisions.next_interval(row))
     return out
 
 
@@ -151,7 +193,13 @@ ACTIONS = dict(
     forget=lambda d: brain.forget(d["id"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
+    review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
+    reopen=lambda d: decisions.reopen(d["id"]),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
+    bulk=lambda d: organize.bulk_edit(d["ids"], d["add"], d["remove"], d["project"], d.get("apply") is True),
+    tags=lambda d: organize.list_tags(),
+    rename_tag=rename_tag,
+    undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
 
