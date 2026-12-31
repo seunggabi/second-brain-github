@@ -8,7 +8,6 @@ import numpy as np
 import brain
 import maintenance
 import memo
-import store
 from test_brain import RepositoryTest
 
 
@@ -115,7 +114,7 @@ class FileTest(MemoTest):
     def setUp(self):
         super().setUp()
         self.model.rule = "one"
-        self.path = store.cache_path("user/notes").with_suffix(".vectors")
+        self.path = memo.file()[1]
 
     def restart(self, rule="one"):
         self.model = StubModel()
@@ -171,6 +170,10 @@ class FileTest(MemoTest):
         self.restart()
         with patch.dict(os.environ, BRAIN_GH_USER="someone"):
             again(2)
+            self.assertEqual(len(memo.files("user/notes")), 2)
+            # Both files lose the text of a deleted note, whoever deletes it.
+            brain.forget(brain.list_recent()[0]["id"])
+        self.assertEqual(memo.files("user/notes"), [])
 
     def test_a_stopped_run_goes_on_and_a_search_meanwhile_is_complete(self):
         texts = [f"note {'a' * i}" for i in range(1, 6)]

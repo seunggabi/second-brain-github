@@ -341,9 +341,11 @@ def load():
         return read_notes(repo)
     except (Offline, limits.RateLimited) as error:
         # Nothing is read from the copy without a check of the access, but its age says what may be missing elsewhere.
+        if not (copy := read_cache(repo)) or not copy["head"]:
+            raise
         with contextlib.suppress(OSError):
             last = datetime.fromtimestamp(cache_path(repo).stat().st_mtime).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
-            note = f"Your notes were last read from GitHub at {last}. The copy on this computer was not searched."
+            note = f"Your notes were last read from GitHub at {last}. The copy on this computer was not used."
             # Reads that share a request also share its error.
             if note not in str(error):
                 error.args = (f"{error} {note}",)
@@ -374,7 +376,12 @@ def read_notes(repo):
         except BaseException:
             # The old copy may be the last one, so it stays whole. The next read goes on with what came so far.
             if fresh:
+                last = cache_path(repo).stat() if cached["head"] else None
                 write_cache(repo, cached["head"], cached["blobs"], {**cached["pending"], **fresh})
+                if last:
+                    # This was no complete read.
+                    with contextlib.suppress(OSError):
+                        os.utime(cache_path(repo), ns=(last.st_atime_ns, last.st_mtime_ns))
             raise
         known.update(fresh)
         blobs = {path: [sha, known[sha]] for path, sha in wanted.items()}

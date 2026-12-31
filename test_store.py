@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -223,8 +224,12 @@ class CacheTest(StoreTest):
                         if len(asked) == 2:
                             raise store.Offline("GitHub did not respond in time.")
                     return real(path, payload)
-                with patch.object(store, "api", api), self.assertRaises(store.Offline):
+                if not first:
+                    os.utime(path, (1_700_000_000, 1_700_000_000))
+                with patch.object(store, "api", api), self.assertRaises(store.Offline) as caught:
                     store.load()
+                self.assertEqual("last read from GitHub at 2023-11-1" in str(caught.exception), not first)
+                self.assertEqual("last read" in str(caught.exception), not first)
                 copy = store.read_cache("user/notes")
                 self.assertEqual((copy["head"], copy["blobs"], len(copy["pending"])), (old["head"], old["blobs"], 250))
                 missing, reads = len(self.github.files) - 1 - len(old["blobs"]) - 250, self.github.blob_reads
@@ -238,7 +243,7 @@ class CacheTest(StoreTest):
             for _ in range(2):
                 with patch.object(store, "api", side_effect=error), self.assertRaises(type(error)) as caught:
                     brain.search_memories("one")
-                self.assertRegex(str(caught.exception), r"last read from GitHub at \d{4}-\d\d-\d\d .*was not searched\.$")
+                self.assertRegex(str(caught.exception), r"last read from GitHub at \d{4}-\d\d-\d\d .*was not used\.$")
                 self.assertEqual(str(caught.exception).count("last read"), 1)
         store.cache_path("user/notes").unlink()
         with patch.object(store, "api", side_effect=store.Offline("No answer.")), self.assertRaisesRegex(store.Offline, "^No answer.$"):

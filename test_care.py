@@ -14,6 +14,7 @@ from unittest.mock import patch
 import brain
 import care
 import cli
+import memo
 import portability
 import store
 from test_organize import BulkCase
@@ -73,7 +74,7 @@ class DiskTest(BulkCase):
                 os.utime(path, (old, old))
         (root / "obsidian").mkdir()
         (root / "obsidian" / "undo.json").write_text("undo", "utf-8")
-        vectors = copy.with_suffix(".vectors")
+        vectors = memo.file()[1]
         vectors.write_text("of the same notes", "utf-8")
         half_vectors = root / "tmpdddddddd"
         half_vectors.write_text('{"vectors": 1, "repo": "user/notes"', "utf-8")
@@ -90,7 +91,7 @@ class DiskTest(BulkCase):
         self.assertEqual(report["vectors"], vectors.stat().st_size)
         shown = care.disk_use(clear=True)
         self.assertEqual((sorted(shown["cleared"]), shown["bytes"]), ([
-            "tmpaaaaaaaa", "tmpdddddddd", "user__notes.json", "user__notes.vectors"], size))
+            "tmpaaaaaaaa", "tmpdddddddd", vectors.name, "user__notes.json"], size))
         self.assertTrue(copy.exists() and others["tmpaaaaaaaa"].exists())
         self.assertEqual(care.disk_use(clear=True, apply=True)["bytes"], size)
         self.assertEqual({p for p in [*root.rglob("*"), drafts / "job.json"] if p.exists()}, kept)

@@ -21,18 +21,27 @@ def key(text):
 
 
 def file():
-    """Return the owner, which is the repository and account, and the file of vectors, or None without a repository."""
+    """Return the repository and the file of vectors for this account, or None for a process without a repository."""
     import store
 
     try:
         repo = store.repository()
     except ValueError:
         return None
-    return f"{repo} {os.environ.get('BRAIN_GH_USER', '').casefold()}", store.cache_path(repo).with_suffix(".vectors")
+    account = hashlib.sha256(os.environ.get("BRAIN_GH_USER", "").casefold().encode()).hexdigest()[:8]
+    return repo, store.cache_path(repo).with_suffix(f".{account}.vectors")
+
+
+def files(repo):
+    """Return the files of vectors of every account that reads this repository here."""
+    import store
+
+    copy = store.cache_path(repo)
+    return list(copy.parent.glob(f"{copy.stem}.????????.vectors"))
 
 
 def read(place, only_keys=False):
-    """Return (rule, {key: vector as bytes}) from the file, or ("", {}) if it is missing, damaged or of another owner."""
+    """Return (rule, {key: vector as bytes}) from the file, or ("", {}) if it is missing, damaged or of another repository."""
     try:
         with open(place[1], "rb") as saved:
             head = json.loads(saved.readline(1000))
@@ -106,24 +115,24 @@ def keep(rows):
     from search_text import parts
 
     place = file()
-    if place and not place[1].exists():
-        place = None
-    if not _vectors and not place:
+    places = [(place[0], path) for path in files(place[0])] if place else []
+    if not _vectors and not places:
         return
     # Whole texts too: the weekly review compares notes, not parts.
     wanted = {key(t) for r in rows if not r.get("deleted_at") for t in {r["text"], *parts(r["text"])}}
     with _lock:
         for stale in [k for k in _vectors if k not in wanted]:
             del _vectors[stale]
-    if place:
+    # All accounts: one that is no longer used would keep the vectors of deleted text.
+    for place in places:
         rule, saved = read(place, only_keys=True)
         if rule and saved.keys() <= wanted:
-            return
+            continue
         rule, saved = read(place)
         left = {k: row for k, row in saved.items() if k in wanted}
         if left:
             write(place, rule, left)
         else:
-            # Also a damaged file or one of another owner: nobody would clean it up, and the next search makes a new one.
+            # Also a damaged file: nobody else would clean it up, and the next search makes a new one.
             with contextlib.suppress(OSError):
                 place[1].unlink()
