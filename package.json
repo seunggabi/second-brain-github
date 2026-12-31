@@ -18,6 +18,7 @@
     "activity.py",
     "brain.py",
     "care.py",
+    "walkthrough.py",
     "github_capture.py",
     "chats.py",
     "feedback.py",
