@@ -39,6 +39,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `cli.py proposals on`, or a switch in the dashboard, turns large changes by AI clients into pull requests in your data repository: bulk edits, merges, project moves and digests. Merge one to apply it or close it to discard it.
 - `cli.py phone_form` adds an issue form to your private data repository, and `cli.py phone_import` turns the issues you write with it on a phone into notes and closes them. `--on` does this whenever the dashboard or an AI client starts.
 - `cli.py github_capture` stops with `changed here` when the copied part of a note was edited or its end cannot be found, so your own text is never replaced.
+- `cli.py notion` imports the ZIP of a Notion export. A renamed page stays the same note, links between pages become links between notes, and a database becomes a table.
 - `cli.py mail` saves chosen threads from exported `.eml` and `.mbox` files, without quoted history, addresses and phone numbers. A later export adds only the new messages.
 - `cli.py chats` shows how many hidden, system and tool messages a thread has, never their text.
 - A browser bookmark copies the selected part of a page, and `cli.py save_page` previews and saves it as text by others.

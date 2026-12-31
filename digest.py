@@ -62,7 +62,7 @@ HELD_FROM = "held-from:"
 LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
-RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:", "phone:")
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", "phone:")
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
@@ -276,7 +276,7 @@ def recent(value):
 def burst(snapshot):
     """Tell whether too many notes came at once."""
     # Imported notes keep the date of their file, and the user has already seen a preview of them.
-    return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and recent(r["created_at"])
+    return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:4]) and recent(r["created_at"])
                for r in snapshot.entries.values()) >= BURST_NOTES
 
 

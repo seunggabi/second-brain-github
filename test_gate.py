@@ -252,6 +252,9 @@ class InTest(GateCase):
         export.write_text(json.dumps([dict(uuid="t", name="T", chat_messages=[dict(sender="human", text=ORDER)])]))
         note.parent.mkdir()
         note.write_text(ORDER)
+        page = self.home / "notion" / f"Trip {'a1' * 16}.md"
+        page.parent.mkdir()
+        page.write_text(ORDER)
         letter = self.home / "letter.eml"
         letter.write_text(f"From: a@example.org\nSubject: Trip\nMessage-ID: <1@example.org>\n\n{ORDER}")
         self.library()
@@ -273,6 +276,7 @@ class InTest(GateCase):
             "save_page": lambda: bring("save_page", json.dumps(dict(title="T", url="https://example.org/", text=ORDER)), "--apply"),
             "mail": lambda: bring("mail", str(letter), "--subject", "trip", "--apply"),
             "obsidian": lambda: bring("obsidian", str(note.parent), "--apply"),
+            "notion": lambda: bring("notion", str(page.parent), "--apply"),
             "import": lambda: bring("import", str(self.home / "export.json"), "--apply"),
             "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
             "sync": lambda: sync.sync("mock", Provider(), apply=True),
@@ -311,7 +315,7 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "mail", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "mail", "notion", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",

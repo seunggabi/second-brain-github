@@ -24,6 +24,7 @@ import completions
 import feedback
 import github_capture
 import mail
+import notion
 import obsidian
 import phone
 import portability
@@ -240,6 +241,14 @@ def build_parser(tools):
                      help="put the notes of this folder in another project")
     sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
+    sub = command("notion", "Import the pages of an export from Notion (Markdown & CSV). Writes only with --apply.")
+    sub.add_argument("export", help="the ZIP file, or the folder it was unpacked to")
+    sub.add_argument("paths", nargs="*", help="files or folders inside the export, all of it by default")
+    sub.add_argument("--project", default="default")
+    sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
+                     help="put the pages of this folder in another project")
+    sub.add_argument("--exclude", action="append", help="skip matching names or paths, for example 'Private*'")
+    sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
     sub.add_argument("--name", default="brain", help="the alias or function that you start cli.py with")
@@ -383,7 +392,7 @@ def run(name, arguments, confirmed):
     if name == "delete_memory" and not confirmed and store.load().format == 1:
         raise ConfirmationRequired("This repository uses the original format, which has no trash. "
                                    "Pass --yes to delete the memory.")
-    if name not in ("settle_held", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian"):
+    if name not in ("settle_held", "purge", "retention", "sources", "check_cache", "disk", "drill", "export", "vault", "calendar", "import", "rollback", "obsidian", "notion"):
         return call(name, arguments)
     watching = sys.stderr.isatty()
     if watching:
@@ -413,7 +422,7 @@ def run(name, arguments, confirmed):
         return tasks.export_calendar(**arguments)
     if name == "rollback":
         return portability.rollback_import(**arguments)
-    run_import = obsidian.import_vault if name == "obsidian" else portability.import_notes
+    run_import = dict(obsidian=obsidian.import_vault, notion=notion.import_export).get(name, portability.import_notes)
     return run_import(**arguments, progress=report_progress if watching else None)
 
 
@@ -501,7 +510,7 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped"):
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian", "mail", "phone_import") and result.get("refused") else 0
+    return 3 if name in ("export", "drill", "import", "obsidian", "notion", "mail", "phone_import") and result.get("refused") else 0
 
 
 if __name__ == "__main__":

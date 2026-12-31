@@ -1,0 +1,147 @@
+"""Exports of Notion as notes. Every page here is made up."""
+import contextlib
+import io
+import json
+import stat
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import brain
+import cli
+import notion
+import portability
+import sources
+import store
+import vault
+from test_brain import RepositoryTest
+
+HOME, CHILD, BASE, ROW = (c * 32 for c in "abce")
+TOP = "Export-11111111-2222-3333-4444-555555555555/"
+PAGES = {
+    f"{TOP}Home {HOME}.md": f"# Home\n\nSee [the child](Home/Child%20{CHILD}.md), [tasks](Home/Tasks%20{BASE}.csv) and [a site](https://example.com/x.md).",
+    f"{TOP}Home/Child {CHILD}.md": "# Child\n\nStatus: Open\nTags: garden, standing, Roof\nDue: May 3, 2026 2:05 PM\n\nText with Tags: no",
+    f"{TOP}Home/Tasks {BASE}.csv": "\ufeffName,Status\nPaint,Open\n",
+    f"{TOP}Home/Tasks {BASE}_all.csv": f'\ufeffName,Status\n"Paint | the\ndoor (Tasks/Paint%20{ROW}.md)",Open\nSweep,Done\n',
+    f"{TOP}Home/Tasks/Paint {ROW}.md": "# Paint\n\nStatus: Open",
+    f"{TOP}Home/picture.png": "PLANT",
+    f"__MACOSX/{TOP}._Home.md": "PLANT"}
+
+
+class NotionTest(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def file(self, pages, name="export.zip"):
+        with zipfile.ZipFile(self.folder / name, "w", zipfile.ZIP_DEFLATED) as archive:
+            for item, text in pages.items():
+                archive.writestr(item, text)
+        return self.folder / name
+
+    def rows(self):
+        return {r.get("source"): r for r in brain.live(store.load())}
+
+    def test_pages_tables_links_and_tags(self):
+        preview = notion.import_export(self.file(PAGES))
+        self.assertEqual((len(preview["new"]), preview["refused"], preview["other_files_left_out"], self.github.commits), (4, [], 2, 0))
+        self.assertNotIn("PLANT", json.dumps(preview))
+        done = notion.import_export(self.file(PAGES), apply=True)
+        rows = self.rows()
+        self.assertEqual(set(rows), {f"notion/{i}" for i in (HOME, CHILD, BASE, ROW)})
+        self.assertTrue(all(map(store.from_others, rows.values())))
+        home, child, base, row = (rows[f"notion/{i}"] for i in (HOME, CHILD, BASE, ROW))
+        self.assertIn(f"[the child](https://www.notion.so/{CHILD}), [tasks](https://www.notion.so/{BASE}) and [a site](https://example.com/x.md)", home["text"])
+        self.assertEqual({e["target"] for e in home["links"]}, {child["id"], base["id"]})
+        self.assertEqual([e["target"] for e in base["links"]], [row["id"]])
+        self.assertEqual(child["tags"], ["garden", "Roof"])
+        self.assertEqual(base["text"], f"# Tasks\n\n| Name | Status |\n| --- | --- |\n| Paint \\| the door (https://www.notion.so/{ROW}) | Open |\n| Sweep | Done |")
+        export = done["rollback"].split("rollback ", 1)[1]
+        self.assertEqual(portability.rollback_import(export, apply=True)["removed"], 4)
+
+    def test_a_renamed_or_moved_page_stays_the_same_note(self):
+        notion.import_export(self.file(PAGES), apply=True)
+        before = self.rows()
+        moved = {f"Elsewhere/New name {CHILD}.md": PAGES[f"{TOP}Home/Child {CHILD}.md"],
+                 f"Renamed {ROW}.md": "# Renamed\n\nStatus: Open",
+                 f"New {'f' * 31}a.md": f"# New\n\n[c](Elsewhere/New%20name%20{CHILD}.md)"}
+        report = notion.import_export(self.file(moved), apply=True)
+        self.assertEqual([len(report[k]) for k in ("new", "unchanged", "changed")], [1, 1, 1])
+        self.assertIn("page", report["changed_reason"])
+        self.assertNotIn("missing", report)
+        after = self.rows()
+        self.assertEqual({k: after[k] for k in before}, before)
+        # A new page can link to one that came with an earlier import.
+        self.assertEqual([e["target"] for e in after[f"notion/{'f' * 31}a"]["links"]], [before[f"notion/{CHILD}"]["id"]])
+
+    def test_a_link_does_not_cross_projects_and_paths_can_be_chosen(self):
+        path = self.file(PAGES)
+        report = notion.import_export(path, exclude=["Tasks*"], folders=["Home=house"], apply=True)
+        self.assertEqual(len(report["new"]), 2)
+        rows = self.rows()
+        self.assertEqual({k[-1]: (r["project"], r["links"]) for k, r in rows.items()}, {"a": ("default", []), "b": ("house", [])})
+        self.assertEqual(len(notion.import_export(path, paths=["Home"], project="p")["new"]), 3)
+
+    def test_parts_of_a_large_export_and_an_unpacked_folder(self):
+        items = list(PAGES.items())
+        parts = {f"ExportBlock-Part-{n}.zip": self.file(dict(rows), "part.zip").read_bytes() for n, rows in enumerate((items[:2], items[2:]))}
+        parts["ExportBlock-Part-9.zip"] = self.file({"Deep.zip": "x"}, "part.zip").read_bytes()
+        parts["broken.zip"] = b"PK no zip"
+        report = notion.import_export(self.file(parts))
+        self.assertEqual((len(report["new"]), [r["path"] for r in report["refused"]]), (4, ["broken.zip"]))
+        with zipfile.ZipFile(self.file(PAGES)) as archive:
+            archive.extractall(self.folder / "unpacked")
+        (self.folder / "unpacked" / "link.md").symlink_to(self.folder / "export.zip")
+        report = notion.import_export(self.folder / "unpacked")
+        self.assertEqual((len(report["new"]), [r["path"] for r in report["refused"]]), (4, ["link.md"]))
+
+    def test_nothing_is_written_outside_and_bad_files_are_named(self):
+        link = zipfile.ZipInfo(f"Link {CHILD}.md")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        path = self.file({"../outside.md": "x", "/absolute.md": "x", "a\\..\\b.md": "x", link: "/etc/passwd", f"Good {HOME}.md": "good",
+                          "latin.md": b"\xff\xfe", "empty.csv": "", "long.md": "x" * 300_000, f"Copy {HOME}.md": "copy"})
+        with patch.object(tempfile, "tempdir", str(self.folder / "tmp")):
+            (self.folder / "tmp").mkdir()
+            report = notion.import_export(path)
+            self.assertEqual(list((self.folder / "tmp").iterdir()), [])
+        self.assertEqual(len(report["new"]), 1)
+        self.assertEqual({r["path"] for r in report["refused"]},
+                         {"../outside.md", "/absolute.md", "a\\..\\b.md", link.filename, "latin.md", "empty.md", "long.md"})
+        self.assertEqual([s["reason"] for s in report["skipped"]], ["same note as another file"])
+        self.assertFalse(list(self.folder.rglob("outside.md")))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["notion", str(path)]), 3)
+
+    def test_limits_count_what_is_read(self):
+        path = self.file(PAGES)
+        for name, words in (("FILES", "files"), ("TEXT_LIMIT", "500 MB")):
+            with self.subTest(name), patch.object(notion, name, 3), self.assertRaisesRegex(ValueError, words):
+                notion.import_export(path)
+        with patch.object(notion, "PART_LIMIT", 3), self.assertRaisesRegex(ValueError, "4 GB"):
+            notion.import_export(self.file({"part.zip": path.read_bytes()}, "outer.zip"))
+        for wrong in (self.file({"picture.png": "x"}, "none.zip"), self.folder / "gone.zip", Path(__file__)):
+            with self.subTest(wrong.name), self.assertRaisesRegex(ValueError, "export|Export"):
+                notion.import_export(wrong)
+
+    def test_a_page_cannot_name_its_note_or_project(self):
+        key = brain.remember("mine", "secret plans")["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            vault.export_vault(folder)
+            exported = next(p for p in Path(folder).rglob("*.md") if key in p.read_text() and "mine" in p.read_text())
+            report = notion.import_export(self.file({f"Page {HOME}.md": exported.read_text()}), apply=True)
+        self.assertEqual((len(report["new"]), self.rows()[f"notion/{HOME}"]["project"]), (1, "default"))
+
+    def test_many_pages_hold_no_later_note_and_the_rules_apply(self):
+        pages = {f"Page {n:031x}a.md": f"Page number {n}" for n in range(35)}
+        with patch.object(sources, "rules", return_value=[("obsidian", "*")]):
+            self.assertEqual(len(notion.import_export(self.file(pages))["refused"]), 35)
+        notion.import_export(self.file(pages), apply=True)
+        self.assertNotIn("held", brain.remember("an ordinary note"))
+
+
+if __name__ == "__main__":
+    unittest.main()

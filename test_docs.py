@@ -9,6 +9,7 @@ import shlex
 import tempfile
 import unicodedata
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -198,6 +199,9 @@ class ExampleRunTest(RepositoryTest):
         Path(folder.name, "mail.mbox").write_text(
             "From a Mon Mar 02 05:05:07 2026\nFrom: Alice <a@example.org>\nSubject: Trip to Busan\nX-Gmail-Labels: Travel\n"
             "Date: Mon, 02 Mar 2026 14:05:07 +0900\nMessage-ID: <1@example.org>\n\nTuesday?\n", "utf-8")
+        with zipfile.ZipFile(Path(folder.name, "Export.zip"), "w") as archive:
+            for name in ("Projects/Plan", "Private/Diary"):
+                archive.writestr(f"{name} {name.encode().hex().ljust(32, 'a')[:32]}.md", f"# {name}")
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)

@@ -160,7 +160,7 @@ A burst also holds a new decision, standing instruction or digest of an AI clien
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
 
-The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
+The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `notion/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
 
 Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 
@@ -471,14 +471,14 @@ Add `--json` to print JSON. Only the result goes to standard output. With `--jso
 | `usage`, `confirmation_required` | 2 |
 | `conflict` | 4 |
 
-Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import`, `rollback` and `obsidian` report progress only when standard error is a terminal.
+Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import`, `rollback`, `obsidian` and `notion` report progress only when standard error is a terminal.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian`, `mail` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `mail` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -787,3 +787,21 @@ The first command only shows what would happen. Name files or folders inside the
 - Notes whose file is no longer in the vault are listed under `missing`. Nothing is removed.
 - `--apply` saves the added notes to a file next to the local cache (`~/.cache/second-brain-github/obsidian/`) and reports the `rollback` command for it. The file holds note text and only your user account can read it. An import that stopped and was run again has one file per run. The rolled back notes are in the trash and stay in Git history; importing the vault again does not add them.
 - Vaults are told apart by their folder name. Two vaults with the same name share the notes for equal paths: give each its own `--project`.
+
+## Notion
+
+In Notion, choose **Export** and the format **Markdown & CSV**. The file is read on this computer and no account is connected.
+
+```sh
+.venv/bin/python cli.py notion Export.zip
+.venv/bin/python cli.py notion Export.zip Projects --exclude 'Private*' --project work --apply
+```
+
+The first command only shows what would happen. Each page becomes a note, and each database becomes one note with a table of its rows. `--map`, `--exclude`, the names of files and folders, `rollback` and the report work as for [Obsidian](#obsidian). The ZIP that Notion splits into parts is read as it is, and so is an unpacked folder. macOS and Linux only.
+
+- A page is known by the ID that Notion puts at the end of its file name. A page with a new name or in another folder stays the same note. The source of the note is `notion/` with this ID, and `https://www.notion.so/` with the ID opens the page.
+- Importing again only adds new pages. A page that differs from its note, also by a new title, is listed under `changed` and its note is not touched.
+- A link to another page of the export becomes a link between the notes, when both are in the same project. In the text it becomes the address in Notion.
+- The field `Tags` of a page becomes the tags of the note, without tags that make this program do something. Other fields stay in the text.
+- Pictures and other files are only counted, under `other_files_left_out`. A page or a table over 100 KB, a link, and a path that leads outside the export are listed under `refused`.
+- Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review. The rule `import:PROJECT` in `sources` applies here too.

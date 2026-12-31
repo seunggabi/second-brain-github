@@ -254,7 +254,7 @@ def source_of(row):
     source = str(row.get("source") or "")
     if "auto-capture" in row["tags"]:
         return 1
-    if source.startswith(("obsidian/", "chat:", "github-thread:", "sync:")):
+    if source.startswith(("obsidian/", "notion/", "chat:", "github-thread:", "sync:")):
         return 2
     return 3 if source else 0
 
