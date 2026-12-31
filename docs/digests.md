@@ -30,7 +30,7 @@ A digest is outdated when one of its sources is no longer what it was written fr
 
 `forget` works on an outdated digest too. `keep` refuses one with a deleted source, and `link` and `unlink` cannot change the sources of a digest. The dashboard, on your own computer, still shows the text with the reason. A file written by `export` holds everything, including the trash.
 
-The original format cannot mark digests, so `store.rollback` leaves out every digest that is hidden from recall. The backup file keeps them.
+The original format cannot mark digests, so `store.rollback` leaves out unconfirmed digests and those with a source in the trash or missing. The backup file keeps them. A digest with an edited source stays.
 
 ## Stale notes
 

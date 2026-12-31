@@ -15,6 +15,7 @@ from mcp.client.stdio import stdio_client
 import brain
 import cli
 import dashboard
+import decisions
 import digest
 import portability
 import reminders
@@ -227,6 +228,26 @@ class DigestTest(DigestCase):
             self.assertEqual(brain.get(key)["text"], text)
             brain.forget(key)
 
+    def refused_without_text(self, tag, change):
+        source = self.save("zebra source")
+        key = self.propose("zebra summary")
+        brain.set_status(key, "active")
+        brain.update(key, tags=[tag])
+        brain.forget(source)
+        commits = self.github.commits
+        with self.assertRaisesRegex(ValueError, "Text hidden") as caught:
+            change(key)
+        self.assertNotIn("zebra", str(caught.exception))
+        self.assertEqual(self.github.commits, commits)
+        brain.undo(source)
+        self.assertIn("zebra summary", change(key)["text"])
+
+    def test_resolving_a_decision_does_not_return_hidden_text(self):
+        self.refused_without_text("decision", lambda key: decisions.resolve_decision(key, "right"))
+
+    def test_stopping_an_instruction_does_not_return_hidden_text(self):
+        self.refused_without_text("standing", lambda key: decisions.set_standing_instruction(key, "stop"))
+
     def test_edited_source_takes_a_digest_out_until_it_is_made_again(self):
         source = self.save("roof is red")
         key = self.propose("The roof is red")
@@ -285,11 +306,14 @@ class DigestTest(DigestCase):
         self.propose("proposal")
         brain.set_status(self.propose("rejected"), "deprecated")
         brain.forget(gone)
+        brain.append(note, "edited")
+        self.assertIn("a source changed", brain.get(plain)["hidden_from_recall"])
         self.assertEqual(store.rollback()["digests_left_out"], 3)
         result = store.rollback(apply=True)
         self.assertEqual((result["memories"], result["deprecated_active_again"]), (2, 0))
-        self.assertEqual({r["text"] for r in brain.search_memories()}, {"fact", "confirmed"})
-        self.assertIn("proposal", self.github.files[store.ROLLBACK_BACKUP])
+        self.assertEqual({r["text"].split("\n")[0] for r in brain.search_memories()}, {"fact", "confirmed"})
+        for text in ("proposal", "about the private plan"):
+            self.assertIn(text, self.github.files[store.ROLLBACK_BACKUP])
 
     def test_ordinary_drafts_stay_in_recall(self):
         brain.set_status(self.save("roof idea"), "draft")
