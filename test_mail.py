@@ -250,6 +250,8 @@ class WordsTest(MailCase):
         note, = self.save(given)["notes"]
         self.assertEqual(note["attachments_left_out"], 3)
         self.assertTrue(note["text"].endswith("]:\nplain words"))
+        with patch.object(mail, "HTML_LIMIT", 2):
+            self.assertEqual(self.words(given), "plain words", "HTML that is not used cannot refuse the thread")
         only = message("<2@x>", " ")
         only.add_alternative("<p>html words</p>", subtype="html")
         self.assertEqual(self.words(only), "html words")

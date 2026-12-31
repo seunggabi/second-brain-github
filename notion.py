@@ -16,8 +16,9 @@ import obsidian
 import store
 
 CHANGED = "A page and its note differ, because one of them was edited. Nothing is overwritten."
-# All files together, the text of all pages, one table, and the parts that Notion splits a large export into.
-FILES, TEXT_LIMIT, TABLE_LIMIT, PART_LIMIT = 50_000, 500_000_000, 10_000_000, 4_000_000_000
+# All files together, the text of all pages, and the parts that Notion splits a large export into.
+FILES, TEXT_LIMIT, PART_LIMIT = 50_000, 500_000_000, 4_000_000_000
+OUTSIDE = "a link, or a path outside the export"
 BROKEN = (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error, OSError)
 # Links between pages, also in cells of a table: a path that ends with the ID of the page.
 LINK = re.compile(r"\((?!https?:)[^()\s]*?([0-9a-f]{32})(?:_all)?\.(?:md|csv)\)")
@@ -65,20 +66,22 @@ class Unpacked:
 
     def page(self, name, opened):
         kind = Path(name).suffix.lower()
-        limit = TABLE_LIMIT if kind == ".csv" else obsidian.FILE_LIMIT
         with opened() as file:
             # The size that a ZIP states can be wrong, so only what is read counts.
-            data = file.read(limit + 1)
+            data = file.read(obsidian.FILE_LIMIT + 1)
         self.text += len(data)
         if self.text > TEXT_LIMIT:
             raise ValueError("The export holds more than 500 MB of text.")
-        if len(data) > limit:
+        if len(data) > obsidian.FILE_LIMIT:
             return self.refuse(name, "too large")
         text = data.decode("utf-8-sig")
         target = TOP.sub("", name)
         if kind == ".csv":
             target = re.sub(r"(?:_all)?\.csv$", ".md", target, flags=re.IGNORECASE)
             text = table(text, re.sub(r" ?[0-9a-f]{32}$", "", Path(target).stem) or "Table")
+        # Again, because without its first folder a name can start with a slash.
+        if not safe(target):
+            return self.refuse(name, OUTSIDE)
         path = self.folder / target
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "x", encoding="utf-8") as file:
@@ -97,7 +100,7 @@ class Unpacked:
                 if any(part.startswith((".", "__MACOSX")) for part in PurePosixPath(name).parts if part != ".."):
                     self.others += 1
                 elif not opened:
-                    self.refuse(name, "a link, or a path outside the export")
+                    self.refuse(name, OUTSIDE)
                 elif kind == ".zip" and nested:
                     self.part(opened)
                 # Notion writes the open view of a database, and with _all every row of it.

@@ -103,16 +103,18 @@ class NotionTest(RepositoryTest):
         link = zipfile.ZipInfo(f"Link {CHILD}.md")
         link.external_attr = (stat.S_IFLNK | 0o777) << 16
         path = self.file({"../outside.md": "x", "/absolute.md": "x", "a\\..\\b.md": "x", link: "/etc/passwd", f"Good {HOME}.md": "good",
-                          "latin.md": b"\xff\xfe", "empty.csv": "", "long.md": "x" * 300_000, f"Copy {HOME}.md": "copy"})
+                          "latin.md": b"\xff\xfe", "empty.csv": "", "long.md": "x" * 300_000, f"{TOP}/{self.folder}/escaped.md": "x", f"Copy {HOME}.md": "copy"})
         with patch.object(tempfile, "tempdir", str(self.folder / "tmp")):
             (self.folder / "tmp").mkdir()
             report = notion.import_export(path)
             self.assertEqual(list((self.folder / "tmp").iterdir()), [])
         self.assertEqual(len(report["new"]), 1)
-        self.assertEqual({r["path"] for r in report["refused"]},
-                         {"../outside.md", "/absolute.md", "a\\..\\b.md", link.filename, "latin.md", "empty.md", "long.md"})
+        self.assertLessEqual({"../outside.md", "/absolute.md", "a\\..\\b.md", link.filename, "latin.md", "empty.md", "long.md"},
+                             {r["path"] for r in report["refused"]})
+        # The path of the temporary folder can look like a token, and then its name is not shown.
+        self.assertEqual((len(report["refused"]), sum(r["reason"] == notion.OUTSIDE for r in report["refused"])), (8, 5))
         self.assertEqual([s["reason"] for s in report["skipped"]], ["same note as another file"])
-        self.assertFalse(list(self.folder.rglob("outside.md")))
+        self.assertFalse([*self.folder.rglob("outside.md"), *self.folder.rglob("escaped.md")])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["notion", str(path)]), 3)
 

@@ -145,7 +145,11 @@ def body(part):
     if part.get_content_disposition() == "attachment" or part.get_filename() or kind == "message/rfc822":
         return "", False, 1
     if part.is_multipart():
-        found = [body(p) for p in part.get_payload()]
+        found = []
+        for p in part.get_payload():
+            # HTML next to plain text is not used, so its size does not matter.
+            if kind != "multipart/alternative" or p.get_content_type() != "text/html" or not any(plain and t.strip() for t, plain, _ in found):
+                found.append(body(p))
         attached = sum(n for _, _, n in found)
         if kind == "multipart/alternative":
             text, plain = next(((t, True) for t, plain, _ in found if plain and t.strip()),
