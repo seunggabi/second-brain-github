@@ -196,7 +196,8 @@ class ExampleRunTest(RepositoryTest):
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
-        with patch.dict(os.environ, HOME=folder.name):
+        # restic is not installed everywhere. test_care.py covers what it does.
+        with patch.dict(os.environ, HOME=folder.name), patch("care.restic_drill", return_value=dict(refused=[])):
             for words in examples:
                 # These need a model on disk, a thread on GitHub or restic. Their own tests run them.
                 if "--help" in words or "--restic" in words or words[0].startswith(("model_", "compare_", "github_")):

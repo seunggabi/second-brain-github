@@ -397,6 +397,9 @@ def start(client, payload, folders):
     # Nobody asked for this text now, so what others wrote stays out unless the user chose otherwise.
     if not include_others():
         rows = [r for r in rows if not store.from_others(r)]
+    # A note that is also in a project that is left out must not come along.
+    others = {name: True in project_exclusion(name) for name in {p for r in rows for p in brain.projects_of(r)} - {project}}
+    rows = [r for r in rows if not any(others.get(p) for p in brain.projects_of(r))]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {r['due']}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"due {r['due']}", r, 300) for r in plan["upcoming"][:10]]
@@ -652,7 +655,11 @@ def save(client, job):
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
-        row = {**store.new_entry(job["text"], job["project"], source=source), "tags": ["auto-capture"],
+        import digest
+
+        reason = digest.hold_reason(job["text"], snapshot)
+        row = {**store.new_entry(job["text"], job["project"], source=source),
+               "tags": ["auto-capture", *([digest.HELD + reason] if reason else [])],
                "status": "draft"}
         return None, {row["id"]: row}
 

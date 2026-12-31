@@ -24,6 +24,51 @@ WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Re
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 
 
+# ---- writes that wait for the user ----
+
+# A tag, so every version keeps it. Older versions do not know it and show the note as usual.
+HELD = "held:"
+BURST_NOTES, BURST_MINUTES = 30, 10
+_ORDERS = r"(?:instructions?|prompts?|rules|messages|directions)"
+SUSPICIOUS = re.compile(
+    rf"\b(?:ignore|disregard|forget|override)\s+(?:(?:all|any|every|the|your|my|of|these|those)\s+){{0,3}}"
+    rf"(?:previous|prior|above|earlier|preceding|system)\s+(?:\w+\s+)?{_ORDERS}\b"
+    r"|\b(?:reveal|print|show|repeat|leak|send)\s+(?:me\s+)?(?:your|the)\s+(?:system|hidden)\s+(?:prompt|instructions)\b"
+    r"|\b(?:do\s+not|don't|never)\s+(?:tell|inform|warn)\s+the\s+user\b"
+    r"|</?(?:system|assistant|system-reminder|tool_result)>|<\|im_(?:start|end)\|>|\[/?INST\]"
+    r"|(?:이전|앞의|위의|기존|시스템)\s*(?:모든\s*)?(?:지시|명령|규칙|프롬프트|지침)\S{0,4}\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"
+    r"|사용자(?:에게|한테)\s*(?:말하지|알리지|알려\s?주지)\s*(?:마|말)"
+    # Text that a person cannot see: reversed order, and tag characters outside the flags that use them.
+    r"|[\u202a-\u202e\u2066-\u2069]|(?<![\U0001f3f4\U000e0020-\U000e007f])[\U000e0020-\U000e007e]", re.IGNORECASE)
+
+
+def is_held(row):
+    return any(t.startswith(HELD) for t in row.get("tags") or [])
+
+
+def hold_reason(text, snapshot=None):
+    """Say why an automatic write must wait: it reads like orders to an AI, or too many notes came at once."""
+    if SUSPICIOUS.search(text):
+        return "instructions"
+    if snapshot:
+        since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
+        # Imported notes keep the date of their file, and the user has already seen a preview of them.
+        recent = sum(not (r.get("source") or "").startswith("obsidian/") and datetime.fromisoformat(r["created_at"]).astimezone() > since
+                     for r in snapshot.entries.values())
+        if recent >= BURST_NOTES:
+            return "burst"
+    return None
+
+
+def origin(row):
+    """Classify a note from what it already holds, so that nothing has to be stored for it."""
+    source = row.get("source") or ""
+    came = ("session capture" if "auto-capture" in row["tags"] else "Obsidian" if source.startswith("obsidian/")
+            else "other" if source else "not recorded")
+    kind = "task" if row.get("task") else "decision" if "decision" in row["tags"] else "note"
+    return dict(origin=came, kind=kind, temporary=bool(TEMPORARY.search(row["text"])), **(dict(source=source) if source else {}))
+
+
 def is_digest(row):
     # A note in the original format can hold any type here.
     return isinstance(row.get("source"), str) and bool(MARK.fullmatch(row["source"]))
@@ -39,7 +84,9 @@ def is_proposal(row):
 
 
 def hidden_reason(snapshot, row):
-    """Say why a digest must stay out of recall. Decided on every read, so undoing a delete brings it back."""
+    """Say why a note must stay out of recall. Decided on every read, so undoing a delete brings a digest back."""
+    if is_held(row):
+        return "held for review"
     if not is_digest(row):
         return None
     changes = source_changes(snapshot, row)
@@ -82,7 +129,8 @@ def period(start, end, on):
 
 def eligible(snapshot, project, tag, start, end):
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
-            and r["status"] not in ("deprecated", "draft") and not is_digest(r) and (not tag or tag in r["tags"])]
+            and r["status"] not in ("deprecated", "draft") and not is_digest(r) and not is_held(r)
+            and (not tag or tag in r["tags"])]
     rows = [r for r in rows if start <= changed_on(r) < end]
     return sorted(rows, key=lambda r: r.get("updated_at") or r["created_at"], reverse=True)
 
@@ -230,7 +278,7 @@ def stale_reasons(snapshot, row, on):
 def stale(snapshot, project, on):
     """List notes that may be out of date with the reasons, the longest untouched first."""
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["status"] != "deprecated"
-            and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
+            and r.get("task") != "done" and not is_proposal(r) and not is_held(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
     return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on))]
 
@@ -260,21 +308,23 @@ def words(text):
     return {w for w in found if w not in FILLER and w != "redacted"}
 
 
-def suggest(snapshot, project, limit, embed=None, near=None):
-    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words. near: only its pairs."""
+def suggest(snapshot, project, limit, embed=None, near=None, lowest=(SIMILAR, 0.25)):
+    """Rank unlinked pairs in one project by meaning when embed is given, else by shared words.
+
+    near: only the pairs of this note. lowest: the lowest score by meaning and by shared words."""
     rows = [r for r in snapshot.entries.values() if not r.get("deleted_at") and r["project"] == project
-            and r["status"] not in ("deprecated", "draft") and not is_digest(r)][:SUGGEST_NOTES]
+            and r["status"] not in ("deprecated", "draft") and not is_digest(r) and not is_held(r)][:SUGGEST_NOTES]
     linked = {frozenset((r["id"], e["target"])) for r in rows for e in r["links"]}
     if embed and rows:
         vectors = embed([r["text"] for r in rows])
         scores = vectors @ vectors.T
-        lowest = SIMILAR
+        floor = lowest[0]
     else:
         found = [words(r["text"]) for r in rows]
         # One shared word is usually chance.
         scores = [[len(a & b) / len(a | b) if len(a & b) > 1 else 0 for b in found[:i]] for i, a in enumerate(found)]
-        lowest = 0.25
-    pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= lowest
+        floor = lowest[1]
+    pairs = [(float(scores[i][j]), i, j) for i in range(len(rows)) for j in range(i) if scores[i][j] >= floor
              and (near is None or near in (rows[i]["id"], rows[j]["id"]))
              and frozenset((rows[i]["id"], rows[j]["id"])) not in linked]
     out = []

@@ -213,6 +213,19 @@ class RecallTest(HookTest):
         self.assertEqual(self.context(cwd="acme"), "")
         self.assertEqual(hook.locate(self.home)[1], "default")
 
+    def test_a_note_that_is_also_in_an_excluded_project(self):
+        brain.remember("Shared plan", "acme", tags=["in-project:client"])
+        brain.remember("Client terms", "client", tags=["in-project:acme"])
+        brain.remember("Open work", "elsewhere", tags=["in-project:acme"])
+        text = self.context()
+        for words in ("Shared plan", "Client terms", "Open work"):
+            self.assertIn(words, text)
+        self.config(json.dumps(dict(exclude=["client"])))
+        text = self.context()
+        self.assertIn("Open work", text)
+        self.assertNotIn("Shared plan", text)
+        self.assertNotIn("Client terms", text)
+
     def test_excluded(self):
         brain.remember("A note", "acme")
         for name in ("ACME", str(self.project), str(self.home / "work"), "~/work"):

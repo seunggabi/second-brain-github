@@ -101,6 +101,54 @@ Check these yourself:
 
 Composed and decomposed spellings of one name, as macOS gives them for Korean or accented folders, are the same project without a move.
 
+## Describe, share and archive projects
+
+```sh
+.venv/bin/python cli.py set_project home --description "Our flat" --aliases flat --aliases house --apply
+.venv/bin/python cli.py bulk_edit --ids ID1 --add_projects home --apply
+.venv/bin/python cli.py set_project home --archived --apply
+```
+
+Without `--apply` each command only shows what it would change.
+
+- `set_project` keeps the description in one note of the project, tagged `project-profile`. The ID of that note is the ID of the project: `move_project` does not change it, and `list_projects` shows it.
+- **Aliases and the ID work wherever you read**: in the project filter of searches, lists, capsules and digests. Saving, `move_project` and the session hooks always take the name as it is written. A project of that name comes before an alias, and capitals in an alias do not matter.
+- `--aliases` replaces the whole list. `--aliases ""` removes all.
+- After `move_project`, the old name stays as an alias of a project that was set up. After a merge, the old ID also leads to the merged project.
+- `--add_projects` shows a note in further projects, which must exist. The note keeps its own project, which decides about duplicates, digests, standing instructions and link suggestions. `--remove_projects` ends it, and `undo_bulk` takes either back.
+- The session hooks leave out a note if any of its projects is excluded in `hooks.json`.
+- An archived project keeps its notes, links and history. Searches, `brief` and reminders include it only if you name it. `--no-archived` opens it again.
+
+All of this is stored as tags, so older versions keep it, but they show it as ordinary tags and still search archived projects. An edit that replaces all tags of a note also removes these.
+
+## Correct the past
+
+`valid_from` is the first day a note was right, and `valid_until` the first day it no longer was. Both are separate from the status. To write down later that something changed in June 2023:
+
+```sh
+.venv/bin/python cli.py update SOURCE_ID --valid_from 2023-06
+.venv/bin/python cli.py update TARGET_ID --valid_until 2023-06
+.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type supersedes
+.venv/bin/python cli.py recall "holiday" --as_of 2023-05-01
+```
+
+The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
+
+## Review held notes
+
+```sh
+.venv/bin/python cli.py review_held
+```
+
+Some notes wait for you before any search, digest, link view, recall or session hook can use them:
+
+- `instructions`: the text reads like orders to an AI, such as "ignore all previous instructions", or holds invisible characters. This is a list of known phrases, so it can miss some and stop harmless ones.
+- `burst`: 30 or more notes were created in the last 10 minutes.
+
+`remember` and the session capture check both. An import checks only the first, and lists such notes under `held`. `save_memory`, edits and the original format are never held.
+
+`settle_held` releases notes or moves them to the trash, all in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions do not know the queue and show these notes.
+
 ## Change several notes
 
 ```sh
@@ -409,15 +457,14 @@ Repositories in the original format can be exported too.
 - The exit code is 0 when everything matches, 3 when a note could not be restored, and 1 when the file is damaged or space is missing. To repeat it, call both commands from your own scheduler, each time with a new file and folder.
 - The export and the drill folder are not encrypted. Keep them on an encrypted disk and remove the folder afterwards.
 
-For encrypted backups, use [restic](https://restic.net) if you have it. Install it and create its repository yourself, then:
+For encrypted backups, use [restic](https://restic.net) if you have it. Install it and create its repository yourself, then back up the export:
 
 ```sh
-.venv/bin/python cli.py export ~/backup.json
 restic backup ~/backup.json
-.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/drill
+.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/restic-drill
 ```
 
-This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/drill/notes`. Give the full path of the file as `restic ls latest` shows it.
+This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/restic-drill/notes`. Give the full path of the file as `restic ls latest` shows it.
 
 - restic finds its repository and key in its own settings, such as `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`. This program never reads, stores or asks for the key.
 - The drill does not change the restic repository. If it fails, the file it took out is deleted again.

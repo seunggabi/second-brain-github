@@ -90,6 +90,20 @@
  "bulk_edit": {
   "input": {
    "properties": {
+    "add_projects": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "add_tags": {
      "anyOf": [
       {
@@ -117,6 +131,20 @@
     "project": {
      "default": "",
      "type": "string"
+    },
+    "remove_projects": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "remove_tags": {
      "anyOf": [
@@ -832,6 +860,22 @@
   },
   "output": null
  },
+ "review_held": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 20,
+     "type": "integer"
+    },
+    "project": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "output": null
+ },
  "review_stale": {
   "input": {
    "properties": {
@@ -964,6 +1008,53 @@
    "type": "object"
   }
  },
+ "set_project": {
+  "input": {
+   "properties": {
+    "aliases": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "apply": {
+     "default": false,
+     "type": "boolean"
+    },
+    "archived": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "description": {
+     "default": "",
+     "type": "string"
+    },
+    "project": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "set_repeat": {
   "input": {
    "properties": {
@@ -1043,6 +1134,50 @@
   },
   "output": null
  },
+ "settle_held": {
+  "input": {
+   "$defs": {
+    "Source": {
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "revision": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "id",
+      "revision"
+     ],
+     "type": "object"
+    }
+   },
+   "properties": {
+    "action": {
+     "enum": [
+      "release",
+      "reject"
+     ],
+     "type": "string"
+    },
+    "items": {
+     "items": {
+      "$ref": "#/$defs/Source"
+     },
+     "maxItems": 100,
+     "minItems": 1,
+     "type": "array"
+    }
+   },
+   "required": [
+    "items",
+    "action"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
  "standing_instructions": {
   "input": {
    "properties": {
@@ -1062,6 +1197,24 @@
   "output": null
  },
  "suggest_links": {
+  "input": {
+   "properties": {
+    "limit": {
+     "default": 10,
+     "type": "integer"
+    },
+    "project": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "project"
+   ],
+   "type": "object"
+  },
+  "output": null
+ },
+ "suggest_merges": {
   "input": {
    "properties": {
     "limit": {
