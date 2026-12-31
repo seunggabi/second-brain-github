@@ -444,7 +444,7 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
   depends_on:['Waits for','Holds up'], about_person:['About the person','Person in'], part_of_project:['Part of the project','Project of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored', bulk:'Changed together with other notes',
   link:'Linked', link_proposed:'Linked from a proposal', link_auto:'Linked by the program', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed',
+  release:'Released after a review', reject:'Rejected in a review', keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', review:'Reviewed', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed', date_set:'Due date set from the text',
   received:'Received', annotate:'Note on the summary added', repeat:'Repeating changed', done_occurrence:'Done for one date', skip_occurrence:'One date skipped', edit_occurrence:'One date changed'}
 const REPEATS = {daily:'Repeats daily', weekly:'Repeats weekly', monthly:'Repeats monthly'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
@@ -2204,6 +2204,7 @@ function whatsNew() {
 
 const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this confidence in percent (60 to 100, 0 is never)', trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
   search_least_meaning:'Least closeness in meaning for a search, in percent (10 to 60)', search_least_letters:'Least part of shared letters for a search, in percent (20 to 100)',
+  set_clear_dates:'Set the one later day in the text of a new note as its due date',
   review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
   include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
   phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
@@ -2981,14 +2982,15 @@ async function receipt() {
   if (!found) return forgetReceipt()
   const key = JSON.stringify(found)
   if (!box.hidden && box.key === key) return
-  const {note, dates, similar} = found, inside = box.contains(document.activeElement)
+  const {note, dates, similar, date_set} = found, inside = box.contains(document.activeElement)
   box.key = key
   box.hidden = false
   box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
       [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
+      date_set && el('p', {}, 'The due date comes from the text.'),
       similar && el('p', {}, 'You have a similar note:')),
-    similar && item(similar), dates.length > 0 && proposedDates(note, dates),
+    date_set && button('Undo the date', event => undo(note, event.target)), similar && item(similar), dates.length > 0 && proposedDates(note, dates),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => view(note.id, event.target)}, 'Open it'), button('Close', () => { forgetReceipt(); $('text').focus() }))].filter(Boolean))
   if (inside) box.querySelector('button').focus()
   uncover()

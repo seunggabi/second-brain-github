@@ -150,7 +150,9 @@ def save(data):
     """
     text, project = brain.clean(data["text"], data["project"])
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=due_text(data) or None, task=task)
+    due = due_text(data) or None
+    offer = dates.clear(text, brain.today()) if not due and task != "done" and dates.sets_due() else []
+    return brain._save(text, project, offer=offer, tags=brain.clean_tags(data["tags"]), due=due, task=task)
 
 
 def named_dates(snapshot, row):
@@ -164,7 +166,8 @@ def receipt(key):
     """Say how a note was stored, and which other note of its project is most like it."""
     snapshot = store.load()
     row = brain.pick(snapshot, key)
-    out = dict(note=brain.view(row), dates=named_dates(snapshot, row))
+    out = dict(note=brain.view(row), dates=named_dates(snapshot, row),
+               date_set=bool(row["history"]) and row["history"][-1]["action"] == brain.DATED)
     near = [snapshot.entries[pair["source" if pair["target"]["id"] == key else "target"]["id"]]
             for pair in brain.digests.suggest(snapshot, row["project"], 5, near=key)[0]]
     try:

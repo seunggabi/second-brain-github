@@ -2,6 +2,7 @@
 
 Also the past days that a question names, which limit a recall.
 """
+import json
 import re
 from bisect import bisect
 from datetime import date, timedelta
@@ -127,6 +128,28 @@ def clear(text, on):
     # In January, "December 28" is more likely the last one than the next.
     near = (date.fromisoformat(on) + timedelta(days=183)).isoformat()
     return [dict(words=words, date=day) for words, day in found if on < day and (day <= near or re.search(r"\d{4}", words))]
+
+
+# ---- the setting that makes a clear day the due date ----
+
+def settings_file():
+    import hook
+
+    return hook.home() / "dates.json"
+
+
+def sets_due():
+    """Tell whether a clear later day in the text of a new note becomes its due date. A damaged file sets nothing."""
+    try:
+        return json.loads(settings_file().read_text("utf-8"))["set"] is True
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return False
+
+
+def set_due(value):
+    import hook
+
+    hook.replace(settings_file(), json.dumps(dict(set=value)) + "\n")
 
 
 def proposed(text, written, on):
