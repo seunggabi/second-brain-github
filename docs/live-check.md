@@ -10,6 +10,7 @@ It refuses, without writing, a repository that:
 
 - is not private, or has no `test` as a word in its name (`notes-test` works, `latest-notes` does not);
 - cannot be read completely;
+- has no note but holds files other than `memories.json`, README, LICENSE, `.gitignore` or `.gitattributes`, unless it has the marker file;
 - holds any note, trash included, outside the projects this script makes (`live-N`, `live-N-v1`, `live-N-big`), unless it has the marker file.
 
 Use a disposable repository with synthetic notes only: rollback removes tags, links, status and the trash from the current files.

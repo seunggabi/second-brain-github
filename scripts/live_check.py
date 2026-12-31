@@ -90,6 +90,9 @@ def claim():
         sys.exit(f"Refused: {REPO} holds {foreign} notes that this script did not write. Nothing was written. "
                  "See docs/live-check.md.")
     if not snapshot.entries:
+        if other := [p for p in tree()[1] if p not in (store.INDEX, MARKER)
+                     and not re.fullmatch(r"(README|LICENSE)(\.\w+)?|\.gitignore|\.gitattributes", p, re.I)]:
+            sys.exit(f"Refused: {REPO} holds {len(other)} other files. Nothing was written. See docs/live-check.md.")
         if sha:
             sys.exit(f"Refused: {MARKER} exists with other content. Nothing was written.")
         store.commit(snapshot, {MARKER: MARKER_TEXT}, "Mark repository for the live check")
