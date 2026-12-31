@@ -131,7 +131,10 @@ def readings(text):
     yield SUSPICIOUS, text
     hidden = [ord(c) for c in set(text) if c not in "\n\r\t" and (unicodedata.category(c) in ("Cc", "Cf") or BLANK.match(c))]
     if hidden:
-        yield JOINED, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden)))
+        joined = unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden)))
+        yield JOINED, joined
+        # Without the limit for long words.
+        yield SUSPICIOUS, joined
     if hidden or not text.isascii():
         yield SUSPICIOUS, unicodedata.normalize("NFKC", text.translate(dict.fromkeys(hidden, " ")))
 
