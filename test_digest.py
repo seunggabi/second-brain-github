@@ -519,12 +519,13 @@ class StaleTest(DigestCase):
 
     def test_a_broken_date_does_not_stop_the_list(self):
         import dashboard
+        import weekly
 
         good, old = self.save("The lift pass costs $45", days=60), "2026-01-05T12:00:00+00:00"
         far = "9999-12-31T23:59:59+00:00"
         broken = [("Meeting with Kim on 2026-06-05", dict(created_at=made, updated_at=old)) for made in ("garbage", "", far, "9999-06-01T00:00:00+00:00", "0001-01-01T00:00:00+00:00")]
         broken += [("Meeting with Kim tomorrow", dict(created_at="0001-01-01T00:00:00+00:00")), ("Call Lee tomorrow", dict(created_at="garbage", updated_at=old))]
-        broken += [("Meeting with Kim on 2026-06-05", dict(created_at=old, updated_at=changed)) for changed in ("garbage", far, "9999-06-01T00:00:00+00:00")]
+        broken += [("Meeting with Kim on 2026-06-05", dict(created_at=old, updated_at=changed)) for changed in ("garbage", "", far, "0001-01-01T00:00:00+00:00", "9999-06-01T00:00:00+00:00")]
         with patch.object(brain, "today", lambda: "2027-01-01"):
             self.edit(good, created_at=old)
             for i, (text, fields) in enumerate(broken):
@@ -535,9 +536,11 @@ class StaleTest(DigestCase):
                     for rows in (brain.review_stale("a")["items"], page["review"]):
                         found = {r["id"]: r["reasons"] for r in rows}
                         self.assertEqual(found.pop(good), ["likely_to_change"])
-                        self.assertNotIn("likely_to_change", found.get(key, []))
+                        # An empty updated_at is that of a note nobody changed, so its readable first day counts.
+                        self.assertEqual("likely_to_change" in found.get(key, []), fields.get("updated_at") == "")
                     brain.recall("Kim", project="a")
                     dashboard.receipt(key)
+                    weekly.week(store.load(), "a")
                 brain.forget(key)
             # The day of the text counts from the readable day of the note. The other reasons need no such day.
             self.edit(self.save("Lease\nMeeting with Kim on 2026-06-05"), created_at="garbage", updated_at="2025-06-05T12:00:00+00:00", valid_until="2026-01-01")
@@ -545,6 +548,11 @@ class StaleTest(DigestCase):
             # Without a created_at, or with one that is no text, the file is no note at all.
             for made in (None, 5):
                 self.edit(self.save(f"Meeting with Kim on 2026-06-05, {made}"), created_at=made)
+            path = store.entry_path(self.save("Meeting with Kim on 2026-06-05, without a day"))
+            row = json.loads(self.github.files[path])
+            del row["created_at"]
+            self.github.files[path] = store.dump(row)
+            self.github.commits += 1
             self.assertEqual(len(brain.review_stale("a")["items"]), 2)
 
     def test_recall_marks_whatever_the_list_names(self):

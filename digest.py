@@ -617,6 +617,9 @@ def sounds_outdated(row, on, age):
     # The age first: most notes are out before any text is read.
     if age < VOLATILE_DAYS["volatile"] or not CUE.search(row["text"]) or volatility(row) or kind_of(row) != "note" or is_digest(row) or row.get("valid_until") or kept_as_it_is(row):
         return False
+    # An age that is counted from such a day says nothing either.
+    if changed_on(row) < FIRST_DAY:
+        return False
     # A file edited by hand can name a day long before any note or after today. That is no day to count from.
     written = local_day(row["created_at"])
     holds, days = said_of_now(row["text"][:SCANNED], written if FIRST_DAY <= written <= on else "")
