@@ -19,7 +19,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | --- | --: | --: | --: | --: | --: |
 | Plan items | 8 | 19 | 2 | 1 | 30 |
 | MCP tools | 13 | 6 | 2 | 0 | 21 |
-| src/routes/admin.ts | 3 | 5 | 15 | 10 | 33 |
+| src/routes/admin.ts | 3 | 5 | 14 | 11 | 33 |
 | src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
 | src/routes/capture.ts | 2 | 2 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 0 | 0 | 2 | 2 |
@@ -36,10 +36,10 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | src/routes/recall.ts | 1 | 2 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
 | public/js | 23 | 12 | 7 | 3 | 45 |
-| integrations | 6 | 3 | 1 | 0 | 10 |
+| integrations | 6 | 4 | 0 | 0 | 10 |
 | src | 8 | 19 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 73 | 73 | 60 | 35 | 241 |
+| **All** | 73 | 74 | 58 | 36 | 241 |
 
 ### Plan items
 
@@ -196,7 +196,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/team/roster` | missing | - |
 | `/team/workspaces` | missing | - |
 | `/team/workspaces/rename` | missing | - |
-| `/vectorize-pending` | missing | - |
+| `/vectorize-pending` | replaced | A search computes the vectors that are missing and keeps them in a private local file (`memo.embed`) |
 
 ### src/routes/brief.ts
 
@@ -273,7 +273,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 
 | Item | Status | In this repository |
 | --- | --- | --- |
-| `/migration/estimate` | missing | Rebuilds embeddings upstream. Nothing is stored here |
+| `/migration/estimate` | missing | Upstream estimates a rebuild of its stored embeddings. Here a search rebuilds the local file without a question |
 | `/migration/reembed` | missing | - |
 | `/migration/reset` | missing | - |
 | `/migration/status` | missing | - |
@@ -387,7 +387,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `devin-hooks` | partial | `hook.py`, recall only. Upstream also captures |
 | `gemini-cli-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
-| `ios-shortcuts` | missing | - |
+| `ios-shortcuts` | partial | `phone.py` imports notes that were written on a phone as GitHub issues. No shortcuts for text, voice or sharing |
 | `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode`, recall only. Upstream also captures, and recalls again after a compaction |
 | `vscode-copilot-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 
@@ -409,11 +409,11 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph` | partial | `brain.link`, `brain.neighbors`, `dashboard.graph`. No links made by the program |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
 | `insight` | partial | `weekly.related` and `weekly.patterns`, by meaning or shared words. No reasoning |
-| `integrations` | partial | `obsidian.py` only |
+| `integrations` | partial | `obsidian.py`, and `sync.py` without a real provider yet |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
 | `memory` | partial | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events. No lasting facts as a kind |
-| `migration` | partial | `store.migrate`. No stored embeddings to rebuild |
+| `migration` | partial | `store.migrate`. The local file of embeddings is rebuilt by a search, not by a migration |
 | `oauth` | missing | - |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
 | `prompt-capsule` | implemented | `brain.get_prompt_capsule`, with an `ETag` over HTTP |
