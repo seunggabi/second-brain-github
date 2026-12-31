@@ -31,7 +31,15 @@ def state_path(name):
 
 def status(name):
     path = state_path(name)
-    return json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text())
+        if {"project", "scopes", "cursor", "paused", "revoked"} <= set(data):
+            return data
+    except (ValueError, TypeError, RecursionError):
+        pass
+    raise ValueError(f"{path} is damaged. Remove it and connect again; notes are not copied twice.")
 
 
 def save(name, state):
@@ -39,6 +47,7 @@ def save(name, state):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(state))
+    temporary.chmod(0o600)
     temporary.replace(path)
     return state
 

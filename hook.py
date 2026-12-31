@@ -748,7 +748,7 @@ def run(client, event, stream):
             return None
         if client in RECALL_ONLY and event != "start":
             return None
-        # Devin also runs the hooks of Claude Code, but unlike Claude Code it sends no transcript.
+        # Devin also runs the hooks of Claude Code. Its documented payload, unlike Claude Code's, names no transcript.
         if client == "claude" and "DEVIN_PROJECT_DIR" in os.environ and "transcript_path" not in payload:
             return None
         if client == "devin":

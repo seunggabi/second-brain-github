@@ -66,6 +66,16 @@ class SyncTest(RepositoryTest):
         sync.sync("mock", Mock([item("1", "first")]), apply=True)
         self.assertNotIn("first", self.notes(), "a note in the trash does not come back")
 
+    def test_a_change_there_updates_the_note_and_the_state_is_private(self):
+        sync.sync("mock", Mock([item("1", "first")]), apply=True)
+        sync.change_scopes("mock", ["work"])
+        self.assertEqual(sync.sync("mock", Mock([item("1", "first, revised")]), apply=True)["updated"], 1)
+        self.assertEqual(set(self.notes()), {"first, revised"})
+        self.assertEqual(sync.state_path("mock").stat().st_mode & 0o777, 0o600)
+        sync.state_path("mock").write_text("{")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            sync.status("mock")
+
     def test_echoes_secrets_and_other_scopes_are_left_out(self):
         brain.remember("written here")
         result = sync.sync("mock", Mock([item("1", "written here"), item("2", f"token {SECRET}"),

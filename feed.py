@@ -19,7 +19,13 @@ def load(name):
     path = state_path(name)
     if not path.exists():
         raise ValueError(f"{name} is not registered. Run: cli.py feed add {name} --project PROJECT")
-    return json.loads(path.read_text())
+    try:
+        data = json.loads(path.read_text())
+        if {"projects", "seen", "cursor", "pending"} <= set(data):
+            return data
+    except (ValueError, TypeError, RecursionError):
+        pass
+    raise ValueError(f"{path} is damaged. Run: cli.py feed remove {name}, then add it again.")
 
 
 def save(name, state):

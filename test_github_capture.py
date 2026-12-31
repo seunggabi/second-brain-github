@@ -89,6 +89,14 @@ class CaptureTest(RepositoryTest):
         self.thread["updated_at"] = "2026-03-01T00:00:00Z"
         github_capture.capture("acme/tools", 5, apply=True)
         self.assertTrue(brain.get(key)["text"].endswith(quoted), brain.get(key)["text"])
+        real = store.api
+
+        def moved(path, payload=None):
+            out = real(path, payload)
+            return dict(out, html_url="https://github.com/acme/kit/issues/77") if "/issues/" in path else out
+        with patch.object(store, "api", moved):
+            github_capture.capture("acme/tools", 5, apply=True)
+        self.assertTrue(brain.get(key)["text"].endswith(quoted), brain.get(key)["text"])
 
 
 if __name__ == "__main__":

@@ -49,6 +49,9 @@ class FeedTest(RepositoryTest):
         self.assertEqual(feed.read("tool")["events"], [])
         with self.assertRaisesRegex(ValueError, "Unknown cursor"):
             feed.read("tool", batch["cursor"])
+        feed.state_path("tool").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            feed.read("tool")
         cli.main(["feed", "remove", "tool"])
         with self.assertRaisesRegex(ValueError, "not registered"):
             feed.read("tool")
