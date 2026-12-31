@@ -387,9 +387,10 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
                 raise ValueError(f"There is a project {name} already.")
         elif name not in everything or name in hidden:
             raise ValueError("Project not found.")
+        trashed = {p for r in snapshot.entries.values() if r.get("deleted_at") for p in brain.projects_of(r)}
         for alias in wanted or []:
             others = [i for p, i in about.items() if p != name]
-            if (alias in everything or re.fullmatch("[0-9a-f]{32}", alias) or alias.casefold() in {
+            if (alias in everything | trashed or re.fullmatch("[0-9a-f]{32}", alias) or alias.casefold() in {
                     a.casefold() for i in others for a in i["aliases"]}):
                 raise ValueError("An alias is already the name or alias of a project. Choose another one.")
         item = about.get(name, dict(profile=None, aliases=[], archived=False))

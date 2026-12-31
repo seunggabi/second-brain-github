@@ -601,6 +601,8 @@ class LifecycleTest(RepositoryTest):
         # With an end date before it, the new start would be refused.
         row = brain.update(key, valid_from="2021", valid_until="none")
         self.assertEqual((row["valid_from"], "valid_until" in row), ("2021-01-01", False))
+        # There is nothing left to remove, so no version is made.
+        self.assertEqual(brain.update(key, valid_until="none")["revision"], row["revision"])
 
     def test_a_date_range_limits_recall_and_lists(self):
         made = {}
