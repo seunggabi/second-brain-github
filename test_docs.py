@@ -9,7 +9,6 @@ import shlex
 import tempfile
 import unicodedata
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +16,6 @@ import brain
 import cli
 import hook
 import http_api
-import tasks
 from test_brain import RepositoryTest
 
 ROOT = Path(__file__).parent
@@ -164,6 +162,11 @@ class LauncherTest(unittest.TestCase):
     def test_documented_launcher_commands_and_options_exist(self):
         self.assertEqual({p.name: w for p in DOCS if (w := wrong_launcher_uses(p.read_text("utf-8")))}, {})
 
+    def test_the_readme_keeps_its_install_commands(self):
+        section = re.search(r"^## Install\n(.*?)^## ", read("README.md"), re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(section, "README has no Install section")
+        self.assertIn("node bin/second-brain-github.js", "".join(blocks(section[1], "sh")))
+
     def test_a_renamed_option_or_command_is_caught(self):
         readme = read("README.md")
         self.assertIn("--no-capture", readme)
@@ -177,9 +180,7 @@ class ExampleRunTest(RepositoryTest):
                    TARGET_ID=brain.remember("holiday plans", "home")["id"])
         ids["ID"] = ids["SOURCE_ID"]
         ids.update({f"ID{n}": brain.remember(f"note {n} of a group", "alpha", tags=["old"])["id"] for n in (1, 2)})
-        # These examples need a task. The first date in the guide is its due date.
-        task = brain.remember("clean the gutter", "home", when="2026-01-31", task=True)["id"]
-        ids["NEEDED_ID"] = brain.remember("buy a ladder", "home", task=True)["id"]
+        ids.update({name: brain.remember(name, "home", when="2030-01-31", task=True)["id"] for name in ("TASK_ID", "NEEDED_ID")})
         ids["NEXT_CURSOR"] = cli.list_page(1, "", "", "", False)["next_cursor"]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -187,17 +188,20 @@ class ExampleRunTest(RepositoryTest):
         (vault / "Projects" / "Private").mkdir(parents=True)
         for name in ("Projects/plan.md", "Projects/Private/diary.md", "ideas.md"):
             (vault / name).write_text(f"An idea from {name}", "utf-8")
+        ids["THREAD_ID"] = "t1"
+        turn = dict(sender="human", text="Plan a trip")
+        Path(folder.name, "conversations.json").write_text(
+            json.dumps([dict(uuid="t1", chat_messages=[turn, turn, turn])]), "utf-8")
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]
-        with patch.dict(os.environ, HOME=folder.name), \
-                patch.object(tasks, "now", return_value=datetime(2026, 1, 15, tzinfo=timezone.utc)):
+        with patch.dict(os.environ, HOME=folder.name):
             for words in examples:
-                if "--help" in words:
+                # These need a model on disk or a thread on GitHub. Their own tests run them.
+                if "--help" in words or words[0].startswith(("model_", "compare_", "github_")):
                     continue
-                own = dict(ids, ID=task) if words[0] in ("set_repeat", "finish_occurrence") or "depends_on" in words else ids
-                words = [own.get(w, os.path.expanduser(w)) for w in words]
+                words = [ids.get(w, os.path.expanduser(w)) for w in words]
                 if words == ["import", "notes.json"]:
                     # The guide loads the file into another repository. Rollback needs notes that the import added.
                     self.github.files = {"README.md": "x"}

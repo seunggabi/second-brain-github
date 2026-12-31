@@ -1,0 +1,83 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import demo
+
+ROOT = Path(__file__).parent
+
+
+class DemoTest(unittest.TestCase):
+    def test_search_edit_undo_and_leave(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home, temporary = Path(folder, "home"), Path(folder, "tmp")
+            home.mkdir()
+            temporary.mkdir()
+            (home / "keep").write_text("mine")
+            # A gh that the demo must never start: it would reach the real account.
+            fake, marker = Path(folder, "bin"), Path(folder, "gh-ran")
+            fake.mkdir()
+            (fake / "gh").write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+            (fake / "gh").chmod(0o755)
+            env = dict(PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", HOME=str(home), TMPDIR=str(temporary))
+            process = subprocess.Popen([sys.executable, str(ROOT / "demo.py")], env=env, stdout=subprocess.PIPE,
+                                       text=True)
+            self.addCleanup(process.stdout.close)
+            self.addCleanup(process.kill)
+            process.stdout.readline()
+            origin, token = process.stdout.readline().split()[1].split("/#token=")
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+            def call(action, **data):
+                request = urllib.request.Request(f"{origin}/api", json.dumps(dict(action=action, **data)).encode(), {
+                    "Origin": origin, "Content-Type": "application/json", "X-Brain-Token": token})
+                while True:
+                    try:
+                        with opener.open(request, timeout=30) as response:
+                            return json.load(response)
+                    except urllib.error.URLError as error:
+                        if not isinstance(error.reason, ConnectionRefusedError):
+                            raise
+                        self.assertIsNone(process.poll(), "the demo stopped")
+                        time.sleep(0.1)
+
+            def load(query=""):
+                return call("load", query=query, mode="keyword", project="", tag="")["rows"]
+
+            self.assertEqual(len(load()), len(demo.NOTES))
+            note, = load("tomatoes")
+            call("append", id=note["id"], text="and only at the roots")
+            self.assertIn("only at the roots", load("tomatoes")[0]["text"])
+            call("undo", id=note["id"], expected=load("tomatoes")[0]["revision"])
+            self.assertNotIn("only at the roots", load("tomatoes")[0]["text"])
+            process.send_signal(signal.SIGINT)
+            process.wait()
+            self.assertFalse(marker.exists())
+            self.assertEqual(list(temporary.glob("second-brain-demo-*")), [])
+            self.assertEqual([p.name for p in home.rglob("*")], ["keep"])
+
+    def test_other_computers_and_programs_are_refused(self):
+        code = """
+import demo, socket, subprocess, sys
+sys.addaudithook(demo.refuse_outside)
+for blocked in (lambda: socket.create_connection(("192.0.2.1", 443), 1),
+                lambda: socket.getaddrinfo("example.com", 443), lambda: subprocess.run(["true"])):
+    try:
+        blocked()
+    except RuntimeError:
+        print("refused")
+"""
+        done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.split(), ["refused"] * 3, done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

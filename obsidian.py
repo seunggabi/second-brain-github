@@ -314,7 +314,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, links, unchanged, changed, queued = [], {}, {}, [], [], set()
+    notes, names, links, known_notes, unchanged, changed, queued = [], {}, {}, {}, [], [], set()
     for name, path in files.items():
         key, target = note_id(name), project_of(name)
         try:
@@ -338,8 +338,10 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         elif key in names:
             skipped.append(dict(path=shown(name), reason="same note as another file"))
         elif key in entries:
-            same = all(entries[key][k] == note[k] for k in (("text", "project", "tags") if exported else ("text",)))
-            (unchanged if same else changed).append(name)
+            if exported:
+                names[key], known_notes[key] = name, note
+            else:
+                (unchanged if entries[key]["text"] == note["text"] else changed).append(name)
         elif (target, note["text"]) in texts:
             unchanged.append(name)
         elif (target, note["text"]) in queued:
@@ -348,6 +350,16 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             queued.add((target, note["text"]))
             names[key] = name
             notes.append(note)
+    for key, note in known_notes.items():
+        def pairs(found):
+            return {(e["type"], e["target"]) for e in found}
+
+        row, given = entries[key], pairs(links[key])
+        # The file cannot name notes outside the export, so a link to one of them is no difference.
+        kept = pairs(e for e in row["links"] if e["target"] in links)
+        same = given <= pairs(row["links"]) and kept <= given and all(
+            (row.get(k) or None) == (note.get(k) or None) for k in ("text", *vaults.FIELDS) if k != "created_at")
+        (unchanged if same else changed).append(names[key])
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
         note["links"] = [e for e in links[note["id"]] if e["target"] in names]
@@ -396,6 +408,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                f"{len(missing)} no longer in the vault, {len(refused)} refused, {len(skipped)} skipped")
     report = dict(new=new, details=details, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
+    if result.get("dependency_cycles"):
+        report["dependency_cycles"] = [names[key] for key in result["dependency_cycles"]]
     if undo and result["imported"]:
         report["rollback"] = undo
     return dict(report, changed_reason=CHANGED) if changed else report

@@ -16,6 +16,8 @@ cd second-brain-github
 node bin/second-brain-github.js
 ```
 
+To look around first, without a GitHub account, run `uv run --locked --no-dev python demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
+
 <!-- Before the npm release: remove this note and replace the commands in this file. -->
 > **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
 
@@ -61,6 +63,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 
 - The server goes to `~/.second-brain-github/versions/VERSION`. An update adds a new version there.
 - Each client gets one MCP server named `second-brain`. Its settings hold the repository name and the account name, never a token. The server asks GitHub CLI for the token when it starts.
+- A server or dashboard that is still open when you uninstall stops answering and keeps no copy of your notes on disk. One that was installed before this version does not notice, so close it yourself.
 - Before a settings file changes, a copy is saved next to it with `second-brain-backup` in its name. These copies stay after uninstall.
 - After it adds the server to a client, setup starts the server and reads your project list. If that fails, it restores the server settings. This does not test hooks.
 - An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.
@@ -137,6 +140,10 @@ A repository in the original format accepts plain notes only and has no trash, s
 - Saved searches and note templates stay in the browser, separately for each account and repository. A saved search holds the words and filters, not the results.
 - Uninstall cannot reach what the dashboard keeps in your browser: unsaved changes, drafts to send later, saved searches, templates and the plan of the day. To remove it, delete the site data for `127.0.0.1` in the settings of your browser.
 - The dashboard accepts connections only from your computer. Do not expose it through a tunnel or proxy.
+
+### When GitHub limits requests
+
+A short limit is waited out, up to 20 seconds. After that the request stops with the time to try again, and nothing is saved by it. All programs on this computer that use the same account share that pause through a small file in `~/.cache/second-brain-github`. It holds only the time.
 
 ## Connect another MCP client
 

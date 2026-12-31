@@ -906,8 +906,37 @@ test("disconnect shows what goes, refuses links and can export first", (t) => {
   const notes = path.join(box.base, "notes.json");
   assert.match(box.run(["disconnect", "--yes", "--export", path.join(box.base, "no", "folder.json")]).text, /Nothing was removed/);
   assert(fs.existsSync(runtime(box)) && servers(box)["second-brain"]);
+  fs.symlinkSync(cache, path.join(box.base, "way-in"));
+  for (const doomed of [cache, box.file(".second-brain-github", "versions"), path.join(box.base, "way-in")]) {
+    assert.match(box.run(["disconnect", "--yes", "--export", path.join(doomed, "notes.json")]).text, /about to be removed[^]*Nothing was changed/);
+  }
+  assert(fs.existsSync(cache) && fs.existsSync(runtime(box)));
   box.ok(["disconnect", "--yes", "--export", notes]);
   assert(fs.existsSync(notes), "the copy is written before anything is removed");
   assert(!fs.existsSync(cache) && !fs.existsSync(box.file(".second-brain-github")));
   assert.equal(JSON.stringify(box.github().repos), repos);
+});
+
+test("hooks.log as a folder does not stop diagnostics", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  box.ok(["--yes"]);
+  fs.mkdirSync(box.file(".second-brain-github", "hooks.log"));
+  assert.match(box.ok(["diagnostics"]), /"hookErrors": \{\}/);
+});
+
+test("uninstall works when ~/.cache is a link and never follows a link inside", (t) => {
+  const box = sandbox(t, { clients: ["cursor"] });
+  const disk = path.join(box.base, "disk"), outside = path.join(box.base, "outside");
+  fs.mkdirSync(disk);
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "keep"), "x");
+  fs.symlinkSync(disk, box.file(".cache"));
+  box.ok(["--yes"]);
+  const cache = box.file(".cache", "second-brain-github");
+  fs.mkdirSync(cache, { recursive: true });
+  fs.symlinkSync(outside, path.join(cache, "inner"));
+  box.ok(["uninstall", "--yes"]);
+  assert(!fs.existsSync(cache));
+  assert(fs.lstatSync(box.file(".cache")).isSymbolicLink() && fs.existsSync(disk));
+  assert(fs.existsSync(path.join(outside, "keep")));
 });

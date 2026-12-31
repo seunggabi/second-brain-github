@@ -138,11 +138,11 @@ Without `--apply` you see each note with its added and removed tags and its new 
 ## Tasks that repeat
 
 ```sh
-.venv/bin/python cli.py set_repeat ID monthly --timezone Asia/Seoul
-.venv/bin/python cli.py finish_occurrence ID 2026-01-31 done
-.venv/bin/python cli.py finish_occurrence ID 2026-02-28 skip
-.venv/bin/python cli.py finish_occurrence ID 2026-03-31 edit --when 2026-04-02 --note "bring the ladder"
-.venv/bin/python cli.py set_repeat ID never
+.venv/bin/python cli.py set_repeat TASK_ID monthly --timezone Asia/Seoul
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-01-31 done
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-02-28 skip
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-03-31 edit --when 2030-04-02 --note "bring the ladder"
+.venv/bin/python cli.py set_repeat TASK_ID never
 ```
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
@@ -173,7 +173,7 @@ This writes every task with a due date as an all-day event. Import the file into
 ## Tasks that wait for others
 
 ```sh
-.venv/bin/python cli.py link ID NEEDED_ID --type depends_on
+.venv/bin/python cli.py link TASK_ID NEEDED_ID --type depends_on
 .venv/bin/python cli.py blocked_tasks --project home
 ```
 
@@ -199,7 +199,7 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 - File names work on macOS, Linux and Windows. Characters that they do not allow become spaces, and equal names get a number.
 - `export.json` lists each file with its ID and checksum. `lost` names what the file cannot hold: earlier versions, the approval of a standing instruction, links to notes outside the export, other line ends or space around the text. For a complete backup, use `export`.
 - `obsidian` reads the files back under their own ID and project, so the notes you have are `unchanged`. Notes that are gone from the repository are added again. Links return only between notes of the same import.
-- A file that you edited is listed under `changed` and is not written back. Copy the edit with `update`.
+- A file whose text, fields or links differ from the note is listed under `changed` and is not written back. Copy the edit with `update`.
 
 ## Check links
 
@@ -214,6 +214,48 @@ This never writes. It lists:
 - `unlinked_names`: `[[names]]` in the text, outside code, that no link covers.
 
 `possible_targets` are notes of the same project with that title or file name. Connect one with `link`.
+
+## Check the local copy
+
+```sh
+.venv/bin/python cli.py check_cache
+.venv/bin/python cli.py check_cache --repair
+```
+
+The program keeps a copy of your notes in `~/.cache/second-brain-github` and reads only changes from GitHub. The first command compares each file in that copy with the checksum on GitHub and lists `missing`, `extra` and `damaged` files. `--repair` corrects only those and never writes to GitHub.
+
+- `behind` means that GitHub has newer notes. The next read gets them, so this is not damage.
+- Search has no index of its own on disk. Word search reads this copy, and the vectors for search by meaning are kept in memory only.
+
+## Space on this computer
+
+```sh
+.venv/bin/python cli.py disk
+.venv/bin/python cli.py disk --clear
+.venv/bin/python cli.py disk --clear --apply
+```
+
+The first command shows the bytes used by the local copy of each repository, undo files of Obsidian imports, captures that are not saved yet and the search model. Vectors take none, because they are kept in memory only.
+
+- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, and copies that a stopped run left half written.
+- Undo files, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
+- The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
+
+## Profiles for several accounts
+
+You need this only to use more than one repository or account on one computer. Without a profile, everything stays as it was.
+
+```sh
+.venv/bin/python cli.py profile_add work corp/notes work-account
+BRAIN_PROFILE=work .venv/bin/python cli.py profile
+BRAIN_PROFILE=work .venv/bin/python cli.py list_recent
+```
+
+- Sign in with `gh auth login` first. The profile stores the names only, never a token, and stays on this computer.
+- Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one.
+- For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
+- A program keeps the profile it started with. To switch, restart it with another one.
+- Before its first write, a program with a profile prints the repository and the account on its error output.
 
 ## Confirm a permanent delete
 
@@ -267,6 +309,78 @@ Look through the current files of your data repository for likely secrets, card 
 
 Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
 
+## Model without a network
+
+The search model is about 530 MB. To use it on a computer without a network connection, make a bundle where the model already is, carry the folder over and import it there.
+
+```sh
+.venv/bin/python cli.py model_export model-bundle
+.venv/bin/python cli.py model_check model-bundle
+.venv/bin/python cli.py model_import model-bundle
+```
+
+`model-bundle/manifest.json` names the model, its revision and the SHA-256 of each file. Check and import compare the files with the hashes of this version and say what is wrong. The Python packages must already be installed.
+
+## Compare search models
+
+Before you think about another model, run it beside the active one. A model is a folder with `config.json`, `tokenizer.json` and `model.safetensors` that [Model2Vec](https://github.com/MinishLab/model2vec) can load. Nothing is downloaded.
+
+```sh
+.venv/bin/python cli.py compare_models active OTHER_MODEL_FOLDER
+```
+
+It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
+
+## Search feedback
+
+Say whether a result helped. The vote stays on this computer with the note ID and a salted fingerprint of the query, without any note or query text.
+
+```sh
+.venv/bin/python cli.py vote ID useful --query "holiday plans"
+.venv/bin/python cli.py votes --json
+.venv/bin/python cli.py vote_preview "holiday plans"
+.venv/bin/python cli.py votes --reset
+```
+
+`vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. **Search does not use the votes.** `uninstall` removes them.
+
+## Chat archives
+
+Save chosen threads of a ChatGPT or Claude data export. The file is read on this computer and nothing is saved on its own.
+
+```sh
+.venv/bin/python cli.py chats conversations.json
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID
+.venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
+```
+
+The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System and tool messages and replaced branches are never included. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+
+## GitHub issues and pull requests
+
+Save a thread that you choose as one note, with its address and the date of the revision that was read. It is read with the same GitHub account as your notes.
+
+```sh
+.venv/bin/python cli.py github_capture OWNER/NAME 123
+.venv/bin/python cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
+```
+
+`--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
+
+## First memory
+
+A short walkthrough: save one note yourself, then ask a second AI client for it.
+
+```sh
+.venv/bin/python cli.py walkthrough
+.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home
+.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home --apply
+.venv/bin/python cli.py walkthrough
+.venv/bin/python cli.py walkthrough --finish
+```
+
+Nothing is saved without `--apply`. Run it without options to see where you are; it never saves a second copy. **While it is open**, a read of that one note by an AI client is recorded on this computer with the time and the name **reported by the client**. No other read is logged and nothing is sent anywhere. `--finish` or `--skip` removes the record.
+
 ## Export
 
 ```sh
@@ -282,6 +396,18 @@ Only your user account can read the file, but the notes in it are **not encrypte
 The file is checked before it is saved. Notes that `import` would refuse are still in the file, and `refused` lists each ID with the reason. A note whose ID is not valid is listed by its position in the file, such as `note 2`.
 
 Repositories in the original format can be exported too.
+
+## Test a backup
+
+```sh
+.venv/bin/python cli.py export ~/backup.json
+.venv/bin/python cli.py drill ~/backup.json ~/drill
+```
+
+`drill` restores the file into a new or empty folder, reads it back and compares every note. It uses no network and never touches your notes. The result has the counts, both checksums, the size and the time.
+
+- The exit code is 0 when everything matches, 3 when a note could not be restored, and 1 when the file is damaged or space is missing. To repeat it, call both commands from your own scheduler, each time with a new file and folder.
+- The export and the drill folder are not encrypted. Keep them on an encrypted disk, or encrypt the file with your own backup program and decrypt it before the drill. Remove the folder afterwards.
 
 ## Import
 
@@ -301,6 +427,7 @@ The first command only shows what would happen. The second one writes.
 
 - Links to refused notes are removed. `removed_links` counts them. The other notes are still imported and the exit code is 3.
 - A damaged file or an unknown version stops the import before anything is written.
+- `dependency_cycles` names tasks that would wait for each other after the import. They are imported. Remove one of the links with `unlink`.
 - There is no size limit. The whole file is read into memory.
 - Importing the same file again changes nothing. If you edited or deleted a note after importing it, the next import adds the version from the file once, as a conflicting note.
 - Large imports use several commits. If one stops halfway, run the same command again to finish it. Do this before you export, because some links may point to notes that are still missing. In rare cases, if another device creates a note with the same ID during an import that then stops, a link can point to that note. No note text is lost.

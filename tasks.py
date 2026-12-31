@@ -73,6 +73,7 @@ def following(rule):
 @brain.server.tool()
 def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], timezone: str = "") -> dict:
     """Make a task with a due date repeat from that date, or stop it with never. Completed dates are kept.
+    The same call again changes only the timezone. To start from a new date, stop the task and set it again.
 
     timezone: where the task lives, such as Asia/Seoul. It decides when a day ends. A monthly task on day 31 falls on
     the last day of shorter months. Use finish_occurrence instead of resolve to complete one occurrence.
@@ -91,6 +92,9 @@ def set_repeat(id: str, every: Literal["daily", "weekly", "monthly", "never"], t
             rule = {**old, "every": "never"}
         elif not row.get("task") or row["task"] == "done" or not row.get("due") or "decision" in row["tags"]:
             raise ValueError("Only an open task with a due date can repeat.")
+        elif old and old["every"] == every:
+            # The due date can be a short month or a moved occurrence, so it must not become the new start.
+            rule = {**old, "timezone": timezone}
         else:
             rule = dict(every=every, timezone=timezone, occurrence=row["due"], done=(old or {}).get("done", {}))
             if every == "monthly":
@@ -149,12 +153,18 @@ def prerequisites(row):
 
 def refuse_cycle(entries, key):
     """Refuse a state in which a task would wait for itself. The path is not named, as part of it may be private."""
+    if in_cycle(entries, key):
+        raise ValueError("This task would wait for itself, directly or through other tasks.")
+
+
+def in_cycle(entries, key):
     seen, edge = set(), prerequisites(entries[key])
     while edge:
         if key in edge:
-            raise ValueError("This task would wait for itself, directly or through other tasks.")
+            return True
         seen.update(edge)
         edge = [t for k in edge if k in entries for t in prerequisites(entries[k]) if t not in seen]
+    return False
 
 
 def is_open(row):
@@ -259,6 +269,8 @@ def export_calendar(path, redact=False):
         with path.open("rb") as file:
             return file.read(len(head)) == head
 
+    if not path.parent.is_dir():
+        raise ValueError(f"The folder {path.parent} does not exist.")
     handle, temporary = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(handle, "wb") as file:
