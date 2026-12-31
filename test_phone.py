@@ -180,6 +180,23 @@ class ImportTest(PhoneTest):
         [row] = [r for r in self.notes() if r["text"] == "From a friend"]
         self.assertIn("from_others", brain.get(row["id"]))
 
+    def test_the_account_itself_is_read_in_the_repository_of_another_owner(self):
+        for repo, viewer, me, saved in (
+                ("boss/notes", "Me", "", {"from me": False, "from boss": True}), ("boss/notes", "github-actions[bot]", "me", {"from me": False, "from boss": True}),
+                ("acme/notes", "me", "", {"from me": False}), ("acme/notes", "github-actions[bot]", "Me", {"from me": False}),
+                ("boss/notes", "github-actions[bot]", "", {"from boss": True}), ("acme/notes", "", "", {})):
+            with self.subTest(repo=repo, viewer=viewer, me=me), patch.dict(os.environ, BRAIN_REPO=repo):
+                self.issues.clear()
+                self.github.files, self.github.commits, self.viewer = {"README.md": "x"}, self.github.commits + 1, viewer
+                people = ["me", "friend"] + ["boss"] * (repo == "boss/notes")
+                for by in people:
+                    self.issue(text=body(f"from {by}"), by=by)
+                # Apps, also one with the name of the account, and somebody who deleted the account.
+                self.issue(by="me", kind="Bot"), self.issue(by="github-actions[bot]", kind="Bot"), self.issue(by=None)
+                result = phone.import_notes(me=me)
+                self.assertEqual({r["text"]: store.from_others(r) for r in self.notes()}, saved)
+                self.assertEqual(result["left_alone"], len(people) + 3 - len(saved))
+
     def test_orders_wait_for_review_unless_the_owner_wrote_them(self):
         self.issue(by="friend", text=body(ORDERS))
         self.issue(by="friend", text=body("Fine"), title=ORDERS)

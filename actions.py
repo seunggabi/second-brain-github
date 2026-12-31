@@ -127,7 +127,7 @@ def checked(login):
 
 
 def import_phone():
-    """Save the notes that the owner sent from a phone. Return only how many, and whether the import stopped early."""
+    """Save the notes that the user and the owner sent from a phone. Return only how many, and whether the import stopped early."""
     # Such a repository cannot take them. An error would make every hourly run fail, and GitHub mails each failure.
     if store.load().format == 1:
         return "needs the current storage format", False

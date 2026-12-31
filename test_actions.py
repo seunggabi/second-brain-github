@@ -482,16 +482,19 @@ class ActionsTest(RepositoryTest):
         self.assertEqual(out.splitlines()[0], "phone: 1 saved, 1 refused, 1 unfinished, 1 left alone")
         self.assertNotRegex(out, "(?i)secret|ghp_|note |issue|looks like")
 
-    def test_the_text_of_another_owner_is_text_by_others(self):
-        with patch.dict(os.environ, BRAIN_REPO="boss/notes"):
-            self.github.login = "Me"
-            self.on()
-            self.assertIn('BRAIN_LOGIN: "Me"\n', self.github.files[actions.PATH])
-            self.github.send("from the owner", by="boss"), self.github.send("from me", by="me")
-            code, out = self.cloud()
-            [row] = store.load().entries.values()
-            self.assertEqual((code, row["text"], store.from_others(row)), (0, "from the owner", True), out)
-            self.assertIn("phone: 1 saved, 0 refused, 0 unfinished, 1 left alone\n", out)
+    def test_a_repository_of_another_owner(self):
+        for repo, owner, saved in (("boss/notes", "boss", {"from me": False, "from the owner": True}), ("acme/notes", "stranger", {"from me": False})):
+            for runner in ("actions", "computer"):
+                with self.subTest(repo=repo, runner=runner), patch.dict(os.environ, BRAIN_REPO=repo), patch.object(store, "api", (cloud := Cloud()).api):
+                    self.github, cloud.login = cloud, "Me"
+                    self.on()
+                    self.assertIn('BRAIN_LOGIN: "Me"\n', cloud.files[actions.PATH])
+                    cloud.send("from the owner", by=owner), cloud.send("from me", by="me")
+                    if runner == "actions":
+                        self.assertIn(f"phone: {len(saved)} saved, 0 refused, 0 unfinished, {2 - len(saved)} left alone\n", self.cloud()[1])
+                    else:
+                        phone.command()
+                    self.assertEqual({r["text"]: store.from_others(r) for r in store.load().entries.values()}, saved)
 
     def test_a_login_that_is_not_one_of_a_person(self):
         for login in ("", "app[bot]", 'x"\n          EVIL: "1', "${{ github.actor }}", "a" * 51):

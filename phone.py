@@ -231,9 +231,9 @@ def waiting(repo):
 
 
 def import_notes(allow=(), me=""):
-    """Save the waiting issues of the owner and of the logins in allow. Each is saved, then commented on, then closed.
+    """Save the waiting issues of the owner, of me and of the logins in allow. Each is saved, then commented on, then closed.
 
-    me: the login whose text is the user's own, by default the one that gh uses. A workflow runs as an app and has to say
+    me: the login whose text alone is the user's own, by default the one that gh uses. A workflow runs as an app and has to say
     it, or all text counts as text by others. stopped in the result says why a run ended early.
     """
     # The dashboard and several AI clients can start at the same moment.
@@ -246,12 +246,14 @@ def import_waiting(allow=(), me=""):
     if snapshot.format == 1:
         raise ValueError(f"Notes from a phone need the current storage format. {store.MIGRATE_HINT}")
     owner = snapshot.repo.split("/")[0].casefold()
-    trusted = {owner, *(a.casefold() for a in allow)}
     viewer, listed = waiting(snapshot.repo)
+    me = me or viewer
+    # Without the empty name, which login() gives to apps and to deleted accounts.
+    trusted = {owner, *(a.casefold() for a in (me, *allow))} - {""}
     ours = [i["id"] for i in listed if login(i["author"]) in trusted]
     result = dict(saved=[], refused=[], unfinished=[], left_alone=len(listed) - len(ours), more=False, stopped="")
     try:
-        handle(ours, me or viewer, result)
+        handle(ours, me, result)
     except (RuntimeError, ValueError, OSError) as error:
         if not (result["saved"] or result["refused"]):
             raise

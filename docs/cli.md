@@ -491,10 +491,10 @@ The first command shows the issue form. The second adds the file `.github/ISSUE_
 .venv/bin/python cli.py phone_import --off
 ```
 
-The first command imports now, up to 20 notes; `more` says that others still wait. If GitHub fails on the way, `stopped` says why, next to what was already saved, and the exit code is 1. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but only issues of the owner of the repository.
+The first command imports now, up to 20 notes; `more` says that others still wait. If GitHub fails on the way, `stopped` says why, next to what was already saved, and the exit code is 1. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but it does not know the logins of `--allow`.
 
 - **The original text stays in the closed issue**, with the earlier versions of it, and in the notifications and emails that GitHub sent about it. Deleting the note does not remove it there. Everybody who can read the repository can read its issues. To remove the text, delete the issue on GitHub.
-- Only open issues with the label are read, and only those of the owner of the repository. If another account or an organization owns it, allow your own login. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:
+- Only open issues with the label are read, and only those of your own GitHub account and of the owner of the repository. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:
 
 ```sh
 .venv/bin/python cli.py phone_import --allow LOGIN --allow OTHER_LOGIN
