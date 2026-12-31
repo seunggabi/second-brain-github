@@ -408,13 +408,16 @@ def check_links(project: str = "", limit: int = 50) -> dict:
     unlinked, broken, references = [], [], []
 
     def targets(row, names):
-        return [dict(id=k, title=title(notes[k])) for k in dict.fromkeys(
+        return [dict(dict(from_others=brain.FROM_OTHERS) if store.from_others(notes[k]) else {}, id=k, title=title(notes[k]))
+                for k in dict.fromkeys(
             k for name in sorted(names) for k in named.get((row["project"], name), []) if k != row["id"])][:5]
 
     for row in notes.values():
         if not brain.in_project(row, project):
             continue
         about = dict(id=row["id"], title=title(row), project=row["project"])
+        if store.from_others(row):
+            about["from_others"] = brain.FROM_OTHERS
         if row["id"] not in linked:
             unlinked.append(about)
         for link in row["links"]:

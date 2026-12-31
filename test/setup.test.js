@@ -949,6 +949,11 @@ test("repair rebuilds the server without a new client or a new choice", (t) => {
   fs.rmSync(path.join(runtime(box), "brain.py"));
   box.ok(["repair"]);
   assert.deepEqual(snapshot(box.home), before);
+  fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ accounts: [LOGIN], repos: {} }));
+  const gone = box.run(["repair"]);
+  assert.equal(gone.code, 1);
+  assert.match(gone.text, /Repair does not create it/);
+  assert.deepEqual(box.github().repos, {});
 });
 
 test("an older version can be set up again over a newer one", (t) => {

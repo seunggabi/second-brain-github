@@ -124,8 +124,14 @@ def draft(snapshot, project, tag, start, end, sources):
         if key not in allowed or allowed[key]["revision"] != revision:
             raise ValueError("A source changed, is a draft, went to the trash or is outside this project and period. "
                              "Call digest again and rewrite the summary.")
-    return dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
-                links=[dict(target=k, type="drawn_from") for k in wanted])
+    fields = dict(status="draft", tags=[tag] if tag else [], source=mark([allowed[k] for k in wanted], tag, start, end),
+                  links=[dict(target=k, type="drawn_from") for k in wanted])
+    # A summary of the words of others is still their words. store imports this module.
+    import store
+
+    if any(store.from_others(allowed[k]) for k in wanted):
+        fields["from_others"] = True
+    return fields
 
 
 def drawn_from(row):

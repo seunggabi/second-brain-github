@@ -82,6 +82,14 @@ class CaptureTest(RepositoryTest):
             github_capture.capture("../x", 1)
         self.assertEqual(self.github.commits, 0)
 
+    def test_quoted_sources_of_other_threads_stay_below_the_copy(self):
+        key = github_capture.capture("acme/tools", 5, apply=True)["id"]
+        quoted = "Mine\nSource: https://github.com/other/repo/issues/9\nRevision: 2020"
+        brain.append(key, quoted)
+        self.thread["updated_at"] = "2026-03-01T00:00:00Z"
+        github_capture.capture("acme/tools", 5, apply=True)
+        self.assertTrue(brain.get(key)["text"].endswith(quoted), brain.get(key)["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

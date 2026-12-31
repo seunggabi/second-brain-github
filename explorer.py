@@ -4,6 +4,8 @@ from pathlib import Path
 
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
+import store
+
 URI = "ui://second-brain-github/explorer"
 MIME_TYPE = "text/html;profile=mcp-app"
 PAGE = Path(__file__).parent / "explorer.html"
@@ -16,7 +18,8 @@ def short(value, limit):
 
 def card(row, limit):
     text = row["text"]
-    return dict(id=row["id"], project=short(row["project"], 200), status=row["status"],
+    mark = dict(from_others=True) if store.from_others(row) else {}
+    return dict(mark, id=row["id"], project=short(row["project"], 200), status=row["status"],
                 updated=(row.get("updated_at") or row["created_at"])[:10],
                 tags=[short(t, 40) for t in row["tags"][:10]], text=short(text, limit), truncated=len(text) > limit)
 
@@ -31,7 +34,8 @@ def one_line(text):
 
 def describe(note):
     tags = " ".join(f"#{one_line(t)}" for t in note["tags"])
-    return f"[{note['id']}] {one_line(note['project'])} · {note['status']} · {note['updated']} {tags}".rstrip()
+    others = " · written by someone else" if note.get("from_others") else ""
+    return f"[{note['id']}] {one_line(note['project'])} · {note['status']} · {note['updated']} {tags}".rstrip() + others
 
 
 def register(brain):

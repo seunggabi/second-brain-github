@@ -1,6 +1,9 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import brain
+import portability
 import store
 import sync
 from test_brain import RepositoryTest
@@ -42,6 +45,9 @@ class SyncTest(RepositoryTest):
         self.assertEqual(sync.sync("mock", provider, apply=True)["added"], 2)
         self.assertEqual(set(self.notes()), {"first", "second"})
         self.assertTrue(store.from_others(self.notes()["first"]))
+        with tempfile.TemporaryDirectory() as folder:
+            portability.export_notes(Path(folder, "notes.json"))
+            portability.import_notes(Path(folder, "notes.json"))
         sync.change_scopes("mock", ["work"])
         self.assertEqual(sync.sync("mock", provider, apply=True)["unchanged"], 2)
         self.assertEqual(len(self.notes()), 2)

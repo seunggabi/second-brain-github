@@ -8,7 +8,8 @@ import store
 LIMIT = 100
 FIELDS = ("title", "body", "comments", "labels", "state")
 DEFAULT_FIELDS = "title,state,body"
-COPY = re.compile(r".*\nSource: https://github\.com/\S+\nRevision: \S+", re.DOTALL)
+# Up to the first source line of this thread. Below it the user may quote other threads.
+COPY = r".*?\nSource: https://github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/%d\nRevision: \S+"
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 
 
@@ -51,7 +52,8 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
     found = next((r for r in snapshot.entries.values() if r.get("source") == source), None)
     if found:
         # What the user added below the copy stays.
-        text += COPY.sub("", found["text"], count=1) if COPY.match(found["text"]) else ""
+        copy = re.match(COPY % number, found["text"], re.DOTALL)
+        text += found["text"][copy.end():] if copy else ""
     if len(text.encode()) > store.NOTE_LIMIT:
         raise ValueError("This thread is over 100 KB, the limit of one note. Choose fewer fields.")
     if found and found.get("deleted_at"):

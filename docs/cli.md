@@ -358,7 +358,7 @@ The first command lists the threads and the second shows one with numbered messa
 
 ## GitHub issues and pull requests
 
-Save a thread that you choose as one note, with its address and the date of the revision that was read. It is read with the same GitHub account as your notes.
+Save a thread that you choose as one note, with its address and the date of the revision that was read. Account names of authors are left out, but @names and email addresses written in the text stay. It is read with the same GitHub account as your notes.
 
 ```sh
 .venv/bin/python cli.py github_capture OWNER/NAME 123
