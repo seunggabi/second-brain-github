@@ -47,7 +47,8 @@ class CaptureTest(RepositoryTest):
         self.assertEqual((again["status"], again["id"]), ("changed", saved["id"]))
         self.assertEqual(len(brain.search_memories()), 1)
         self.assertIn("acme/kit/issues/5", brain.get(saved["id"])["text"])
-        self.assertIn("Comment by someone: Restart it", brain.get(saved["id"])["text"])
+        self.assertIn("Comment: Restart it", brain.get(saved["id"])["text"])
+        self.assertNotIn("someone", brain.get(saved["id"])["text"])
         brain.forget(saved["id"])
         self.assertEqual(github_capture.capture("acme/kit", 5, apply=True),
                          dict(status="in the trash", redacted=["provider token"], more_comments=False, saved=False,

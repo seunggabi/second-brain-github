@@ -27,7 +27,8 @@ def capture(repo, number, comments=False, project="default", apply=False):
     item, replies = fetch(repo, number, comments)
     kind = "Pull request" if "pull_request" in item else "Issue"
     parts = [f"{kind}: {item['title']}", f"State: {item['state']}", (item.get("body") or "").strip(),
-             *(f"Comment by {r['user']['login']}: {(r.get('body') or '').strip()}" for r in replies)]
+             # Without the login: other people's account names do not belong in the notes.
+             *(f"Comment: {(r.get('body') or '').strip()}" for r in replies)]
     content = "\n\n".join(p for p in parts if p)
     redacted = guard.find(content)
     if redacted:
