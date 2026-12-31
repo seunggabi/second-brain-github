@@ -8,7 +8,7 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Added
 
-- `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue.
+- `actions.py on` runs due reminders, the weekly review and the daily count in GitHub Actions of your private notes repository while the computer is off. It shares one list of jobs with the computer, and a due note becomes an issue. It also saves the notes that you sent from a phone.
 - Scheduled jobs that were missed run once after the computer wakes up, and two runs at the same moment do not share a job. `reminders.py --status`, `--dry-run` and `--retry JOB` show and repair them, without note text.
 - `reminders.py setup --index` checks the local copy of your notes once a day and fetches damaged parts again.
 - `cli.py phone_form` adds an issue form to your private data repository, and `cli.py phone_import` turns the issues you write with it on a phone into notes and closes them. `--on` does this whenever the dashboard or an AI client starts.

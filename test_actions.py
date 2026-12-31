@@ -15,9 +15,11 @@ import actions
 import brain
 import jobs
 import maintenance
+import phone
 import reminders
 import store
 from test_brain import FakeGitHub, RepositoryTest
+from test_phone import SECRET, body
 
 COMMIT = "a" * 40
 
@@ -45,12 +47,19 @@ class Cloud(FakeGitHub):
             self.text = self.tree
             return {}
         query, values = (payload or {}).get("query", ""), (payload or {}).get("variables", {})
-        name = next((n for n in ("createIssue", "closeIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
+        if "labels:[$label]" in query:
+            return dict(data=dict(repository=dict(issues=dict(pageInfo=dict(hasNextPage=False, endCursor=None), nodes=[
+                dict(id=i["id"], author=i["author"]) for i in self.issues if "author" in i and i["state"] == "OPEN"]))))
+        if "on Issue{number" in query:
+            return dict(data=dict(node=copy.deepcopy(next(i for i in self.issues if i["id"] == values["id"]))))
+        name = next((n for n in ("addComment", "createIssue", "closeIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
         if name in self.denied:
             raise RuntimeError("GitHub request failed. SECRET TEXT")
         given = values.get("input", {})
         if name == "createIssue":
             self.issues.append(dict(given, id=f"i{len(self.issues)}", state="OPEN"))
+        elif name == "addComment":
+            next(i for i in self.issues if i["id"] == given["subjectId"])["comments"]["nodes"].append(dict(body=given["body"]))
         elif name == "closeIssue":
             next(i for i in self.issues if i["id"] == given["issueId"])["state"] = "CLOSED"
         elif name == "deleteRef":
@@ -79,6 +88,16 @@ class Cloud(FakeGitHub):
             self.lost.discard(name)
             raise store.Unconfirmed("no answer")
         return dict(data={})
+
+
+    def send(self, text="Buy paint", by="user", **fields):
+        """Open an issue with the form, as on a phone."""
+        number = len(self.issues)
+        self.issues.append(dict(
+            id=f"i{number}", number=number, state="OPEN", title="Note", body=body(text, **fields), fullDatabaseId=str(9000 + number),
+            author=dict(__typename="User", login=by), userContentEdits=dict(totalCount=0, nodes=[]),
+            timelineItems=dict(nodes=[]), comments=dict(nodes=[])))
+        return self.issues[-1]
 
 
 class ActionsTest(RepositoryTest):
@@ -340,6 +359,68 @@ class ActionsTest(RepositoryTest):
         self.at += timedelta(days=7)
         self.cloud()
         self.assertEqual(self.github.issues[0]["state"], "CLOSED")
+
+    def test_a_note_from_a_phone_is_saved_and_announced_in_one_run(self):
+        self.on()
+        issue = self.github.send("secret plan", due=brain.today())
+        code, out = self.cloud()
+        [row] = store.load().entries.values()
+        self.assertEqual((code, row["text"], issue["state"]), (0, "secret plan", "CLOSED"), out)
+        self.assertEqual([c["body"] for c in issue["comments"]["nodes"]], [f"Saved as note {row['id']}."])
+        self.assertIn("phone: 1 saved, 0 refused, 0 unfinished, 0 left alone\n", out)
+        self.assertIn(row["id"], self.github.issues[1]["body"])
+        self.at += timedelta(hours=1)
+        self.assertIn("phone: 0 saved", self.cloud()[1])
+        self.assertEqual((len(store.load().entries), len(self.github.issues)), (1, 2))
+
+    def test_only_the_owner_is_imported_there_and_the_log_only_counts(self):
+        self.on()
+        self.github.send("secret one"), self.github.send(f"secret two {SECRET}"), self.github.send("secret three", by="friend")
+        phone.command(allow=["friend"])
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=self.other):
+            # Even settings on that machine allow nobody else.
+            phone.command(allow=["friend"])
+        self.github.lost = {"addComment"}
+        code, out = self.cloud()
+        self.assertEqual((code, [r["text"] for r in store.load().entries.values()]), (0, ["secret one"]))
+        self.assertEqual(out.splitlines()[0], "phone: 1 saved, 1 refused, 1 unfinished, 1 left alone")
+        self.assertNotRegex(out, "(?i)secret|ghp_|note |issue|looks like")
+
+    def test_a_failed_import_does_not_stop_the_reminders(self):
+        self.on()
+        brain.remember("pay", when=brain.today())
+        with patch.object(phone, "import_notes", side_effect=RuntimeError("secret plan")):
+            code, out = self.cloud()
+        self.assertEqual((code, len(self.github.issues)), (1, 1))
+        self.assertIn("phone: failed (RuntimeError). Check", out)
+        self.assertIn("reminders: ran", out)
+        self.assertNotIn("secret", out)
+
+    def test_the_original_format_does_not_fail_every_hour(self):
+        self.legacy("old")
+        issue = self.github.send()
+        self.assertIn("phone: needs the current storage format\n", self.cloud()[1])
+        self.assertEqual((issue["state"], issue["comments"]["nodes"]), ("OPEN", []))
+
+    def test_the_computer_and_the_workflow_import_at_the_same_moment(self):
+        self.on()
+        home = os.environ["BRAIN_CACHE_DIR"]
+
+        def here():
+            with patch.dict(os.environ, BRAIN_CACHE_DIR=home):
+                phone.import_notes()
+        # Each has its own folder, so no lock is shared. The second one runs between the read and the commit of the first.
+        for first, second in ((here, self.cloud), (self.cloud, here)):
+            with self.subTest(first=first.__name__):
+                before, ran = set(store.load().entries), []
+                issue = self.github.send(f"note for {first.__name__}", due=brain.today())
+                self.github.before_commit = lambda: (second(), ran.append(set(store.load().entries) - before))
+                first()
+                [key] = set(store.load().entries) - before
+                self.assertEqual(ran, [{key}], "the second one saved it first")
+                self.assertEqual((issue["state"], {c["body"] for c in issue["comments"]["nodes"]}), ("CLOSED", {f"Saved as note {key}."}))
+                self.assertEqual(sum(key in i["body"] for i in self.github.issues), 1, "one reminder")
+                self.at += timedelta(hours=1)
 
     def test_without_the_workflow_nothing_changes(self):
         brain.remember("pay", when=brain.today())

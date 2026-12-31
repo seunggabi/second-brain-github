@@ -1,7 +1,7 @@
-"""Run due reminders, the weekly review and the daily count in GitHub Actions while this computer is off.
+"""Run due reminders, the weekly review, the daily count and the import from a phone in GitHub Actions while this computer is off.
 
 `on` shows the workflow file and writes it to your private notes repository after you type yes. `off` removes it. `run` is
-what the workflow calls. The log of a run holds only job names and results.
+what the workflow calls. The log of a run holds only job names, results and counts.
 """
 import argparse
 import re
@@ -11,6 +11,7 @@ from datetime import date
 import brain
 import jobs
 import maintenance
+import phone
 import reminders
 import store
 
@@ -31,9 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      # Read the notes, and write the list of jobs to the branch %(branch)s.
+      # Read the notes, save those that you sent from a phone, and write the list of jobs to the branch %(branch)s.
       contents: write
-      # Open an issue for a due note and close it when the note is resolved.
+      # Open an issue for a due note and close it when the note is resolved. Answer and close the issues from a phone.
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,6 +114,16 @@ def count():
     return True, sum(maintenance.summary()["waiting"].values())
 
 
+def import_phone():
+    """Save the notes that the owner sent from a phone, and return only how many."""
+    # Such a repository cannot take them. An error would make every hourly run fail, and GitHub mails each failure.
+    if store.load().format == 1:
+        return "needs the current storage format"
+    found = phone.import_notes()
+    return (f"{len(found['saved'])} saved, {len(found['refused'])} refused, {len(found['unfinished'])} unfinished, "
+            f"{found['left_alone']} left alone")
+
+
 def close_resolved():
     """Close the issues of notes that are resolved, moved, snoozed or gone, and of earlier weeks."""
     _, known = issues()
@@ -131,11 +142,13 @@ def close_resolved():
 def run():
     """Run each job that is due. An error is shown by its kind only, because its message could quote a note."""
     jobs.RUNNER, failed = "actions", False
-    # Notes sent from a phone (#124) are imported here, first, so that one with a due date is announced in the same run.
     steps = dict(reminders=remind, weekly=weekly_review, maintain=count)
-    for name in (*steps, "close"):
+    # The import is first, so that a note with a due date is announced in the same run.
+    for name in ("phone", *steps, "close"):
         try:
-            if name == "close":
+            if name == "phone":
+                print(f"phone: {import_phone()}")
+            elif name == "close":
                 store.repository_info(store.repository())
                 close_resolved()
             else:

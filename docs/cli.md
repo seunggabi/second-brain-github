@@ -476,7 +476,7 @@ pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
 
 ## Notes from a phone
 
-Write a note on your phone as an issue in your private data repository. The next import on your computer saves it, comments with the ID of the note and closes the issue. No other service takes part.
+Write a note on your phone as an issue in your private data repository. The next import saves it, comments with the ID of the note and closes the issue. No other service takes part.
 
 ```sh
 .venv/bin/python cli.py phone_form
@@ -491,7 +491,7 @@ The first command shows the issue form. The second adds the file `.github/ISSUE_
 .venv/bin/python cli.py phone_import --off
 ```
 
-The first command imports now, up to 20 notes; `more` says that others still wait. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting.
+The first command imports now, up to 20 notes; `more` says that others still wait. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but only issues of the owner of the repository.
 
 - **The original text stays in the closed issue**, with the earlier versions of it, and in the notifications and emails that GitHub sent about it. Deleting the note does not remove it there. Everybody who can read the repository can read its issues. To remove the text, delete the issue on GitHub.
 - Only open issues with the label are read, and only those of the owner of the repository. If an organization owns it, allow your own login. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:

@@ -90,12 +90,14 @@ GitHub Actions can run the same jobs in your private notes repository. It is off
 | --- | --- |
 | Due notes | Opens one issue for each due date of a note. It closes the issue after you resolve, move, snooze or delete the note. |
 | Weekly review | Opens one issue that says how many notes wait and how many projects need a digest. Which ones is under **This week** in the dashboard. It writes no digest, because that needs a model. |
+| Notes from a phone | Saves the notes that you sent [as an issue](cli.md#notes-from-a-phone), comments on the issue and closes it. A note that is already due gets its own issue in the same run. |
 | Daily check | Only counts. The dashboard shows the result after the next `reminders.py` run on your computer. |
 
 - **GitHub mails the text of an issue to you and shows it in its app.** The title is the notice of a local reminder, such as "1 note is due or overdue." The text holds the due date and the ID of the note. It never holds the text of a note or the name of a project.
 - If you close an issue yourself, the note stays due and the issue is not opened again.
-- The log of a run shows only job names and results. An error shows only its kind.
-- The workflow may write to this repository and its issues, and to nothing else. `contents: write` is needed for the list of jobs. GitHub cannot limit it to one branch, so it would also allow writing notes. No job does that.
+- The log of a run shows only job names, results and counts. An error shows only its kind.
+- The workflow may write to this repository and its issues, and to nothing else. `contents: write` is needed for the list of jobs and for new notes from a phone. GitHub cannot limit it further, so it would also allow changing other notes. No job does that.
+- Only issues of the owner of the repository become notes there. The logins that you allowed with `phone_import --allow` count only on your computer, so if an organization owns the repository, import there.
 - The program comes from the public repository at one fixed commit, which the file names. It does not update by itself. Run `actions.py on` again to move to the newest commit of the main branch, and look at the file before you type `yes`.
 
 ### One list for both
