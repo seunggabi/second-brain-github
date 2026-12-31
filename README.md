@@ -4,7 +4,7 @@
 [![GitHub Stars](https://img.shields.io/github/stars/seunggabi/second-brain-github?style=social)](https://github.com/seunggabi/second-brain-github/stargazers)
 [![Sponsor](https://img.shields.io/badge/Sponsor-seunggabi-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/seunggabi)
 
-One shared memory for Claude Code, Codex and Cursor. Your notes live in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
+One shared memory for Claude Code, Claude Desktop, Codex and Cursor. Your notes live in your own private GitHub repository. Search runs on your computer, so you need no server and no paid model API.
 
 **Your AI client sends the notes it reads to its AI provider**, such as Anthropic or OpenAI. With automatic recall on, this happens at the start of every session.
 
@@ -21,13 +21,13 @@ node bin/second-brain-github.js
 
 Run all commands on this page in the `second-brain-github` folder.
 
-You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.github.com/) 2.40 or later and [uv](https://docs.astral.sh/uv/). Setup tells you how to install what is missing. uv downloads the right Python for you.
+You need macOS or Linux, Node.js 18.3 or later, Git, [GitHub CLI](https://cli.github.com/) 2.40 or later and [uv](https://docs.astral.sh/uv/). Setup tells you how to install what is missing. If uv is missing, setup can download its installer for you. It runs the installer only if you say yes and the file has the SHA-256 checksum that is pinned in this package. Setup uses Python 3.11 to 3.14 from python.org or, on Linux, from the system. Otherwise uv downloads Python, about 26 MB.
 
 Setup goes through four steps. It asks before it creates a repository, connects a client or turns on automatic memory. It does not ask before it installs the server in `~/.second-brain-github`. Clients that you name with `--clients` are connected without a question.
 
 1. **Account.** If GitHub CLI knows several accounts, you choose one. Setup never picks for you and never switches your active account.
 2. **Data repository.** It uses `YOUR_LOGIN/second-brain-data`, or creates it as a private repository. It stops if the repository is public, and asks first if it belongs to another account. The owner and collaborators of a repository can read the notes in it.
-3. **Clients.** It finds Claude Code, Codex and Cursor, shows the settings it will add and connects the ones you accept.
+3. **Clients.** It finds Claude Code, Codex, Cursor and, on macOS, Claude Desktop, shows the settings it will add and connects the ones you accept.
 4. **Automatic memory.** Recall and capture are two separate questions. Both are off unless you say yes. Read [what they save and send](docs/hooks.md) first.
 
 Restart your AI client, then try: "Remember that I prefer short answers." Keyword search works at once. Search by meaning starts after a model of about 530 MB downloads on first use.
@@ -50,7 +50,7 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 | `--dry-run` | Show what would change. |
 | `--account LOGIN` | GitHub account to use. |
 | `--repo OWNER/NAME` | Data repository. |
-| `--clients claude,codex,cursor` | Connect only these clients. |
+| `--clients claude,codex,cursor,claude-desktop` | Connect only these clients. |
 | `--recall`, `--capture` | Turn on automatic recall or capture. |
 | `--no-recall`, `--no-capture` | Turn it off. |
 
@@ -63,12 +63,14 @@ Restart your AI client, then try: "Remember that I prefer short answers." Keywor
 - An existing `second-brain` server that setup did not create is replaced only if you say yes. `--yes` keeps it.
 - Automatic memory keeps its own files in `~/.second-brain-github`: `hooks.json`, `hooks/` and `hooks.log`. Uninstall keeps them unless you agree to remove them.
 - A file with invalid JSON or TOML is never changed.
+- A hook file that setup made is removed when it holds nothing else. A hook file that was there before stays.
 
 | Client | Server settings | Hooks, only if you turn them on |
 | --- | --- | --- |
 | Claude Code | `~/.claude.json` | `~/.claude/settings.json` |
 | Codex | `~/.codex/config.toml` | `~/.codex/hooks.json` |
 | Cursor | `~/.cursor/mcp.json` | `~/.cursor/hooks.json` |
+| Claude Desktop, macOS only | `~/Library/Application Support/Claude/claude_desktop_config.json` | None. The app has no hooks, so no automatic recall or capture. |
 
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected.
 

@@ -7,6 +7,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 - [ ] In `CHANGELOG.md`, rename `## [Unreleased]` to `## [VERSION] - YYYY-MM-DD`. The package check fails without it.
 - [ ] The version is the same in `package.json`, `server.json` (twice), `pyproject.toml` and `uv.lock`. Run `uv lock` after you change `pyproject.toml`.
 - [ ] `README.md` no longer says that the package is not on npm, and its version numbers are current. npm shows this file.
+- [ ] If the pinned uv version in `lib/cli.js` changes, its installer checksum changes with it. [How to check it](#the-uv-installer).
 - [ ] The changes are merged to `main`.
 - [ ] Two-factor authentication is on for your npm account. npm requires it to publish.
 
@@ -67,3 +68,14 @@ A published version number cannot be used again. Fix the problem, raise the vers
 | A secret or private data in the package | Revoke the secret first. Then `npm unpublish second-brain-github@VERSION`. If the [unpublish conditions](https://docs.npmjs.com/policies/unpublish) are not met, run `npm deprecate` on that version instead. |
 | A wrong registry entry | `mcp-publisher status --status deleted --message "REASON" io.github.seunggabi/second-brain-github VERSION` |
 | A user needs the earlier version | `npx second-brain-github@OLD_VERSION` sets the clients back to it. Check the changelog for storage format changes first. |
+
+## The uv installer
+
+Setup runs the uv installer only if its SHA-256 is the one in `lib/cli.js`. For a new uv version, compare the checksum of the downloaded file with the one that GitHub shows for the release file, and check that Astral's release workflow built it:
+
+```sh
+curl -LsSf -o uv-installer.sh https://github.com/astral-sh/uv/releases/download/VERSION/uv-installer.sh
+shasum -a 256 uv-installer.sh
+gh api repos/astral-sh/uv/releases/tags/VERSION --jq '.assets[] | select(.name == "uv-installer.sh") | .digest'
+gh attestation verify uv-installer.sh --repo astral-sh/uv
+```
