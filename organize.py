@@ -75,8 +75,9 @@ def matcher(parts):
             dict(created_at=row["created_at"]))
         fields = [fold(row["text"]), *tags]
         status = values("status")
-        return ((row["project"] in values("project") or not values("project"))
-                and row["project"] not in values("project", True)
+        projects = set(brain.projects_of(row))
+        return ((projects & set(values("project")) or not values("project"))
+                and not projects & set(values("project", True))
                 and (row["status"] in status if status else row["status"] != "deprecated")
                 and row["status"] not in values("status", True)
                 and all(fold(v) in tags for v in values("tag")) and not any(fold(v) in tags for v in values("tag", True))
@@ -150,13 +151,18 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
     Unquoted words also find their meanings in the dictionary of a memory's project: a memory tagged search-dictionary
     with lines such as k8s = kubernetes. expansions lists the meanings that were used. Turn this off with expand.
     suggestions offers a spelling for a word that no memory holds. Ask the user before searching for it.
+    project: also takes an alias. Archived projects are searched only by name.
     The projects that the session hooks leave out are searched too, as with recall.
     """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
     parts = parse(query)
-    notes = brain.live(store.load())
-    rows = list(filter(matcher(parts), notes))
+    snapshot = store.load()
+    notes = brain.live(snapshot)
+    named = [dict(p, value=brain.named_project(snapshot, p["value"])) if p["field"] == "project" else p for p in parts]
+    rows = list(filter(matcher(named), notes))
+    if not any(p["field"] == "project" and not p["exclude"] for p in parts):
+        rows = brain.unarchived(snapshot, rows)
     words = " ".join('"' + p["value"].replace('"', " ") + '"' if p["phrase"] else p["value"].replace('"', " ")
                      for p in parts if p["field"] == "text" and not p["exclude"])
     found, mode = brain.search(rows, words, "", "hybrid", drop_weak=True)
@@ -174,7 +180,8 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 # ---- changes to many notes ----
 
 SHOWN = 50
-RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary)$|(capsule|capsule-slot|trigger|confidence|outcome):")
+RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived)$"
+                      r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held):")
 
 
 def left_out(snapshot):
@@ -182,7 +189,7 @@ def left_out(snapshot):
     import hook
 
     try:
-        return {name for name in {r["project"] for r in snapshot.entries.values()}
+        return {name for name in {p for r in snapshot.entries.values() for p in brain.projects_of(r)}
                   if True in hook.project_exclusion(name)}
     except (RuntimeError, OSError, ValueError):
         raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "
@@ -192,7 +199,7 @@ def left_out(snapshot):
 def permitted(snapshot):
     """Return the notes that a bulk change may show."""
     hidden = left_out(snapshot)
-    return {r["id"]: r for r in brain.live(snapshot) if r["project"] not in hidden}
+    return {r["id"]: r for r in brain.live(snapshot) if not hidden & set(brain.projects_of(r))}
 
 
 def check_target(name):
@@ -275,8 +282,11 @@ def bulk(plan, apply, message):
 
 @brain.server.tool()
 def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
-              project: str = "", apply: bool = False) -> dict:
+              project: str = "", apply: bool = False, add_projects: list[str] | None = None,
+              remove_projects: list[str] | None = None) -> dict:
     """Add or remove tags on several memories, or move them to another project. Read-only without apply.
+
+    add_projects also shows them in other existing projects, and remove_projects ends that. Their own project stays.
 
     Show the preview to the user and pass apply only after they agree. All notes change in one commit, or none if one
     cannot. The result then has group: undo_bulk takes the whole group back. Standing instructions in use and digests
@@ -286,7 +296,8 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
     ids = list(dict.fromkeys(ids))
     if not ids:
         raise ValueError("Select at least one memory.")
-    if not (adding or removing or target):
+    joining, leaving = ([store.composed(p.strip()) for p in given or [] if p.strip()] for given in (add_projects, remove_projects))
+    if not (adding or removing or target or joining or leaving):
         raise ValueError("Nothing to change.")
     if both := set(map(store.composed, adding)) & set(map(store.composed, removing)):
         raise ValueError(f"{min(both)} cannot be added and removed at once.")
@@ -294,15 +305,24 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
     drop = set(map(store.composed, removing))
 
     def plan(snapshot, notes):
-        if target:
-            check_target(target)
+        for name in [target] * bool(target) + joining:
+            check_target(name)
+        known = {p for r in notes.values() for p in brain.projects_of(r)}
+        join, leave = ([brain.named_project(snapshot, p) for p in names] for names in (joining, leaving))
+        for name in join:
+            check_target(name)
+        if set(join) - known:
+            raise ValueError("Project not found. A memory can only be added to a project that exists.")
+        if set(join) & set(leave):
+            raise ValueError("A project cannot be added and removed at once.")
         if unknown := [k for k in ids if k not in notes]:
             raise ValueError(f"Memory not found: {', '.join(unknown[:5])}.")
         fields = {}
         for key in ids:
             row = notes[key]
-            tags = [t for t in row["tags"] if store.composed(t) not in drop]
-            tags = brain.clean_tags([*tags, *(t for t in adding if t not in tags)])
+            tags = [t for t in row["tags"] if store.composed(t) not in drop | {brain.MEMBER + p for p in leave}]
+            also = [brain.MEMBER + p for p in join if p != (target or row["project"])]
+            tags = brain.clean_tags([*tags, *(t for t in [*adding, *also] if t not in tags)])
             new = dict(tags=tags, project=target or row["project"])
             if any(row[k] != v for k, v in new.items()):
                 fields[key] = new
@@ -326,6 +346,70 @@ def undo_bulk(group: str, apply: bool = False) -> dict:
     return bulk(plan, apply, "Undo a bulk change")
 
 
+# ---- projects ----
+
+@brain.server.tool()
+def set_project(project: str, description: str = "", aliases: list[str] | None = None, archived: bool | None = None,
+                apply: bool = False) -> dict:
+    """Describe a project, give it other names or archive it. Read-only without apply: it then shows before and after.
+
+    The first call adds one memory that describes the project. Its ID is the ID of the project and stays after
+    move_project. aliases replaces the whole list. Reads accept an alias or the ID as the project, but saving does not.
+    An archived project keeps everything, but is only searched when it is named. Show the preview to the user first.
+    """
+    wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
+
+    def plan(snapshot):
+        hidden = left_out(snapshot)
+        name = brain.named_project(snapshot, project.strip())
+        everything, about = {p for r in brain.live(snapshot) for p in brain.projects_of(r)}, brain.about_projects(snapshot)
+        if name not in everything or name in hidden:
+            raise ValueError("Project not found.")
+        for alias in wanted or []:
+            others = [i for p, i in about.items() if p != name]
+            if (alias in everything or re.fullmatch("[0-9a-f]{32}", alias) or alias.casefold() in {
+                    a.casefold() for i in others for a in i["aliases"]}):
+                raise ValueError("An alias is already the name or alias of a project. Choose another one.")
+        item = about.get(name, dict(profile=None, aliases=[], archived=False))
+        profile, changed = item["profile"], {}
+        row = profile or {**store.new_entry(f"Project: {name}", name), "tags": [brain.PROFILE]}
+        tags = [t for t in row["tags"] if (wanted is None or not is_name(t)) and (archived is None or t != brain.ARCHIVED)]
+        tags = brain.clean_tags([*tags, *(brain.ALIAS + a for a in wanted or []), *([brain.ARCHIVED] if archived else [])])
+        fields = dict(text=description.strip() or row["text"], tags=tags)
+        if not profile:
+            changed[row["id"]] = {**row, **fields}
+        elif any(row[k] != v for k, v in fields.items()):
+            changed[row["id"]] = store.revise(row, "update", **fields)
+        if wanted is not None:
+            # A merge leaves the aliases of the other project on its own note.
+            for other in brain.live(snapshot):
+                if other["project"] == name and other["id"] != row["id"] and any(map(is_name, other["tags"])):
+                    changed[other["id"]] = store.revise(other, "update", tags=[t for t in other["tags"] if not is_name(t)])
+        if row["id"] in changed:
+            brain.refuse_duplicate(snapshot, {}, profile or dict(row, status="deprecated"), changed[row["id"]])
+        store.prepared(snapshot, changed)
+        after = brain.about_projects(replace(snapshot, entries={**snapshot.entries, **changed}))
+        view = brain.project_view(after.get(name))
+        if not profile:
+            view.pop("id", None)
+        return dict(project=name, applied=False, changed=bool(changed), before=brain.project_view(about.get(name)),
+                    after=view), changed, row["id"]
+
+    if not apply:
+        return plan(store.load())[0]
+
+    def change(snapshot):
+        shown, changed, key = plan(snapshot)
+        shown["after"]["id"] = key
+        return dict(shown, applied=True), changed
+    return store.mutate(change, "Set up project")
+
+
+def is_name(tag):
+    """Tell an alias that the user chose from the ID of a merged project."""
+    return tag.startswith(brain.ALIAS) and not re.fullmatch("[0-9a-f]{32}", tag[len(brain.ALIAS):])
+
+
 # ---- tags ----
 
 @brain.server.tool()
@@ -334,8 +418,9 @@ def list_tags(project: str = "") -> list[dict]:
 
     Tags with a special meaning, such as standing or capsule:, are left out.
     """
-    counts, alike = {}, {}
-    for row in permitted(store.load()).values():
+    counts, alike, snapshot = {}, {}, store.load()
+    project = brain.named_project(snapshot, project)
+    for row in permitted(snapshot).values():
         for tag in row["tags"] if brain.in_project(row, project) else ():
             if not RESERVED.match(fold(tag)):
                 counts[tag] = counts.get(tag, 0) + 1
@@ -364,13 +449,14 @@ def rename_tag(source: str, target: str, project: str = "", apply: bool = False)
 
     def plan(snapshot, notes):
         hidden = left_out(snapshot)
-        rows = [r for r in notes.values() if brain.in_project(r, project)]
+        within = brain.named_project(snapshot, project)
+        rows = [r for r in notes.values() if brain.in_project(r, within)]
         fields = {r["id"]: dict(tags=list(dict.fromkeys(new if store.composed(t) == wanted else t for t in r["tags"])))
                   for r in rows if has(r)}
         return dict(source=old, target=new, target_in_use=sum(new in r["tags"] for r in rows),
                     has_both=sum(has(r) and new in r["tags"] and old != new for r in rows),
-                    in_trash=sum(bool(r.get("deleted_at")) and r["project"] not in hidden and has(r)
-                                 and brain.in_project(r, project) for r in snapshot.entries.values())), {
+                    in_trash=sum(bool(r.get("deleted_at")) and not hidden & set(brain.projects_of(r)) and has(r)
+                                 and brain.in_project(r, within) for r in snapshot.entries.values())), {
             k: v for k, v in fields.items() if v["tags"] != notes[k]["tags"]}
     return bulk(plan, apply, "Rename tag")
 
@@ -400,6 +486,7 @@ def check_links(project: str = "", limit: int = 50) -> dict:
     if not 1 <= limit <= 200:
         raise ValueError("Limit must be between 1 and 200.")
     snapshot = store.load()
+    project = brain.named_project(snapshot, project)
     notes, hidden, named = permitted(snapshot), left_out(snapshot), {}
     for row in notes.values():
         for name in names_of(row):
@@ -425,7 +512,7 @@ def check_links(project: str = "", limit: int = 50) -> dict:
                 continue
             target = snapshot.entries.get(link["target"])
             # Whether a note exists that may not be shown is not said.
-            trashed = bool(target and target.get("deleted_at") and target["project"] not in hidden
+            trashed = bool(target and target.get("deleted_at") and not hidden & set(brain.projects_of(target))
                            and not digests.hidden_reason(snapshot, target))
             broken.append(dict(about, target=link["target"], type=link["type"],
                                reason="in the trash" if trashed else "unavailable",

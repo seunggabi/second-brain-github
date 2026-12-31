@@ -217,6 +217,19 @@ class RecallTest(HookTest):
         self.assertEqual(self.context(cwd="acme"), "")
         self.assertEqual(hook.locate(self.home)[1], "default")
 
+    def test_a_note_that_is_also_in_an_excluded_project(self):
+        brain.remember("Shared plan", "acme", tags=["in-project:client"])
+        brain.remember("Client terms", "client", tags=["in-project:acme"])
+        brain.remember("Open work", "elsewhere", tags=["in-project:acme"])
+        text = self.context()
+        for words in ("Shared plan", "Client terms", "Open work"):
+            self.assertIn(words, text)
+        self.config(json.dumps(dict(exclude=["client"])))
+        text = self.context()
+        self.assertIn("Open work", text)
+        self.assertNotIn("Shared plan", text)
+        self.assertNotIn("Client terms", text)
+
     def test_excluded(self):
         brain.remember("A note", "acme")
         for name in ("ACME", str(self.project), str(self.home / "work"), "~/work"):
@@ -516,6 +529,31 @@ class CaptureTest(HookTest):
         self.assertEqual(item["secrets"], 1)
         hook.settle(item["key"])
         self.assertEqual((len(self.finish("claude", session_id="s2", transcript_path=path)), hook.waiting()), (1, []))
+
+    def test_only_one_window_settles_a_capture(self):
+        self.config('{"review": true, "projects": {}}')
+        self.finish("claude", transcript_path=self.transcript("claude", claude(ONE), claude(TWO)))
+        [item] = hook.waiting()
+        real, tried = store.mutate, []
+
+        def discard_meanwhile(change, message):
+            with patch.object(hook, "waiting", return_value=[item]), self.assertRaisesRegex(ValueError, "another window"):
+                hook.settle(item["key"])
+            with self.assertRaises(ValueError):
+                hook.settle(item["key"])
+            tried.append(1)
+            return real(change, message)
+        with patch.object(store, "mutate", side_effect=discard_meanwhile):
+            hook.settle(item["key"], "kept")
+        folder = self.home / ".second-brain-github" / "hooks"
+        self.assertEqual((tried, (folder / f"{item['key']}.saved").read_text(), hook.waiting()), ([1], "saved", []))
+        self.assertEqual(list(folder.glob("*.saving")), [])
+        # A program that stopped while saving does not hide the capture for ever.
+        left = folder / "left.saving"
+        left.write_text(json.dumps({k: v for k, v in item.items() if k not in ("key", "excluded")}))
+        self.assertEqual(hook.waiting(), [])
+        os.utime(left, (1, 1))
+        self.assertEqual([i["key"] for i in hook.waiting()], ["left"])
 
     def test_exclusions_are_edited_without_losing_other_settings(self):
         self.config('{"review": true, "projects": {"/x/app": "mapped"}}')

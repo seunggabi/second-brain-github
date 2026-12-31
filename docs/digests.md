@@ -1,6 +1,6 @@
 # Digests, stale notes and link suggestions
 
-These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule.
+These MCP tools prepare material and record decisions. The server has no model provider: your AI client writes the summary. Nothing here runs on a schedule. [Reminders](reminders.md#run-it-every-hour) can tell you once a week that notes wait for a review.
 
 | Tool | Result |
 | --- | --- |
@@ -20,6 +20,8 @@ These MCP tools prepare material and record decisions. The server has no model p
 A digest returns at most 40 notes, 2,000 characters each and 24,000 in total. `omitted` counts the rest, so choose a shorter period when it is not 0. Secrets in old notes are replaced with `[redacted]`. Sources always come from one project. Digests and drafts are never sources, so confirm a draft with `set_status` to include it.
 
 `saved` lists the latest 5 digests of the project, or of the tag, with the text of the newest usable one. `source_changes` names each source that is now `changed`, `trashed`, `moved` to another project or `missing`, which includes sources that an import left out. `review_stale` lists confirmed digests with such changes.
+
+A confirmed digest with a changed source is listed under **Needs a look** in the dashboard. **Keep** says that it still holds.
 
 A digest is outdated when one of its sources is no longer what it was written from. It then leaves `recall`, `search_memories`, `brief`, `connections`, prompt capsules, `explore_memory` and reminders. `get`, `history`, `list_recent`, `review_stale` and the `list_page` command still list it, with the reason in `hidden_from_recall`. Nothing is deleted.
 
@@ -56,4 +58,16 @@ These are hints, not findings. For each note the user can `keep` it, `update` it
 
 ## Link suggestions
 
-`suggest_links` compares the newest 500 notes of a project, without drafts, and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Dismissed pairs are not remembered.
+`suggest_links` compares the newest 500 notes of a project, without drafts, and never writes. Call `link` for the pairs the user confirms. Without the local model it compares shared words instead of meaning, and it does not start the download. Pairs that you dismiss in the dashboard stay away only there.
+
+## This week in the dashboard
+
+Open **This week** below the task lists. It follows the project filter.
+
+- **Changes** of the last 7 days by day and by kind, and the notes that changed last.
+- **Summaries to confirm**: digests that an AI client proposed. Confirm or reject each one. One whose source changed cannot be confirmed.
+- **Patterns**: words that three or more notes of one project from this week share. A pattern is worked out when you look and is stored nowhere. Notes by other people are left out. **Save as a summary** makes a confirmed digest with links to its notes, so it leaves recall when one of them changes.
+- **Links to consider**: the pairs of `suggest_links`, compared by words.
+- **Maintenance**: the search model and the writes from this computer. The page cannot see whether reminders and session hooks run.
+
+Dismissed proposals are remembered in the browser by a code, without their text. A pattern comes back when its notes are others.

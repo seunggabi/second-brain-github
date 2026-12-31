@@ -53,16 +53,16 @@ MCP tools were compared by argument names and some routes by their request field
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
 | Capture, edit and history | partial | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. Missing: actor and reason in history |
 | Forget, undo and restore | partial | `brain.forget`, `brain.undo`. Missing: undo of grouped actions |
-| Projects, tags and sources | partial | `brain.list_projects` counts notes, `brain.move_project` renames and merges. Missing: several projects per note, aliases, archive |
+| Projects, tags and sources | partial | `brain.list_projects` counts notes, `brain.move_project` renames and merges. `organize.set_project` adds descriptions, aliases and archive, and `organize.bulk_edit` several projects per note |
 | Capture pipeline | partial | `guard.check` refuses secrets, `brain.duplicate` finds exact copies. Missing: classification, merge suggestions, review queue |
 | Recall | partial | `brain.rank` combines exact words, Korean particles and local vectors, `memo.embed` caches vectors in memory. Missing: full-text index, chunks, rank fusion, match reasons, stored index |
 | Links | partial | `brain.link`, `brain.unlink`, `brain.connections`, `brain.suggest_links`. Missing: confidence, provenance |
 | Prompt capsules | implemented | `brain.get_prompt_capsule` |
-| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Missing: insights, changes since the last review, date detection |
+| Brief and resolve | partial | `brain.brief`, `brain.resolve`, `brain.review_stale`, `brain.keep`. Dashboard: changes of the week and dates in the text. Missing: insights |
 | Task board | partial | `brain.move_task` and the dashboard board. Missing: board filters, agent log exclusion |
 | Decision ledger | implemented | `decisions.record_decision`, `decisions.resolve_decision`, `decisions.list_decisions`, `decisions.calibration`. Tools only, no dashboard view |
 | Standing instructions | partial | `decisions.standing_instructions` matches words and phrases, with stop and snooze. Missing: similarity threshold, resurfacing |
-| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. Missing: scheduler, automatic runs, patterns |
+| Nightly maintenance and weekly review | partial | `brain.digest`, `brain.save_digest`, `brain.review_stale`, `brain.suggest_links` on request. `weekly.week` proposes patterns in the dashboard. `reminders.py --weekly` announces the review. Missing: automatic runs |
 | Reminders | partial | `reminders.remind` shows local notifications. The user schedules it. Missing: push notifications |
 | Dashboard | partial | `index.html`: library, tasks, trash, history, links, undo, theme. Missing: decisions, digests, review, graph, chat, statistics, settings, localization |
 | explore_memory | partial | `explorer.register` with panel, filters, pages and text fallback. Missing: workspace filter |

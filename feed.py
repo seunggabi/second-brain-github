@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from pathlib import Path
 
 import brain
 import store
@@ -12,7 +13,8 @@ BATCH = 100
 def state_path(name):
     if not re.fullmatch(r"[a-z0-9-]{1,40}", name):
         raise ValueError("A consumer name has only a-z, 0-9 and hyphens.")
-    return store.cache_path(store.repository()).parent / "feed" / f"{name}.json"
+    copy = store.cache_path(store.repository())
+    return copy.parent / "feed" / f"{copy.stem}--{name}.json"
 
 
 def load(name):
@@ -38,8 +40,21 @@ def save(name, state):
 
 
 def current(projects):
+    # hook imports brain, and brain must be able to import without it.
+    import hook
+
+    names, folders, mapped, _ = hook.settings()
+    closed = names | {hook.folded(Path(folder).name) for folder in folders} | {
+        hook.folded(name) for path, name in mapped.items() if any(Path(path).is_relative_to(f) for f in folders)}
     rows = sorted(brain.live(store.load()), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
-    return {row["id"]: [row.get("revision", 1), row["project"]] for row in rows if row["project"] in projects}
+    found = {}
+    for row in rows:
+        own = brain.projects_of(row)
+        inside = [name for name in own if name in projects]
+        # A note that also belongs to an excluded project stays unannounced for a tool that was not given that project.
+        if inside and not any(hook.folded(name) in closed for name in own if name not in projects):
+            found[row["id"]] = [row.get("revision", 1), inside]
+    return found
 
 
 def add(name, projects):
@@ -47,9 +62,13 @@ def add(name, projects):
     projects = sorted({store.composed(project) for project in projects})
     path = state_path(name)
     old = load(name) if path.exists() else dict(projects=[], seen={})
-    seen = {key: value for key, value in old["seen"].items() if value[1] in projects}
-    now = current([project for project in projects if project not in old["projects"]])
-    save(name, dict(repository=store.repository(), projects=projects, seen={**seen, **now}, cursor="", pending=None))
+    now, added = current(projects), set(projects) - set(old["projects"])
+    # What was pending stays pending. Only notes that the tool could not see before start without an event.
+    seen = {key: [revision, now[key][1] if key in now else inside] for key, (revision, before) in {
+        **{key: [0, value[1]] for key, value in old.get("told", {}).items()}, **old["seen"]}.items()
+            if (inside := [p for p in before if p in projects])}
+    seen.update((key, value) for key, value in now.items() if key not in seen and set(value[1]) <= added)
+    save(name, dict(repository=store.repository(), projects=projects, seen=seen, cursor="", pending=None))
     return dict(consumer=name, projects=projects)
 
 
@@ -62,23 +81,26 @@ def read(name, after=""):
     """Return the next changes. Passing the cursor of a batch with after confirms that batch."""
     state = load(name)
     if state["pending"] and after == state["pending"]["cursor"]:
-        state.update(seen=state["pending"]["seen"], cursor=after, pending=None)
+        state.update(seen=state["pending"]["seen"], cursor=after, pending=None, told={})
     elif after and after != state["cursor"]:
         raise ValueError("Unknown cursor. Read without --after to get the unconfirmed changes again.")
     seen, now = state["seen"], current(state["projects"])
     changes = [(key, value, "changed" if key in seen else "created") for key, value in now.items() if seen.get(key) != value]
-    changes += [(key, None, "removed") for key in seen if key not in now]
+    # A note that was sent but never confirmed must still be reported when it goes.
+    told = state.get("told", {})
+    known = {**told, **seen}
+    changes += [(key, None, "removed") for key in known if key not in now]
     events, reached = [], dict(seen)
     for key, value, kind in changes[:BATCH]:
-        revision = value[0] if value else seen[key][0]
+        revision = value[0] if value else known[key][0]
         events.append(dict(id=f"{key}:{revision}:{kind}", note=key, type=kind, revision=revision))
         if value:
-            reached[key] = value
+            reached[key] = told[key] = value
         else:
-            del reached[key]
+            reached.pop(key, None)
     cursor = state["cursor"]
     if events:
         cursor = hashlib.sha256(json.dumps([cursor, reached], sort_keys=True).encode()).hexdigest()[:32]
-        state["pending"] = dict(cursor=cursor, seen=reached)
+        state["pending"], state["told"] = dict(cursor=cursor, seen=reached), told
     save(name, state)
     return dict(events=events, cursor=cursor, more=len(changes) > BATCH)

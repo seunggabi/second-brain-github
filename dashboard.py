@@ -1,4 +1,5 @@
 import html
+import contextlib
 import json
 import os
 import secrets
@@ -15,11 +16,13 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 import brain
+import dates
 import decisions
 import hook
 import organize
 import store
 import tasks
+import weekly
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -52,6 +55,9 @@ def review(snapshot, on):
     stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on)}
     draft = lambda r: r["status"] == "draft" and "auto-capture" in r["tags"]
     rows = [r for r in brain.live(snapshot) if draft(r) or r["id"] in stale]
+    # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
+    rows += [r for r in snapshot.entries.values() if "sources_changed" in stale.get(r["id"], [])
+             and not brain.digests.text_withheld(snapshot, r)]
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
@@ -144,6 +150,9 @@ def detail(key):
     links = [dict(n, text=snapshot.entries[n["id"]]["text"][:300]) for n in brain.neighbors(snapshot, key)]
     out = dict(note=dict(brain.view(row), **brain.hidden_mark(snapshot, row)), history=past, links=links,
                facts=facts(snapshot, row))
+    if snapshot.format != 1 and not row.get("due") and row.get("task") != "done" and row["status"] != "deprecated" \
+            and not brain.digests.is_digest(row):
+        out["dates"] = dates.proposed(row["text"], weekly.local_day(row["created_at"]), brain.today())
     if brain.digests.is_digest(row):
         out["digest"] = dict(sources=brain.digests.cited(snapshot, row), notes=brain.digests.annotations(row),
                              earlier=brain.digests.earlier_notes(snapshot, row))
@@ -249,7 +258,9 @@ def configure(data):
     if data.get("exclude"):
         for item in hook.waiting():
             if item["excluded"]:
-                hook.settle(item["key"])
+                # One that is being saved right now was approved before.
+                with contextlib.suppress(ValueError):
+                    hook.settle(item["key"])
     return captures()
 
 
@@ -299,6 +310,9 @@ ACTIONS = dict(
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     captures=captures,
+    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"]),
+    week=lambda d: weekly.week(store.load(), d["project"]),
+    keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,
     settle_capture=settle_capture,
     annotate=annotate,

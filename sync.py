@@ -27,7 +27,8 @@ class Revoked(Exception):
 def state_path(name):
     if not re.fullmatch(r"[a-z0-9-]{1,40}", name):
         raise ValueError("A source name has only a-z, 0-9 and hyphens.")
-    return store.cache_path(store.repository()).parent / "sync" / f"{name}.json"
+    copy = store.cache_path(store.repository())
+    return copy.parent / "sync" / f"{copy.stem}--{name}.json"
 
 
 def status(name):

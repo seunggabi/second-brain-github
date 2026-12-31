@@ -182,6 +182,7 @@ def blocked_tasks(project: str = "") -> list[dict]:
     that is reopened. some_unavailable: a prerequisite was deleted or may not be shown, so its state is unknown.
     """
     snapshot = store.load()
+    project = brain.named_project(snapshot, project)
     notes, found = organize.permitted(snapshot), []
 
     def about(row):
@@ -259,7 +260,7 @@ def export_calendar(path, redact=False):
     store.require_complete(snapshot)
     hidden = organize.left_out(snapshot)
     rows = [r for r in [*organize.permitted(snapshot).values(), *(
-        r for r in snapshot.entries.values() if r.get("deleted_at") and r["project"] not in hidden)]
+        r for r in snapshot.entries.values() if r.get("deleted_at") and not hidden & set(brain.projects_of(r)))]
         if r.get("task") and r.get("due") and r["status"] != "deprecated"]
     head = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + PRODUCT.encode() + b"\r\n"
 

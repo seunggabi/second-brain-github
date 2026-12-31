@@ -237,12 +237,14 @@ h1{margin-top:32px}
 <div id="problem" role="alert"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
+<div id="refused"></div>
 <div id="upgrade" class="notice" hidden>This repository uses the original format. You can save, search, edit and delete notes. To unlock tags, due dates, tasks, links, history and trash, convert it. Run this in your second-brain-github folder: <code>__MIGRATE__ --apply</code></div>
 
 <div id="captured"></div>
 <section id="library">
 <div id="home" hidden></div>
 <section id="needs" aria-labelledby="needs-title" hidden></section>
+<details id="week" hidden><summary>This week</summary><div></div></details>
 <h1 tabindex="-1">Library</h1>
 <form id="filters" role="search">
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
@@ -696,6 +698,29 @@ function offerQueue(place, error, fields, done) {
   }))
 }
 
+/* A kept draft that turned out to hold a secret is stored nowhere any more. Its text is only in this form. */
+function refused(draft, action, message) {
+  const text = el('textarea', {value:draft.text, rows:5, aria:{label:'Text that was refused'}})
+  const told = el('p', {className:'error', role:'alert'}, message), form = el('form', {className:'notice',
+    onsubmit:async event => {
+      event.preventDefault()
+      if (!await submit(form, () => write(action, action === 'append' ? {id:draft.target, text:text.value}
+        : {text:text.value, project:draft.project, tags:draft.tags, due:draft.due, task:draft.task}))) return
+      form.remove()
+      heading().focus()
+      say('Saved.')
+      load()
+    }}, el('p', {}, 'This draft is no longer kept in this browser. Remove the secret and save, or discard the text.'), text, told,
+    el('div', {className:'row'}, el('button', {className:'primary'}, 'Save'), button('Discard text', () => {
+      if (confirm('Discard this text? It is stored nowhere else.')) { form.remove(); heading().focus() }
+    })))
+  $('refused').append(form)
+  text.focus()
+}
+
+const ago = at => new Intl.RelativeTimeFormat('en-US', {numeric:'auto'})
+  .format(Math.min(0, Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5)), 'day')
+
 function queue() {
   const box = $('queue'), all = keptQueue(), key = profile() + JSON.stringify(all)
   // An open preview stays while the list is the same.
@@ -733,6 +758,11 @@ function queue() {
         drop(draft.id, added ? 'Added.' : 'Saved.')
         load()
       } catch (error) {
+        if (error.error?.startsWith('Not saved')) {
+          requeue(draft.id)
+          queue()
+          return refused(now, added ? 'append' : 'save', error.error)
+        }
         send.disabled = false
         requeue(draft.id, {sending:0})
         told.textContent = failed('saved', error) + (lost(error) ? ' The draft stays here. Sending it again does not store it twice.' : '')
@@ -748,7 +778,7 @@ function queue() {
   box.replaceChildren(el('section', {className:'notice'}, el('h2', {}, `Kept in this browser, not in GitHub (${all.length})`),
     el('p', {}, `For ${profile()} only.`), el('ul', {}, all.map(d => {
       const out = el('div')
-      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · ${moment(d.at)}`),
+      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · kept ${ago(d.at)}, ${moment(d.at)}`),
         el('div', {className:'row'}, button('Review and send', () => review(d, out)),
           button('Discard', () => confirm('Discard this draft? It is stored nowhere else.') && drop(d.id, 'Discarded.'))), out)
     }))))
@@ -997,6 +1027,7 @@ function render(query, mode, message) {
   searchState(query, mode)
   home()
   needs()
+  week()
   plan()
   board()
   decided()
@@ -1250,6 +1281,75 @@ function needs() {
     el('p', {className:'hint'}, 'Drafts that were captured automatically, and notes that may be out of date.'),
     el('p', {className:'hint', id:'needs-trash'}, TRASHING), box)
 }
+
+const DISMISSED = 'dismissed:'
+const dismissed = () => { const all = kept(DISMISSED + profile()); return Array.isArray(all) ? all.filter(isText) : [] }
+
+/* What changed in the last 7 days, and proposals. Read when it is opened, and after each change while it is open. */
+async function week() {
+  const box = $('week'), out = box.lastElementChild
+  box.hidden = !upgraded() || !data.total
+  if (!box.open || box.hidden) return
+  const mine = box.mine = {}
+  if (!out.childElementCount) out.replaceChildren(el('p', {role:'status'}, 'Loading…'))
+  let found
+  try { found = await request('week', {project:$('in-project').value}) } catch (error) {
+    if (box.mine === mine) out.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', week))
+    return
+  }
+  if (box.mine !== mine) return
+  const gone = dismissed(), open = list => list.filter(p => !gone.includes(p.key))
+  const dismiss = p => profile() && button('Dismiss', () => {
+    if (!keepIn(DISMISSED + profile(), [...dismissed(), p.key].slice(-500))) return say('Not saved. This browser does not let the page store anything more.')
+    out.querySelector('h3').focus()
+    week()
+    say('Dismissed in this browser.', () => { keepIn(DISMISSED + profile(), dismissed().filter(k => k !== p.key)); say('It is back.'); week() })
+  })
+  const save = (action, fields, message, back) => async event => {
+    event.target.disabled = true
+    try {
+      const saved = await write(action, fields)
+      out.querySelector('h3').focus()
+      await load()
+      say(message, saved.changed !== false && (async () => {
+        try { await back(saved); say('Undone.') } catch (error) { say(failed('changed', error)) }
+        load()
+      }))
+    } catch (error) {
+      event.target.disabled = false
+      say(failed('changed', error))
+      load()
+    }
+  }
+  const part = (title, list, none, render) => {
+    const rows = el('div')
+    grow(rows, list, render, 10)
+    return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
+  }
+  const patterns = open(found.patterns), links = open(found.links), total = found.days.reduce((n, d) => n + d.count, 0)
+  const redrawn = document.activeElement.closest('#week')
+  out.replaceChildren(
+    el('h3', {tabIndex:-1}, `Changes (${total})`),
+    total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
+      el('li', {}, Object.entries(found.kinds).map(([k, n]) => `${k === 'created' ? 'New' : CHANGES[k] || k}: ${n}`).join(' · '))) : el('p', {className:'hint'}, 'Nothing changed in the last 7 days.'),
+    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}`)))),
+    ...part('Summaries to confirm', found.summaries, 'No summary waits for your yes.', n => el('article', {className:'note', data:{row:n.id}},
+      el('time', {dateTime:n.created_at}, show(n.created_at)), el('div', {}, item(n), el('small', {}, n.project + (n.ready ? '' : '. A source changed or is gone, so it cannot be confirmed.')),
+        el('div', {className:'row'}, n.ready && button('Confirm', event => act(n, 'accept', {expected:{revision:n.revision, text:n.text, project:n.project}}, 'Confirmed.', event.target)),
+          button('Reject', event => act(n, 'forget', {}, 'Moved to trash. Git history also keeps it.', event.target)))))),
+    ...part('Patterns of this week', patterns, 'No word came up in three or more notes.', p => el('article', {},
+      el('p', {}, `${p.notes.length} notes in ${p.project} share: `, el('strong', {}, p.words.join(', '))), el('ul', {}, p.notes.map(n => el('li', {}, item(n)))),
+      el('div', {className:'row'}, button('Save as a summary', save('keep_pattern', {project:p.project, start:p.start, end:p.end, sources:p.notes}, 'Saved as a summary with links to its notes.', saved => write('forget', {id:saved.id}))), dismiss(p)))),
+    ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, item(p.source), item(p.target),
+      el('small', {}, `${p.project} · both have the words ${p.shared_words.join(', ')}`),
+      el('div', {className:'row'}, button('Link them', save('link', {id:p.source.id, target:p.target.id, type:'relates_to'}, 'Linked.', () => write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}))), dismiss(p)))),
+    el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
+      el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
+      el('li', {}, found.writes ? `${found.writes} writes from this computer in all projects, ${found.failed} of them did not go through.` : 'No writes from this computer are in the log.'),
+      el('li', {}, 'Reminders and session hooks run outside this page, so it cannot tell whether they work.')))
+  if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
+}
+$('week').ontoggle = () => week()
 
 /* Done and Snooze for a task or a note with a due date. A decision is done when its outcome is recorded. */
 function upkeep(note, place) {
@@ -1706,8 +1806,30 @@ function sheet() {
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
     ...[v2 && el('p', {className:'hint', id:'sheet-trash'}, TRASHING), upkeep(note, 'sheet')].filter(Boolean),
-    ...[open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
+    ...[open.dates?.length > 0 && proposedDates(note, open.dates), open.decision && outcomeForm(note, open.decision), open.digest && citations(note, open.digest), addition(note), v2 && connections(note, links),
       v2 && past(note, history)].filter(Boolean))
+}
+
+/* Dates that the text names. Each choice shows the words it comes from, and only a click sets the due date. */
+function proposedDates(note, found) {
+  const day = d => new Date(d + 'T00:00').toLocaleDateString('en-US', {weekday:'short', year:'numeric', month:'short', day:'numeric'})
+  const set = due => async event => {
+    if (!settled()) return
+    const pressed = event.target
+    pressed.disabled = true
+    try {
+      const saved = await write('set_due', {id:note.id, due, revision:note.revision})
+      if (pressed.isConnected && $('detail').open) await view(note.id)
+      say(`Due date set to ${show(due)}.`, () => undo(saved))
+    } catch (error) {
+      pressed.disabled = false
+      say(failed('changed', error))
+    }
+    load()
+  }
+  return el('section', {className:'dates'}, el('h3', {}, 'Dates in the text'), el('ul', {}, found.map(f => el('li', {},
+    el('p', {}, `“${f.around}”`, f.days.length > 1 && ` “${f.words}” can mean more than one day. Which one is it?`),
+    el('div', {className:'row'}, f.days.map(d => button(`Due ${day(d)}`, set(d))))))))
 }
 
 const NOTED = {Correction:'Correction', Unsupported:'Not supported by its source', Checked:'Checked, supported'}
@@ -2290,7 +2412,7 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field]')].some(f => f.value) || $('task').checked || dirty()) event.preventDefault() })
+  if (typed || [...document.querySelectorAll('[data-field]')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 drafts()
 route()

@@ -15,6 +15,7 @@ if __name__ == "__main__":
     sys.path[:] = [HERE, *(p for p in sys.path if os.path.isabs(p)
                            and os.path.realpath(p).startswith(tuple(installed)))]
 
+import contextlib
 import hashlib
 import json
 import re
@@ -400,6 +401,9 @@ def start(client, payload, folders):
     # Nobody asked for this text now, so what others wrote stays out unless the user chose otherwise.
     if not include_others():
         rows = [r for r in rows if not store.from_others(r)]
+    # A note that is also in a project that is left out must not come along.
+    others = {name: True in project_exclusion(name) for name in {p for r in rows for p in brain.projects_of(r)} - {project}}
+    rows = [r for r in rows if not any(others.get(p) for p in brain.projects_of(r))]
     plan = brain.agenda(rows, on)
     lines = [(f"overdue {r['due']}", r, 300) for r in plan["overdue"][:10]]
     lines += [(f"due {r['due']}", r, 300) for r in plan["upcoming"][:10]]
@@ -657,7 +661,11 @@ def save(client, job):
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
-        row = {**store.new_entry(job["text"], job["project"], source=source), "tags": ["auto-capture"],
+        import digest
+
+        reason = digest.hold_reason(job["text"], snapshot)
+        row = {**store.new_entry(job["text"], job["project"], source=source),
+               "tags": ["auto-capture", *([digest.HELD + reason] if reason else [])],
                "status": "draft"}
         return None, {row["id"]: row}
 
@@ -676,6 +684,11 @@ def save(client, job):
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
     found = []
+    for file in (home() / "hooks").glob("*.saving"):
+        # shortcut: a program that stopped while saving gives the capture back after 10 minutes. Use a lock if saves get slower.
+        with contextlib.suppress(FileNotFoundError):
+            if time.time() - file.stat().st_mtime > 600:
+                os.replace(file, file.with_suffix(".review"))
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
@@ -692,20 +705,29 @@ def settle(key, text=None):
     if not item:
         raise ValueError("This capture was already saved or discarded.")
     claim = home() / "hooks" / f"{key}.saved"
+    review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
     if text is not None:
         if item["excluded"]:
             raise ValueError("This project is excluded, so the capture can only be discarded.")
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
+    try:
+        # Only one window can take the file. Its new time starts the 10 minutes of waiting().
+        os.utime(review)
+        os.replace(review, saving)
+    except FileNotFoundError:
+        raise ValueError("This capture is being saved or discarded in another window.") from None
+    if text is not None:
         try:
             save(item["client"], dict(text=text.strip(), project=item["project"], key=key))
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.
             claim.write_text("waiting", "utf-8")
+            os.replace(saving, review)
             raise
     else:
         claim.write_text("discarded", "utf-8")
-    claim.with_suffix(".review").unlink(missing_ok=True)
+    saving.unlink(missing_ok=True)
 
 
 # ---- entry point ----
