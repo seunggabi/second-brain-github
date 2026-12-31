@@ -1099,7 +1099,163 @@ def outcome_history(page):
     expect(rows.nth(2)).to_contain_text("Outcome before: Not resolved. After: Wrong.")
 
 
-CHECKS = dict(outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
+def upkeep(page):
+    """Done and snooze from the lists and the open note, with Undo, a failure and the keyboard."""
+    page.set_viewport_size(dict(width=375, height=800))
+    late, soon, undated = (page.locator("#home section").nth(n) for n in range(3))
+    count = lambda section, n: expect(section.locator("h2 span")).to_have_text(str(n))
+    toast = page.locator("#toast")
+    late.get_by_role("button", name="Done: Renew").focus()
+    # The home view does not wait for GitHub.
+    world.delay = 0.5
+    page.keyboard.press("Enter")
+    count(late, 0)
+    assert note_with("Renew the library card")["task"] == "todo"
+    expect(toast).to_contain_text("Marked done.")
+    expect(page.locator("#library h1")).to_be_focused()
+    world.delay = 0
+    toast.get_by_role("button", name="Undo").click()
+    count(late, 1)
+    page.locator("#home summary[aria-label^='Snooze: 회의록']").focus()
+    page.keyboard.press("Enter")
+    fits(page)
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    count(undated, 1)
+    expect(toast).to_contain_text("Snoozed until")
+    expect(undated.locator(".item")).to_be_focused()
+    assert note_with("회의록")["snoozed_until"] == (date.today() + timedelta(days=1)).isoformat()
+    expect(article(page, "회의록")).to_contain_text("Snoozed until")
+    # A failed snooze keeps the chosen date and gives the note back.
+    chosen = (date.today() + timedelta(days=20)).isoformat()
+    soon.locator("summary").click()
+    soon.get_by_label("Snooze until").fill(chosen)
+    world.offline = True
+    soon.get_by_role("button", name="Snooze", exact=True).click()
+    expect(toast).to_contain_text("GitHub could not be reached")
+    count(soon, 1)
+    expect(soon.get_by_label("Snooze until")).to_have_value(chosen)
+    world.offline = False
+    soon.get_by_role("button", name="Snooze", exact=True).click()
+    count(soon, 0)
+    expect(toast).to_contain_text("Snoozed until")
+    assert note_with("제주")["snoozed_until"] == chosen
+    # From the library list, then from the open note, where typed text stays.
+    article(page, "Pick a paint").get_by_role("button", name="Done: ").click()
+    expect(toast).to_contain_text("Marked done.")
+    assert note_with("Pick a paint")["task"] == "done"
+    expect(article(page, "Pick a paint").locator(".item")).to_be_focused()
+    answered(page)
+    open_note(page, "Renew the library card")
+    page.fill(UPDATE, "half typed")
+    page.locator("#sheet summary").filter(has_text="Snooze").click()
+    page.locator("#sheet").get_by_role("button", name="Next week").click()
+    expect(page.locator("#sheet .meta")).to_contain_text("Snoozed until")
+    expect(page.locator(UPDATE)).to_have_value("half typed")
+    count(late, 0)
+    fits(page)
+    page.fill(UPDATE, "")
+    page.locator("#sheet").get_by_role("button", name="Done: ").click()
+    expect(page.locator("#sheet .meta")).to_contain_text("Done")
+    expect(page.locator("#detail-title")).to_be_focused()
+
+
+def needs_a_look(page):
+    """Accept, keep, edit and delete from the review section. Hidden digests are not in it."""
+    expect(page.locator("#needs")).to_be_hidden()
+    for text in ("Captured one", "Captured two", "Captured three"):
+        brain.set_status(brain.remember(text, "home", ["auto-capture"])["id"], "draft")
+    old = brain.remember("The old price is 5", "home", valid_until="2020-01-01")["id"]
+    digest = brain.remember("Weekly summary", "home", ["auto-capture"], source="digest:2026-01-01/2026-01-08:")["id"]
+    brain.set_status(digest, "draft")
+    page.set_viewport_size(dict(width=375, height=800))
+    page.reload()
+    needs, toast = page.locator("#needs"), page.locator("#toast")
+    row = lambda text: needs.locator("article").filter(has_text=text)
+    title = lambda n: expect(needs.locator("h2")).to_have_text(f"Needs a look ({n})")
+    title(4)
+    needs.locator(".more").click()
+    expect(row("Captured")).to_have_count(3)
+    expect(row("Weekly summary")).to_have_count(0)
+    expect(row("old price")).to_contain_text("Its end date has passed.")
+    fits(page)
+    # Another device changed the draft, so the unseen text is shown before it can be accepted.
+    brain.append(note_with("Captured one")["id"], "From another device")
+    row("Captured one").get_by_role("button", name="Accept").click()
+    expect(toast).to_contain_text("changed somewhere else")
+    expect(row("Captured one")).to_contain_text("From another device")
+    assert note_with("Captured one")["status"] == "draft"
+    answered(page)
+    row("Captured one").get_by_role("button", name="Accept").focus()
+    page.keyboard.press("Enter")
+    title(3)
+    expect(toast).to_contain_text("Accepted.")
+    # The next note takes the place of this one.
+    expect(row("old price").locator(".item")).to_be_focused()
+    assert note_with("Captured one")["status"] == "active"
+    row("old price").get_by_role("button", name="Keep").click()
+    expect(toast).to_contain_text("Kept.")
+    assert "valid_until" not in store.load().entries[old]
+    title(2)
+    row("Captured two").get_by_role("button", name="Edit").click()
+    page.locator("#sheet textarea").fill("Captured two, checked")
+    page.locator("#sheet").get_by_label("Status").select_option("active")
+    page.get_by_role("button", name="Save changes").click()
+    expect(toast).to_contain_text("Saved.")
+    page.keyboard.press("Escape")
+    title(1)
+
+
+def deleting(page):
+    """Both places say what deleting keeps before it happens, and Undo replaces a second question."""
+    brain.set_status(brain.remember("Captured one", "home", ["auto-capture"])["id"], "draft")
+    page.reload()
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    sentence = "moves a note to the trash, and its text also stays in the Git history of your private repository"
+    delete = page.locator("#needs").get_by_role("button", name="Delete")
+    expect(page.locator("#needs")).to_contain_text(sentence)
+    expect(delete).to_have_accessible_description("Deleting " + sentence + ".")
+    delete.click()
+    expect(page.locator("#needs")).to_be_hidden()
+    expect(page.locator("#toast")).to_contain_text("Moved to trash.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#needs h2")).to_have_text("Needs a look (1)")
+    open_note(page, "Morning walks")
+    expect(page.locator("#sheet")).to_contain_text(sentence)
+    expect(page.get_by_role("button", name="Move to trash")).to_have_accessible_description("Deleting " + sentence + ".")
+    assert not asked, asked
+
+
+def update_after_outcome(page):
+    """An update whose answer was lost is stored once, also when an outcome redrew the note in between."""
+    key = open_decision(page, "The launch slips")
+
+    def answer_lost(route):
+        action = route.request.post_data_json["action"]
+        if action == "append":
+            route.fetch()
+        route.abort() if action in ("append", "detail") else route.continue_()
+    page.route("**/api", answer_lost)
+    page.fill(UPDATE, "ONCE")
+    page.get_by_role("button", name="Add update").click()
+    error = page.locator("#sheet .error >> visible=true")
+    expect(error).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    page.get_by_label("How did it turn out?").select_option("right")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(error.first).to_contain_text("changed somewhere else")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#toast")).to_contain_text("Outcome saved.")
+    expect(page.locator(UPDATE)).to_have_value("ONCE")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator(UPDATE)).to_have_value("")
+    assert store.load().entries[key]["text"].count("ONCE") == 1
+
+
+CHECKS = dict(upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
+              outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
               outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
