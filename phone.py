@@ -135,8 +135,10 @@ def parsed(issue):
         tags = brain.clean_tags(given["tags"].split(","))
     except ValueError:
         raise Refused("use at most 64 tags of 128 characters each.") from None
-    if any(organize.RESERVED.match(organize.fold(t)) for t in tags):
-        raise Refused("one of the tags is reserved for other tools.")
+    try:
+        organize.check_tags(*tags)
+    except ValueError:
+        raise Refused("one of the tags is reserved for other tools.") from None
     try:
         due = brain.day(given["due"], "Due date")
     except ValueError:
