@@ -2181,7 +2181,7 @@ def graph(page):
 ELEMENTS = 3500
 
 
-def fill_library(size):
+def make_library(size):
     """The same notes on every run: tasks, late dates, drafts, decisions and trash in fixed shares."""
     words = "garden budget travel recipe meeting invoice paint rental 회의 여행 숙소 예산".split()
     for i in range(size):
@@ -2207,7 +2207,7 @@ def large_library(page):
     count = lambda: page.evaluate("document.querySelectorAll('*').length")
     counts = {}
     for size in (200, 1000, 5000):
-        fill_library(size)
+        make_library(size)
         began = time.perf_counter()
         page.reload()
         total = sum("deleted_at" not in r for r in store.load().entries.values())
@@ -2359,7 +2359,7 @@ def captured_sessions(page):
         assert hook.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
         assert not any("Said in" in r["text"] for r in store.load().entries.values())
         page.get_by_text("Automatic capture").click()
-        page.get_by_label("Show captured sessions here").check()
+        page.get_by_label("Review captured sessions here").check()
         expect(page.locator("#toast")).to_contain_text("wait here")
         page.get_by_label("Project name, or full path").fill("client/")
         page.get_by_role("button", name="Leave out").click()
