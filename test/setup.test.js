@@ -328,7 +328,7 @@ test("duplicates: find aliases and shadowed settings and remove only the chosen 
   assert.deepEqual(snapshot(box.base), before);
   assert.equal(plan.match(/Suggested: remove/g).length, 2, plan);
   assert.equal(plan.match(/Suggested: keep/g).length, 2, plan);
-  assert.match(plan, /used instead of the entry from setup/);
+  assert.match(plan, /may be used instead of the entry from setup/);
   assert.match(plan, /every tool appears twice/);
   assert.match(plan, /another repository or account/);
   assert.match(plan, /delete \[mcp_servers\.second-brain\] from that file yourself/);
@@ -354,6 +354,15 @@ test("duplicates: find aliases and shadowed settings and remove only the chosen 
   fs.writeFileSync(box.file(".claude.json"), JSON.stringify({ ...now, projects: {}, mcpServers: { alias: rest["second-brain"], ...rest } }));
   assert.match(box.ok(["duplicates", "--yes"]), /1 removed/);
   assert.deepEqual(Object.keys(json(box.file(".claude.json")).mcpServers), ["other", "second-brain"]);
+
+  // An entry of setup with old settings is not offered, and nothing is suggested before setup has run.
+  const older = { ...rest["second-brain"], command: "/old/python" };
+  const mixed = JSON.stringify({ mcpServers: { "second-brain": older, alias: rest["second-brain"] } });
+  fs.writeFileSync(box.file(".claude.json"), mixed);
+  const said = box.ok(["duplicates", "--yes"]);
+  assert.match(said, /"alias" in[^]*old settings\. Run setup first/);
+  assert(!said.includes('"second-brain" in'), said);
+  assert.equal(read(box.file(".claude.json")), mixed);
 });
 
 test("a different second-brain entry is shown and kept unless accepted", (t) => {

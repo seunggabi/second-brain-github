@@ -375,12 +375,14 @@ function labels(note, project = true, on = data.today) {
 // ---- Markdown ----
 
 // Longer notes stay as written, because reading their marks would hold up the page.
-const MARKDOWN_LIMIT = 100000
+const MARKDOWN_LIMIT = 100000, CELL_LIMIT = 5000
+let cellsLeft = 0
 const INLINE = /\\([!-/:-@[-`{-~])|(`+)(?!`)([^\n]{1,1000}?[^`\n]|[^`\n])\2(?!`)|(!?)\[([^\[\]\n]{0,500})\]\(\s{0,9}<?([^\s<>()]{1,2000})>?(?:\s{1,9}"[^"\n]{0,300}")?\s{0,9}\)|(\*\*|~~|\*)(?=\S)([^\n]{0,500}?[^\s])\7|<?(https?:\/\/[^\s<>()\]]{1,2000})>?/g
 
 /* Text with marks as nodes. It makes elements itself and never reads HTML, so tags in a note stay text. */
 function inline(text, depth = 0) {
-  if (depth > 5) return [text]
+  // Matching a long run of backticks takes the square of its length.
+  if (depth > 5 || /`{31}/.test(text)) return [text]
   const out = []
   let at = 0
   for (const m of text.matchAll(INLINE)) {
@@ -435,10 +437,14 @@ function markdown(lines, depth = 0) {
       if (numbered) list.start = parseInt(first[2])
       out.push(list)
     } else if (isTable(line, lines[i + 1])) {
-      const width = cells(line).length, row = (l, tag) => el('tr', {}, Array.from({length:width}, (_, n) => el(tag, {}, inline(cells(l)[n] || ''))))
-      const table = el('table', {}, row(line, 'th'))
-      for (i += 2; i < lines.length && lines[i].includes('|'); i++) table.append(row(lines[i], 'td'))
-      out.push(table)
+      const from = i, width = cells(line).length
+      for (i += 2; i < lines.length && lines[i].includes('|');) i++
+      const rows = lines.slice(from + 2, i), size = width * (rows.length + 1)
+      // Short rows below a wide header would make far more cells than the note has letters.
+      if (size > cellsLeft) { out.push(el('pre', {tabIndex:0}, lines.slice(from, i).join('\n'))); continue }
+      cellsLeft -= size
+      const row = (l, tag) => { const own = cells(l); return el('tr', {}, Array.from({length:width}, (_, n) => el(tag, {}, inline(own[n] || '')))) }
+      out.push(el('table', {}, row(line, 'th'), rows.map(l => row(l, 'td'))))
     } else {
       const from = i++
       while (i < lines.length && lines[i].trim() && !starts(i)) i++
@@ -447,7 +453,7 @@ function markdown(lines, depth = 0) {
   }
   return out
 }
-const formatted = text => el('div', {className:'text md'}, text.length > MARKDOWN_LIMIT
+const formatted = text => el('div', {className:'text md'}, (cellsLeft = CELL_LIMIT, text.length > MARKDOWN_LIMIT)
   ? [el('p', {className:'hint'}, 'This note is too long to format, so it is shown as written.'), el('p', {className:'plain'}, text)]
   : markdown(text.replace(/\t/g, '    ').split(/\r\n?|\n/)))
 
@@ -599,6 +605,15 @@ function keep(redraw) {
 // ---- what this browser keeps ----
 
 const kept = key => { try { return JSON.parse(localStorage[key]) } catch { return null } }
+// What is stored can be damaged or come from another program on this address, so each part is checked.
+const isText = v => typeof v === 'string', isObject = v => !!v && typeof v === 'object' && !Array.isArray(v)
+const keptList = (value, valid) => Array.isArray(value) ? value.filter(x => isObject(x) && valid(x)) : null
+const keptSearches = () => keptList(kept('searches:' + profile()), s => isText(s.name) && Object.keys(FILTERS).every(k => s[k] == null || isText(s[k]))) || []
+const keptTemplates = () => keptList(kept('templates:' + profile()), t => isText(t.name) && isText(t.text) && Array.isArray(t.tags) && t.tags.every(isText))
+function keptPlan() {
+  const value = kept('plan:' + profile()), {start, picks} = isObject(value) ? value : {}
+  return {start:Number.isInteger(start) && start >= 0 && start < 24 ? start : 0, picks:keptList(picks, p => isText(p.id) && isText(p.day)) || []}
+}
 /* False when the browser is full or allows no storage. */
 const keepIn = (key, value) => { try { localStorage[key] = JSON.stringify(value); return true } catch { return false } }
 const unkeep = key => { try { localStorage.removeItem(key) } catch {} }
@@ -609,8 +624,8 @@ const DRAFT = 'draft:', DRAFT_LIFE = 24 * 60 * 60 * 1000
 function drafts() {
   let keys = []
   try { keys = Object.keys(localStorage).filter(k => k.startsWith(DRAFT)) } catch {}
-  const all = keys.map(key => ({key, id:key.slice(DRAFT.length), ...kept(key)}))
-  const wanted = d => kept('drafts') !== false && Date.now() - d.at < DRAFT_LIFE && (!data || d.who === profile())
+  const all = keys.map(key => ({...kept(key), key, id:key.slice(DRAFT.length)}))
+  const wanted = d => kept('drafts') !== false && Math.abs(Date.now() - d.at) < DRAFT_LIFE && isObject(d.fields) && (!data || d.who === profile())
   all.filter(d => !wanted(d)).forEach(d => unkeep(d.key))
   return data ? all.filter(wanted) : []
 }
@@ -632,14 +647,14 @@ const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode',
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
 function searches() {
-  const box = $('searches'), key = 'searches:' + profile(), all = profile() && kept(key) || []
+  const box = $('searches'), key = 'searches:' + profile(), all = profile() ? keptSearches() : []
   // An unchanged list is not drawn again, because a name may be half typed.
   if (box.dataset.key === key + JSON.stringify(all)) return
   const managing = box.querySelector('ul')?.parentNode.open
   box.dataset.key = key + JSON.stringify(all)
   if (!profile()) return box.replaceChildren()
   const change = (edit, focus) => {
-    if (!keepIn(key, edit(kept(key) || []))) return say('Not saved. This browser does not let the page store anything more.')
+    if (!keepIn(key, edit(keptSearches()))) return say('Not saved. This browser does not let the page store anything more.')
     searches()
     ;(box.querySelector(focus) || $('query')).focus()
   }
@@ -647,8 +662,10 @@ function searches() {
     for (const [name, id] of Object.entries(FILTERS)) {
       const field = $(id), value = found[name] || ''
       // A project or tag that is gone stays visible as the filter, as in fill.
-      if (field.options && ![...field.options].some(o => o.value === value)) field.append(new Option(value, value))
+      const missing = field.options && ![...field.options].some(o => o.value === value)
+      if (missing && ['in-project', 'in-tag'].includes(id)) field.append(new Option(value, value))
       field.value = value
+      if (field.options && field.selectedIndex < 0) field.selectedIndex = 0
     }
     // The results of the search before must not stand under this name while GitHub is asked again.
     $('list').replaceChildren()
@@ -702,7 +719,7 @@ function templates(chosen) {
   $('templates').hidden = !upgraded() || !profile()
   if (chosen === undefined && box.dataset.key === key) return
   box.dataset.key = key
-  const all = kept(key) || TEMPLATES, one = all.find(t => t.name === chosen) || (chosen !== '' && all[0]) || null
+  const all = keptTemplates() || TEMPLATES, one = all.find(t => t.name === chosen) || (chosen !== '' && all[0]) || null
   const pick = el('select', {aria:{label:'Template'}, onchange:() => templates(pick.value)},
     all.map(t => new Option(t.name, t.name, false, t === one)), new Option('New template…', '', false, !one))
   const store = (next, name, told) => {
@@ -958,7 +975,7 @@ async function tagbook() {
   const to = el('input', {required:true, maxLength:128}), plan = el('div', {role:'status'}), list = el('ul')
   const form = el('form', {oninput:() => plan.replaceChildren(), onsubmit:async event => {
     event.preventDefault()
-    const fields = {source:from.value, target:to.value.trim(), searches:kept('searches:' + profile()) || []}
+    const fields = {source:from.value, target:to.value.trim(), searches:keptSearches()}
     const now = () => from.value === fields.source && to.value.trim() === fields.target
     plan.replaceChildren(el('p', {}, 'Checking…'))
     try {
@@ -1139,7 +1156,7 @@ let planned_for = null
 function plan() {
   const box = $('plan'), key = 'plan:' + profile()
   if (!upgraded()) return box.replaceChildren(el('p', {}, 'The plan needs the new format. See the note above.'))
-  const saved = profile() && kept(key) || {}, start = saved.start || 0, picks = saved.picks || []
+  const saved = keptPlan(), {start, picks} = saved
   const day = planned_for = planDay(start), {overdue, upcoming, open_tasks} = data.agenda
   // A snooze ends when the planned day starts, not at midnight.
   const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
@@ -1176,7 +1193,7 @@ function plan() {
     ...(open.length ? [] : [el('div', {className:'empty'}, el('h2', {}, 'Nothing to do'), el('p', {}, 'Notes with a due date and open tasks appear here.'))]))
 }
 // The page can stay open over the start of a day.
-addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay((kept('plan:' + profile()) || {}).start || 0) !== planned_for) load() })
+addEventListener('visibilitychange', () => { if (!document.hidden && planned_for && planDay(keptPlan().start) !== planned_for) load() })
 
 function board() {
   $('board').replaceChildren()
@@ -1321,16 +1338,32 @@ function outcomeForm(note, decision) {
 
 /* For a decision whose outcome is not known yet: note that, and choose when to look again. */
 function reviewForm(note, decision) {
-  const days = el('select', {}, [...new Set([decision.next_interval, 3, 7, 14, 30, 90])].sort((a, b) => a - b)
-    .map(n => new Option(n === 1 ? 'Tomorrow' : `In ${n} days`, n, false, n === decision.next_interval)))
+  // The suggestion gets shorter with each review, so a try that may be saved keeps its own days.
+  const first = open.reviewed?.days || decision.next_interval
+  const days = el('select', {data:{draft:'days', was:first}}, [...new Set([first, decision.next_interval, 3, 7, 14, 30, 90])].sort((a, b) => a - b)
+    .map(n => new Option(n === 1 ? 'Tomorrow' : `In ${n} days`, n, false, n === first)))
   const words = el('textarea', {rows:2, data:{draft:'review'}})
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
+    const sent = {days:+days.value, notes:words.value}
+    // The same save again after a lost answer. The note may have been redrawn since, so its first text decides.
+    const tried = open.reviewed?.days === sent.days && open.reviewed.notes === sent.notes && open.reviewed
     let result
-    if (!await submit(form, async () => { result = await write('review', {id:note.id, days:+days.value, notes:words.value}) })) return load()
+    if (!await submit(form, async () => {
+      try {
+        result = await write('review', {id:note.id, ...sent, since:tried ? tried.text : note.text})
+      } catch (error) {
+        error.unsure = !!tried
+        if (open && lost(error) && !tried) open.reviewed = {...sent, text:note.text}
+        throw error
+      }
+    })) return load()
     words.value = ''
+    days.value = days.dataset.was
+    if (open) open.reviewed = null
     if (form.isConnected && $('detail').open) await view(note.id)
-    say(`Review saved. The next one is on ${show(result.due)}.`, () => undo(result))
+    // Undo reverses the latest change, so it is offered only when this save made it.
+    say(`Review saved. The next one is on ${show(result.due)}.`, result.changed && (() => undo(result)))
     load()
   }}, el('label', {}, 'Look at it again', days), el('label', {}, 'What you know so far (optional)', words),
     el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Save review'))
@@ -1373,12 +1406,14 @@ async function view(id, from = document.activeElement) {
       [f.dataset.draft, f.value === f.dataset.was ? '' : f.value, f.form.querySelector('.error').textContent]) : []
     // Updates that may be saved are remembered until the field is empty, because an edited one can be changed back.
     const added = again && drafts.some(([name, value]) => name === 'add' && value.trim()) ? open.added : new Map()
-    open = {...fresh, tried:again && open.tried, added}
+    open = {...fresh, tried:again && open.tried, reviewed:again && open.reviewed, added}
     sheet()
     for (const [name, value, told] of drafts) {
       const field = $('sheet').querySelector(`[data-draft="${name}"]`)
-      if (field && value) field.value = value
-      if (field && told) field.form.querySelector('.error').textContent = told
+      if (!field) continue
+      if (value && (!field.options || [...field.options].some(o => o.value === value))) field.value = value
+      if (told) field.form.querySelector('.error').textContent = told
+      if ((value || told) && field.closest('details')) field.closest('details').open = true
     }
     again ? refocus() : $('detail-title').focus()
     $('detail').scrollTop = again ? $('detail').scrollTop : 0
@@ -1484,9 +1519,12 @@ function editor() {
   // Only changed fields are kept, so a draft never holds more of the note than needed.
   const changes = () => Object.fromEntries(values(base).flatMap(([field, old], i) =>
     (field === text || field === project ? same(field) : field.value === old) ? [] : [[NAMES[i], field.value]]))
+  // What the server took for a secret is not kept, until these words change.
+  const words = () => JSON.stringify([text.value, project.value, tags.value])
+  let secret = null
   const remember = () => {
     const fields = changes(), who = profile()
-    if (who && kept('drafts') !== false && Object.keys(fields).length)
+    if (who && words() !== secret && kept('drafts') !== false && Object.keys(fields).length)
       keepIn(DRAFT + note.id, {who, at:Date.now(), revision:expected.revision, fields})
     else unkeep(DRAFT + note.id)
   }
@@ -1506,6 +1544,10 @@ function editor() {
         result = await write('edit', sent)
       } catch (error) {
         conflict = error.kind === 'conflict'
+        if (error.error?.startsWith('Not saved: this looks like')) {
+          secret = words()
+          remember()
+        }
         const now = (conflict || lost(error)) && await current().catch(() => null)
         if (now && !holds(now, sent)) error.unsaved = true
         if (!now || error.unsaved) throw error
