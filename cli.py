@@ -202,7 +202,9 @@ def build_parser(tools):
     sub.add_argument("--apply", action="store_true", help="save it, and delete the notes that are older now")
     sub = command("settings", "Show the settings, change one, or set it back to its default. Only you can, not an AI client.")
     sub.add_argument("setting", nargs="?", help="the name, as the list shows it")
-    sub.add_argument("value", nargs="?", help="the new value. Separate the items of a list with commas")
+    sub.add_argument("value", nargs="?", help="the new value of a switch or a number")
+    sub.add_argument("--add", action="append", default=[], metavar="ENTRY", help="add one entry to a list; repeat it")
+    sub.add_argument("--remove", action="append", default=[], metavar="ENTRY", help="take one entry off a list; repeat it")
     sub.add_argument("--reset", action="store_true", help="set it back to its default")
     sub.add_argument("--apply", action="store_true", help="save a change that can delete or open something")
     sub = command("proposals", "Review large changes by AI clients as pull requests: turn this on or off, list and decide.")
@@ -402,18 +404,21 @@ def run(name, arguments, confirmed):
     return run_import(**arguments, progress=report_progress if watching else None)
 
 
-def settings_command(setting, value, reset, apply):
-    if value is None and not reset:
+def settings_command(setting, value, reset, apply, add, remove):
+    given = (value is not None) + reset + bool(add or remove)
+    if not given:
         if apply:
-            raise ValueError("Give a value, or --reset.")
+            raise ValueError("Give a value, --add, --remove or --reset.")
         if setting is None:
             return preferences.listed()
         if setting not in preferences.TABLE:
             raise ValueError(f"Unknown setting. Use: {', '.join(preferences.TABLE)}.")
         return preferences.shown(setting)
-    if reset and value is not None:
-        raise ValueError("Give a value or --reset, not both.")
-    return preferences.change(setting, value, apply, reset)
+    if given > 1:
+        raise ValueError("Give one of a value, --reset, or --add and --remove.")
+    if value is not None and setting in preferences.TABLE and preferences.is_list(setting):
+        raise ValueError(f"{setting} is a list. Change single entries with --add and --remove. Nothing was changed.")
+    return preferences.change(setting, value, apply, reset, add=add, remove=remove)
 
 
 def wait_for_download():

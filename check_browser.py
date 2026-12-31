@@ -3789,6 +3789,7 @@ def proposed_changes(page):
 
 def all_settings(page):
     """Every setting is shown, one that can delete asks first, an invalid value is named, and one is set back."""
+    import hook
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
@@ -3815,6 +3816,24 @@ def all_settings(page):
     rules.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Nothing to save.")
     assert sources.rules() is None and len(asked) == 2, asked
+    others = box.locator("form").filter(has_text="that others wrote")
+    agree[0] = False
+    others.get_by_role("checkbox").check()
+    others.get_by_role("button", name="Save").click()
+    page.wait_for_timeout(500)
+    assert "other people" in asked[-1] and not hook.include_others(), asked
+    # An entry that was added elsewhere after the page was read stays.
+    left = box.locator("form").filter(has_text="session hooks leave out")
+    hook.configure(exclude="secret-client")
+    left.get_by_role("textbox").fill("mine")
+    left.get_by_role("button", name="Save").click()
+    expect(left.get_by_role("alert")).to_contain_text("changed since it was read")
+    assert hook.raw_settings()["exclude"] == ["secret-client"]
+    hook.configure(exclude="one, two")
+    page.reload()
+    expect(left.get_by_role("textbox")).not_to_be_editable()
+    expect(left).to_contain_text("cli.py settings excluded")
+    expect(left.get_by_role("button")).to_have_count(0)
     fits(page)
 
 

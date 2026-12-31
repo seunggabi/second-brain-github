@@ -863,19 +863,27 @@
   "'Projects and folders that the session hooks leave out'": "'세션 훅에서 제외하는 프로젝트와 폴더'",
   "'Which source may capture into which project, as SOURCE:PROJECT'": "'어떤 출처가 어떤 프로젝트에 저장할 수 있는지 (출처:프로젝트)'",
   "`Keep ${wanted} earlier versions of each note? A smaller number removes older versions with the next change of a note. The Git history keeps them.`": "`기억마다 이전 버전을 ${wanted}개 남길까요? 수를 줄이면 다음에 기억이 바뀔 때 오래된 버전이 지워집니다. Git 기록에는 남습니다.`",
-  "'Change what the session hooks leave out? A project that is no longer left out is recalled and saved again, and captures that wait from a newly left out one are discarded.'": "'세션 훅에서 제외하는 대상을 바꿀까요? 제외를 푼 프로젝트는 다시 불러오고 저장하며, 새로 제외한 프로젝트에서 대기 중인 수집 내용은 버립니다.'",
-  "'Change which sources may add notes?'": "'기억을 추가할 수 있는 출처를 바꿀까요?'",
   "'A smaller number removes older versions with the next change of a note. The Git history keeps them.'": "'수를 줄이면 다음에 기억이 바뀔 때 오래된 버전이 지워집니다. Git 기록에는 남습니다.'",
   "'Set back to default'": "'기본값으로 되돌리기'",
   "say('Saved.')": "say('저장했습니다.')",
   "el('button', {}, 'Save')": "el('button', {}, '저장')",
-  "'Let every source add notes again?'": "'모든 출처가 다시 기억을 추가할 수 있게 할까요?'",
-  "'Allow no source to add notes? Captures and imports then save nothing.'": "'어떤 출처도 기억을 추가하지 못하게 할까요? 수집과 가져오기가 아무것도 저장하지 않습니다.'",
   "'No rules: every source is allowed'": "'규칙 없음: 모든 출처 허용'",
   "'Nothing to save.'": "'저장할 변경이 없습니다.'",
   "`by ${who(note.deleted_by)}`": "`지운 곳: ${who(note.deleted_by)}`",
   "`${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left`": "`${note.days_left}일 남음`",
-  "'Deleted for good at the next start'": "'다음에 시작할 때 영구 삭제'"
+  "'Deleted for good at the next start'": "'다음에 시작할 때 영구 삭제'",
+  "`Removed: ${done.removed.join(' | ')}.`": "`빠지는 항목: ${done.removed.join(' | ')}.`",
+  "`Added: ${done.added.join(' | ')}.`": "`더하는 항목: ${done.added.join(' | ')}.`",
+  "'Let AI clients save large changes right away, without your review?'": "'AI 클라이언트의 큰 변경을 검토 없이 바로 저장하게 할까요?'",
+  "'Save captured sessions from now on without asking you first?'": "'앞으로 수집한 세션을 묻지 않고 저장할까요?'",
+  "'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.'": "'다른 사람이 쓴 기억도 불러올까요? 다른 사람이 쓴 글이 세션 시작 때 AI 클라이언트에 전달됩니다.'",
+  "'Import issues at every start? Issues of the allowed logins then become notes without a question.'": "'시작할 때마다 이슈를 가져올까요? 허용한 계정의 이슈가 묻지 않고 기억이 됩니다.'",
+  "`Change whose issues are imported? ${entriesOf(done)}`": "`이슈를 가져올 계정을 바꿀까요? ${entriesOf(done)}`",
+  "`Change what the session hooks leave out? A project that is no longer left out is recalled and saved again, and captures that wait from a newly left out one are discarded. ${entriesOf(done)}`": "`세션 훅에서 제외하는 대상을 바꿀까요? 제외를 푼 프로젝트는 다시 불러오고 저장하며, 새로 제외한 프로젝트에서 대기 중인 수집 내용은 버립니다. ${entriesOf(done)}`",
+  "`Let every source add notes again? ${done.note ? worded(done.note) : ''}`": "`모든 출처가 다시 기억을 추가할 수 있게 할까요? ${done.note ? worded(done.note) : ''}`",
+  "`Change which sources may add notes? ${entriesOf(done)}`": "`기억을 추가할 수 있는 출처를 바꿀까요? ${entriesOf(done)}`",
+  "`Allow no source to add notes? Captures and imports then save nothing. ${entriesOf(done)}`": "`어떤 출처도 기억을 추가하지 못하게 할까요? 수집과 가져오기가 아무것도 저장하지 않습니다. ${entriesOf(done)}`",
+  "'An entry holds a comma, so change this list on the command line:'": "'항목에 쉼표가 있으므로 이 목록은 명령줄에서 바꿔 주세요:'"
  },
  "server": {
   "memory ID": "기억의 ID",
@@ -986,6 +994,8 @@
   "The first try is still running, so it may or may not have been saved. Try again in a moment.": "첫 시도가 아직 진행 중이라 저장되었는지 알 수 없습니다. 잠시 뒤에 다시 시도해 주세요.",
   "An earlier try may or may not have been saved. Read the note. If the text is missing, close the note, open it again and add it there.": "앞선 시도가 저장되었는지 알 수 없습니다. 기억을 읽어 보고, 글이 없으면 기억을 닫았다가 다시 열어 추가해 주세요.",
   "This note changed too much since you read it, so these words may or may not have been saved. Read the note before you try again.": "읽은 뒤로 기억이 너무 많이 바뀌어 이 글이 저장되었는지 알 수 없습니다. 다시 시도하기 전에 기억을 읽어 봐 주세요.",
-  "There is no such group of changes.": "그런 변경 묶음이 없습니다."
+  "There is no such group of changes.": "그런 변경 묶음이 없습니다.",
+  "This profile has no rules of its own after this, so the rules of the base profile apply again.": "이후 이 프로필에는 자체 규칙이 없어 기본 프로필의 규칙이 다시 적용됩니다.",
+  "This setting changed since it was read. Load the page again. Nothing was written.": "읽은 뒤에 설정이 바뀌었습니다. 페이지를 다시 불러와 주세요. 아무것도 저장하지 않았습니다."
  }
 }

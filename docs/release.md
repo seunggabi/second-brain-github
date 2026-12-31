@@ -5,6 +5,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 ## Before
 
 - [ ] In `CHANGELOG.md`, rename `## [Unreleased]` to `## [VERSION] - YYYY-MM-DD`. The package check fails without it.
+- [ ] Write one line that sums up the version directly under that heading, and leave an empty line after it. The dashboard shows it once after an update, and a test fails without it.
 - [ ] The version is the same in `package.json`, `server.json` (twice), `pyproject.toml` and `uv.lock`. Run `uv lock` after you change `pyproject.toml`.
 - [ ] `README.md` no longer says that the package is not on npm, and its version numbers are current. npm shows this file.
 - [ ] The commands under **Install and update** in `index.html` are those of `README.md`.

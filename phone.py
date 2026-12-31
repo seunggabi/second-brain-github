@@ -323,12 +323,17 @@ def command(on=False, off=False, allow=None):
         return change(on, off, allow)
 
 
+def logins(given):
+    found = [a.strip().removeprefix("@") for a in given if a.strip()]
+    if not all(re.fullmatch(r"[\w-]{1,50}", a, re.ASCII) for a in found):
+        raise ValueError("Give GitHub logins, such as --allow octocat.")
+    return found
+
+
 def change(on, off, allow):
     chosen = settings()
     if allow is not None:
-        chosen["allow"] = [a.strip().removeprefix("@") for a in allow if a.strip()]
-        if not all(re.fullmatch(r"[\w-]{1,50}", a, re.ASCII) for a in chosen["allow"]):
-            raise ValueError("Give GitHub logins, such as --allow octocat.")
+        chosen["allow"] = logins(allow)
     if on or off:
         chosen["at_start"] = on
     activity.replace(settings_path(), [chosen])

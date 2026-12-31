@@ -634,7 +634,7 @@ ACTIONS = dict(
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),
-    set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True),
+    set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True, d["seen"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),

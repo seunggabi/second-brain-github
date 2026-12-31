@@ -254,7 +254,8 @@ The first command shows every setting of this computer with its range and defaul
 
 - A setting that can delete notes or versions, or open what is left out, only shows the change without `--apply`.
 - `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
-- Separate the items of a list with commas. An empty value empties it: with `source_rules` that allows no source, and `--reset` allows every source again.
+- Change a list one entry at a time: `settings excluded --add client --apply` and `--remove client`. The preview names what goes and what is added. `--remove` of every source rule allows no source, and `--reset` allows every source again. In a profile, `--reset` of `source_rules` removes only its own rules, so those of the base profile apply again.
+- What opens something also needs `--apply`: `include_others on`, `phone_import_at_start on`, and `off` for `review_large_changes` and `review_captures`.
 
 ## Empty the trash
 

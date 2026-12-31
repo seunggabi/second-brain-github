@@ -1,6 +1,7 @@
 import asyncio
 import contextvars
 import json
+import os
 import threading
 import unittest
 from unittest.mock import patch
@@ -11,6 +12,8 @@ import dashboard
 import hook
 import http_api
 import preferences
+import proposals
+import sources
 import store
 import trash
 from starlette.testclient import TestClient
@@ -70,6 +73,48 @@ class SettingsTest(HistoryCase):
         self.assertTrue(dashboard.landed(dict({"try": "o" * 32}, id=key))["saved"])
         brain.update(key, content="one more")
         self.assertIsNot(dashboard.landed(dict({"try": "o" * 32}, id=key))["saved"], False)
+
+    def test_a_list_that_changed_elsewhere_is_not_replaced(self):
+        for name, first, second, mine in (("excluded", "old", "secret-client", ["old", "new"]),
+                                          ("source_rules", "claude:old", "claude:other", ["claude:new"]),
+                                          ("phone_allowed_logins", "old", "other", ["new"])):
+            with self.subTest(name=name):
+                preferences.change(name, [first], apply=True)
+                seen = self.values()[name]
+                preferences.change(name, [first, second], apply=True)
+                for more in (dict(value=mine), dict(reset=True)):
+                    with self.assertRaisesRegex(ValueError, "changed since it was read"):
+                        dashboard.ACTIONS["set_setting"](dict(name=name, seen=seen, apply=True, **more))
+                self.assertEqual(self.values()[name], [first, second])
+
+    def test_opening_something_needs_apply_and_closing_does_not(self):
+        for name, opening in (("include_others", True), ("phone_import_at_start", True), ("review_large_changes", False),
+                              ("review_captures", False)):
+            with self.subTest(name=name):
+                preferences.change(name, not opening, apply=True)
+                self.assertFalse(preferences.change(name, opening)["applied"])
+                self.assertIs(self.values()[name], not opening)
+                preferences.change(name, opening, apply=True)
+                self.assertTrue(preferences.change(name, not opening)["applied"])
+
+    def test_a_client_gets_no_path_of_a_damaged_file(self):
+        proposals.settings_file().write_text("{")
+        self.assertIn(str(proposals.settings_file()), {s["name"]: s for s in preferences.listed()}["review_large_changes"]["problem"])
+        token = store.WRITER.set(store.CLIENT)
+        try:
+            self.assertNotIn(os.environ["HOME"], json.dumps(http_api.config()))
+        finally:
+            store.WRITER.reset(token)
+        preferences.change("review_large_changes", True)
+        self.assertIs(self.values()["review_large_changes"], True)
+
+    def test_setting_the_rules_of_a_profile_back_names_the_base_rules(self):
+        sources.write([("claude", "base")])
+        with patch.dict(os.environ, BRAIN_PROFILE="work"):
+            preferences.change("source_rules", add=["claude:own"], apply=True)
+            self.assertIn("base profile", preferences.change("source_rules", reset=True)["note"])
+            done = preferences.change("source_rules", reset=True, apply=True)
+        self.assertEqual((done["value"], "base profile" in done["note"]), (["claude:base"], True))
 
     def test_the_http_app_refuses_every_change(self):
         app = http_api.create_app("secret", "127.0.0.1:8899")
@@ -137,7 +182,13 @@ class SettingsTest(HistoryCase):
         self.assertFalse(run("versions_kept", "12")["applied"])
         self.assertEqual(run("versions_kept", "12", "--apply")["value"], 12)
         self.assertEqual(run("versions_kept", "--reset", "--apply")["value"], 50)
-        self.assertEqual(run("phone_allowed_logins", "a,b")["value"], ["a", "b"])
+        self.assertRaisesRegex(ValueError, "--add", run, "phone_allowed_logins", "a,b")
+        self.assertEqual(run("phone_allowed_logins", "--add", "a", "--add", "@b", "--apply")["value"], ["a", "b"])
+        shown = run("phone_allowed_logins", "--remove", "a")
+        self.assertEqual((shown["applied"], shown["removed"], shown["value"]), (False, ["a"], ["a", "b"]))
+        run("excluded", "--add", "one, two", "--apply")
+        run("excluded", "--add", "three", "--apply")
+        self.assertEqual(run("excluded")["value"], ["one, two", "three"])
 
     def test_the_trash_says_after_how_many_days_a_note_goes(self):
         self.assertIsNone(http_api.trashed()["delete_after_days"])
