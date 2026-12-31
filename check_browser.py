@@ -1634,7 +1634,37 @@ def note_templates(page):
         expect(box.locator(".fields label").nth(1)).to_have_text("Reason")
 
 
-CHECKS = dict(note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+def filter_chips(page):
+    status, chips = page.locator("#status"), page.locator("#chips li")
+    page.fill("#query", 'project:home -tag:garage "card"')
+    page.press("#query", "Enter")
+    expect(status).to_have_text("1 of 42 memories")
+    expect(chips).to_have_count(3)
+    page.get_by_role("button", name='Remove "card"').click()
+    expect(status).to_have_text("2 of 42 memories")
+    expect(page.locator("#query")).to_have_value("project:home -tag:garage")
+    part = chips.nth(1).locator("input")
+    part.fill("tag:garage")
+    part.press("Enter")
+    expect(status).to_have_text("1 of 42 memories")
+    expect(part).to_be_focused()
+    expect(article(page, "four wheels")).to_have_count(1)
+    part.fill('tag:"garage')
+    part.press("Enter")
+    expect(page.locator("#list")).to_contain_text("A quotation mark is not closed")
+    expect(chips).to_have_count(0)
+    # The other lists of the page still work.
+    expect(page.locator("#home")).to_contain_text("Renew the library card")
+    page.fill("#query", "tag:제주")
+    page.press("#query", "Enter")
+    expect(status).to_have_text("1 of 42 memories")
+    page.fill("#query", "walks")
+    page.press("#query", "Enter")
+    expect(article(page, "Morning walks")).to_have_count(1)
+    expect(chips).to_have_count(0)
+
+
+CHECKS = dict(filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,

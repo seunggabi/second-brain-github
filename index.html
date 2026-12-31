@@ -101,6 +101,11 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #needs .note:first-child{border-top:0}
 #needs .row{margin-top:8px}
 #filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,minmax(0,150px)) auto;gap:8px}
+#chips{display:flex;flex-wrap:wrap;gap:8px}
+#chips:not(:empty){margin-top:8px}
+#chips li{display:flex;margin:0;padding:0;border:0}
+#chips input{width:auto;field-sizing:content;min-width:4em;max-width:60vw;border-radius:8px 0 0 8px}
+#chips button{border-radius:0 8px 8px 0;border-left:0}
 #searches{display:flex;flex-wrap:wrap;gap:0 8px;margin-top:8px}
 #searches>button{margin-bottom:8px}
 #searches details[open]{flex-basis:100%}
@@ -211,7 +216,7 @@ h1{margin-top:32px}
 <section id="needs" aria-labelledby="needs-title" hidden></section>
 <h1 tabindex="-1">Library</h1>
 <form id="filters" role="search">
-<input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…">
+<input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
 <select id="in-tag" aria-label="Tag" data-v2><option value="">All tags</option></select>
 <select id="mode" aria-label="Search by">
@@ -222,6 +227,7 @@ h1{margin-top:32px}
 </select>
 <button>Search</button>
 </form>
+<ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
 <div id="search-state" role="status"></div>
 <small id="status" role="status">Loading your notes from GitHub…</small>
@@ -469,7 +475,7 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
   const old = document.activeElement
-  const box = old.closest('#problem,#drafts,#search-state,#home,#needs,#list,#board,#decided,#bin')
+  const box = old.closest('#problem,#drafts,#search-state,#chips,#home,#needs,#list,#board,#decided,#bin')
   if (!box) return redraw()
   const id = old.dataset.id || old.closest('[data-card]')?.dataset.card
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
@@ -704,13 +710,16 @@ function render(query, mode, message) {
     el('time', {dateTime:note.created_at}, show(note.created_at)), el('div', {}, item(note), labels(note), upkeep(note, 'list'))), 30, first)
   const gone = [['in-project', 'project', data.projects], ['in-tag', 'tag', data.tags]]
     .filter(([id, , names]) => $(id).value && !names.includes($(id).value)).map(([id, kind]) => `No note is in the ${kind} "${$(id).value}" now. `)
-  if (!data.rows.length) $('list').append(filtered && data.total
+  if (data.query_error) $('list').append(el('div', {className:'empty'}, el('h2', {}, 'This search is not written correctly'),
+    el('p', {}, data.query_error)))
+  else if (!data.rows.length) $('list').append(filtered && data.total
     ? el('div', {className:'empty'}, el('h2', {}, 'No memories match'), el('p', {}, ...gone, 'Try fewer words, or look in every project.'),
         button('Clear search and filters', () => { clear(); load(); $('query').focus() }))
     : el('div', {className:'empty'}, el('h2', {}, 'Your library is empty'),
         el('p', {}, 'Write something in the box above and press Save memory. Notes your AI clients save appear here too.')))
 
   offerDrafts()
+  chips()
   searches()
   templates()
   searchState(query, mode)
@@ -719,6 +728,22 @@ function render(query, mode, message) {
   board()
   decided()
   bin()
+}
+
+/* The parts of a search with filters. Each can be changed or removed, and the server reads the joined query again. */
+function chips() {
+  const box = $('chips'), parts = data.filters.some(p => p.field !== 'text' || p.exclude) ? data.filters : [], key = JSON.stringify(parts)
+  // An unchanged search is not drawn again, because a part may be half edited.
+  if (box.dataset.key === key && data.filters.length) return
+  box.dataset.key = key
+  const join = (at, text) => {
+    $('query').value = parts.map((p, i) => i === at ? text : p.text).filter(Boolean).join(' ')
+    load()
+  }
+  box.replaceChildren(...parts.map((p, i) => el('li', {data:{row:i}},
+    el('input', {defaultValue:p.text, data:{press:'edit'}, aria:{label:`${p.exclude ? 'Leave out' : 'Search for'} ${p.field} ${p.value}`},
+      onchange:event => join(i, event.target.value.trim())}),
+    el('button', {type:'button', data:{press:'remove'}, aria:{label:'Remove ' + p.text}, onclick:() => join(i, '')}, '×'))))
 }
 
 function clear() { for (const id of ['query', 'in-project', 'in-tag']) $(id).value = '' }

@@ -92,6 +92,18 @@ class ActionTest(RepositoryTest):
         self.assertNotIn("links", first["facts"])
         self.assertEqual((first["saved"], linked["saved"]), (found["note"]["created_at"], first["at"]))
 
+    def test_filters_in_the_query(self):
+        self.save("red car", project="집", tags=["Ops"])
+        self.save("red bike", project="b", tags=["ops", "old"])
+        hidden = self.save("red secret", project="b")
+        self.call("forget", id=hidden)
+        texts = lambda query, **more: [r["text"] for r in self.load(query, **more)["rows"]]
+        self.assertEqual(texts("red -tag:old"), ["red car"])
+        self.assertEqual(texts("tag:ops", project="b"), ["red bike"])
+        self.assertEqual(texts("project:집 red", project="b"), [])
+        self.assertEqual(self.load('-tag:"o')["query_error"][:16], "A quotation mark")
+        self.assertEqual([p["text"] for p in self.load("red -tag:old")["filters"]], ["red", "-tag:old"])
+
     def test_agenda_follows_the_project(self):
         late = (date.today() - timedelta(days=1)).isoformat()
         for project in "ab":

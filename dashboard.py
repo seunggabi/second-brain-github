@@ -16,6 +16,7 @@ from starlette.routing import Route
 
 import brain
 import decisions
+import organize
 import store
 
 HOST = "127.0.0.1"
@@ -53,12 +54,27 @@ def review(snapshot, on):
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
 
+def narrow(notes, query):
+    """Apply the filters in a query. Returns (notes, the words to look for, the parts of the query, what is wrong)."""
+    try:
+        parts = organize.parse(query)
+    except ValueError as error:
+        return [], "", [], str(error)
+    if all(p["field"] == "text" and not p["exclude"] for p in parts):
+        return notes, query, parts, ""
+    # As in organize.find_memories.
+    words = " ".join('"' + p["value"].replace('"', " ") + '"' if p["phrase"] else p["value"].replace('"', " ")
+                     for p in parts if p["field"] == "text" and not p["exclude"])
+    return list(filter(organize.matcher(parts), notes)), words, parts, ""
+
+
 def load(data):
     """Return everything the page shows from one read of the repository."""
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, broken = [r for r in notes if not tag or tag in r["tags"]], False
+    wanted, query, parts, wrong = narrow([r for r in notes if not tag or tag in r["tags"]], query)
+    broken = False
     try:
         rows, used = brain.search(wanted, query, data["project"], mode)
     except Exception:
@@ -73,7 +89,7 @@ def load(data):
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(notes), today=on,
         projects=sorted({r["project"] for r in notes}), tags=sorted({t for r in notes for t in r["tags"]}),
-        mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[brain.view(r) for r in notes if r.get("task")],
         review=review(snapshot, on),
         agenda=brain.agenda([r for r in brain.live(snapshot)

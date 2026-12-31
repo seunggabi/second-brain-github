@@ -44,7 +44,7 @@ Search uses no freshness, link or reranking boost. Freshness boosts lowered the 
 
 ## Filters
 
-`find_memories` reads filters in the query. The other search tools treat the same text as plain words.
+`find_memories` and the search box of the dashboard read filters in the query. The dashboard shows each part so that you can change or remove it. The other search tools treat the same text as plain words.
 
 ```sh
 .venv/bin/python cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'
