@@ -364,8 +364,11 @@ def set_project(project: str, description: str = "", aliases: list[str] | None =
     return setting_project(project, description, aliases, archived, apply)[0]
 
 
-def setting_project(project, description="", aliases=None, archived=None, apply=False):
-    """Return the result of set_project, and for overview.undo_changes the notes that it wrote."""
+def setting_project(project, description="", aliases=None, archived=None, apply=False, create=False):
+    """Return the result of set_project, and for overview.undo_changes the notes that it wrote.
+
+    create: the project must be new. The note that describes it is then its only one.
+    """
     # The result shows the project as it is from now on, so its note of a burst is only listed.
     way = dict(owns=(brain.PROFILE, brain.ARCHIVED, brain.ALIAS), burst="list")
     wanted = None if aliases is None else list(dict.fromkeys(store.composed(a.strip()) for a in aliases if a.strip()))
@@ -374,7 +377,14 @@ def setting_project(project, description="", aliases=None, archived=None, apply=
         hidden = left_out(snapshot)
         name = brain.named_project(snapshot, project.strip())
         everything, about = {p for r in brain.live(snapshot) for p in brain.projects_of(r)}, brain.about_projects(snapshot)
-        if name not in everything or name in hidden:
+        if create:
+            if not name:
+                raise ValueError("Enter a name for the project.")
+            if excluded({name}):
+                raise ValueError("The session hooks leave this project out, so it cannot be set up here.")
+            if name in everything:
+                raise ValueError(f"There is a project {name} already.")
+        elif name not in everything or name in hidden:
             raise ValueError("Project not found.")
         for alias in wanted or []:
             others = [i for p, i in about.items() if p != name]

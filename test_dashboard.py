@@ -5,12 +5,15 @@ import sys
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
 import brain
 import dashboard
+import hook
+import limits
 import store
 import tasks
 from test_brain import RepositoryTest
@@ -52,6 +55,19 @@ class ActionTest(RepositoryTest):
         self.addCleanup(hooks.stop)
         self.client = TestClient(dashboard.app, base_url="http://" + dashboard.ADDRESS,
                                  headers={"origin": "http://" + dashboard.ADDRESS, "x-brain-token": dashboard.TOKEN})
+
+    def load_file(self, text, expect=200, **fields):
+        """Send a backup as the page does. No copy of it may be on the disk while it is read or afterwards."""
+        left, load = [], store.load
+
+        def watched(*args):
+            left.extend(os.listdir(folder))
+            return load(*args)
+        with TemporaryDirectory() as folder, patch("tempfile.tempdir", folder), patch.object(store, "load", watched):
+            response = self.client.post("/import", params=fields, content=text.encode(), headers={"Content-Type": "application/json"})
+            self.assertEqual((left, os.listdir(folder)), ([], []))
+        self.assertEqual(response.status_code, expect, response.text)
+        return response.json()
 
     def call(self, action, expect=200, **data):
         response = self.client.post("/api", json=dict(action=action, **data))
@@ -99,6 +115,12 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("receipt", 410, id=key)["kind"], "trashed")
         self.legacy("on 2099-01-01")
         self.assertEqual(self.call("receipt", id=f"{0:032x}")["dates"], [])
+
+    def test_a_chosen_column_moves_a_task_that_is_already_saved(self):
+        key = self.save("fix the gate", task="todo")
+        for chosen in ("in_progress", "blocked", "done"):
+            self.assertEqual(self.save("fix the gate", task=chosen), key)
+            self.assertEqual(self.call("detail", id=key)["note"]["task"], chosen)
 
     def test_a_task_starts_in_the_chosen_state(self):
         states = [self.call("detail", id=self.save(text, task=task))["note"].get("task")
@@ -376,33 +398,38 @@ class ActionTest(RepositoryTest):
         self.call("forget", id=gone)
         made = self.call("export")
         self.assertEqual((made["count"], made["refused"]), (2, []))
-        self.assertEqual(self.call("import", text=made["text"])["counts"]["identical"], 2)
+        self.assertEqual(self.load_file(made["text"])["counts"]["identical"], 2)
         type(self).setUp(self)
-        plan = self.call("import", text=made["text"])
-        self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, [], 0))
-        added = self.call("import", text=made["text"], apply=True)["added"]
-        self.assertEqual(set(added), {kept, gone})
+        plan = self.load_file(made["text"])
+        run = plan["run"]
+        self.assertEqual((plan["counts"]["new"], plan["added"], self.load()["total"]), (2, 0, 0))
+        self.assertEqual(self.load_file(made["text"], run=run, apply=1)["added"], 2)
+        self.assertEqual(set(store.load().entries), {kept, gone})
         self.assertEqual(self.call("detail", id=kept)["note"]["tags"], ["x"])
         self.save("mine")
-        self.assertEqual(self.call("take_back_import", text=made["text"], ids=added), dict(removed=1, kept=0))
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=1, kept=0))
+        # What went back no longer counts for this import: the copies that it adds next are the only ones.
+        self.assertEqual(self.load_file(made["text"], run=run, apply=1)["added"], 1)
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=1, kept=0))
         self.assertEqual([r["text"] for r in self.load()["rows"]], ["mine"])
-        self.assertIn("not valid JSON", self.call("import", 400, text="{")["error"])
+        self.assertIn("not valid JSON", self.load_file("{", 400)["error"])
+        self.assertIn("Choose the file again", self.load_file(made["text"], 400, run="gone")["error"])
 
     def test_undo_of_an_import_leaves_an_earlier_import_of_the_file(self):
         for n in range(7):
             self.save(f"note {n}")
         text = self.call("export")["text"]
         type(self).setUp(self)
-        first = self.call("import", text=text, apply=True)["added"]
-        self.assertEqual(len(first), 7)
+        one, two = self.load_file(text)["run"], self.load_file(text)["run"]
+        self.assertEqual(self.load_file(text, run=one, apply=1)["added"], 7)
+        first = sorted(store.load().entries)
         self.call("forget", id=first[0])
-        again = self.call("import", text=text, apply=True)["added"]
-        self.assertEqual((len(again), set(again) & set(first)), (1, set()))
-        self.assertEqual(self.call("take_back_import", text=text, ids=again), dict(removed=1, kept=0))
+        self.assertEqual(self.load_file(text, run=two, apply=1)["added"], 1)
+        self.assertEqual(self.call("take_back_import", run=two), dict(removed=1, kept=0))
         self.assertEqual({r["id"] for r in self.load()["rows"]}, set(first[1:]))
         # A note that changed since the import stays.
         self.call("append", id=first[1], text="more")
-        self.assertEqual(self.call("take_back_import", text=text, ids=first), dict(removed=5, kept=1))
+        self.assertEqual(self.call("take_back_import", run=one), dict(removed=5, kept=1))
 
     def test_an_import_that_stops_halfway_goes_on_and_back_as_one(self):
         for n in range(450):
@@ -411,6 +438,7 @@ class ActionTest(RepositoryTest):
         self.github.commits += 1
         text = self.call("export")["text"]
         type(self).setUp(self)
+        run = self.load_file(text)["run"]
         mine, real, calls = self.save("mine"), store.commit, []
 
         def commit(*args):
@@ -419,13 +447,46 @@ class ActionTest(RepositoryTest):
                 raise RuntimeError("GitHub request failed.")
             return real(*args)
         with patch.object(store, "commit", commit):
-            found = self.call("import", text=text, apply=True)
+            found = self.load_file(text, run=run, apply=1)
         self.assertIn("stopped after 200 notes", found["stopped"])
-        self.assertEqual(len(found["added"]), 200)
-        rest = self.call("import", text=text, apply=True)["added"]
-        self.assertEqual((len(rest), len({*found["added"], *rest})), (250, 450))
-        self.assertEqual(self.call("take_back_import", text=text, ids=[*found["added"], *rest]), dict(removed=450, kept=0))
+        self.assertEqual(found["added"], 200)
+        seen, mutate = [], store.mutate
+
+        def watched(*args, **way):
+            seen.append(self.call("import_progress", run=run))
+            return mutate(*args, **way)
+        with patch.object(store, "mutate", watched):
+            self.assertEqual(self.load_file(text, run=run, apply=1)["added"], 450)
+        self.assertEqual(seen[:2], [dict(written=0, total=0), dict(written=200, total=250)])
+        self.assertEqual(self.call("take_back_import", run=run), dict(removed=450, kept=0))
         self.assertEqual([r["id"] for r in self.load()["rows"]], [mine])
+
+    def test_a_backup_larger_than_a_request_is_read(self):
+        self.save("one")
+        text = self.call("export")["text"] + " " * dashboard.BODY_LIMIT
+        self.assertEqual(self.load_file(text)["counts"]["identical"], 1)
+        self.load_file(text, 409, repo="other/notes")
+        for headers in ({"X-Brain-Token": "wrong"}, {"Origin": "http://example.com"}):
+            self.assertIn(self.client.post("/import", content=text.encode(), headers={"Content-Type": "application/json", **headers}).status_code, (401, 403))
+
+    def test_a_project_can_start_without_notes(self):
+        self.save("fence", "b")
+        fields = dict(description="Trips", aliases=[], archived=False, apply=True)
+        self.assertIn("already", self.call("set_project", 400, project="b", create=True, **fields)["error"])
+        self.call("set_project", 400, project="new", **fields)
+        made = self.call("set_project", project="new", create=True, **fields)
+        found = self.load()
+        self.assertEqual((found["projects"], found["about"]["new"]["description"]), (["b", "new"], "Trips"))
+        self.call("undo_changes", items=made["undo"], apply=True)
+        self.assertEqual(self.load()["projects"], ["b"])
+        # The description is optional, and a name follows the rules of a first note.
+        bare = self.call("set_project", project="bare", create=True, **dict(fields, description=""))
+        self.assertEqual((self.load()["projects"], len(bare["undo"])), (["b", "bare"], 1))
+        for name in (" ", "x" * 201, "password: abcd1234"):
+            self.call("save", 400, text="first", project=name, tags=[], due="", task=None)
+            self.call("set_project", 400, project=name, create=True, **fields)
+        hook.configure(exclude="client")
+        self.assertIn("leave this project out", self.call("set_project", 400, project="client", create=True, **fields)["error"])
 
     def test_undo_of_a_project_change_restores_a_project_without_a_description(self):
         self.save("fence", "b")
@@ -513,6 +574,13 @@ class ActionTest(RepositoryTest):
         with patch.object(store, "mutate", side_effect=store.Unconfirmed(text)):
             found = self.call("append", 502, id="a" * 32, text="x")
         self.assertEqual((found["kind"], found["error"]), ("unconfirmed", text))
+
+    def test_a_save_that_was_never_sent_can_be_sent_later(self):
+        for error in (store.Offline("GitHub did not respond in time."), limits.RateLimited(2_000_000_000)):
+            with self.subTest(error), patch.object(store, "api", side_effect=error), \
+                    patch.object(dashboard, "access_problem", return_value="github"):
+                found = self.call("append", 502, id="a" * 32, text="x")
+                self.assertEqual((found["kind"], found["error"]), ("github", str(error)))
 
     def test_errors_name_the_cause_without_details(self):
         blank = dict(query="", project="", tag="", mode="hybrid")

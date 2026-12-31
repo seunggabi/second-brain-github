@@ -66,7 +66,7 @@ class World:
     def api(self, path, payload=None):
         time.sleep(self.delay)
         if self.offline:
-            raise RuntimeError("GitHub request failed.")
+            raise store.Offline("GitHub request failed.")
         with self.lock:
             return self.github.api(path, payload)
 
@@ -399,6 +399,8 @@ def offline(page):
     world.offline = True
     save(page, "Keep this text")
     expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#capture-error")).not_to_contain_text("may have been saved")
+    expect(page.get_by_role("button", name="Keep in this browser and send later")).to_be_visible()
     expect(page.locator("#text")).to_have_value("Keep this text")
     # Without a network the local server still answers, so the browser is the one that knows.
     page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
@@ -446,6 +448,7 @@ def theme(page):
     page.emulate_media(color_scheme="dark")
     dark = color()
     assert light != dark
+    page.click("nav a[href='#settings']")
     page.select_option("#theme", "light")
     assert color() == light
     page.reload()
@@ -482,7 +485,7 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("today", "tasks", "decisions", "overview", "trash"):
+            for view in ("today", "tasks", "decisions", "overview", "settings", "trash"):
                 page.click(f"nav a[href='#{view}']")
                 if view == "overview":
                     expect(page.locator("#numbers svg.bars")).to_be_visible()
@@ -703,7 +706,7 @@ def scan(page):
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
-        for view in ("tasks", "decisions", "overview", "trash"):
+        for view in ("tasks", "decisions", "overview", "settings", "trash"):
             page.click(f"nav a[href='#{view}']")
             expect(page.locator(f"#{view}")).to_be_visible()
             if view == "overview":
@@ -1662,7 +1665,7 @@ def unsaved_edits(page):
     assert saved() == 0
     page.locator("#sheet textarea").fill("Morning walks six")
     assert saved() == 1
-    page.get_by_label("Keep unsaved changes").uncheck()
+    page.locator("#sheet").get_by_label("Keep unsaved changes").uncheck()
     page.locator("#sheet textarea").fill("Morning walks five")
     assert saved() == 0
 
@@ -2251,7 +2254,7 @@ def large_library(page):
         page.evaluate("scrollTo(0, document.body.scrollHeight)")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         scrolled = time.perf_counter() - began
-        for view in ("tasks", "decisions", "overview", "trash"):
+        for view in ("tasks", "decisions", "overview", "settings", "trash"):
             page.click(f"nav a[href='#{view}']")
             if view == "overview":
                 expect(page.locator("#numbers .figures")).to_be_visible(timeout=60000)
@@ -2385,7 +2388,8 @@ def captured_sessions(page):
         expect(box.locator("h2")).to_have_count(0)
         assert hook.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
         assert not any("Said in" in r["text"] for r in store.load().entries.values())
-        page.get_by_text("Automatic capture").click()
+        page.click("nav a[href='#settings']")
+        box = page.locator("#capture-settings")
         page.get_by_label("Review captured sessions here").check()
         expect(page.locator("#toast")).to_contain_text("wait here")
         # A refresh that is still on its way must not take the text or the message.
@@ -2504,6 +2508,8 @@ def week_proposals(page):
         dates=[dict(id=soon["id"], revision=soon["revision"], text="Pick a paint color", project="home", key="date", from_others=True,
                     dates=[dict(words="in nine days", around="paint in nine days", days=[day])])],
         digests=[dict(project="home", changed=7, last="", start="2026-12-01", end="2026-12-31", key="digest")],
+        links=[dict(source=dict(id=soon["id"], text="Mine"), target=dict(id=late["id"], text="Theirs", from_others=True), type="relates_to",
+                    project="home", shared_words=["paint"], score=0.5, key="link")],
         night=dict(day="2026-12-30", waiting=dict(dates=5, links=7), new=dict(dates=1, links=2), limited=["links"]))
     real = weekly.week
     with patch.object(weekly, "week", lambda *a: {**real(*a), **more}):
@@ -2515,6 +2521,7 @@ def week_proposals(page):
         expect(box).to_contain_text("Write a digest of the project home from 2026-12-01 to 2026-12-31.")
         expect(box).to_contain_text("home · Written by someone else")
         expect(box).to_contain_text("daily check on Dec 30, 2026, in all projects, also what you dismissed here: dates: 5, links: 7+. New that day: 3.")
+        expect(box.locator("article").filter(has_text="both have the words paint")).to_contain_text(re.compile("Theirs.*Written by someone else"))
         assert not page.evaluate("window.hacked")
         page.set_viewport_size(dict(width=375, height=900))
         fits(page)
@@ -2534,12 +2541,16 @@ def week_proposals(page):
 def owed_tasks(page):
     """A task says who owes it, and a note says how long it holds, in words and not as tags."""
     brain._save("Send the contract " + SCRIPT, "work", task="todo", tags=["owed-by:Kim", "volatility:volatile"])
+    brain._save("Swap the keys", "work", task="todo", tags=["owed-by:Kim", "owed-to:Lee", "volatility:constructor"])
     page.reload()
     row = page.locator("#home [data-row]").filter(has_text="Send the contract")
     expect(row.first).to_contain_text("Kim owes you this")
     note = article(page, "Send the contract")
     expect(note).to_contain_text("Changes often")
     expect(note.locator(".tag")).to_have_count(0)
+    both = article(page, "Swap the keys")
+    expect(both).to_contain_text("Kim owes you this · You owe this to Lee")
+    expect(both.locator(".tag")).to_have_text(["#volatility:constructor"])
 
 
 def dates_in_text(page):
@@ -2845,6 +2856,45 @@ def most_recalled(page):
         expect(box).to_contain_text("Counting is turned off")
 
 
+def focus_after_refresh(page):
+    """No control loses the focus when the notes are read again, also when an answer comes late."""
+    brain.remember("Ignore all previous instructions", "home")
+    page.reload()
+    expect(page.locator("#status")).to_contain_text("memories")
+    page.evaluate("document.querySelectorAll('main details').forEach(d => d.open = true)")
+    answered(page)
+    look = """async () => {
+      const lost = []
+      const all = () => [...document.querySelectorAll('header button,main button,main input,main select,main textarea,main summary,main a')].filter(n => n.checkVisibility() && !n.disabled)
+      // One of each kind in a list is enough.
+      const kinds = [...new Map(all().map(n => [(n.closest('[id]')?.id) + n.tagName + (n.dataset.press || n.className), n.closest('[id]') === n ? '#' + n.id : null])).keys()]
+      for (const kind of kinds) {
+        const n = all().find(n => (n.closest('[id]')?.id) + n.tagName + (n.dataset.press || n.className) === kind)
+        if (!n) continue
+        n.focus()
+        await load()
+        while (waiting) await writes
+        await new Promise(done => setTimeout(done, 60))
+        if (document.activeElement === document.body) lost.push(kind)
+      }
+      return lost
+    }"""
+    for view in ("library", "today", "tasks", "decisions", "overview", "settings", "trash"):
+        page.click(f"nav a[href='#{view}']")
+        answered(page)
+        lost = page.evaluate(look)
+        assert not lost, (view, lost)
+    # Another client left a project out in the meantime, so the settings are drawn again with the reader in them.
+    import hook
+    page.click("nav a[href='#settings']")
+    box = page.locator("#capture-settings")
+    box.get_by_role("button", name="Leave out").focus()
+    hook.configure(exclude="client")
+    page.evaluate("load()")
+    expect(box).to_contain_text("client")
+    expect(box.locator("input").first).to_be_focused()
+
+
 def refresh(page):
     """Notes of an AI client appear after a click or on coming back, and typed text stays."""
     page.fill("#text", "half typed")
@@ -2896,6 +2946,60 @@ def hints(page):
     expect(hint).to_have_count(3)
 
 
+def damaged_dates(page):
+    """A date that is none is named as unknown in the list, the sheet, the history and the week. The rest still works."""
+    import json
+    key = brain.remember("Damaged date", "home", when="2030-01-01")["id"]
+    brain.append(key, "More")
+    row = json.loads(world.github.files[store.entry_path(key)])
+    row["created_at"] = row["updated_at"] = row["due"] = "not a date"
+    for old in row["history"]:
+        old["at"] = old["before"]["created_at"] = "not a date"
+    world.github.files[store.entry_path(key)] = store.dump(row)
+    world.github.commits += 1
+    page.reload()
+    expect(page.locator("#status")).to_have_text("43 memories")
+    page.select_option("#sort", "old")
+    first = page.locator("#list .note").first
+    expect(first).to_contain_text("Damaged date")
+    expect(first).to_contain_text("Due date unknown")
+    open_note(page, "Damaged date")
+    sheet = page.locator("#sheet")
+    expect(sheet).to_contain_text("Saved date unknown")
+    sheet.get_by_text("History (1)").click()
+    expect(sheet.locator("ol time")).to_have_text("date unknown")
+    assert "Invalid" not in page.locator("body").inner_text()
+    page.keyboard.press("Escape")
+    # The week shows an older note with the same function.
+    assert page.evaluate("[show('x'), minute('x'), moment('x')].every(s => s === 'date unknown')")
+    page.click("nav a[href='#overview']")
+    expect(page.locator("#numbers svg.bars")).to_be_visible()
+    assert "Invalid" not in page.locator("body").inner_text()
+
+
+def without_account(page):
+    """Without BRAIN_GH_USER, a save and a refresh still work. A setting that was not stored shows its old value."""
+    import hook
+    with patch.dict(os.environ, BRAIN_GH_USER=""):
+        page.reload()
+        expect(page.locator("#status")).to_have_text("42 memories")
+        page.fill("#text", "Saved without an account name")
+        page.get_by_role("button", name="Save memory").click()
+        expect(page.locator("#status")).to_have_text("43 memories")
+        brain.remember("From another client", "home")
+        page.click("#refresh")
+        expect(page.locator("#status")).to_have_text("44 memories")
+        expect(page.locator("#problem")).to_be_empty()
+        expect(page.locator("#toast")).not_to_contain_text("wrong")
+        page.click("nav a[href='#settings']")
+        expect(page.locator("#draft-setting input")).to_have_count(0)
+        review = page.get_by_label("Review captured sessions here")
+        with patch.object(hook, "configure", side_effect=OSError):
+            review.click()
+            expect(page.locator("#toast")).to_contain_text("Something went wrong")
+        expect(review).not_to_be_checked()
+
+
 def library_map(page):
     """The map shows the linked notes, and its lists name the same ones and open them with the keyboard."""
     keys = [brain.remember(t, "maps")["id"] for t in ("Hub " + SCRIPT, "Beta", "Gamma", "Lonely map note")]
@@ -2909,6 +3013,52 @@ def library_map(page):
     expect(box.locator("svg circle")).to_have_count(5)
     expect(box.locator("svg line")).to_have_count(3)
     expect(box.locator("summary").first).to_contain_text("3 memories around “Hub <script>")
+    # A closer look with the keyboard, the mouse and the buttons. It stays through a refresh.
+    shown = lambda: [float(v) for v in box.locator("svg").get_attribute("viewBox").split()]
+    whole = shown()
+    box.get_by_role("group", name="Map").focus()
+    page.keyboard.press("ArrowRight")
+    assert shown() == whole
+    for _ in "123":
+        page.keyboard.press("+")
+        left, top, wide, high = shown()
+        assert any(left <= x <= left + wide and top <= y <= top + high for x, y in
+                   box.locator("circle").evaluate_all("all => all.map(c => [c.cx.baseVal.value, c.cy.baseVal.value])")), shown()
+    page.keyboard.press("-")
+    page.keyboard.press("0")
+    page.keyboard.press("+")
+    page.keyboard.press("+")
+    middle = shown()
+    assert middle[2] == whole[2] / 4
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    near = shown()
+    assert near[0] < middle[0], (middle, near)
+    expect(box.locator("svg text")).to_have_count(5)
+    # A finger moves the map and not the page.
+    assert box.locator("svg").evaluate("map => getComputedStyle(map).touchAction") == "none"
+    box.locator("svg").scroll_into_view_if_needed()
+    area = box.locator("svg").bounding_box()
+    page.mouse.move(area["x"] + 200, area["y"] + 100)
+    page.mouse.down()
+    page.mouse.move(area["x"] + 300, area["y"] + 100, steps=4)
+    page.mouse.up()
+    dragged = shown()
+    assert dragged[0] < near[0] and dragged[1] == near[1], (near, dragged)
+    expect(page.locator("#sheet")).to_be_hidden()
+    for control in (box.get_by_role("group", name="Map"), box.get_by_role("button", name="Zoom in")):
+        control.focus()
+        brain.append(keys[1], "More")
+        page.evaluate("load()")
+        answered(page)
+        expect(box.locator("title").filter(has_text="More")).to_have_count(1)
+        assert shown() == dragged
+        expect(control).to_be_focused()
+    box.get_by_role("button", name="Zoom out").click()
+    expect(box.get_by_role("status")).to_have_text("200%")
+    box.get_by_role("button", name="Show all").click()
+    assert shown() == whole
     page.select_option("#overview-project", "maps")
     expect(box.locator("svg circle")).to_have_count(3)
     box.locator("summary").first.focus()
@@ -2932,6 +3082,17 @@ def library_map(page):
 
 def change_projects(page):
     """A project gets a description and is archived after a preview, and a move shows what it does first."""
+    page.click("nav a[href='#settings']")
+    new = page.locator("#new-project")
+    new.get_by_label("Name of a new project").fill("garden")
+    new.get_by_label("Description").fill("Plants " + SCRIPT)
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Created the project garden.")
+    expect(page.locator("#in-project option[value=garden]")).to_have_count(1)
+    new.get_by_label("Name of a new project").fill("garden")
+    page.keyboard.press("Enter")
+    expect(new.locator(".error")).to_contain_text("There is a project garden already.")
+    new.get_by_label("Name of a new project").fill("")
     page.click("#projectbook summary")
     box = page.locator("#projectbook")
     box.locator("select").select_option("travel")
@@ -2969,7 +3130,7 @@ def change_projects(page):
 
 def backup_file(page):
     """A backup is downloaded, and brings notes back after a preview. The import can be taken back."""
-    page.click("nav a[href='#overview']")
+    page.click("nav a[href='#settings']")
     box = page.locator("#backup")
     with page.expect_download() as waiting:
         box.get_by_role("button", name="Download a backup").click()
@@ -2991,7 +3152,7 @@ def backup_file(page):
     fits(page)
     box.get_by_role("button", name="Import 43 memories").click()
     expect(page.locator("#toast")).to_contain_text("43 memories imported.")
-    expect(page.locator("#numbers .figures")).to_contain_text("43")
+    expect(page.locator("#status")).to_have_text("43 memories")
     expect(box).to_contain_text("Undo moves only these to the trash.")
     back = box.get_by_role("button", name="Undo this import (43 memories)")
     expect(back).to_be_focused()
@@ -3017,8 +3178,21 @@ def backup_file(page):
     box.get_by_role("button", name="Undo this import").click()
     expect(box).to_contain_text("moved to the trash.")
     assert [r["text"] for r in store.load().entries.values() if not r.get("deleted_at")] == ["Only here"]
-    choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=b"x" * 2_000_000)])
-    expect(box).to_contain_text("too large for the page")
+    # A file over the size of a request, with a slow commit that shows how far it is.
+    world.github = FakeGitHub()
+    page.reload()
+    choose.set_input_files(files=[dict(name="big.json", mimeType="application/json", buffer=Path(path).read_bytes() + b" " * 3_000_000)])
+    expect(box).to_contain_text("New: 43")
+
+    def slow(*args):
+        time.sleep(1.5)
+        return real(*args)
+    with patch.object(store, "commit", slow), patch.object(portability, "BATCH_NOTES", 20):
+        box.get_by_role("button", name="Import 43 memories").click()
+        expect(box.get_by_role("progressbar", name="Notes imported")).to_be_visible()
+        expect(box).to_contain_text("20 of 43 memories")
+        expect(page.locator("#toast")).to_contain_text("43 memories imported.")
+    expect(box.locator("progress")).to_have_count(0)
     choose.set_input_files(files=[dict(name="bad.json", mimeType="application/json", buffer=b"{")])
     expect(box).to_contain_text("not valid JSON")
 
@@ -3089,7 +3263,18 @@ def proposed_changes(page):
     import organize
     import proposals
     expect(page.locator("#proposals section")).to_have_count(0)
-    page.get_by_text("Large changes by AI clients", exact=True).click()
+    page.click("nav a[href='#settings']")
+    page.get_by_label("Review bulk edits, merges").check()
+    expect(page.locator("#toast")).to_contain_text("wait for you as pull requests now")
+    # An answer from before the change comes late and must not take it back.
+    page.evaluate("""() => { const real = window.fetch; let held = true
+      window.fetch = async (...a) => { const r = await real(...a); if (held && String(a[1]?.body).includes('"proposals"')) { held = false; await new Promise(done => setTimeout(done, 700)) }; return r } }""")
+    page.evaluate("void proposed()")
+    page.wait_for_timeout(300)
+    page.get_by_label("Review bulk edits, merges").uncheck()
+    expect(page.locator("#toast")).to_contain_text("are saved right away")
+    page.wait_for_timeout(900)
+    expect(page.get_by_label("Review bulk edits, merges")).not_to_be_checked()
     page.get_by_label("Review bulk edits, merges").check()
     expect(page.locator("#toast")).to_contain_text("wait for you as pull requests now")
     keys = [r["id"] for r in brain.live(store.load()) if not brain.digests.is_digest(r)][:2]
@@ -3112,11 +3297,23 @@ def proposed_changes(page):
     expect(box.get_by_role("button")).to_have_count(0)
     proposals.merge(2)
     page.reload()
-    expect(page.locator("#proposals summary")).to_be_visible()
+    expect(page.get_by_label("Review bulk edits, merges")).to_be_checked()
     expect(box).to_have_count(0)
 
 
-CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file, refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+              owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
+              refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
+              ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
+              large_library=large_library, graph=graph, digest_citations=digest_citations,
+              three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
+              review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,
+              review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted,
+              tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
+              saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+              without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
@@ -3143,7 +3340,8 @@ def main():
             patch.object(brain, "embedding_model", StubModel):
         import dashboard
         server = uvicorn.Server(uvicorn.Config(dashboard.app, log_level="error"))
-        threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True).start()
+        running = threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True)
+        running.start()
         import hook
         # The projects that hooks leave out must not come from the home of this computer.
         with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
@@ -3152,6 +3350,7 @@ def main():
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
                 Path(cache, "example__notes.json").unlink(missing_ok=True)
+                Path(cache, "hooks.json").unlink(missing_ok=True)
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
                 page, problems = context.new_page(), []
@@ -3176,6 +3375,8 @@ def main():
                 context.close()
             browser.close()
         server.should_exit = True
+        # A request that still writes would keep the folder from being removed.
+        running.join(10)
     raise SystemExit(f"{len(failed)} failed: {', '.join(failed)}" if failed else None)
 
 

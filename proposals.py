@@ -27,9 +27,9 @@ DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
 # Control characters, and characters that hide text or change its order.
 UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]")
 
-OPEN = """query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){
+OPEN = """query($owner:String!,$name:String!,$ref:String!,$state:PullRequestState!){repository(owner:$owner,name:$name){
 id visibility viewerPermission ref(qualifiedName:$ref){id}
-pullRequests(states:OPEN,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{
+pullRequests(states:[$state],first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{
 id number title createdAt mergeable changedFiles headRefName headRefOid isCrossRepository headRef{id}
 commits(first:1){nodes{commit{oid parents(first:1){nodes{oid}}}}}}}}}"""
 CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}"
@@ -80,10 +80,10 @@ def link(repo, number):
     return f"https://github.com/{repo}/pull/{number}"
 
 
-def opened(repo, branch=PREFIX + "none"):
-    """Return the repository, with the ref of the branch if it exists, and the open proposals in it."""
+def opened(repo, branch=PREFIX + "none", state="OPEN"):
+    """Return the repository, with the ref of the branch if it exists, and its proposals in this state."""
     owner, name = repo.split("/")
-    found = store.graphql(OPEN, owner=owner, name=name, ref=f"refs/heads/{branch}")["repository"]
+    found = store.graphql(OPEN, owner=owner, name=name, ref=f"refs/heads/{branch}", state=state)["repository"]
     if found["visibility"] != "PRIVATE":
         raise ValueError("Only private repositories are supported. Nothing was sent.")
     return found, [p for p in found["pullRequests"]["nodes"]
@@ -111,10 +111,13 @@ def show():
 
 def page():
     """Return what the dashboard shows. While the review is off, GitHub is not asked."""
+    found = dict(on=False, items=[], problem="")
     try:
-        return dict(on=on(), items=show() if on() else [], problem="")
+        found["on"] = on()
+        found["items"] = show() if found["on"] else []
     except ValueError as error:
-        return dict(on=False, items=[], problem=str(error))
+        found["problem"] = str(error)
+    return found
 
 
 def tree(repo, commit):
@@ -350,14 +353,25 @@ def instead(snapshot, changed, files, result, message, reason):
 
 def merge(number):
     repo = store.repository()
+    # The answer to an earlier try may have been lost.
+    if done := next((p for p in opened(repo, state="MERGED")[1] if p["number"] == number), None):
+        discard_branch((done["headRef"] or {}).get("id"))
+        return dict(number=number, merged=True)
     item = pull(repo, number)
+    if item["headRefOid"] != item["commits"]["nodes"][0]["commit"]["oid"]:
+        raise ValueError(f"The branch of proposal {number} got more commits after it was proposed, so it can hold other changes. "
+                         f"Nothing was merged. Look at it on GitHub, and merge it there if it is right: {link(repo, number)}")
     if item["mergeable"] == "CONFLICTING":
         raise ValueError(f"A note changed after proposal {number}, so GitHub cannot merge it. Nothing was changed. Make it again "
                          f"from the notes as they are now: cli.py proposals again {number}")
     if item["mergeable"] != "MERGEABLE":
         raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
     with activity.recorded(store.activity_path(), "Merge proposal") as entry:
-        send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")
+        try:
+            send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")
+        except store.Unconfirmed:
+            raise store.Unconfirmed(f"GitHub did not confirm the merge, so proposal {number} may be merged already. Run the "
+                                    "same command again to find out.") from None
         entry["wrote"] = True
     discard_branch((item["headRef"] or {}).get("id"))
     return dict(number=number, merged=True)
@@ -436,6 +450,9 @@ def again(number):
     message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
     files, changed = store.prepared(snapshot, changed, writer=store.OTHERS)
     made = propose(snapshot, changed, files, message, who=f"You made proposal #{number} again.", replaces=number)
+    if made["number"] == number:
+        # No note changed, so the proposal still asks for exactly this.
+        return dict(proposal=made, closed=None, left_out=left)
     close(number)
     return dict(proposal=made, closed=number, left_out=left)
 

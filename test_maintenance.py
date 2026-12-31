@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import brain
+import jobs
 import digest
 import maintenance
 import profiles
@@ -21,8 +22,12 @@ real_mkstemp = tempfile.mkstemp
 
 
 class MaintenanceTest(RepositoryTest):
+    @contextlib.contextmanager
     def later(self, days):
-        return patch.object(brain, "today", return_value=(date.today() + timedelta(days=days)).isoformat())
+        at = jobs.now() + timedelta(days=days)
+        with patch.object(brain, "today", return_value=(date.today() + timedelta(days=days)).isoformat()), \
+                patch.object(jobs, "now", return_value=at):
+            yield
 
     def test_it_changes_no_note_and_a_second_run_changes_nothing(self):
         for word in ("paint", "gate", "wood"):

@@ -51,6 +51,10 @@ class Conflict(RuntimeError):
     pass
 
 
+class Offline(RuntimeError):
+    """GitHub was not reached, so nothing was read. A write says Unconfirmed instead."""
+
+
 class Unconfirmed(RuntimeError):
     """GitHub gave no clear answer to a write, so it may have been saved."""
 
@@ -96,6 +100,11 @@ def composed(name):
 def new_entry(text, project, **fields):
     return dict(id=uuid.uuid4().hex, revision=1, project=composed(project), text=text, tags=[], status="active",
                 links=[], history=[], created_at=now(), **fields)
+
+
+# What gh prints when no answer came. An expired sign-in or a refusal always has an HTTP status.
+UNREACHED = re.compile(rb"error connecting to|dial tcp|no such host|network is unreachable|no route to host|i/o timeout"
+                       rb"|connection re(?:fused|set)|TLS handshake timeout", re.IGNORECASE)
 
 
 def entry_path(key):
@@ -151,7 +160,7 @@ def api(path, payload=None):
         args += ["--method", "POST", "--input", "-"]
     env = dict(os.environ)
     writes = bool(payload) and payload.get("query", "").startswith("mutation")
-    unclear = Unconfirmed if writes else RuntimeError
+    unclear, unreached = (Unconfirmed, Unconfirmed) if writes else (RuntimeError, Offline)
     try:
         if env.get("BRAIN_GH_USER"):
             env["GH_TOKEN"] = account_token(env["BRAIN_GH_USER"])
@@ -174,7 +183,7 @@ def api(path, payload=None):
     except FileNotFoundError:
         raise RuntimeError("GitHub CLI was not found. Install it from https://cli.github.com") from None
     except subprocess.TimeoutExpired:
-        raise unclear("GitHub did not respond in time. Check your connection and retry.") from None
+        raise unreached("GitHub did not respond in time. Check your connection and retry.") from None
     if result.returncode:
         # Commits that arrive together fail as FORBIDDEN with "is at X but expected Y" instead of STALE_DATA.
         if b"STALE_DATA" in result.stdout or re.search(rb"is at \w+ but expected \w+", result.stdout):
@@ -185,7 +194,8 @@ def api(path, payload=None):
         # 408 is a timeout. A lost connection or an internal error may also hide a successful write.
         refused = (any(e.get("type") in REFUSALS for e in errors)
                    or re.search(rb"HTTP 4(?!08)\d\d", result.stderr or b""))
-        raise (RuntimeError if refused else unclear)(
+        away = not result.stdout and UNREACHED.search(result.stderr or b"")
+        raise (RuntimeError if refused else unreached if away else unclear)(
             "GitHub request failed. Check gh authentication, permissions and your connection.")
     try:
         return json.loads(result.stdout)

@@ -190,10 +190,10 @@ class GateCase(test_digest.DigestCase):
             instructions=dict(project="p", prompt="short", text="x", triggers=[]), link=dict(id=k["plain"], target=k["other"], type="follows"),
             bulk=dict(ids=[k["plain"], k["theirs"]], add=["new"], remove=[], project="", apply=True), tags={},
             rename_tag=dict(source="mine", target="new", searches=[], apply=True), set_project=dict(project="p", description="new", aliases=[], archived=False, apply=True),
-            move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(text="{}"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
+            move_project=dict(source="p", target="z", apply=True), export={}, take_back_import=dict(run="none"), undo_bulk=dict(group="x"), ai_changes=dict(project=""),
             statistics=dict(project="", period="days"), library_map=dict(project=""), undo_changes=dict(items=[dict(id=k["plain"], revision=1, to=0)], apply=False),
             most_recalled=dict(project=""), proposals={}, review_proposals=dict(on=False), propose_again=dict(number=1),
-            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), **{"import": dict(text="{}", apply=False)})
+            unlink=dict(id=k["job"], target=k["theirs"], type="relates_to"), import_progress=dict(run="none"))
 
     def tools(self):
         return {t.name: t.inputSchema for t in asyncio.run(brain.server.list_tools())}
@@ -268,7 +268,7 @@ class InTest(GateCase):
             "save_page": lambda: bring("save_page", json.dumps(dict(title="T", url="https://example.org/", text=ORDER)), "--apply"),
             "obsidian": lambda: bring("obsidian", str(note.parent), "--apply"),
             "import": lambda: bring("import", str(self.home / "export.json"), "--apply"),
-            "page import": lambda: dashboard.ACTIONS["import"](dict(text=(self.home / "export.json").read_text("utf-8"), apply=True)),
+            "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
             "sync": lambda: sync.sync("mock", Provider(), apply=True),
             "capture": lambda: hook.save("claude", dict(text=ORDER, project="p", key="a" * 16))}
         for name, way in ways.items():
@@ -285,6 +285,8 @@ class InTest(GateCase):
 
     def test_the_user_types_what_they_want_on_the_page_only_there(self):
         self.assertEqual(set(self.actions(self.library())), set(dashboard.ACTIONS))
+        # Only /api and /import reach a note. The text of an import is by others, see above.
+        self.assertEqual({r.path for r in dashboard.app.routes}, {"/", "/api", "/import"})
         found = set()
         for name in dashboard.ACTIONS:
             for field, value in self.actions(self.library())[name].items():

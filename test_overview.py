@@ -220,6 +220,14 @@ class NumbersTest(OverviewTest):
         with self.assertRaises(ValueError):
             overview.statistics(store.load(), "", "years")
 
+    def test_a_damaged_date_counts_as_before_the_period(self):
+        for text in ("one", "two"):
+            key = brain.remember(text, "a")["id"]
+        self.github.files[store.entry_path(key)] = store.dump(dict(self.row(key), created_at="not a date"))
+        self.github.commits += 1
+        found = overview.statistics(store.load())
+        self.assertEqual((found["total"], found["before"], sum(sum(b["counts"]) for b in found["bins"])), (2, 1, 1))
+
     def test_periods_start_on_mondays_and_first_days(self):
         self.assertEqual(overview.bins("weeks", "2026-03-04")[-2:], ["2026-03-02", "2026-03-09"])
         months = overview.bins("months", "2026-01-31")

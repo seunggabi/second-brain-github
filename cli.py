@@ -371,7 +371,9 @@ def wait_for_download():
             again = "Downloading the damaged search model again." if brain._download["damaged"] else (
                 "Downloading the search model. This happens once.")
             print(f"{again} Press Ctrl+C to skip.", file=sys.stderr)
-            download.join()
+            # Another thread can receive the signal of Ctrl+C, and that does not end a join without a limit.
+            while download.is_alive():
+                download.join(0.2)
         except KeyboardInterrupt:
             # A normal exit still waits for the downloader's worker threads. Every note write has finished by now.
             for stream in (sys.stdout, sys.stderr):

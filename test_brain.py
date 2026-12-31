@@ -86,7 +86,13 @@ class FakeGitHub:
             def clash(p):
                 base, tip = self.trees[p["base"]], self.trees[self.refs[p["headRefName"]]]
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
-            nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=False,
+            state = values.get("state", "OPEN")
+            if state != "OPEN":
+                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=False, headRef=(
+                    dict(id=p["headRefName"]) if p["headRefName"] in self.refs else None)) for p in self.pulls if p["state"] == state]
+                return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
+                                            pullRequests=dict(nodes=nodes)))
+            nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
                           headRefOid=self.refs[p["headRefName"]], headRef=dict(id=p["headRefName"]), createdAt="2026-01-01T00:00:00Z",
                           changedFiles=sum(self.trees[p["base"]].get(f) != t for f, t in self.trees[self.refs[p["headRefName"]]].items()),
                           commits=dict(nodes=[dict(commit=dict(oid=p["first"], parents=dict(nodes=[dict(oid=p["base"])])))]))
@@ -714,6 +720,11 @@ class LifecycleTest(RepositoryTest):
         self.assertEqual((brain.get(mine)["task"], self.tags(mine)), ("todo", ["money", "owed-to:Sam"]))
         # The same text with another person corrects it, in either direction.
         self.assertFalse(brain.remember("Pay the invoice", owed_by="Kim")["created"])
+        # A new name keeps a task in work where it is. A finished one opens again.
+        for before, name, after in (("in_progress", "Ada", "in_progress"), ("blocked", "Lee", "blocked"), ("done", "Kim", "todo")):
+            brain.move_task(mine, before)
+            brain.remember("Pay the invoice", owed_by=name)
+            self.assertEqual(store.load().entries[mine]["task"], after)
         self.assertEqual(self.tags(mine), ["money", "owed-by:Kim"])
         self.assertEqual(brain.resolve(mine, "received")["task"], "done")
         for bad in (dict(owed_by="a", owed_to="b"), dict(owed_by="a\nb"), dict(owed_to="x" * 121)):
