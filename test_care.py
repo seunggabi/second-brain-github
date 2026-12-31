@@ -37,7 +37,6 @@ class CacheTest(BulkCase):
             blobs[extra] = blobs.pop(a)
             blobs[b][1] = blobs[b][1].replace('"b"', '"wrong"')
         self.change(edit)
-        self.assertIn("wrong", {r["text"] for r in store.load().entries.values()})
         files, commits, reads = dict(self.github.files), self.github.commits, self.github.blob_reads
         before = store.cache_path(store.repository()).read_bytes()
         report = care.check_cache()
@@ -74,17 +73,24 @@ class DiskTest(BulkCase):
                 os.utime(path, (old, old))
         (root / "obsidian").mkdir()
         (root / "obsidian" / "undo.json").write_text("undo", "utf-8")
+        vectors = copy.with_suffix(".vectors")
+        vectors.write_text("of the same notes", "utf-8")
+        half_vectors = root / "tmpdddddddd"
+        half_vectors.write_text('{"vectors": 1, "repo": "user/notes"', "utf-8")
+        os.utime(half_vectors, (old, old))
         drafts = self.settings.parent / "hooks"
         drafts.mkdir()
         (drafts / "job.json").write_text("draft", "utf-8")
         (root / "obsidian" / "out").symlink_to("/")
-        kept = {p for p in [*root.rglob("*"), drafts / "job.json"]} - {copy, others["tmpaaaaaaaa"]}
+        kept = {p for p in [*root.rglob("*"), drafts / "job.json"]} - {copy, others["tmpaaaaaaaa"], vectors, half_vectors}
         report = care.disk_use()
         self.assertEqual((report["note_copies"]["user/notes"], report["pending_captures"], report["import_undo_files"]),
                          (copy.stat().st_size, 5, 4))
-        size = copy.stat().st_size + len(half)
+        size = sum(p.stat().st_size for p in (copy, others["tmpaaaaaaaa"], vectors, half_vectors))
+        self.assertEqual(report["vectors"], vectors.stat().st_size)
         shown = care.disk_use(clear=True)
-        self.assertEqual((sorted(shown["cleared"]), shown["bytes"]), (["tmpaaaaaaaa", "user__notes.json"], size))
+        self.assertEqual((sorted(shown["cleared"]), shown["bytes"]), ([
+            "tmpaaaaaaaa", "tmpdddddddd", "user__notes.json", "user__notes.vectors"], size))
         self.assertTrue(copy.exists() and others["tmpaaaaaaaa"].exists())
         self.assertEqual(care.disk_use(clear=True, apply=True)["bytes"], size)
         self.assertEqual({p for p in [*root.rglob("*"), drafts / "job.json"] if p.exists()}, kept)
@@ -95,7 +101,7 @@ class DiskTest(BulkCase):
         brain.remember("a", project="p")
         report = care.disk_use()
         self.assertIn("cannot be measured", report["browser"])
-        self.assertNotIn("vectors", report)
+        self.assertEqual(report["vectors"], 0)
 
     def test_links_and_a_lost_repository_stop_it(self):
         brain.remember("a", project="p")

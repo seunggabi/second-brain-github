@@ -330,7 +330,6 @@ class RunTest(RepositoryTest):
         name = store.entry_path(key)
         cached["blobs"][name][1] = cached["blobs"][name][1].replace("Garden", "Gxrden")
         path.write_text(json.dumps(cached))
-        self.assertIn("Gxrden", store.load().entries[key]["text"], "a plain read trusts the copy")
         for name in ("load", "fetch_blobs"):
             with patch.object(store, name, side_effect=store.Offline("GitHub was not reached.")), self.assertRaises(store.Offline):
                 maintenance.check_index()

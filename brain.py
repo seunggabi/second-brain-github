@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+from itertools import accumulate
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Literal
@@ -25,8 +26,9 @@ import activity
 import guard
 import memo
 import operations
+import search_text
 import store
-from search_text import compared, exact_match, fold, phrase_match, prepare, quoted, shared, snippet
+from search_text import compared, exact_match, fold, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -319,7 +321,8 @@ FROM_OTHERS = store.FROM_OTHERS
 
 
 def view(row):
-    out = {k: v for k, v in row.items() if k != "history" and v not in ([], None)}
+    # part is for the server: search_memories has a fixed result.
+    out = {k: v for k, v in row.items() if k not in ("history", "part") and v not in ([], None)}
     if store.from_others(row):
         out["from_others"] = FROM_OTHERS
     return out
@@ -413,6 +416,8 @@ def embedding_model():
             _download.update(broken=True, damaged=bool(folder) and files_differ(folder), refetched=damaged)
         raise
     _download.update(error=None, broken=False, damaged=False, refetched=False)
+    # Whatever changes a vector is part of the rule, so that stored ones are computed again after an update.
+    model.rule = f"{MODEL_REVISION} {hashlib.sha256(Path(search_text.__file__).read_bytes()).hexdigest()}"
     return model
 
 
@@ -516,6 +521,8 @@ def named(rows, query):
 def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=False):
     """Order notes for a query. explain adds why: the values of this note alone.
 
+    By meaning, a long note counts as its closest part, and part holds the text of it.
+
     Never add a place or a count to why. Both would tell how many other notes there are.
     """
     rows = [r for r in records if in_project(r, project)]
@@ -535,9 +542,12 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
         return [dict(r, why=dict(words=rank)) if explain else r for rank, r in found]
     if mode not in ("semantic", "hybrid"):
         raise ValueError("Unknown search mode.")
+    import numpy as np
 
-    wanted, vectors = memo.embed(embedding_model(), query, [r["text"] for r in rows], embed)
-    similarity = (vectors @ wanted).astype(float).round(4)
+    pieces = [parts(r["text"]) for r in rows]
+    wanted, vectors = memo.embed(embedding_model(), query, [p for found in pieces for p in found], embed)
+    close, starts = vectors @ wanted, [0, *accumulate(map(len, pieces))]
+    similarity = np.maximum.reduceat(close, starts[:-1]).astype(float).round(4)
     exact = letters = None
     if mode == "semantic":
         order = (-similarity).argsort(kind="stable")
@@ -555,7 +565,8 @@ def rank(records, query, project, mode, drop_weak=False, phrases=False, explain=
         order = fuse(exact, similarity, letters, drop_weak)
     if chosen is not None:
         order = [chosen, *(i for i in order if i != chosen)]
-    found = [dict(rows[i], similarity=float(similarity[i])) for i in order]
+    found = [dict(rows[i], similarity=float(similarity[i]), **(
+        dict(part=pieces[i][int(close[starts[i]:starts[i + 1]].argmax())]) if len(pieces[i]) > 1 else {})) for i in order]
     if explain:
         for i, row in zip(order, found):
             row["why"] = dict(words=3 if i == chosen else exact[i] if exact else None, meaning=row["similarity"],

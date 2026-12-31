@@ -116,6 +116,21 @@ def snippet(query, text, size=200):
     return line[start:start + size].strip()
 
 
+# The model reads about 512 tokens and ignores the rest, which Korean text reaches at about 1,500 letters.
+PART = 1000
+
+
+def parts(text):
+    """Split a long note for the model, at the end of a line or else of a word. Joined, the parts are the note."""
+    out, start = [], 0
+    while len(text) - start > PART:
+        middle, end = start + PART // 2, start + PART
+        cut = text.rfind("\n", middle, end) + 1 or text.rfind(" ", middle, end) + 1 or end
+        out.append(text[start:cut])
+        start = cut
+    return [*out, text[start:]]
+
+
 def prepare(text, tokenizer):
     """Return the words worth embedding, or the original text when nothing would remain."""
     kept = []

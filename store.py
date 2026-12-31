@@ -231,26 +231,42 @@ def cache_path(repo):
     return Path(root) / (repo.replace("/", "__").casefold() + ".json")
 
 
+def whole(sha, text):
+    """Say whether a text is what GitHub has under this hash. A file that is not text is kept as an empty one."""
+    try:
+        return not text or blob_sha(text) == sha
+    except UnicodeEncodeError:
+        return False
+
+
 def read_cache(repo):
+    """Return {head, blobs: {path: [sha, text]}, pending: {sha: text}}. head is empty before the first complete read."""
     try:
         cached = json.loads(cache_path(repo).read_text("utf-8"))
         usable = (cached["version"] == 1 and cached["repo"] == repo and isinstance(cached["head"], str)
-                  and all(isinstance(sha, str) and isinstance(text, str) for sha, text in cached["blobs"].values()))
+                  and all(isinstance(sha, str) and isinstance(text, str) for sha, text in [
+                      *cached["blobs"].values(), *cached.setdefault("pending", {}).items()]))
         return cached if usable else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
-def write_cache(repo, head, blobs):
-    path = cache_path(repo)
+def write_cache(repo, head, blobs, pending=None):
+    """pending: files of a newer commit that an interrupted read already has."""
+    write_file(cache_path(repo), json.dumps(dict(version=1, repo=repo, head=head, blobs=blobs, **(
+        dict(pending=pending) if pending else {})), ensure_ascii=False).encode())
+
+
+def write_file(path, data):
+    """Replace a private file of this computer in one step, so that a stopped run leaves the old one."""
     if profiles.removed():
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, temporary = tempfile.mkstemp(dir=path.parent)
         try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                json.dump(dict(version=1, repo=repo, head=head, blobs=blobs), file, ensure_ascii=False)
+            with os.fdopen(handle, "wb") as file:
+                file.write(data)
             os.replace(temporary, path)
             if profiles.removed():
                 # Uninstall ran while this file was written, so it may have missed it.
@@ -266,10 +282,13 @@ STATE = """query($owner:String!,$name:String!){repository(owner:$owner,name:$nam
 visibility defaultBranchRef{name target{oid}}}}"""
 
 
-def fetch_blobs(repo, sizes):
-    """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests."""
+def fetch_blobs(repo, sizes, found=None):
+    """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
+
+    found: a dict to fill, so that the caller has what came before an error.
+    """
     owner, name = repo.split("/")
-    found = {}
+    found = {} if found is None else found
     batches, used = [[]], 0
     for sha, size in sorted(sizes.items()):
         if len(batches[-1]) == 250 or batches[-1] and used + size > 2_000_000:
@@ -283,7 +302,7 @@ def fetch_blobs(repo, sizes):
                        owner=owner, name=name)["repository"]
         for i, sha in enumerate(batch):
             blob = data[f"b{i}"]
-            if not blob or blob["isTruncated"] or blob["text"] is None:
+            if not blob or blob["isTruncated"] or blob["text"] is None or not whole(sha, blob["text"]):
                 raw = api(f"repos/{repo}/git/blobs/{sha}")
                 try:
                     blob = dict(text=base64.b64decode(raw["content"]).decode())
@@ -318,19 +337,46 @@ def repository_info(repo):
 def load():
     """Read the current notes. Access and visibility are checked with GitHub on every call."""
     repo = repository()
+    try:
+        return read_notes(repo)
+    except (Offline, limits.RateLimited) as error:
+        # Nothing is read from the copy without a check of the access, but its age says what may be missing elsewhere.
+        with contextlib.suppress(OSError):
+            last = datetime.fromtimestamp(cache_path(repo).stat().st_mtime).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+            note = f"Your notes were last read from GitHub at {last}. The copy on this computer was not searched."
+            # Reads that share a request also share its error.
+            if note not in str(error):
+                error.args = (f"{error} {note}",)
+        raise
+
+
+def read_notes(repo):
     info = repository_info(repo)
     branch, head = info["defaultBranchRef"]["name"], info["defaultBranchRef"]["target"]["oid"]
-    cached = read_cache(repo) or dict(head=None, blobs={})
-    blobs = cached["blobs"]
-    if cached["head"] != head:
+    cached = read_cache(repo) or dict(head="", blobs={}, pending={})
+    # A copy can be damaged and still be valid JSON. An edit would then send the damage to GitHub.
+    blobs = {path: blob for path, blob in cached["blobs"].items() if whole(*blob)}
+    if cached["head"] == head and len(blobs) == len(cached["blobs"]):
+        # The time of the file says when the notes were last read.
+        with contextlib.suppress(OSError):
+            os.utime(cache_path(repo))
+    else:
         tree = api(f"repos/{repo}/git/trees/{head}?recursive=1")
         if tree.get("truncated"):
             raise ValueError("The repository has too many files. Use a dedicated repository.")
         wanted = {f["path"]: f["sha"] for f in tree["tree"] if f["type"] == "blob"
                   and tracked(f["path"])}
-        known = {sha: text for sha, text in blobs.values()}
+        known = {sha: text for sha, text in [*cached["pending"].items(), *blobs.values()] if whole(sha, text)}
         sizes = {f["sha"]: f.get("size", 0) for f in tree["tree"] if f["type"] == "blob"}
-        known.update(fetch_blobs(repo, {sha: sizes[sha] for sha in wanted.values() if sha not in known}))
+        fresh = {}
+        try:
+            fetch_blobs(repo, {sha: sizes[sha] for sha in wanted.values() if sha not in known}, fresh)
+        except BaseException:
+            # The old copy may be the last one, so it stays whole. The next read goes on with what came so far.
+            if fresh:
+                write_cache(repo, cached["head"], cached["blobs"], {**cached["pending"], **fresh})
+            raise
+        known.update(fresh)
         blobs = {path: [sha, known[sha]] for path, sha in wanted.items()}
         write_cache(repo, head, blobs)
     snapshot = parse(repo, branch, head, {path: text for path, (_, text) in blobs.items()})
