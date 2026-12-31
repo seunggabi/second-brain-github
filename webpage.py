@@ -14,10 +14,11 @@ INPUT_LIMIT = 1_000_000
 NOTICE = "Others wrote this text. Automatic recall will leave the note out, and search will mark it."
 # Fields of an address that often sign the reader in. Their values have no form that guard.py could know. docs/cli.md lists these words.
 # Whole names, because as a part of a longer name these mostly mean something else.
-NAMES = frozenset("code key samlresponse sid sig ticket verificationcode".split())
+NAMES = frozenset("code key pass sess sid sig ticket".split())
 PARTS = frozenset("auth authorization credential jwt oauth otp passcode passwd password pwd secret session signature token".split())
-ENDINGS = tuple("accesskey apikey authkey loginkey password privatekey secret secretkey sessid sessionid token".split())
-BEFORE_KEY = frozenset("access api auth login private secret".split())
+ENDINGS = tuple("accesskey apikey authkey loginkey oobcode password privatekey samlresponse secret secretkey sessid sessionid token verificationcode".split())
+BEFORE_KEY = frozenset("access activation api auth login private secret".split())
+BEFORE_CODE = frozenset("access confirmation invite login oob reset verification verify".split())
 UNCLEAR = "This address can be read in two ways, or holds a name or password, so nothing was taken."
 LARGE = "This is over 100 KB, the limit of one note. Select a shorter part of the page."
 HELP = "This is not a copied page. Select text on a page, click the bookmark and try again."
@@ -30,8 +31,8 @@ def is_private(name):
     parts = [p.lower() for p in re.split(r"[\W\d_]+|(?<=[a-z])(?=[A-Z])", name) if p]
     # Capitals inside a word, as in JSessionID, must not hide it.
     whole = re.split(r"[\W\d_]+", name.lower())
-    return ("".join(whole) in NAMES or any(p.removesuffix("s") in PARTS or p.endswith(ENDINGS) for p in parts + whole)
-            or any(key == "key" and before in BEFORE_KEY for words in (parts, whole) for before, key in zip(words, words[1:])))
+    return (name.lower() in NAMES or any(p.removesuffix("s") in PARTS or p.removesuffix("s").endswith(ENDINGS) for p in parts + whole)
+            or any(before in dict(key=BEFORE_KEY, keys=BEFORE_KEY, code=BEFORE_CODE).get(last, ()) for words in (parts, whole) for before, last in zip(words, words[1:])))
 
 
 def parsed(page, origin=None):
@@ -74,7 +75,7 @@ def save_page(page, project="default", apply=False, origin=None):
     title, url, host, text = parsed(page, origin)
     content = "\n\n".join(p for p in (f"Web page: {title or host}", text) if p)
     # Before guard, which is slow on a long text that only looks like secrets.
-    if len(content.encode()) > store.NOTE_LIMIT:
+    if len(f"{content}{url}".encode()) > store.NOTE_LIMIT:
         raise ValueError(LARGE)
     redacted = guard.find(f"{content}\n\nSource: {url}")
     if redacted:

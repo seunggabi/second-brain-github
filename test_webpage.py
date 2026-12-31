@@ -54,7 +54,8 @@ class PageTest(RepositoryTest):
     def test_private_fields_of_the_address_are_left_out(self):
         guide = Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8")
         for start, words in (("it is the whole name", webpage.NAMES), ("it is a part of the name, also with an `s`", webpage.PARTS),
-                             ("a part ends with it", webpage.ENDINGS), ("the part `key` comes right after it", webpage.BEFORE_KEY)):
+                             ("a part ends with it", webpage.ENDINGS), ("the part `key` or `keys` comes right after it", webpage.BEFORE_KEY),
+                             ("the part `code` comes right after it", webpage.BEFORE_CODE)):
             [listed] = re.findall(rf"(?m)^  - Cut when {re.escape(start)}: (.*)$", guide)
             self.assertEqual(sorted(re.findall(r"`(\w+)`", listed)), sorted(words))
         address = lambda name: webpage.save_page(page(url=f"https://example.org/a?{name}=v1"))["text"].rpartition("/")[2]
@@ -62,12 +63,13 @@ class PageTest(RepositoryTest):
                 access_token api_key apikey auth auth_token authorization client_secret code id_token jsessionid jwt key otp passwd password phpsessid pwd
                 refresh_token secret session session_id sessionid sid sig signature ticket token x-amz-credential x-amz-security-token x-amz-signature
                 x-goog-credential x-goog-signature user[token] user.token token2 tokens accesstoken APIKey access_key session_date
-                otp_code passcode SAMLResponse verification_code JSessionID PHPSessID PassWord PassWd verificationCode verification-code aPi_Key""".split():
+                otp_code passcode SAMLResponse verification_code JSessionID PHPSessID PassWord PassWd verificationCode verification-code aPi_Key
+                oobCode reset_code invite_code login_code api_keys apikeys sess pass activation_key""".split():
             encoded = "".join(f"%{ord(c):02x}" for c in name)
             for written in (name, name.upper(), encoded, encoded.upper()):
                 with self.subTest(written):
                     self.assertEqual(address(written), "a")
-        for name in "author authors monkey country keyword sort_key sortKey page tokenizer state promo_code design keys access".split():
+        for name in "author authors monkey country keyword sort_key sortKey page tokenizer state promo_code zip_code s_id bypass design keys access".split():
             for written in (name, name.upper()):
                 with self.subTest(written):
                     self.assertEqual(address(written), f"a?{written}=v1")
