@@ -195,6 +195,8 @@ class ExampleRunTest(RepositoryTest):
         turn = dict(sender="human", text="Plan a trip")
         Path(folder.name, "conversations.json").write_text(
             json.dumps([dict(uuid="t1", chat_messages=[turn, turn, turn])]), "utf-8")
+        Path(folder.name, "events.ics").write_text(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nDTSTART;VALUE=DATE:20300131\nSUMMARY:Trip\nEND:VEVENT\nEND:VCALENDAR\n", "utf-8")
         here = os.getcwd()
         self.addCleanup(os.chdir, here)
         os.chdir(folder.name)

@@ -9,6 +9,7 @@ import io
 import json
 import os
 import tempfile
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,7 +48,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "trash.py": {"purge"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -255,6 +256,9 @@ class InTest(GateCase):
         self.library()
         brain._save(ORDER, "elsewhere")
         portability.export_notes(self.home / "export.json")
+        events = self.home / "events.ics"
+        events.write_text("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\n"
+                          f"DTSTART;VALUE=DATE:{date.today():%Y%m%d}\nSUMMARY:{ORDER}\nEND:VEVENT\nEND:VCALENDAR\n")
         (hook.home() / "hooks").mkdir(parents=True)
         sync.connect("mock", "p", ["work"])
 
@@ -273,6 +277,7 @@ class InTest(GateCase):
             "import": lambda: bring("import", str(self.home / "export.json"), "--apply"),
             "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
             "sync": lambda: sync.sync("mock", Provider(), apply=True),
+            "calendar_import": lambda: bring("calendar_import", str(events), "--apply"),
             "capture": lambda: hook.save("claude", dict(text=ORDER, project="p", key="a" * 16))}
         for name, way in ways.items():
             with self.subTest(name):
@@ -308,7 +313,7 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "github_capture", "save_page", "obsidian", "import", "calendar_import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",

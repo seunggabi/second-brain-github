@@ -136,7 +136,10 @@ def trusted(row):
 
 
 def plan(snapshot, name, state, items, earlier):
-    """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed."""
+    """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed.
+
+    An item may also carry due and tags, which calendar_import uses.
+    """
     counts, changed = dict.fromkeys(
         ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope", "held"), 0), {}
     entries = ChainMap(changed, earlier, snapshot.entries)
@@ -152,6 +155,7 @@ def plan(snapshot, name, state, items, earlier):
         row = entries.get(key)
         deleted = item.get("deleted")
         text = "" if deleted or not isinstance(item.get("text"), str) else item["text"].strip()
+        dated = dict(due=item["due"]) if item.get("due") else {}
         # One item that could not be written would stop every later page.
         if not deleted and (not text or len(text.encode()) > store.NOTE_LIMIT or len(source) > 200
                             or len(tag(name, item["scope"])) > 128
@@ -170,15 +174,15 @@ def plan(snapshot, name, state, items, earlier):
                 changed[key] = store.revise(row, "forget", deleted_at=store.now())
         elif row:
             counts["updated"] += 1
-            changed[key] = store.admit(store.revise(row, "update", text=text, source_checksum=checksum(text)), row, snapshot, store.OTHERS)
+            changed[key] = store.admit(store.revise(row, "update", text=text, source_checksum=checksum(text), **dated), row, snapshot, store.OTHERS)
             counts["held"] += digests.is_held(changed[key]) and not digests.is_held(row)
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])
                  for other in entries.values()):
             counts["echoes"] += 1
         else:
             counts["added"] += 1
-            changed[key] = store.admit(dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text)),
-                                            id=key, tags=[tag(name, item["scope"])]), None, snapshot, store.OTHERS)
+            changed[key] = store.admit(dict(store.new_entry(text, state["project"], source=source, source_checksum=checksum(text), **dated),
+                                            id=key, tags=[tag(name, item["scope"]), *item.get("tags", [])]), None, snapshot, store.OTHERS)
             counts["held"] += digests.is_held(changed[key])
     return counts, changed
 

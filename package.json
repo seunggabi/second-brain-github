@@ -44,6 +44,7 @@
     "maintenance.py",
     "memo.py",
     "obsidian.py",
+    "calendar_import.py",
     "operations.py",
     "organize.py",
     "proposals.py",
