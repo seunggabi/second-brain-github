@@ -325,7 +325,8 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Lists, reminders and the dashboard sort a time into the day that it has on this computer. Near midnight that can be another day than `due`.
 - A new day without a time keeps the time, and the answer shows it in `due_time`. To remove only the time, write `none` after the day or empty **Due time** in the dashboard.
 - A time without a day, or one that cannot be read, counts as none and is not shown. The next change of a note without a day removes the first. The second stays in the file until you set another time or `none`.
-- A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time.
+- A time that clocks skip in spring counts as one hour later, and one that comes twice in autumn counts the first time. The second one is refused with its offset: give it in UTC.
+- A time in the years 1 and 9999 is refused, because in another zone it can lie outside the calendar. A note that has one already keeps it when you send it back.
 - `valid_from`, `valid_until`, a snooze, the review date of a decision and the form for a phone take days only.
 - Older versions show the day and keep the time, but refuse the note when they import an export file.
 
@@ -894,3 +895,8 @@ The first command only shows what would happen. Each page becomes a note, and ea
 - The field `Tags` of a page becomes the tags of the note, without tags that make this program do something. Other fields stay in the text.
 - Pictures and other files are only counted, under `other_files_left_out`. A page or a table over 100 KB, a link, and a path that leads outside the export are listed under `refused`.
 - Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.
+
+## Limits to know
+
+- The dashboard waits 120 seconds for an answer about one note. Then it says that the change may have been saved, and keeps your text. Longer work, such as moving a project, has no such limit.
+- A trigger of a standing instruction in the project `default` that is a common word in capitals, such as `IT`, matches only capitals: "it" does not bring it up. In other projects letter case does not count.

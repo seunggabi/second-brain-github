@@ -40,12 +40,12 @@ WHEN = re.compile(r"(\d{4}-\d\d-\d\d)[Tt ]+(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?\s*([Z
                   re.ASCII)
 
 
-def due_of(when, row=None, name="when"):
+def due_of(when, row=None, name="when", any_year=False):
     """Return the fields that a due date sets: due, and due_time if it names a time.
 
     A day alone does not say due_time, so a note keeps the time that it has. "none" after the day removes it.
     Without a zone the time is in that of the note, or else of this computer. A time with an offset is a moment, which is
-    put into that zone.
+    put into that zone. any_year: for a caller that does not know the note yet, which can hold such a time already.
     """
     if when and (alone := re.fullmatch(r"(\S+) +none", when.strip(), re.IGNORECASE)):
         return dict(due=brain.day(alone[1], name), due_time=None)
@@ -75,7 +75,7 @@ def due_of(when, row=None, name="when"):
     if found == dict(due=(row or {}).get("due"), due_time=stored):
         return found
     # Another zone, or the next date of a repeating task, can lie outside the calendar.
-    if at.year in (date.min.year, date.max.year):
+    if at.year in (date.min.year, date.max.year) and not any_year:
         raise ValueError(f"{name} can have a time only from the year 2 to 9998.")
     return found
 

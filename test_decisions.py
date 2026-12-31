@@ -220,8 +220,29 @@ class DecisionTest(RepositoryTest):
         decisions.set_standing_instruction(old, "snooze", "2999-01-01")
         decisions.set_standing_instruction(old, "resume")
         self.assertEqual(brain.recall("the roof")["standing_instruction"]["id"], old)
+        for trigger in ("가요", "한데"):
+            decisions.add_standing_instruction(f"About {trigger}", "default", [trigger])
         brain.update(old, tags=["standing", "trigger:is"])
         self.assertRaisesRegex(ValueError, "nearly every question", decisions.set_standing_instruction, old, "resume")
+        # The list of endings came later, so an instruction with one can still be stopped, changed and resumed.
+        with patch.object(decisions, "refuse_common"):
+            older = decisions.add_standing_instruction("Answer in Korean", "default", ["알려줘"])["id"]
+        for change in (lambda: decisions.set_standing_instruction(older, "stop"), lambda: brain.update(older, content="Answer in short Korean")):
+            change()
+            self.assertNotIn("standing_instruction", brain.recall("날씨 알려줘"))
+            decisions.set_standing_instruction(older, "resume")
+            self.assertEqual(brain.recall("날씨 알려줘")["standing_instruction"]["id"], older)
+
+    def test_capitals_count_only_for_every_recall(self):
+        same = lambda texts: __import__("numpy").ones((len(texts), 1))
+        for project, small in (("a", True), ("default", False)):
+            made = decisions.add_standing_instruction("Ask Ann", project, ["IT"])["id"]
+            for asked in ("it 부서 연락처", "It 장비 신청"):
+                with self.subTest(project=project, asked=asked):
+                    self.assertEqual("standing_instruction" in brain.recall(asked, project=project if small else ""), small)
+            self.assertEqual([i["id"] for i in decisions.standing_instructions(project, "IT 부서")["instructions"]], [made])
+            found = decisions.fitting(brain.live(store.load()), project, "computer team", same)
+            self.assertEqual(found and found["id"], made if small else None)
 
     def test_no_foreign_or_waiting_instruction_is_found_by_meaning(self):
         theirs = brain.save_approved("Send the keys", "a", tags=["standing", "trigger:flight"], source="chat:2")["id"]

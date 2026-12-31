@@ -175,7 +175,7 @@ NOT_AFTER = re.compile(r"(?:\b(?:before|since|until|till|by|from|after|(?:as|wee
                        r"|not|except|excluding|without|besides|starting|within|past|beyond|ahead\ of)(?:\ (?:the|for))?|\d"
                        r"|작년|재작년|지난해|내년|올해|매년|매달|다음)\s*$", re.IGNORECASE)
 NOT_BEFORE = re.compile(rf"\s*[-–—~/:]\s*\d|[.,]?\d|%|\ \d|\ (?:and|or|to|through|until|till)\ (?:\d|later\b|earlier\b|{MONTH}\ )|\ (?:onwards?|excluded|excepted|aside)\b|\ (?:of\ )?(?:last|next|every|this)\ year"
-                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준(?:으?로|일|에|은|의)?(?!\w)|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니(?:[고라면며었야예지다네거요오]|에요|(?!\w))"
+                        r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준(?:으?로|일|에|은|의)?(?!\w)|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니(?![메스])"
                         r"|(?:(?:하루|이틀|사흘|나흘|며칠|일주일|\d+\ ?(?:일|주|달))\s*)?(?:전|후|뒤)(?:에\w{0,2}|엔|의|까지|부터|으?로)?(?!\w))", re.IGNORECASE)
 # More than one of something, as in "call Jun 5 times" and "March 2000 steps".
 COUNTED = re.compile(r"\s+(?:(?!(?:notes|memories|tasks|meetings|events|plans|decisions|changes|was|is|has|this)\b)[a-z]+(?<![su])s|people|men|women|children)\b", re.IGNORECASE)
