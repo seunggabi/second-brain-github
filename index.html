@@ -870,7 +870,7 @@ const notes = n => n === 1 ? '1 memory' : n + ' memories'
 
 /* Show the plan of a change, and write it only after a click. */
 function planned(box, action, fields, report, done) {
-  const refused = report.refused && named([report.refused, ...(report.conflicts || []).map(c => c.id)].join(' '))
+  const refused = report.refused && named([report.refused, ...(report.conflicts || []).map(c => c.id), ...(report.cannot_move || [])].join(' '))
   const apply = button(`Apply to ${notes(report.count)}`, async () => {
     apply.disabled = true
     say('Saving…')

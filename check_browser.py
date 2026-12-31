@@ -1714,6 +1714,14 @@ def many_notes(page):
     bar.get_by_role("button", name="Preview changes").click()
     expect(plan.locator(".error")).to_contain_text('has the same text')
     expect(plan.get_by_role("button")).to_have_count(0)
+    brain.decisions.add_standing_instruction("Answer in short sentences", "travel")
+    page.reload()
+    page.get_by_role("button", name="Select notes").click()
+    page.get_by_label("Select: Answer in short").check()
+    bar.get_by_label("Move to project").fill("home")
+    bar.get_by_role("button", name="Preview changes").click()
+    expect(plan.locator(".error")).to_contain_text('cannot be moved in a way that can be undone')
+    expect(plan.locator(".error")).to_contain_text('"Answer in short sentences"')
 
 
 def tag_names(page):
