@@ -121,12 +121,11 @@ def save_recalled(path, counts):
 
 
 def count_recalled(path, ids, known):
-    """Add one for each note. Notes that are gone lose their count."""
+    """Add one for each note. Notes that are gone lose their count. The caller holds the lock of the file."""
     counts = None if profiles.removed() else recalled(path)
     if counts is None or not ids:
         return
     counts = {k: n for k, n in counts.items() if k in known}
-    # shortcut: of two recalls at the same moment one can be lost. Lock the file if the numbers must be exact.
     # Reading must work even if the count cannot be written.
     with suppress(OSError):
         save_recalled(path, {**counts, **{k: counts.get(k, 0) + 1 for k in ids}})

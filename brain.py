@@ -6,7 +6,6 @@ import re
 import sys
 import threading
 import time
-from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -169,18 +168,7 @@ def moment(value, name):
                          "1970.") from None
 
 
-def read_time(value):
-    """Return a stored time, or None if it is no date: a file edited by hand must not stop every read."""
-    try:
-        return datetime.fromisoformat(value).astimezone()
-    except (OverflowError, OSError, TypeError, ValueError):
-        return None
-
-
-def dated(snapshot):
-    """Leave out the notes whose last change has no readable time. For reads that depend on their age."""
-    return replace(snapshot, entries={k: r for k, r in snapshot.entries.items()
-                                      if read_time(r.get("updated_at") or r["created_at"])})
+read_time = digests.read_time
 
 
 def created_within(after, before):
@@ -944,8 +932,11 @@ def count_recalls(snapshot, results):
     # A mistake in hooks.json must not stop a recall. Nothing is counted then.
     with contextlib.suppress(RuntimeError, OSError, ValueError):
         hidden = {p for p in {p for r in results for p in projects_of(r)} if True in hook.project_exclusion(p)}
-        activity.count_recalled(store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))],
-                                snapshot.entries)
+        path, ids = store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))]
+        # Another program is writing: the answer is worth more than an exact count.
+        with store.locked(path, wait=False) as free:
+            if free:
+                activity.count_recalled(path, ids, snapshot.entries)
 
 
 def most_recalled(limit=10, project=""):
@@ -1348,8 +1339,7 @@ def brief(project: str = "") -> dict:
         return dict(count=len(found), first=[dict(id=r["id"], title=organize.title(r), project=r["project"], **store.mark(r))
                                              for r in found[:3]])
     return dict(agenda([r for r in rows if is_current(r, on)], on), waiting=dict(
-        stale=titles([r for r, _ in digests.stale(
-            snapshot, "", on, [r for r in rows if read_time(r.get("updated_at") or r["created_at"])])]),
+        stale=titles([r for r, _ in digests.stale(snapshot, "", on, rows)]),
         drafts=titles([r for r in rows if r["status"] == "draft"]),
         digests=sum(r["status"] == "draft" and digests.is_proposal(r) for r in kept),
         held=sum(r["id"] in queue for r in kept)), changed_by_ai=len(changed & {r["id"] for r in rows}))
@@ -1462,7 +1452,7 @@ def digest(project: str, tag: str = "", start: str = "", end: str = "") -> dict:
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
     snapshot = store.load()
     project = named_project(snapshot, project)
-    sources, omitted = digests.gather(digests.eligible(dated(snapshot), project, tag, start, end))
+    sources, omitted = digests.gather(digests.eligible(snapshot, project, tag, start, end))
     return dict(project=project, tag=tag, start=start, end=end, sources=sources, omitted=omitted,
                 saved=digests.saved(snapshot, project, tag))
 
@@ -1482,7 +1472,7 @@ def save_digest(project: str, text: str, start: str, end: str,
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
 
     def change(snapshot):
-        fields = digests.draft(dated(snapshot), project, tag, start, end, [s.model_dump() for s in sources])
+        fields = digests.draft(snapshot, project, tag, start, end, [s.model_dump() for s in sources])
         for row in stored(snapshot):
             if row["project"] == project and row["text"] == text and row.get("source") == fields["source"]:
                 return dict(id=row["id"], created=False, status=row["status"],
@@ -1501,7 +1491,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, named_project(snapshot, project), today(), dated(snapshot).entries.values())
+    found = digests.stale(snapshot, named_project(snapshot, project), today())
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],

@@ -313,7 +313,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/chat` | missing | - |
-| `/digest` | partial | `brain.digest`. No REST route |
+| `/digest` | partial | `http_api.py`, `GET /digest`: `brain.digest`. It returns the sources, and the client writes the summary |
 | `/list` | partial | `GET /list` with pages. Same limits as `list_recent` |
 | `/recall` | partial | `GET /recall`. Same limits as `recall` |
 
