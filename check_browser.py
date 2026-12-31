@@ -21,6 +21,9 @@ import brain
 import store
 from test_brain import FakeGitHub
 
+# The checks save more notes at once than a person does, and all would be held for review.
+brain.digests.BURST_NOTES = 10**6
+
 SCRIPT = "<script>window.hacked = 1</script><img src=x onerror='window.hacked = 1'>"
 UNBROKEN = "https://example.org/" + "abcdefghij" * 60
 MEANING = {"car", "automobile"}
