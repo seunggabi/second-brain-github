@@ -84,7 +84,7 @@ GitHub Actions can run the same jobs in your private notes repository. It is off
 .venv/bin/python actions.py off
 ```
 
-`on` shows the workflow file with its permissions and writes it only after you type `yes`. `off` removes the file and the branch with the list of jobs. A public repository is refused at setup and again at each run. If GitHub does not accept the file, allow your sign-in to write workflows with `gh auth refresh --hostname github.com --scopes workflow`.
+`on` shows the workflow file with its permissions and writes it only after you type `yes`. `off` removes the file and the branch with the list of jobs. A public repository is refused at setup and again at each run, but `off` works there too. If GitHub does not accept the file, allow your sign-in to write workflows with `gh auth refresh --hostname github.com --scopes workflow`.
 
 | Job | What the workflow does |
 | --- | --- |
@@ -94,7 +94,7 @@ GitHub Actions can run the same jobs in your private notes repository. It is off
 | Daily check | Only counts. The dashboard shows the result after the next `reminders.py` run on your computer. |
 
 - **GitHub mails the text of an issue to you and shows it in its app.** The title is the notice of a local reminder, such as "1 note is due or overdue." The text holds the due date and the ID of the note. It never holds the text of a note or the name of a project.
-- If you close an issue yourself, the note stays due and the issue is not opened again.
+- If you close an issue yourself, the note stays due and the issue is not opened again. If the workflow closed it and the note becomes due again, for example because you reopen it, you get a new one.
 - The log of a run shows only job names, results and counts. An error shows only its kind.
 - The workflow may write to this repository and its issues, and to nothing else. `contents: write` is needed for the list of jobs and for new notes from a phone. GitHub cannot limit it further, so it would also allow changing other notes. No job does that.
 - Only issues of the owner of the repository become notes there. The logins that you allowed with `phone_import --allow` count only on your computer, so if an organization or another account owns the repository, import your own issues there.
@@ -103,7 +103,7 @@ GitHub Actions can run the same jobs in your private notes repository. It is off
 
 ### One list for both
 
-While this is on, your computer and GitHub share one list: the file `jobs.json` on the branch `second-brain-jobs`. It holds job names, times, counts and codes, never note text, and shares no history with your notes. A job that one runner did is done for the other. Due notes go to the runner that comes first in each hour, so while your computer runs them, you get a notification there and no issue. A note that was announced on the computer can still get an issue later, while the computer is off.
+While this is on, your computer and GitHub share one list: the file `jobs.json` on the branch `second-brain-jobs`. It holds job names, times, counts and codes, never note text, and shares no history with your notes. A job that one runner did is done for the other. Due notes go to the runner that comes first in each hour, so while your computer runs them, you get a notification there and no issue. A note that was announced on the computer can still get an issue later, while the computer is off, and the computer announces a note once more that already has an issue.
 
 - If the list cannot be read, the shared jobs do not run. `actions.py on` repairs a damaged list.
 - Days follow the time zone of the computer that ran `on`. Run it again after you move.

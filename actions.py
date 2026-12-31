@@ -4,6 +4,8 @@
 what the workflow calls. The log of a run holds only job names, results and counts.
 """
 import argparse
+import contextlib
+import io
 import os
 import re
 import sys
@@ -54,16 +56,16 @@ jobs:
           BRAIN_LOGIN: "%(login)s"
 """
 ISSUES = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){id visibility
-owner{... on User{id}} issues(first:100,after:$after){nodes{id state body} pageInfo{endCursor hasNextPage}}}}"""
+owner{... on User{id}} issues(first:100,after:$after){nodes{id state body viewerDidAuthor} pageInfo{endCursor hasNextPage}}}}"""
 CREATE = "mutation($input:CreateIssueInput!){createIssue(input:$input){issue{id}}}"
-CLOSE = "mutation($input:CloseIssueInput!){closeIssue(input:$input){issue{id}}}"
+CLOSE = "mutation($input:UpdateIssueInput!){updateIssue(input:$input){issue{id}}}"
 UNREF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
 MARK = "<!-- second-brain: {} -->"
 MARKED = re.compile(r"<!-- second-brain: ([^<>]+) -->")
 
 
 def issues():
-    """Return the repository and {key: issue} of every issue that a run opened, also closed ones."""
+    """Return the repository and {key: issue} of every issue that a run opened, also those that the user closed."""
     owner, name = store.repository().split("/")
     found, after = {}, None
     while True:
@@ -72,7 +74,8 @@ def issues():
         if repo["visibility"] != "PRIVATE":
             raise ValueError("Only private repositories are supported.")
         for issue in repo["issues"]["nodes"]:
-            if mark := MARKED.search(issue["body"] or ""):
+            # Anybody who can open an issue can write a mark.
+            if issue["viewerDidAuthor"] and (mark := MARKED.search(issue["body"] or "")):
                 found[mark[1]] = issue
         if not repo["issues"]["pageInfo"]["hasNextPage"]:
             return repo, found
@@ -145,7 +148,8 @@ def close_resolved():
     wanted.add(jobs.key("weekly", jobs.now()))
     for key, issue in still.items():
         if key not in wanted:
-            store.graphql(CLOSE, input=dict(issueId=issue["id"], stateReason="COMPLETED"))
+            # Without its mark, so that a note that comes back is announced again. What the user closed keeps the mark.
+            store.graphql(CLOSE, input=dict(id=issue["id"], state="CLOSED", body=MARKED.sub("", issue["body"]).rstrip()))
 
 
 def run():
@@ -191,11 +195,11 @@ def start_branch(state):
     store.api(f"{repo}/refs", dict(ref=f"refs/heads/{jobs.BRANCH}", sha=commit["sha"]))
 
 
-def branch():
-    """Return the ID of the branch with the list of jobs, also when the list is damaged, or None."""
+def branch(issues=False):
+    """Return the ID of the branch with the list of jobs, also when the list is damaged, or None. issues: they have to be on."""
     owner, name = store.repository().split("/")
     repo = store.graphql(jobs.SHARED, owner=owner, name=name)["repository"]
-    if not repo.get("hasIssuesEnabled", True):
+    if issues and not repo.get("hasIssuesEnabled", True):
         raise ValueError("Issues are turned off in your notes repository. Turn them on in its settings first.")
     return (repo.get("ref") or {}).get("id")
 
@@ -204,10 +208,12 @@ def turn_on():
     snapshot, zone = store.load(), jobs.zone_name()
     if "/" not in zone and zone != "UTC":
         raise ValueError("This computer does not tell the name of its time zone. Set it, for example TZ=Europe/Berlin, and run this again.")
-    login, old = checked(store.graphql("query{viewer{login}}")["viewer"]["login"]), branch()
+    login, old = checked(store.graphql("query{viewer{login}}")["viewer"]["login"]), branch(issues=True)
     text = WORKFLOW % dict(branch=jobs.BRANCH, source=SOURCE, commit=pinned(), zone=zone, login=login)
     print(f"This file will be written to {PATH} in {snapshot.repo}:\n\n{text}")
     print("It may write to this repository and its issues, and to nothing else. GitHub mails the text of an issue to you.")
+    due = len(reminders.due_notes()) + bool(reminders.review(snapshot, date.fromisoformat(brain.today()))[2])
+    print(f"The first run opens up to {due} issue{"s" * (due != 1)}, for the notes that are due and the weekly review.")
     try:
         answer = input("Type yes to write it: ")
     except EOFError:
@@ -241,10 +247,17 @@ def turn_on():
 
 
 def turn_off():
-    snapshot = store.load()
-    if PATH in store.tree_files(snapshot):
+    # Not store.load(), which refuses a repository that became public. store.commit() would then save an empty local copy.
+    repo = store.repository()
+    owner, name = repo.split("/")
+    found = store.graphql(store.STATE, owner=owner, name=name)["repository"]["defaultBranchRef"]
+    head = found["target"]["oid"]
+    if PATH in store.tree_files(store.Snapshot(repo, found["name"], head, 2, {}, {})):
+        store.profiles.announce()
         try:
-            store.commit(snapshot, {PATH: None}, "Turn off second brain jobs")
+            store.graphql(store.COMMIT, input=dict(
+                branch=dict(repositoryNameWithOwner=repo, branchName=found["name"]), message=dict(headline="Turn off second brain jobs"),
+                expectedHeadOid=head, fileChanges=dict(additions=[], deletions=[dict(path=PATH)])))
         except (store.Conflict, store.Unconfirmed):
             raise RuntimeError("The repository changed meanwhile, or GitHub did not answer. Run this again.") from None
         except store.Offline:
@@ -262,7 +275,9 @@ def main(argv=None):
     parser.add_argument("command", choices=["on", "off", "run"])
     command = parser.parse_args(argv).command
     if command == "run":
-        return run()
+        # Other parts name a broken file there, and with it a note. An error that ends the program is still shown.
+        with contextlib.redirect_stderr(io.StringIO()):
+            return run()
     try:
         return turn_on() if command == "on" else turn_off()
     except (ValueError, RuntimeError, OSError) as error:

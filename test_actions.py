@@ -32,7 +32,7 @@ class Cloud(FakeGitHub):
     def __init__(self):
         super().__init__()
         self.text, self.version, self.issues, self.denied, self.lost, self.after_read = None, 0, [], set(), set(), None
-        self.published, self.login = True, "user"
+        self.published, self.login, self.has_issues = True, "user", True
 
     def api(self, path, payload=None):
         if path.startswith(f"repos/{actions.SOURCE}/"):
@@ -57,7 +57,7 @@ class Cloud(FakeGitHub):
                 dict(id=i["id"], author=i["author"]) for i in self.issues if "author" in i and i["state"] == "OPEN"]))))
         if "on Issue{number" in query:
             return dict(data=dict(node=copy.deepcopy(next(i for i in self.issues if i["id"] == values["id"]))))
-        name = next((n for n in ("addComment", "createIssue", "closeIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
+        name = next((n for n in ("addComment", "createIssue", "closeIssue", "updateIssue", "deleteRef", "issues(first", "jobs.json") if n in query), "")
         if name in self.denied:
             raise RuntimeError("GitHub request failed. SECRET TEXT")
         given = values.get("input", {})
@@ -67,19 +67,21 @@ class Cloud(FakeGitHub):
             next(i for i in self.issues if i["id"] == given["subjectId"])["comments"]["nodes"].append(dict(body=given["body"]))
         elif name == "closeIssue":
             next(i for i in self.issues if i["id"] == given["issueId"])["state"] = "CLOSED"
+        elif name == "updateIssue":
+            next(i for i in self.issues if i["id"] == given["id"]).update(state=given["state"], body=given["body"])
         elif name == "deleteRef":
             self.text = None
         elif name == "issues(first":
             start = int(values["after"] or 0)
             return dict(data=dict(repository=dict(id="r", visibility=self.visibility, owner=dict(id="u"), issues=dict(
-                nodes=copy.deepcopy(self.issues[start:start + 2]),
+                nodes=[dict(copy.deepcopy(i), viewerDidAuthor="author" not in i) for i in self.issues[start:start + 2]],
                 pageInfo=dict(endCursor=str(start + 2), hasNextPage=start + 2 < len(self.issues))))))
         elif name == "jobs.json":
             ref = self.text is not None and dict(id="ref", target=dict(oid=f"j{self.version}", file=dict(object=dict(text=self.text))))
             if self.after_read:
                 hook, self.after_read = self.after_read, None
                 hook()
-            return dict(data=dict(repository=dict(id="r", visibility=self.visibility, hasIssuesEnabled=True, ref=ref or None)))
+            return dict(data=dict(repository=dict(id="r", visibility=self.visibility, hasIssuesEnabled=self.has_issues, ref=ref or None)))
         elif given.get("branch", {}).get("branchName") == jobs.BRANCH:
             if given["expectedHeadOid"] != f"j{self.version}" or self.text is None:
                 raise store.Conflict("changed")
@@ -206,6 +208,93 @@ class ActionsTest(RepositoryTest):
         self.cloud()
         self.assertEqual(len([i for i in self.github.issues if others[0] in i["body"]]), 2, "a new due date is a new issue")
 
+    def test_a_note_that_comes_back_is_announced_again(self):
+        self.on()
+        key = brain.remember("pay", when=brain.today(), task=True)["id"]
+        path = next(p for p in self.github.files if key in p)
+        for number, (away, back) in enumerate((
+                (lambda: brain.resolve(key, "done"), lambda: brain.resolve(key, "reopen")), (lambda: brain.forget(key), lambda: brain.undo(key)),
+                (lambda: self.break_file(path), lambda: self.mend_file(path)))):
+            with self.subTest(number):
+                for step, issues in ((lambda: None, number + 1), (away, number + 1), (back, number + 2), (lambda: None, number + 2)):
+                    step()
+                    self.at += timedelta(hours=1)
+                    code, out = self.cloud()
+                    self.assertEqual((code, len(self.github.issues)), (0, issues), out)
+                    # A broken file is named by its note ID.
+                    self.assertNotIn(key, out)
+                self.assertEqual([i["state"] for i in self.github.issues], ["CLOSED"] * (number + 1) + ["OPEN"])
+        # What the user closes stays told.
+        self.github.issues[-1]["state"] = "CLOSED"
+        for step in (lambda: None, lambda: brain.resolve(key, "done"), lambda: brain.resolve(key, "reopen")):
+            step()
+            self.at += timedelta(hours=1)
+            self.cloud()
+        self.assertEqual(len(self.github.issues), 4)
+
+    def break_file(self, path):
+        self.kept, self.github.files[path], self.github.commits = self.github.files[path], "{", self.github.commits + 1
+
+    def mend_file(self, path):
+        self.github.files[path], self.github.commits = self.kept, self.github.commits + 1
+
+    def test_a_mark_in_an_issue_of_somebody_else_counts_for_nothing(self):
+        self.on()
+        key = brain.remember("pay", when=brain.today())["id"]
+        mark = actions.MARK.format(reminders.revision(store.load().entries[key]).strip())
+        other = self.github.send(mark, by="friend")
+        old = self.github.send(actions.MARK.format("gone 2026-01-01"), by="friend")
+        self.assertEqual((self.cloud()[0], len(self.github.issues)), (0, 3))
+        self.assertEqual((other["state"], old["state"]), ("OPEN", "OPEN"))
+
+    def test_off_works_when_it_is_needed_most(self):
+        for change in (dict(visibility="PUBLIC"), dict(has_issues=False)):
+            with self.subTest(change):
+                self.on()
+                brain.remember(f"note {change}")
+                notes = len(store.load().entries)
+                vars(self.github).update(change)
+                code, out = self.call(actions.main, ["off"])
+                self.assertEqual((code, actions.PATH in self.github.files, self.github.text), (0, False, None), out)
+                vars(self.github).update(visibility="PRIVATE", has_issues=True)
+                self.assertEqual(len(store.load().entries), notes, "the local copy still has every note")
+
+    def test_a_damaged_count_in_the_list_stops_nothing(self):
+        self.on()
+        good = json.loads(self.github.text)
+        for damaged in ("text", 5, dict(day=5), dict(day="2026-01-01"), []):
+            with self.subTest(damaged):
+                self.github.text = json.dumps(dict(good, maintenance=damaged))
+                code, out = self.here("--maintain")
+                self.assertEqual(code, 0, out)
+        del good["maintenance"]
+        self.github.text = json.dumps(good)
+        self.at += timedelta(days=1)
+        self.assertEqual(self.here("--maintain")[0], 0)
+        self.assertEqual(json.loads(self.github.text)["maintenance"], maintenance.read())
+
+    def test_on_says_how_many_issues_come(self):
+        self.assertIn("opens up to 0 issues", self.on("no")[1])
+        brain.remember("pay", when=brain.today()), brain.remember("call", when=brain.today())
+        self.assertIn("opens up to 2 issues", self.on("no")[1])
+
+    def test_what_the_workflow_may_do(self):
+        self.on()
+        text = self.github.files[actions.PATH]
+        file = yaml.safe_load(text)
+        job = file["jobs"].pop("run")
+        # YAML reads the word on as true.
+        self.assertEqual(file, {"name": "second brain jobs", True: dict(schedule=[dict(cron="17 * * * *")]), "permissions": {},
+                                "concurrency": dict(group="second-brain-jobs"), "jobs": {}})
+        steps = job.pop("steps")
+        self.assertEqual(job, {"runs-on": "ubuntu-latest", "timeout-minutes": 10, "permissions": dict(contents="write", issues="write")})
+        self.assertEqual(re.findall(r"\$\{\{.*?\}\}", text), ["${{ github.repository }}", "${{ github.token }}"])
+        self.assertEqual([s["run"] for s in steps if "run" in s], ["uv sync --locked --no-dev", "uv run --locked --no-dev python actions.py run"])
+        self.assertEqual([s["uses"].partition("@")[0] for s in steps if "uses" in s], ["actions/checkout", "astral-sh/setup-uv"])
+        self.assertEqual(steps[0]["with"], {"repository": actions.SOURCE, "ref": COMMIT, "persist-credentials": False})
+        self.assertEqual(steps[-1]["env"], dict(BRAIN_REPO="${{ github.repository }}", GH_TOKEN="${{ github.token }}", TZ="Europe/Berlin", BRAIN_LOGIN="user"))
+        self.assertEqual([s for s in steps[:-1] if "env" in s], [])
+
     def test_a_cut_between_the_issue_and_the_list(self):
         self.on()
         brain.remember("pay", when=brain.today())
@@ -301,7 +390,7 @@ class ActionsTest(RepositoryTest):
         self.at += timedelta(hours=1)
         self.cloud()
         brain.resolve(key, "done")
-        self.github.denied = {"closeIssue"}
+        self.github.denied = {"updateIssue"}
         code, more = self.cloud()
         self.assertEqual((code, "close: failed" in more), (1, True))
         with patch.object(reminders, "due_notes", side_effect=ValueError("secret plan")):

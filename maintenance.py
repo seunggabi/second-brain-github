@@ -32,17 +32,23 @@ def is_day(value):
         return False
 
 
+def usable(state):
+    try:
+        return (is_day(state["day"]) and all(type(state[name][kind]) is int for name in ("waiting", "new") for kind in KINDS)
+                and set(state["limited"]) <= set(KINDS) and set(state["seen"]) == set(KINDS)
+                and all((first == "" or is_day(first)) and is_day(last) for found in state["seen"].values()
+                        for first, last in found.values()))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def read():
     """Return {day, waiting, new, limited, seen: {kind: {key: [first day, last day]}}}, or None without a usable file."""
     try:
         state = json.loads(state_path().read_text("utf-8"))
-        usable = (is_day(state["day"]) and all(type(state[name][kind]) is int for name in ("waiting", "new") for kind in KINDS)
-                  and set(state["limited"]) <= set(KINDS) and set(state["seen"]) == set(KINDS)
-                  and all((first == "" or is_day(first)) and is_day(last) for found in state["seen"].values()
-                          for first, last in found.values()))
-        return state if usable else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except (OSError, ValueError, RecursionError):
         return None
+    return state if usable(state) else None
 
 
 def summary():

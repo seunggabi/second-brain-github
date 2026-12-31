@@ -421,6 +421,12 @@ class StartTest(PhoneTest):
         self.assertEqual(self.issues["I1"]["state"], "CLOSED")
         self.assertEqual(phone.command(off=True, allow=[""]), dict(at_start=False, allow=[]))
 
+    def test_the_import_cannot_keep_the_program_alive(self):
+        phone.command(on=True)
+        with patch.object(phone.threading, "Thread") as thread:
+            phone.start()
+        self.assertIs(thread.call_args.kwargs["daemon"], True)
+
     def test_settings_belong_to_one_repository_and_a_damaged_file_allows_nothing(self):
         phone.command(on=True, allow=["friend"])
         with patch.dict(os.environ, BRAIN_REPO="user/other"):

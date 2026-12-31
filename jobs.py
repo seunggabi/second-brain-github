@@ -183,7 +183,9 @@ def shared():
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise ValueError("The shared list of jobs cannot be read here, so no shared job runs. Repair it with: "
                          "actions.py on") from None
-    return dict(state, head=target["oid"], ref=found["ref"]["id"])
+    # Damaged counts are counted again. They must not keep the jobs from running.
+    counts = state.get("maintenance")
+    return dict(state, maintenance=counts if maintenance.usable(counts) else None, head=target["oid"], ref=found["ref"]["id"])
 
 
 def put(found, state):
@@ -212,7 +214,7 @@ def change(job, step, ask=True):
             before = dict(row)
             if found and job == "maintain":
                 mine = maintenance.read()
-                theirs = found.get("maintenance")
+                theirs = found["maintenance"]
                 if theirs and (not mine or mine["day"] < theirs["day"]):
                     # The other runner did it, so the page here shows its counts.
                     maintenance.save(maintenance.state_path(), theirs)
