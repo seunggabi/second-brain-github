@@ -1296,6 +1296,22 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.devin("end")
         [item] = hook.waiting()
         self.assertEqual((item["client"], item["secrets"], self.kept(), self.saved()), ("devin", 1, [], []))
+        # What may not be saved any more stays here, and is not taken for saved.
+        rules = self.home / ".second-brain-github" / "sources.json"
+        rules.write_text('{"allow": ["opencode:acme"]}')
+        with self.assertRaisesRegex(ValueError, "sources.json"):
+            hook.settle(item["key"], "text")
+        rules.unlink()
+        brain.remember("A note", "client")
+        organize.set_project("client", "About it", apply=True)
+        brain.move_project("client", "acme", apply=True)
+        self.config('{"review": true, "exclude": ["client"]}')
+        with self.assertRaisesRegex(ValueError, "excluded"):
+            hook.settle(item["key"], "text")
+        self.assertEqual([i["key"] for i in hook.waiting()], [item["key"]])
+        self.config('{"review": true}')
+        hook.settle(item["key"], "text")
+        self.assertEqual((hook.waiting(), [r["text"] for r in self.saved()]), ([], ["text"]))
 
 if __name__ == "__main__":
     unittest.main()

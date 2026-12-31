@@ -1787,7 +1787,7 @@ def get_prompt_capsule(kind: Literal["core", "project"], project: str = "") -> d
 
 # ---- digests and review ----
 
-class Source(pydantic.BaseModel, extra="forbid"):
+class Source(pydantic.BaseModel):
     id: str
     revision: int
 

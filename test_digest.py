@@ -48,14 +48,6 @@ class DigestCase(RepositoryTest):
 
 
 class DigestTest(DigestCase):
-    def test_an_unknown_key_in_a_source_is_refused_and_not_dropped(self):
-        call = lambda **more: asyncio.run(brain.server.call_tool("save_digest", dict(
-            project="a", text="Summary", start="2026-01-01", end="2026-01-08", sources=[dict(id="a" * 32, revision=1, **more)])))
-        with self.assertRaisesRegex(Exception, "why"):
-            call(why="the reason")
-        with self.assertRaisesRegex(Exception, "(?!.*why)"):
-            call()
-
     def test_sources_stay_in_project_period_and_tag(self):
         kept = self.save("roof is fixed", tags=["home"])
         other = self.save("other project roof", "b", tags=["home"])

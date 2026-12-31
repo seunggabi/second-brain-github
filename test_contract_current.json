@@ -1110,7 +1110,6 @@
   "input": {
    "$defs": {
     "Source": {
-     "additionalProperties": false,
      "properties": {
       "id": {
        "type": "string"

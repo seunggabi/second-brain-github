@@ -946,8 +946,11 @@ def settle(key, text=None):
     claim = home() / "hooks" / f"{key}.saved"
     review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
     if text is not None:
-        if item["excluded"]:
+        # save() leaves these out without a word, and the text would be gone.
+        if item["excluded"] or renamed_here(store.load(), item["project"]):
             raise ValueError("This project is excluded, so the capture can only be discarded.")
+        if not sources.allowed(item["client"], item["project"], sources.rules()):
+            raise ValueError("Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
     try:
