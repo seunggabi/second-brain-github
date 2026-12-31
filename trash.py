@@ -90,7 +90,11 @@ def purge(items=(), apply=False, days=None):
                       deleted_at=r["deleted_at"], linked_from=sum(r["id"] in targets for targets in links), **store.mark(r)) for r in chosen]
         going = {r["id"] for r in chosen}
         orphans = sum(not r.get("deleted_at") and digest.is_digest(r) and bool(going & set(digest.drawn_from(r))) for r in snapshot.entries.values())
-        return dict(applied=apply, count=len(notes), left=max(0, left), notes=notes, digests_hidden=orphans, stays=STAYS), {r["id"]: None for r in chosen}
+        # They do not come back by themselves, because what replaced them may have been right. The user has to know about them.
+        replaced = {k for r in chosen for k in brain.supersedes(r)} - {k for r in snapshot.entries.values() if r["id"] not in going for k in brain.supersedes(r)}
+        outdated = [r for k in sorted(replaced) if (r := snapshot.entries.get(k)) and not r.get("deleted_at") and r["status"] == "deprecated"]
+        return dict(applied=apply, count=len(notes), left=max(0, left), notes=notes, digests_hidden=orphans, stays=STAYS,
+                    still_deprecated=[dict(id=r["id"], title=digest.HELD_TEXT if digest.is_held(r) else organize.title(r), **store.mark(r)) for r in outdated]), {r["id"]: None for r in chosen}
     return store.mutate(change, "Delete permanently") if apply else change(store.load())[0]
 
 

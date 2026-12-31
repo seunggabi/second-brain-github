@@ -490,6 +490,7 @@
   "'Continue the import'": "'이어서 가져오기'",
   "`${notes(wrote)} imported${before ? `, ${before} of them before it stopped` : ''}.`": "`${notes(wrote)}를 가져왔습니다${before ? `. 그중 ${before}개는 멈추기 전에 가져왔습니다` : ''}.`",
   "'Undo moves only these to the trash. Notes from an earlier import of this file stay.'": "'되돌리면 이번에 가져온 것만 휴지통으로 옮깁니다. 이 파일에서 전에 가져온 기억은 남습니다.'",
+  "` It had replaced ${notes(done.still_deprecated.length)}, still marked Outdated. To use one again, set its status to Active.`": "` 이 메모가 대체한 기억 ${done.still_deprecated.length}개는 아직 오래됨으로 표시되어 있습니다. 다시 쓰려면 상태를 바꿔 주세요.`",
   "`${notes(back.removed)} moved to the trash.`": "`${notes(back.removed)}를 휴지통으로 옮겼습니다.`",
   "` ${notes(back.kept)} changed or linked since then and stayed.`": "` ${notes(back.kept)}는 그 뒤에 바뀌거나 연결되어 남겨 두었습니다.`",
   "'Import undone.'": "'가져오기를 되돌렸습니다.'",

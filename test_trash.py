@@ -159,13 +159,17 @@ class PurgeTest(TrashTest):
         self.assertTrue(brain.digests.hidden_reason(store.load(), self.row(made["id"])))
 
     def test_undo_and_a_replaced_note_after_it(self):
-        old, new, other = self.notes("old plan", "new plan", "other")
+        old, new, other, third = self.notes("old plan", "new plan", "other", "third")
         brain.link(new, old, "supersedes")
         brain.link(other, new, "relates_to")
         brain.unlink(other, new)
         brain.forget(new)
-        trash.purge(self.items(new), True)
-        # What it replaced does not come back by itself.
+        # What it replaced does not come back by itself, so the result names it, unless another note replaces it too.
+        brain.link(third, old, "supersedes")
+        self.assertEqual(trash.purge(self.items(new))["still_deprecated"], [])
+        brain.unlink(third, old, "supersedes")
+        for apply in (False, True):
+            self.assertEqual(trash.purge(self.items(new), apply)["still_deprecated"], [dict(id=old, title="old plan")])
         self.assertEqual((self.row(old)["status"], self.there(new)), ("deprecated", [False]))
         self.assertEqual(brain.set_status(old, "active")["status"], "active")
         # An earlier version can hold a link to it. It leads nowhere, and the note can be read.

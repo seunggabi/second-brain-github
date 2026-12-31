@@ -2779,7 +2779,8 @@ function bin() {
       together[note.deleted_at]?.[0] === note && together[note.deleted_at].length > 1 && button(`Restore ${together[note.deleted_at].length} moved together`,
         event => revert(together[note.deleted_at].map(n => ({id:n.id, revision:n.revision, to:n.back})), event.target, 'restore_project')),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
-        empty('purge', {id:note.id, revision:note.revision}, () => 'Deleted for good. Git history still has its text.', event.target), 'danger'))), 30)
+        empty('purge', {id:note.id, revision:note.revision}, done => 'Deleted for good. Git history still has its text.'
+          + (done.still_deprecated.length ? ` It had replaced ${notes(done.still_deprecated.length)}, still marked Outdated. To use one again, set its status to Active.` : ''), event.target), 'danger'))), 30)
   if (!data.trash.length) $('bin').append(el('div', {className:'empty'}, el('h2', {}, 'The trash is empty'),
     el('p', {}, 'Notes you delete wait here until you restore them.')))
   const now = data.trash_days || 0, choices = {0:'Never', 30:'After 30 days', 90:'After 90 days', 365:'After a year'}

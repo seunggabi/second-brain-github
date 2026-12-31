@@ -279,7 +279,7 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 - Up to 500 notes go in one commit. `left` counts the rest. Run the command again for them.
 - `linked_from` counts the notes that link to a deleted one. Those links stay and lead nowhere. `check_links` lists them.
 - A digest made from a deleted note is out of recall while that note is in the trash. After a permanent delete it stays so for good. `digests_hidden` counts such digests. Write a new one from the remaining notes.
-- An older note that the deleted one replaced stays out of recall too. `set_status ID active` makes it current again.
+- An older note that the deleted one replaced stays out of recall too. `still_deprecated` names such notes. `set_status ID active` makes it current again.
 - Importing an old export brings a deleted note back. Another import, such as from GitHub, a vault or the phone, can add it as new if its source is still there.
 
 ## Who changed a note, and why
