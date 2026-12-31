@@ -396,15 +396,19 @@ class HostileTest(MailCase):
                 with self.subTest(text):
                     self.assertNotIn("482913", mail.mask(text)[0])
                     self.assertTrue(mail.code_mail("Trip", text))
-        for text in ("Enter this code: 482913", "Use 482913 to sign in.", "Use the following code: 482-913", "482913\n\nEnter the code above to log in"):
+        for text in ("Enter this code: 482913", "Use 482913 to sign in.", "Use the following code: 482-913", "PW는 a482913입니다", "482913\n\nEnter the code above to log in"):
             with self.subTest(text):
                 self.assertNotRegex(mail.mask(text)[0], "482|913")
                 self.assertTrue(mail.code_mail("Trip", text))
 
     def test_ordinary_numbers_stay(self):
         text = ("2026년 3월 2일 10:30에 만나요\n10,000원입니다\n주문번호 20260302-1234입니다\n버전 3.11.4로 올렸습니다\nOrder 4829134 ships at 10:30\n"
+                "다음 코드 리뷰는 3월 12일 1204호입니다\n위 코드에서 1024 바이트를 읽습니다\nPlease check this code before 2026-03-05, the PR 1234\n"
+                "See this code: line 1203 is wrong\nUse IPv6 to log in\nThe zip code is 04524\n"
                 "Version 2026.1.2 is out\nThe code review of 2026 is done\nError code: 4012\n좌석은 12A에 있습니다\n1234호로 오세요")
         self.assertEqual(mail.mask(text), (text, []))
+        for line in text.split("\n"):
+            self.assertFalse(mail.code_mail("Trip", line), line)
 
     def test_mail_that_only_lets_somebody_in_is_left_out(self):
         rows = [message("<1@x>", "482913 is your verification code.", "Trip site"), message("<2@x>", "Hello, " + "word " * 300 + "\nhttps://example.com/reset/1", "Trip: reset your password"),
