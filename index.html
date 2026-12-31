@@ -631,21 +631,35 @@ function calibration() {
 function outcomeForm(note, decision) {
   const outcome = el('select', {required:true, data:{draft:'outcome'}},
     new Option('Choose an outcome', ''), options(OUTCOMES, decision.outcome))
-  const words = el('textarea', {rows:2, data:{draft:'why'}})
+  outcome.dataset.was = decision.outcome || ''
+  const words = el('textarea', {rows:2, data:{draft:'why'}}), latest = el('div')
+  let expected = {revision:note.revision, text:note.text, project:note.project}
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
-    let result
+    let result, conflict
     if (!await submit(form, async () => {
-      result = await write('resolve', {id:note.id, outcome:outcome.value, notes:words.value})
-    })) return
+      try {
+        result = await write('resolve', {id:note.id, outcome:outcome.value, notes:words.value, expected})
+      } catch (error) { conflict = error.kind === 'conflict'; throw error }
+    })) {
+      if (!conflict) return
+      try {
+        const now = (await request('detail', {id:note.id})).note
+        expected = {revision:now.revision, text:now.text, project:now.project}
+        form.querySelector('.error').textContent = 'Not saved. This memory changed somewhere else while you were editing.'
+        latest.replaceChildren(el('p', {}, 'The version saved now is below. Save again to record your outcome on it.'),
+          oldText(now.text, 'Version saved now'), labels(now))
+      } catch (error) { form.querySelector('.error').textContent = failed('Not saved.', error) }
+      return
+    }
     words.value = outcome.value = ''
     if (form.isConnected && $('detail').open) await view(note.id)
     // Undo reverses the latest change, so it is offered only when that is this one.
-    say(result.revision === note.revision ? 'There was nothing to change.' : 'Outcome saved.',
-      result.revision === note.revision + 1 && (() => undo(result)))
+    say(result.revision === expected.revision ? 'There was nothing to change.' : 'Outcome saved.',
+      result.revision === expected.revision + 1 && (() => undo(result)))
     load()
   }}, el('label', {}, 'How did it turn out?', outcome), el('label', {}, 'Note (optional). It goes below the text.', words),
-    el('p', {className:'error', role:'alert'}), el('button', {className:'primary'}, 'Save outcome'))
+    el('p', {className:'error', role:'alert'}), latest, el('button', {className:'primary'}, 'Save outcome'))
   return el('section', {}, el('h3', {}, 'Decision'),
     el('p', {}, `${confidence(decision)}. ${decision.outcome ? `Outcome: ${OUTCOMES[decision.outcome]}.` : 'Not resolved yet.'}`), form)
 }
@@ -681,7 +695,7 @@ async function view(id, from = document.activeElement) {
     if (stale()) return
     // A running save draws the note itself. A new form with the same text would invite a second save.
     if (again && saving()) return
-    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value]) : []
+    const drafts = again ? [...$('sheet').querySelectorAll('[data-draft]')].map(f => [f.dataset.draft, f.value === f.dataset.was ? '' : f.value]) : []
     open = fresh
     sheet()
     for (const [name, value] of drafts) {

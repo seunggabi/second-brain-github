@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import date, timedelta
 from random import Random
 from unittest.mock import patch
@@ -84,7 +85,7 @@ class DashboardDecisionTest(RepositoryTest):
         self.assertEqual(sum(b["count"] for s in ("stated", "inferred") for b in empty["calibration"][s]), 0)
         self.assertEqual(len(self.same_as_mcp("")["decisions"]["open"]), 2)
         self.assertEqual(self.call("detail", id=key)["decision"], dict(confidence=70, outcome=None))
-        self.call("resolve", id=key, outcome="mixed", notes="늦었다")
+        self.resolve(self.call("detail", id=key)["note"], outcome="mixed", notes="늦었다")
         self.assertEqual(self.same_as_mcp("a")["calibration"]["stated"][3]["accuracy"], 0.5)
         self.assertEqual(self.same_as_mcp("b")["decisions"]["resolved"], [])
         note = self.call("detail", id=key)["note"]
@@ -94,13 +95,44 @@ class DashboardDecisionTest(RepositoryTest):
         self.assertEqual(self.same_as_mcp("a")["decisions"]["resolved"], [])
         self.assertEqual(self.same_as_mcp("b")["calibration"]["stated"][4]["count"], 1)
 
-    def test_a_repeated_outcome_is_stored_once(self):
+    def resolve(self, note, expect=200, outcome="right", notes="held"):
+        return self.call("resolve", expect, id=note["id"], outcome=outcome, notes=notes,
+                         expected={k: note[k] for k in ("revision", "text", "project")})
+
+    def test_a_retry_after_an_unanswered_save_stores_once(self):
+        note = decisions.record_decision("p", 50, "2030", "a")
+        first = self.resolve(note)
+        # The page never heard back, so it still sends the version it opened.
+        again = self.resolve(note)
+        self.assertEqual((again["revision"], again["text"].count("held")), (first["revision"], 1))
+        brain.append(note["id"], "from another device")
+        self.assertEqual(self.resolve(note)["text"].count("held"), 1)
+        self.assertIn("Unknown outcome", self.resolve(note, 400, outcome="maybe")["error"])
+
+    def test_a_changed_note_is_not_overwritten(self):
+        note = decisions.record_decision("p", 50, "2030", "a")
+        decisions.resolve_decision(note["id"], "wrong", "elsewhere")
+        commits = self.github.commits
+        self.assertEqual(self.resolve(note, 409)["kind"], "conflict")
+        self.assertEqual(self.github.commits, commits)
+
+    def test_the_same_outcome_still_closes_a_reopened_decision(self):
+        key = decisions.record_decision("p", 50, "2020", "a")["id"]
+        decisions.resolve_decision(key, "right", "held")
+        brain.resolve(key, "reopen")
+        done = decisions.resolve_decision(key, "right", "held")
+        self.assertEqual((done["task"], done["text"].count("held")), ("done", 1))
+        self.assertEqual(brain.brief("a")["overdue"], [])
+        self.assertEqual(decisions.resolve_decision(key, "right", "held")["revision"], done["revision"])
+
+    def test_the_same_note_on_another_day_is_added(self):
         key = decisions.record_decision("p", 50, "2030", "a")["id"]
-        first = self.call("resolve", id=key, outcome="right", notes="done")
-        again = self.call("resolve", id=key, outcome="right", notes="done")
-        self.assertEqual((again["revision"], again["text"].count("done")), (first["revision"], 1))
-        self.assertGreater(self.call("resolve", id=key, outcome="right", notes="don")["revision"], first["revision"])
-        self.assertIn("Unknown outcome", self.call("resolve", 400, id=key, outcome="maybe", notes="")["error"])
+        decisions.resolve_decision(key, "right", "held")
+        with patch.object(brain, "today", return_value="2999-01-01"):
+            later = decisions.resolve_decision(key, "right", "held")
+            self.assertEqual(decisions.resolve_decision(key, "right", "held")["revision"], later["revision"])
+        self.assertIn("[2999-01-01] Outcome right: held", later["text"])
+        self.assertEqual(later["text"].count("held"), 2)
 
 
 class StandingAgainTest(RepositoryTest):

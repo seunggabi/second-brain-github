@@ -82,6 +82,11 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
 
     Repeating the same outcome and notes changes nothing, so a call can be retried when its answer was lost.
     """
+    return resolve(id, outcome, notes)
+
+
+def resolve(id, outcome, notes="", check=None):
+    """resolve_decision, with a check of the stored row that may refuse before anything is written."""
     if outcome not in OUTCOMES:
         raise ValueError("Unknown outcome.")
 
@@ -91,11 +96,15 @@ def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unkno
             raise ValueError("This memory is not a decision.")
         tags = [t for t in row["tags"] if not t.startswith("outcome:")]
         text, said = row["text"], notes.strip()
-        written = not said or f"] Outcome {outcome}: {said}\n\n[" in f"{text}\n\n["
-        if written and tag(row, "outcome") == outcome:
+        line = f"[{brain.today()}] Outcome {outcome}: {said}"
+        written = tag(row, "outcome") == outcome and (not said or f"{line}\n\n[" in f"{text}\n\n[")
+        # A retry of a save that went through changes nothing, so it comes before the check of the version.
+        if written and row.get("task") == "done":
             return decision(row), {}
-        if said:
-            text += f"\n\n[{brain.today()}] Outcome {outcome}: {said}"
+        if check:
+            check(row)
+        if said and not written:
+            text += f"\n\n{line}"
         # "done" takes the review date out of the agenda without losing it.
         row = store.revise(row, "resolve", tags=[*tags, f"outcome:{outcome}"], text=text, task="done")
         return decision(row), {id: row}

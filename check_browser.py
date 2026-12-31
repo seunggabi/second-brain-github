@@ -938,6 +938,20 @@ def ledger(page):
     page.get_by_role("button", name="Add update").click()
     expect(page.locator("#toast")).to_contain_text("Added.")
     expect(page.get_by_label("Note (optional)")).to_have_value("절반만 맞았다")
+    # Another device changes the note, so nothing is overwritten until the reader has seen it.
+    brain.append(key, "From another device")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#sheet .error >> visible=true")).to_contain_text("changed somewhere else")
+    expect(page.locator("#sheet .old >> visible=true").first).to_contain_text("From another device")
+    expect(page.get_by_label("Note (optional)")).to_have_value("절반만 맞았다")
+    expect(page.get_by_label("How did it turn out?")).to_have_value("mixed")
+    assert "절반만" not in note_with("봄에 출시")["text"]
+    # The answer to the next try is lost, and the one after that is not a conflict with it.
+    page.route("**/api", lambda r: (r.fetch(), r.abort()) if r.request.post_data_json["action"] == "resolve"
+               else r.continue_())
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#sheet .error >> visible=true")).to_contain_text("may have been saved")
+    page.unroute("**/api")
     page.get_by_role("button", name="Save outcome").click()
     expect(page.locator("#toast")).to_contain_text("Outcome saved.")
     expect(page.locator("#sheet")).to_contain_text("Outcome: Mixed.")

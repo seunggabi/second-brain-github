@@ -80,6 +80,13 @@ def detail(key):
     return out
 
 
+def seen(row, expected):
+    """Refuse to write over a version that the reader has not seen."""
+    # The original format has no revisions, so the text and project are compared as well.
+    if any(row[k] != expected[k] for k in ("revision", "text", "project")):
+        raise store.Conflict("This memory changed elsewhere.")
+
+
 def edit(data):
     """Save the whole edit form in one commit, so one undo reverses it."""
     text, project = brain.clean(data["text"], data["project"])
@@ -89,9 +96,7 @@ def edit(data):
 
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
-        # The original format has no revisions, so the text and project are compared as well.
-        if any(row[k] != data["expected"][k] for k in ("revision", "text", "project")):
-            raise store.Conflict("This memory changed elsewhere.")
+        seen(row, data["expected"])
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
             raise ValueError("This memory already exists.")
@@ -113,7 +118,7 @@ ACTIONS = dict(
     delete=lambda d: brain.delete_memory(d["id"]),
     forget=lambda d: brain.forget(d["id"]),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
-    resolve=lambda d: decisions.resolve_decision(d["id"], d["outcome"], d["notes"]),
+    resolve=lambda d: decisions.resolve(d["id"], d["outcome"], d["notes"], lambda row: seen(row, d["expected"])),
     link=lambda d: brain.link(d["id"], d["target"], known(d["type"], get_args(brain.LINKS))),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
