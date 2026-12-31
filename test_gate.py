@@ -16,6 +16,7 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 import brain
+import calendar_import
 import chats
 import cli
 import dashboard
@@ -313,7 +314,7 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "github_capture", "save_page", "obsidian", "import", "calendar_import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
@@ -321,10 +322,17 @@ class Commands:
              "phone_form", "phone_import"}
 
     def __init__(self, case, k):
-        file = case.home / "out"
+        file, events = case.home / "out", case.home / "empty.ics"
+        events.write_text("BEGIN:VCALENDAR\nEND:VCALENDAR\n")
+        # One event that waits and one in use, which the preview of another file lists as kept.
+        before = case.home / "before.ics"
+        before.write_text("BEGIN:VCALENDAR\n" + "".join(
+            f"BEGIN:VEVENT\nUID:{n}\nDTSTART;VALUE=DATE:{date.today():%Y%m%d}\nSUMMARY:{summary}\nDESCRIPTION:{about}\nEND:VEVENT\n"
+            for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
+        calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"],
+            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
 

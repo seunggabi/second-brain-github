@@ -7,6 +7,7 @@ import calendar
 import html
 import os
 import re
+import unicodedata
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
@@ -29,17 +30,28 @@ DAYS_LIMIT = 366
 # Days that all repeats of one file may be followed together, so that a hostile file still ends.
 STEPS = 5_000_000
 DESCRIPTION_LIMIT = 4_000
+# Raw text is cut before any pattern runs over it.
+RAW_LIMIT = 20_000
+LINE_LIMIT = 1_000
+RULE_LIMIT = 500
+PASSES = 5
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 FIELDS = dict(SUMMARY="first line of the note", DTSTART="due date, and the Date and Time lines", DTEND="Until or Time line",
               LOCATION="Location line", RRULE="Repeats line", DESCRIPTION="text after the other lines",
               tags=f"{digest.EVENT}, {sync.tag(SOURCE, SCOPE)}")
 LINE = re.compile(r'([A-Za-z0-9-]+)((?:;[A-Za-z0-9-]+=(?:"[^"]*"|[^";:,]*)(?:,(?:"[^"]*"|[^";:,]*))*)*):(.*)', re.DOTALL)
 PARAM = re.compile(r';([A-Za-z0-9-]+)=("[^"]*"|[^";:,]*)')
+# The look-behinds let a match begin only at the start of a run, so that hostile text takes linear time.
 LINK = re.compile(r"(?i)\b(?:(?:https?|ftp|zoommtg|msteams|webex|facetime|skype):[^\s<>\"']+|(?:mailto|tel|sip):[^\s<>\"']+"
-                  r"|(?:[\w-]+\.)+[a-z]{2,}/[^\s<>\"']*|www\.[^\s<>\"']+)")
-# A number to call, also with the meeting ID and passcode after it, as in one-tap links.
-DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|,,+\s*\*?\d|\d{3,}#")
+                  r"|www\.[^\s<>\"']+)"
+                  r"|(?<![\w-])(?<![\w-]\.)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/[^\s<>\"']*")
+# A number to call, or the meeting ID and passcode that follow it in one-tap links.
+DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|\(\+?\d{1,4}\)[ .-]?\d{3,4}[ .-]?\d{4}"
+                  r"|(?<![\d-])\d{2,4}[ .-]\d{3,4}[ .-]\d{4}(?![\d-])|(?<![\d-])(?:15|16|18)\d\d-\d{4}(?![\d-])"
+                  r"|(?<!\d)01[016789]\d{7,8}(?!\d)|,,+\s*[*#]?\d|(?<!\d)\d{3,}#|\*\d{3,}")
 CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|회의 ?id|암호|비밀번호)")
+# Letters that show nothing and can split a link or a code, besides those that are not printable.
+IGNORABLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
 
 
 class Unsupported(ValueError):
@@ -205,9 +217,11 @@ def day_of(when):
 
 def read_rule(text, start):
     parts = [p for p in text.upper().split(";") if p]
-    if not all("=" in p for p in parts):
+    if len(text) > RULE_LIMIT or not all("=" in p for p in parts):
         raise Unsupported("repeat rule")
     rule = dict(p.split("=", 1) for p in parts)
+    if len(rule) != len(parts):
+        raise Unsupported("repeat rule")
     freq = rule.get("FREQ")
     allowed = dict(DAILY={"BYDAY"}, WEEKLY={"BYDAY"}, MONTHLY={"BYDAY", "BYMONTHDAY"},
                    YEARLY={"BYDAY", "BYMONTHDAY", "BYMONTH"})
@@ -227,10 +241,30 @@ def read_rule(text, start):
     except ValueError:
         raise Unsupported("repeat rule") from None
     # In a year without BYMONTH, BYDAY and BYMONTHDAY mean every month, which a note rarely needs.
-    if interval < 1 or days and month_days or freq == "YEARLY" and (days or month_days) and not months:
+    if interval < 1 or count is not None and count < 1 or not all(1 <= abs(n) <= 31 for n in month_days) \
+            or not all(1 <= n <= 12 for n in months) or days and month_days or freq == "YEARLY" and (days or month_days) and not months:
         raise Unsupported("repeat rule")
     until = stamp(rule["UNTIL"]) if "UNTIL" in rule else None
     return freq, interval, count, until, days, month_days, months, week_start
+
+
+def shown_rule(rule):
+    """Write a rule again from what was read, so that no other text of the file gets into the note."""
+    freq, interval, count, until, days, month_days, months, week_start = rule
+    parts = [f"FREQ={freq}"]
+    if interval > 1:
+        parts.append(f"INTERVAL={interval}")
+    if count is not None:
+        parts.append(f"COUNT={count}")
+    if until:
+        parts.append(f"UNTIL={day_of(until[0]).isoformat()}")
+    for name, values in (("BYMONTH", months), ("BYMONTHDAY", month_days),
+                         ("BYDAY", [f"{n or ''}{WEEKDAYS[w]}" for n, w in days])):
+        if values:
+            parts.append(f"{name}={','.join(map(str, values))}")
+    if week_start:
+        parts.append(f"WKST={WEEKDAYS[week_start]}")
+    return ";".join(parts)
 
 
 def on_rule(day, start, rule):
@@ -329,31 +363,50 @@ def pick(master, changes, zones, low, high, today, local, steps):
     return node, when
 
 
-def clean(value, dropped, title=False):
-    """Return text without links, addresses, numbers to call, access codes and markup.
+def visible(value):
+    value = unicodedata.normalize("NFKC", value).replace("\r", "")
+    return IGNORABLE.sub("", "".join(c for c in value if c.isprintable() or c in "\n\t"))
 
-    A line with a link, a number to call or a code goes as a whole, because codes stand next to them. A title
-    keeps the rest of its line.
-    """
-    value = unescaped(value)
+
+def filtered(value, dropped, title):
     # Google puts the meeting link and its codes in a block that begins like this.
     value, block, _ = value.partition("-::~:~")
     dropped["conference details"] += bool(block)
     dropped["links"] += len(LINK.findall(value))
     value = re.sub(r"(?i)<br\s*/?>|</(?:p|div|li|tr|h\d)>", "\n", value)
-    value = html.unescape(re.sub(r"<[^<>]*>", "", value))
+    value = visible(html.unescape(re.sub(r"<[^<>]*>", "", value)))
     kept = []
-    for line in value.replace("\r", "").split("\n"):
-        if not title and (LINK.search(line) or DIAL.search(line) or CODE_LINE.search(line)):
+    for line in value.split("\n"):
+        if DIAL.search(line) or CODE_LINE.search(line) or not title and LINK.search(line):
             dropped["lines with a link, a number to call or a code"] += 1
             continue
-        line = DIAL.sub("", LINK.sub("", line))
+        line = LINK.sub("", line)
         for name, pattern in privacy.EXTRA.items():
             line, number = pattern.subn("", line)
             dropped[name] += number
         kept.append(line.rstrip())
-    text = "\n".join(kept)
-    return re.sub(r"\n{3,}", "\n\n", "".join(c for c in text if c.isprintable() or c in "\n\t")).strip()
+    return "\n".join(kept)
+
+
+def clean(value, dropped, limit=LINE_LIMIT, title=False):
+    """Return text without links, addresses, numbers to call, access codes and markup.
+
+    A line with a link, a number to call or a code goes as a whole, because codes stand next to them. A title
+    keeps the rest of a line that only holds a link or an address.
+    """
+    cut = len(value) > limit
+    value = visible(unescaped(value[:limit]))
+    if cut:
+        # The last line may hold half of an address or a number, which no pattern knows.
+        value = value[:max(0, value.rfind("\n"))]
+        dropped["long texts cut"] += 1
+    # What one pass takes away can leave a new link or number behind.
+    for _ in range(PASSES):
+        before, value = value, filtered(value, dropped, title)
+        if value == before:
+            return re.sub(r"\n{3,}", "\n\n", value).strip()
+    dropped["texts that could not be cleaned"] += 1
+    return ""
 
 
 def note_text(node, when, master, zones, local, dropped):
@@ -383,8 +436,8 @@ def note_text(node, when, master, zones, local, dropped):
     if place := " ".join(clean(first(node, "LOCATION")[1], dropped).split()):
         lines.append(f"Location: {place}")
     if master and (rule := first(master, "RRULE")[1]):
-        lines.append(f"Repeats: {' '.join(rule.split())}")
-    if about := clean(first(node, "DESCRIPTION")[1], dropped)[:DESCRIPTION_LIMIT]:
+        lines.append(f"Repeats: {shown_rule(read_rule(rule, moment(*first(master, 'DTSTART'), zones)))}")
+    if about := clean(first(node, "DESCRIPTION")[1], dropped, RAW_LIMIT)[:DESCRIPTION_LIMIT]:
         lines += ["", about]
     return "\n".join(lines)
 
@@ -444,7 +497,7 @@ def select(calendars, today, days, past, include_private, local):
             reason = str(error) if isinstance(error, Unsupported) else "unreadable date"
             title = " ".join(clean(first(found[0][0], "SUMMARY")[1], Counter(), title=True).split())
             hidden = not include_private and any(private(n) for n, _ in found) or guard.find(title)
-            unsupported.append(dict(title="[withheld]" if hidden else title[:100], reason=reason))
+            unsupported.append(dict(title="[withheld]" if hidden else title[:100], reason=reason, from_others=True))
     # Coming events first, so that the limit drops the far and the past ones.
     items.sort(key=lambda i: (i["day"] < today.isoformat(), i["day"], i["id"]))
     if len(items) > EVENT_LIMIT:
@@ -497,19 +550,23 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
                 state = dict(scopes=[SCOPE], project=into)
                 counts, found = sync.plan(snapshot, SOURCE, state, [item], changed)
             changed.update(found)
+            held = not item.get("text") and row and digest.is_held(row)
             title = (item.get("text") or (row["text"] if row else "")).split("\n")[0][:100]
-            shown = dict(date=item.get("day") or (row or {}).get("due"), title="[withheld]" if guard.find(title) else title)
+            shown = dict(date=item.get("day") or (row or {}).get("due"), from_others=True,
+                         title="[withheld]" if held or guard.find(title) else title)
             for kind, name in (("added", "new"), ("updated", "updated"), ("trashed", "trashed"), ("unchanged", "unchanged"),
                                ("echoes", "unchanged"), ("conflicts", "conflicts"), ("held", "held"), ("refused", "refused")):
                 if counts.get(kind):
                     # New and changed text is shown whole, so that names left in it are seen before --apply.
-                    text = dict(text=item["text"], from_others=True) if name in ("new", "updated") else {}
+                    text = dict(text=item["text"]) if name in ("new", "updated") else {}
                     if name == "refused" and not sources.allowed("import", into, rules):
                         text = dict(reason=sources.NOT_ALLOWED)
                     report[name].append(dict(shown, **text))
         chosen = set(keys.values())
         report["not_in_selection"] = sorted(
-            (dict(date=row.get("due"), title=row["text"].split("\n")[0][:100]) for key, row in snapshot.entries.items()
+            (dict(date=row.get("due"), from_others=True,
+                  title="[withheld]" if digest.is_held(row) else row["text"].split("\n")[0][:100])
+             for key, row in snapshot.entries.items()
              if key not in chosen and not row.get("deleted_at") and row.get("source", "").startswith(f"sync:{SOURCE}:")),
             key=lambda x: (x["date"] or "", x["title"]))
         return report, changed if apply else {}

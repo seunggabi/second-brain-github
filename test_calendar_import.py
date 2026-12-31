@@ -1,6 +1,7 @@
 import contextlib
 import io
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -113,7 +114,7 @@ class CalendarImportTest(RepositoryTest):
             self.assertEqual(report["unsupported"], [])
             self.assertIn(f"Time: {shown}", self.notes()[value]["text"])
         report = self.bring(event("n", ";TZID=Nowhere/City:20270105T100000", "Lost"), apply=False)
-        self.assertEqual(report["unsupported"], [dict(title="Lost", reason="unknown time zone")])
+        self.assertEqual(report["unsupported"], [dict(title="Lost", reason="unknown time zone", from_others=True)])
 
     def test_a_series_is_one_note_with_exceptions_applied(self):
         series = event("s", ";TZID=Asia/Seoul:20261201T090000", "Standup", "RRULE:FREQ=WEEKLY;BYDAY=TU,TH",
@@ -184,6 +185,35 @@ class CalendarImportTest(RepositoryTest):
             self.assertIn("Agenda", text, name)
             for gone in ("555", "123456", "812", "323", "http", "teams.microsoft", "abc-defg"):
                 self.assertNotIn(gone, text, name)
+
+    def test_only_the_parsed_rule_reaches_the_note(self):
+        self.bring(event("r", day("20270105"), "R", "RRULE:FREQ=WEEKLY;BYDAY=TU;X"[:-2] + ";wkst=su"))
+        self.assertIn("Repeats: FREQ=WEEKLY;BYDAY=TU;WKST=SU", self.notes()["R"]["text"])
+        for rule in ("FREQ=WEEKLY;X=mail the list", "FREQ=WEEKLY;join zoom", "FREQ=WEEKLY;FREQ=WEEKLY",
+                     "FREQ=WEEKLY;COUNT=1 X", "FREQ=MONTHLY;BYMONTHDAY=99", "FREQ=WEEKLY;BYDAY=TU" + ";" * 600):
+            report = self.bring(event("s", day("20270105"), "S", f"RRULE:{rule}"), apply=False)
+            self.assertEqual([x["reason"] for x in report["unsupported"]], ["repeat rule"], rule)
+
+    def test_invisible_and_wide_letters_do_not_pass_the_filters(self):
+        about = ("Agenda\\nhttps\u200b://zoom.example/j/1\\nbob\u200b@example\u034f.com\\n"
+                 "Pass\u00adcode: 4242\\nPass&#8203;code: 4343\\n\uff48\uff54\uff54\uff50\uff53://x.example/9\\n"
+                 "010\u2060-1234-5678")
+        self.bring(event("i", day("20270105"), "Pl\u200ban", f"DESCRIPTION:{about}"))
+        self.assertEqual(self.notes()["Plan"]["text"], "Plan\nDate: 2027-01-05\nTime: all day\n\nAgenda")
+
+    def test_the_whole_line_of_a_number_to_call_goes(self):
+        lines = ["+16465550100,,123456789# US", "010-1234-5678 code 9911", "(02) 555-0100 then *1234#",
+                 "(323) 555-0100,,77", "02-555-0100 55", "1588-1234 then 9", "01012345678 9", "key in *1234#"]
+        self.bring(event("p", day("20270105"), "P", "DESCRIPTION:" + "\\n".join(["Agenda", *lines, "2027-01-05 1990 to 2000"])))
+        self.assertEqual(self.notes()["P"]["text"].split("\n\n")[1], "Agenda\n2027-01-05 1990 to 2000")
+
+    def test_hostile_long_text_is_done_fast(self):
+        for piece in ("a.", "1", "a", "+1 ", "<", "&amp;", "a@", "http:"):
+            about = "DESCRIPTION:" + piece * (5_000_000 // len(piece))
+            self.file.write_bytes(ics(event("l", day("20270105"), "L", about, f"LOCATION:{piece * 100_000}")).encode())
+            start = time.perf_counter()
+            calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL)
+            self.assertLess(time.perf_counter() - start, 1, piece)
 
     def test_capture_source_rules_apply_as_to_any_import(self):
         with patch("calendar_import.sources.rules", return_value={("import", "work")}):
