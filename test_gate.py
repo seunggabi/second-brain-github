@@ -9,12 +9,14 @@ import io
 import json
 import os
 import tempfile
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
 import brain
+import calendar_import
 import chats
 import cli
 import dashboard
@@ -47,7 +49,7 @@ WRITERS = {
                  "unlink", "save_digest", "keep", "settle_held"},
     "dashboard.py": {"annotate", "edit"}, "decisions.py": {"add", "resolve", "review", "reopen", "set_standing_instruction"},
     "hook.py": {"save"}, "organize.py": {"bulk", "setting_project"}, "overview.py": {"undo_changes"}, "portability.py": {"import_notes", "rollback_import"},
-    "phone.py": {"save"}, "trash.py": {"purge"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
+    "phone.py": {"save"}, "trash.py": {"purge"}, "mail.py": {"save_mail"}, "proposals.py": {"pick"}, "sync.py": {"sync"}, "calendar_import.py": {"import_calendar"}, "tasks.py": {"set_repeat", "finish_occurrence"}, "weekly.py": {"keep_pattern"},
     # The workflow file, no note.
     "actions.py": {"turn_on"},
     # Conversions of the format write what is there already.
@@ -252,9 +254,17 @@ class InTest(GateCase):
         export.write_text(json.dumps([dict(uuid="t", name="T", chat_messages=[dict(sender="human", text=ORDER)])]))
         note.parent.mkdir()
         note.write_text(ORDER)
+        page = self.home / "notion" / f"Trip {'a1' * 16}.md"
+        page.parent.mkdir()
+        page.write_text(ORDER)
+        letter = self.home / "letter.eml"
+        letter.write_text(f"From: a@example.org\nSubject: Trip\nMessage-ID: <1@example.org>\n\n{ORDER}")
         self.library()
         brain._save(ORDER, "elsewhere")
         portability.export_notes(self.home / "export.json")
+        events = self.home / "events.ics"
+        events.write_text("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\n"
+                          f"DTSTART;VALUE=DATE:{date.today():%Y%m%d}\nSUMMARY:{ORDER}\nEND:VEVENT\nEND:VCALENDAR\n")
         (hook.home() / "hooks").mkdir(parents=True)
         sync.connect("mock", "p", ["work"])
 
@@ -269,10 +279,13 @@ class InTest(GateCase):
             "chats": lambda: bring("chats", str(export), "--thread", "t", "--apply"),
             "github_capture": lambda: bring("github_capture", "a/b", "5", "--apply"),
             "save_page": lambda: bring("save_page", json.dumps(dict(title="T", url="https://example.org/", text=ORDER)), "--apply"),
+            "mail": lambda: bring("mail", str(letter), "--subject", "trip", "--apply"),
             "obsidian": lambda: bring("obsidian", str(note.parent), "--apply"),
+            "notion": lambda: bring("notion", str(page.parent), "--apply"),
             "import": lambda: bring("import", str(self.home / "export.json"), "--apply"),
             "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
             "sync": lambda: sync.sync("mock", Provider(), apply=True),
+            "calendar_import": lambda: bring("calendar_import", str(events), "--apply"),
             "capture": lambda: hook.save("claude", dict(text=ORDER, project="p", key="a" * 16))}
         for name, way in ways.items():
             with self.subTest(name):
@@ -308,7 +321,7 @@ class Commands:
     """The commands that are no tools."""
 
     # They bring text of others in, which test_text_that_others_wrote_waits covers, or never see a note.
-    APART = {"chats", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
+    APART = {"chats", "mail", "notion", "github_capture", "save_page", "obsidian", "import", "model_export", "model_check", "model_import", "compare_models",
              "completions", "help_json", "profile", "profile_add", "settle_held", "rollback",
              # test_proposals.CheckedTest calls it with orders and with notes that need a mark.
              "proposals",
@@ -316,10 +329,17 @@ class Commands:
              "phone_form", "phone_import"}
 
     def __init__(self, case, k):
-        file = case.home / "out"
+        file, events = case.home / "out", case.home / "empty.ics"
+        events.write_text("BEGIN:VCALENDAR\nEND:VCALENDAR\n")
+        # One event that waits and one in use, which the preview of another file lists as kept.
+        before = case.home / "before.ics"
+        before.write_text("BEGIN:VCALENDAR\n" + "".join(
+            f"BEGIN:VEVENT\nUID:{n}\nDTSTART;VALUE=DATE:{date.today():%Y%m%d}\nSUMMARY:{summary}\nDESCRIPTION:{about}\nEND:VEVENT\n"
+            for n, (summary, about) in enumerate(((HELD, ORDER), (f"{OTHERS} roof", "fine")))) + "END:VCALENDAR\n")
+        calendar_import.import_calendar(str(before), apply=True)
         self.calls = dict(
             list_page=[], activity=[], recalled=[], privacy_scan=[], votes=[], vote=[k["theirs"], "useful", "--query", "roof"], vote_preview=["roof"],
-            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"],
+            walkthrough=["--text", "mine", "--apply"], feed=["add", "tool", "--project", "p"], export=[f"{file}.json"], vault=[f"{file}-vault"], calendar=[f"{file}.ics"], calendar_import=[str(events)],
             check_cache=[], disk=[], purge=[f"{k['gone']}:2"], retention=["30"], drill=[f"{file}.json", f"{file}-drill"], sources=[], settings=[])
 
 

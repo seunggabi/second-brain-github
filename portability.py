@@ -382,7 +382,9 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
 # ---- rollback ----
 
 def receipts_of(path):
-    """Return the names of the records of importing this file."""
+    """Return the names of the records of importing this file. An import of mail names its record instead of a file."""
+    if re.fullmatch(r"imports/[0-9a-f]{64}\.json", str(path)):
+        return {str(path)}
     # Imports from before project names were composed have their record under the spelling in the file.
     return {receipt_path(read(path, compose)[0]) for compose in (True, False)}
 

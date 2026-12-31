@@ -160,7 +160,7 @@ A burst also holds a new decision, standing instruction or digest of an AI clien
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
 
-The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
+The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `notion/`, `sync:` and `digest:` cannot be set by a caller. AI clients also cannot add or remove tags that have their own tool, such as `decision`, `auto-capture`, `project-alias:...` or `in-project:...`. They may send back those a note already has.
 
 Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 
@@ -340,6 +340,27 @@ This writes every task with a due date as an all-day event. Import the file into
 - `--redact` writes `Task` instead of titles and leaves out notes. Titles of deleted tasks are never written.
 - An existing file is replaced only if this command made it.
 
+## Events from a calendar file
+
+Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network.
+
+```sh
+.venv/bin/python cli.py calendar_import ~/events.ics
+.venv/bin/python cli.py calendar_import ~/events.ics --project work --days 30 --past 0 --apply
+```
+
+The first command only lists what would happen, the text that would be saved and which field goes where. Each event becomes a note with its day as the due date, so it is never late. The window is the last 7 and the next 60 days (`--past`, `--days`, at most 366 each), and one run takes at most 200 events, coming ones first.
+
+- Days and times are those of the clock of this computer. An all-day event keeps its date.
+- An event of several days that began before the window and still runs is included, with the day it began.
+- An event with a broken line is left out and listed under `unsupported`, with the line number. Its title is shown only with `--include-private`, because the broken line may be the one that marks it private. A file that is no calendar, or whose `BEGIN` and `END` do not match, is refused.
+- A repeating event is one note on its next date in the window, with its rule shown as text. It does not repeat as a task. Run the command again to move it on. Rules that cannot be worked out exactly, such as `BYSETPOS` or `RDATE`, are listed under `unsupported`, and so are unknown time zones.
+- The same file again changes nothing. A changed event updates its note, and a cancelled one moves it to the trash. A note whose text or date you changed is left alone (`conflicts`). An event that is deleted from the calendar or has left the window keeps its note (`not_in_selection`).
+- Saved are the title, date, time, place and description. Attendees, the organizer, alarms, attachments, links, e-mail addresses and phone numbers are left out, and so is each line of a place or description that holds a link, a number to call or an access code. Labels of access codes are known in English and Korean, so look through the preview for other ones. Names that are written in a title or description stay, so read the preview.
+- Events marked private or confidential are left out unless you pass `--include-private`.
+- Capture source rules apply as to any import (`import:PROJECT`).
+- The text was written by others: it is marked so, orders to an AI wait for your review, and text that looks like a secret is refused (exit code 3). The report shows `[withheld]` in place of both, also in the preview, because an AI may read it. The file itself shows the text.
+
 ## Tasks that wait for others
 
 ```sh
@@ -471,14 +492,14 @@ Add `--json` to print JSON. Only the result goes to standard output. With `--jso
 | `usage`, `confirmation_required` | 2 |
 | `conflict` | 4 |
 
-Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import`, `rollback` and `obsidian` report progress only when standard error is a terminal.
+Standard error can also hold progress and model download messages, even when the command succeeds. `export`, `import`, `rollback`, `obsidian` and `notion` report progress only when standard error is a terminal.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 
@@ -563,6 +584,30 @@ Save chosen threads of a ChatGPT or Claude data export. The file is read on this
 ```
 
 The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System, tool and hidden messages and replaced branches are never included. `hidden` gives the number of system, tool and hidden messages, without their text. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
+
+## Mail
+
+Save chosen mail from `.eml` files or an `.mbox` file that you exported, for example with Google Takeout. The files are read on this computer. No account is connected and nothing is loaded from the web.
+
+```sh
+.venv/bin/python cli.py mail mail.mbox
+.venv/bin/python cli.py mail mail.mbox --from alice --subject "trip busan" --since 2026-01-01
+.venv/bin/python cli.py mail mail.mbox --label Travel --limit 5 --project travel --apply
+```
+
+The first command only shows what the file holds: the senders, the labels and the dates. Nothing is chosen without a filter. The second shows the threads that would be saved, and with one thread its whole text.
+
+- `--from` is a part of the name or address, `--subject` holds words that must all be there, and `--label` is a label of Gmail. Each can be repeated for alternatives. `--since` and `--until` are days on this computer and count both. A message must fit every kind of filter that you give. Mail with the label Spam or Trash is left out unless you name that label.
+- `--limit` is the highest number of threads, 20 if not given and at most 200. The newest come first, and `threads_over_the_limit` counts the rest.
+- **A thread becomes one note**, because an answer without its question says little. Only the chosen messages are in it, so `--from alice` leaves out what the others wrote. `--subject` finds the whole thread.
+- Import a newer file with the same command to add new messages to the notes. A message is known by its Message-ID, together with its sender, date and subject, so a repeated one changes nothing. If you edited the note, it is `changed here` and stays as it is. A note in the trash does not come back. Each `--project` has its own notes.
+- Quoted history and signatures are removed as far as they have a usual form, so check the preview. A forwarded message keeps its text. Attachments are not read, only counted. HTML becomes text without links, pictures and hidden parts. Times in a note are UTC.
+- **Mail addresses, phone numbers and likely secrets are masked**, also in names and subjects. A sender is shown as `Name (domain)`, because anybody can send mail under any name. Brackets in the name are removed, and without an address it says `address not known`. Names of people and postal addresses stay, and so does a number in an unusual form. Receivers are not saved.
+- **Lines with a sign-in code or a link to sign in or reset a password are left out**, and so is a message that is mainly for that (`sign_in_mail_left_out`). Other web addresses are cut at the query and before a long part that can be a key.
+- Two messages with the same Message-ID but another sender, subject or date are both kept and listed under `same_id`. One of them can be false.
+- Others wrote the text, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` for it, also when you import it again. A line of a message that looks like the start of another message gets a `| ` in front. The rule `import:PROJECT` in `sources` applies here too.
+- A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with headers over 256 KB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
+- `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes the latest ones. Importing the same mail again does not bring a rolled back note out of the trash; `undo` with its ID does. All notes from mail files have the tag `sync:mail-file:import`.
 
 ## GitHub issues and pull requests
 
@@ -765,3 +810,22 @@ The first command only shows what would happen. Name files or folders inside the
 - Notes whose file is no longer in the vault are listed under `missing`. Nothing is removed.
 - `--apply` saves the added notes to a file next to the local cache (`~/.cache/second-brain-github/obsidian/`) and reports the `rollback` command for it. The file holds note text and only your user account can read it. An import that stopped and was run again has one file per run. The rolled back notes are in the trash and stay in Git history; importing the vault again does not add them.
 - Vaults are told apart by their folder name. Two vaults with the same name share the notes for equal paths: give each its own `--project`.
+
+## Notion
+
+In Notion, choose **Export** and the format **Markdown & CSV**. The file is read on this computer and no account is connected.
+
+```sh
+.venv/bin/python cli.py notion Export.zip
+.venv/bin/python cli.py notion Export.zip Projects --exclude 'Private*' --project work --apply
+```
+
+The first command only shows what would happen. Each page becomes a note, and each database becomes one note with a table of its rows. `--map`, `--exclude`, the names of files and folders, `rollback` and the report work as for [Obsidian](#obsidian). The ZIP that Notion splits into parts is read as it is, and so is an unpacked folder. macOS and Linux only.
+
+- Only the Markdown & CSV export is read. An export as HTML holds no Markdown file and is refused.
+- A page is known by the ID that Notion puts at the end of its file name. A page with a new name or in another folder stays the same note. The source of the note is `notion/` with this ID, and `https://www.notion.so/` with the ID opens the page.
+- Importing again only adds new pages. A page that differs from its note, also by a new title, is listed under `changed` and its note is not touched.
+- A link to another page of the export becomes a link between the notes, when both are in the same project. In the text it becomes the address in Notion.
+- The field `Tags` of a page becomes the tags of the note, without tags that make this program do something. Other fields stay in the text.
+- Pictures and other files are only counted, under `other_files_left_out`. A page or a table over 100 KB, a link, and a path that leads outside the export are listed under `refused`.
+- Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.

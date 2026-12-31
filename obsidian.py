@@ -13,17 +13,25 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 import brain
+import digest
 import guard
 import organize
 import portability
 import store
 import vault as vaults
 
-PREFIX = "obsidian/"
+PREFIX, NOTION = "obsidian/", "notion/"
 # CRLF line ends and a byte order mark make a file larger than the text it holds.
 FILE_LIMIT = store.NOTE_LIMIT * 2 + 3
 CHANGED = ("A changed file differs from its note: one of them was edited, or another vault with the same "
            "folder name has this path. Nothing is overwritten.")
+
+
+# Notion ends each file name with the ID of the page, which stays when the page gets another name.
+PAGE = re.compile(r"(?:^|[ /])([0-9a-f]{32})\.md$")
+PAGE_LINK = re.compile(r"https://(?:www\.)?notion\.so/(?:[^\s()<>]{0,300}[-/])?([0-9a-f]{32})\b")
+# The fields of a page stand between its title and the first empty line.
+PAGE_TAGS = re.compile(r"# .*\n\n(?:[^\n:]+:[^\n]*\n)*?(?:tags?|태그): ?([^\n]+)", re.IGNORECASE)
 
 
 def nfc(text):
@@ -33,7 +41,8 @@ def nfc(text):
 
 def secret_name(path):
     # Part by part, because a slash before a token hides it from the guard.
-    return any(guard.find(part) for part in [path, *path.split("/")])
+    # The ID of a Notion folder, a slash and a word of seven letters look like an AWS key.
+    return any(guard.find(part) for part in [re.sub(r" [0-9a-f]{32}/", "/", path), *path.split("/")])
 
 
 def shown(path):
@@ -249,7 +258,13 @@ def open_inside(vault, parts):
         os.close(folder)
 
 
-def build(vault, path, key, source, project):
+def page_tags(text):
+    """Return the tags of a Notion page without those that make this program do something. Others may have set them."""
+    found = PAGE_TAGS.match(text)
+    return [t for t in brain.clean_tags(found[1].split(",") if found else []) if not digest.RESERVED.match(digest.fold(t))]
+
+
+def build(vault, path, key, source, project, notion=False):
     descriptor = open_inside(vault, path.relative_to(vault).parts)
     try:
         file = os.fdopen(descriptor, encoding="utf-8-sig")
@@ -265,13 +280,15 @@ def build(vault, path, key, source, project):
         text = file.read(FILE_LIMIT).strip()
     if not text:
         raise ValueError("empty")
-    if exported := vaults.read(text):
+    # A page that others wrote must not name the note or the project that it goes to.
+    if not notion and (exported := vaults.read(text)):
         if not exported["text"]:
             raise ValueError("empty")
         return {**store.new_entry(exported["text"], exported["project"]), **exported,
                 "project": store.composed(exported["project"])}
     changed = datetime.fromtimestamp(found.st_mtime, timezone.utc).isoformat()
-    return dict(store.new_entry(text, project), id=key, created_at=changed, tags=front_tags(text), source=source)
+    return dict(store.new_entry(text, project), id=key, created_at=changed, source=source,
+                **(dict(tags=page_tags(text), from_others=True) if notion else dict(tags=front_tags(text))))
 
 
 def recorded(record):
@@ -283,11 +300,13 @@ def recorded(record):
         return True
 
 
-def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None):
+def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None,
+                 notion=False, refused_before=()):
     """Preview the notes a vault would add. Write them only when apply is set.
 
     Files that already have a note are never rewritten, so an import cannot undo edits.
     A file that was both renamed and edited looks new.
+    notion: the folder is an unpacked export of Notion. refused_before: what unpacking it refused.
     """
     if os.open not in os.supports_dir_fd:
         raise ValueError("Obsidian import needs macOS or Linux.")
@@ -298,6 +317,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         raise ValueError("Enter a project.")
     present, importable, unreadable = scan(vault)
     files, skipped, refused = find_files(vault, paths, exclude_patterns(vault, exclude, importable))
+    refused = [*refused_before, *refused]
+    pages = {m[1]: name for name in files if (m := PAGE.search(name))} if notion else {}
     mapped = folder_projects(vault, folders, importable)
     entries = store.load().entries
 
@@ -307,6 +328,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     def note_id(name):
         project = project_of(name)
+        if notion:
+            page = PAGE.search(name)
+            return hashlib.sha256("\0".join(("notion", project, page[1] if page else name)).encode("utf-8", "surrogateescape")).hexdigest()[:32]
         # Earlier imports hashed a decomposed project name as it was given.
         key, old = (hashlib.sha256("\0".join(("obsidian", nfc(vault.name), form, name)).encode(
             "utf-8", "surrogateescape")).hexdigest()[:32] for form in (project, unicodedata.normalize("NFD", project)))
@@ -314,14 +338,26 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, links, known_notes, unchanged, changed, queued = [], {}, {}, {}, [], [], set()
+    notes, names, links, known_notes, unchanged, changed, queued, waiting = [], {}, {}, {}, [], [], set(), set()
+
+    def listed(name):
+        # Others chose the names of the pages, and an AI can read the report.
+        return digest.NOT_SHOWN if notion and (name in waiting or digest.waits(name)) else name
+
     for name, path in files.items():
         key, target = note_id(name), project_of(name)
         try:
             if secret_name(name):
                 raise ValueError("the file name looks like a secret")
             name.encode()
-            note = build(vault, path, key, PREFIX + name, target)
+            page = PAGE.search(name)
+            source = NOTION + (page[1] if page else name) if notion else PREFIX + name
+            note = build(vault, path, key, source, target, notion)
+            if notion and digest.waits(note["text"], entries.get(key)):
+                waiting.add(name)
+            if notion:
+                near = [pages[p] for p in dict.fromkeys(PAGE_LINK.findall(note["text"])) if p in pages]
+                note["links"] = [dict(target=note_id(n), type="relates_to") for n in near if n != name and project_of(n) == target]
             # A file that an export wrote names its own note, so it is not imported as another one.
             exported, key, target = note["id"] != key, note["id"], note["project"]
             links[key], note["links"] = note["links"], []
@@ -362,7 +398,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         (unchanged if same else changed).append(names[key])
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
-        note["links"] = [e for e in links[note["id"]] if e["target"] in names]
+        # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.
+        note["links"] = [e for e in links[note["id"]] if e["target"] in names
+                         or notion and (row := entries.get(e["target"])) and not row.get("deleted_at") and brain.in_project(row, note["project"])]
     # Only listed: a deleted file never removes its note. The ID shows that the note came from this vault.
     missing = sorted(
         shown(name) for key, row in entries.items()
@@ -383,7 +421,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                            sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes), file)
         try:
             # An existing ID, or the same text in this project, was imported from here or elsewhere.
-            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="obsidian")
+            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="import" if notion else "obsidian")
         except Exception as error:
             # An unconfirmed write may still arrive, so its rollback file has to stay.
             if undo and not isinstance(error, store.Unconfirmed) and not recorded(record):
@@ -391,6 +429,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             elif undo and isinstance(error, RuntimeError):
                 error.args = (f"{error} To undo what was added: {undo}",)
             raise
+    waiting.update(names[key] for key in result.get("held", ()))
     refused += [dict(path=names[r["id"]], reason=r["reason"]) for r in result["refused"]]
     new = [names[r["id"]] for r in result["new"]]
     details, by_id = [], {note["id"]: note for note in notes}
@@ -398,20 +437,25 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     known = {f[:-3].casefold(): f for f in files if not secret_name(f)}
     for note in (by_id[r["id"]] for r in result["new"]):
         fields, problem = front_matter(note["text"])
+        if listed(names[note["id"]]) != names[note["id"]]:
+            details.append(dict(path=digest.NOT_SHOWN, project=note["project"]))
+            continue
         details.append(dict(path=names[note["id"]], project=note["project"], tags=note["tags"], other_fields=fields,
-                            links=wiki_links(names[note["id"]], note["text"], known),
+                            links=[dict(link, files=[*map(listed, link["files"])]) for link in wiki_links(names[note["id"]], note["text"], known)],
                             **(dict(problem=problem) if problem else {}),
                             **(dict(status=note["status"]) if note["status"] != "active" else {})))
     unchanged += [names[r["id"]] for r in result["identical"]]
     changed += [names[r["id"]] for r in result["conflicting"]]
     summary = (f"{len(new)} new, {len(unchanged)} unchanged, {len(changed)} changed and left alone, "
                f"{len(missing)} no longer in the vault, {len(refused)} refused, {len(skipped)} skipped")
+    new, unchanged, changed = ([*map(listed, found)] for found in (new, unchanged, changed))
+    refused, skipped = ([dict(item, path=listed(item["path"])) for item in found] for found in (refused, skipped))
     report = dict(new=new, details=details, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
     if result.get("dependency_cycles"):
-        report["dependency_cycles"] = [names[key] for key in result["dependency_cycles"]]
+        report["dependency_cycles"] = [listed(names[key]) for key in result["dependency_cycles"]]
     if result.get("held"):
-        report["held"] = [names[key] for key in result["held"]]
+        report["held"] = [listed(names[key]) for key in result["held"]]
     if undo and result["imported"]:
         report["rollback"] = undo
     return dict(report, changed_reason=CHANGED) if changed else report

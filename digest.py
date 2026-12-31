@@ -62,7 +62,7 @@ HELD_FROM = "held-from:"
 LISTED = "review:burst"
 STATUSES = ("active", "canonical", "draft", "deprecated")
 # The capture commands and imports set these. Text by others and the burst rule are told by them.
-RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:", "phone:")
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "notion/", "sync:", "phone:")
 # Tags with a special meaning. No other tool sets the open ones, or its description sends the caller to update.
 RESERVED = re.compile(r"(standing|decision|auto-capture|search-dictionary|project-profile|project-archived|when:event)$"
                       r"|(capsule|capsule-slot|trigger|confidence|outcome|project-alias|in-project|held|held-from"
@@ -72,6 +72,16 @@ OPEN = re.compile(r"(standing|search-dictionary)$|(capsule|capsule-slot|trigger)
 
 def is_held(row):
     return any(t.startswith(HELD) for t in row.get("tags") or [])
+
+
+NOT_SHOWN = "[withheld]"
+
+
+def waits(text, row=None):
+    """Tell whether an import must not show this text, because an AI may read its report. row: the note as it is now."""
+    # The user can have released the text that is stored, so only new text is searched for orders.
+    stored = row and text.strip() == row["text"]
+    return bool(row and is_held(row) or not stored and passages(dict(text=text)))
 
 
 HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
@@ -276,7 +286,7 @@ def recent(value):
 def burst(snapshot):
     """Tell whether too many notes came at once."""
     # Imported notes keep the date of their file, and the user has already seen a preview of them.
-    return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and recent(r["created_at"])
+    return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:4]) and recent(r["created_at"])
                for r in snapshot.entries.values()) >= BURST_NOTES
 
 

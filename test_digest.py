@@ -1,11 +1,13 @@
 import asyncio
 import contextlib
 import io
+import tempfile
 import json
 import os
 import sys
 import time
 import unittest
+from pathlib import Path
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -383,9 +385,9 @@ class HiddenEverywhereTest(DigestCase):
               "undo", "link", "unlink", "resolve", "move_task", "save_digest", "keep",
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
-    FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
+    FILES = {"identity", "completions", "help_json", "export", "import", "rollback", "obsidian", "notion", "vault", "calendar",
              "check_cache", "disk", "drill", "profile", "profile_add", "model_export", "model_check", "model_import", "compare_models",
-             "sources", "chats", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import"}
+             "sources", "chats", "mail", "github_capture", "save_page", "vote", "walkthrough", "feed", "phone_form", "phone_import"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):
@@ -400,6 +402,10 @@ class HiddenEverywhereTest(DigestCase):
         commands = set(parser._subparsers._group_actions[0].choices)
         text = "zebra summary"
         key = self.propose(text)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        events = Path(folder.name, "events.ics")
+        events.write_text("BEGIN:VCALENDAR\nEND:VCALENDAR\n")
         brain.update(key, tags=["capsule:core", "capsule-slot:identity", "decision", "standing"],
                      when=brain.today())
         reads = dict(
@@ -412,7 +418,7 @@ class HiddenEverywhereTest(DigestCase):
             brief=[[]], get_prompt_capsule=[["core"]], digest=[["a"]], review_stale=[[]], suggest_links=[["a"]],
             list_decisions=[[], ["--state", "all"]], calibration=[[]], standing_instructions=[["a"]],
             activity=[[]], recalled=[[]], privacy_scan=[[]], votes=[[]], vote_preview=[["zebra"]],
-            suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]])
+            suggest_merges=[["a"]], review_held=[[]], proposals=[[]], settings=[[]], calendar_import=[[str(events)]])
         self.assertEqual(commands - self.WRITES - self.FILES, set(reads))
 
         def shown():

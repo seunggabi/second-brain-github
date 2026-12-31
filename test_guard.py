@@ -215,6 +215,21 @@ class GuardTableTest(unittest.TestCase):
                 self.assertNotIn(payload, guard.redact(text))
                 self.assertEqual(guard.find(guard.redact(text)), [])
 
+    def test_a_korean_word_right_before_or_after_hides_no_secret(self):
+        for text, payload in SECRETS:
+            for joined in ("토큰은" + text, text + "입니다"):
+                with self.subTest(joined[:40]):
+                    self.assertTrue(guard.find(joined))
+                    self.assertNotIn(payload, guard.redact(joined))
+        for text in ("sk-텔레콤-요금제-변경-안내-문서-정리-합니다", "mysql에서 -p옵션은 암호를 묻는다", "curl로 -u옵션:설명을 본다"):
+            self.assertEqual(guard.find(text), [], text)
+
+    def test_every_kind_of_blank_counts_as_one(self):
+        for blank in "\x1c\x1f\x85\xa0\u1680\u2003\u2028\u2029\u3000\r\t":
+            for text in ("Bearer{}" + "a1B2" * 6, "mysql{}-pHunter2pw", "curl{}-u bob:hunter2pw", "Authorization:{}Basic " + "a1B2" * 5):
+                with self.subTest(ascii(blank) + text[:8]):
+                    self.assertTrue(guard.find(text.format(blank)))
+
     def test_harmless(self):
         for text in HARMLESS:
             with self.subTest(text):

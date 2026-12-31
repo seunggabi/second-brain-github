@@ -39,8 +39,8 @@ PATTERNS = {
                                r"[ \t]{1,9}(?=[!-~]{0,99}\d)(?=[!-~]{0,99}[A-Za-z])[!-~]{8,}",
     "short password assignment": r"(?i:[a-z0-9]_(?:pass|pw))[\"']?\s{0,9}(?:=|:(?=\s{0,9}[\"']))\s{0,9}"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"']\S*)",
-    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
-    "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p"
+    "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?![가-힣])(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
+    "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p(?![가-힣])"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
     "random token": r"(?<![\w/+-])(?=[\w+-]*\d)(?=[\w+-]*[a-z])(?=[\w+-]*[A-Z])[\w+-]{32,}(?![\w/+-])",
@@ -49,7 +49,8 @@ PATTERNS = {
     # Numbers issued since October 2020 have no checksum, so a label is the only sign when there is no separator.
     "labelled resident number": rf"(?:주민(?:등록)?\s?번호|외국인\s?등록\s?번호|(?i:\brrn\b))[^\d\n]{{0,10}}{_BIRTH}[1-8]\d{{6}}(?!\d)",
 }
-COMPILED = {name: re.compile(p, re.DOTALL if name == "private key" else 0) for name, p in PATTERNS.items()}
+# ASCII, because Korean puts a particle right after a word, and as a letter it would hide where a token ends.
+COMPILED = {name: re.compile(p, re.ASCII | (re.DOTALL if name == "private key" else 0)) for name, p in PATTERNS.items()}
 # Kinds whose value may be a reference to a secret instead of the secret.
 WITH_VALUE = {"URL password", "secret assignment", "password", "Korean password", "short password assignment",
               "curl password", "database command password"}
@@ -198,28 +199,39 @@ def _visible(text, blank):
     return "".join(blank if unseen(c) else c for c in text)
 
 
+def seen(text, blank=""):
+    """Return the text as a reader sees it, for finding only: NFKC, and invisible characters as blank.
+
+    Positions in the result do not belong to the original.
+    """
+    return unicodedata.normalize("NFKC", _visible(text, blank))
+
+
 def _tidy(text):
-    """Shorten blank runs, so the bounded gaps in the patterns stay fast without being a way around them."""
-    return re.sub(r"\s{2,}", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
+    """Shorten blank runs, so the bounded gaps in the patterns stay fast without being a way around them.
+
+    Other kinds of blanks become a space, because the patterns know the ASCII ones only.
+    """
+    return re.sub(r"\s{2,}|[^\S \t\n]", lambda m: "\n" if "\n" in m.group() else " ", unicodedata.normalize("NFKC", text))
 
 
 def _views(text):
     """Read the text as shown, and with invisible characters as either nothing or a gap."""
-    return list(dict.fromkeys(_tidy(t) for t in (_visible(text, ""), _visible(text, " "), text)))
+    return list(dict.fromkeys(_tidy(t) for t in (seen(text), seen(text, " "), text)))
 
 
 def find(text):
     """Return the kinds of sensitive data present. Never returns the values."""
-    views = _views(text)
-    return [name for name in KINDS if any(next(_spans(name, v), None) for v in views)]
+    found = _views(text)
+    return [name for name in KINDS if any(next(_spans(name, v), None) for v in found)]
 
 
 def redact(text):
-    views = _views(text)
+    found = _views(text)
     # With invisible characters a finding in one view has no known place in another, so hide everything.
-    if len(views) > 1 and find(text):
+    if len(found) > 1 and find(text):
         return "[redacted]"
-    text = views[0]
+    text = found[0]
     parts, end = [], 0
     for start, stop in sorted(span for name in KINDS for span in _spans(name, text)):
         if start >= end:
