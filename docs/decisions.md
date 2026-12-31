@@ -20,6 +20,17 @@ each with the number of decisions in it. Accuracy is `(right + half of mixed) / 
 a mixed result counts as half right, and an unknown result is counted but not scored. A group with nothing to
 score has no accuracy. Resolved decisions without a usable confidence or source are left out and counted apart.
 
+`whole` looks at both kinds together, with the right, mixed and wrong ones. The page shows the same above the groups.
+
+- Below 10 such decisions it only says how many there are.
+- From 10 on, one sentence says whether you were right less often than you expected, more often, or about as often. A
+  difference that chance explains well counts as about as often (the 80% Wilson interval).
+- The Brier score is the mean squared distance between confidence and outcome: 0 is best, and always saying 50% gives 0.25.
+- `tags` names up to five tags whose decisions were right less or more often than you expected, from 5 decisions with the tag on.
+  Tags that the program or an import sets do not count. Tags of projects that `hooks.json` excludes never appear, and those of
+  archived projects only when you name the project. When `hooks.json` cannot be read, no tag appears.
+- A confidence below 50% counts as that sure of the opposite: 10% for something that did not happen was right.
+
 ## Standing instructions
 
 `add_standing_instruction`, `standing_instructions` and `set_standing_instruction`.
@@ -40,7 +51,8 @@ in the wrong place can allow something you never meant. Add the words you use as
 `recall` with a project also returns one instruction when a trigger of it is in the question, the one with the most
 matching triggers, as `standing_instruction`. When no trigger is in the question and the local search model is ready, the
 instruction whose trigger is closest in meaning comes, if it is close enough, with `matched: "similar meaning"`: a question
-about plane tickets brings up the one for `flight`. Without a project, `recall` looks only at the instructions of the project
+about plane tickets brings up the one for `flight`. When a second one of the same project fits in the same way, it comes as `more_instructions`,
+except for a project that `hooks.json` excludes. Without a project, `recall` looks only at the instructions of the project
 `default`, where notes without a project are, so save one there if it applies everywhere. A trigger there
 cannot consist only of common words such as "the" or `이`. When `recall` names another project, up to two instructions of `default` that
 fit come too, as `general_instructions`: those with the most matching triggers first, or the closest in meaning when no trigger is in the question, and the

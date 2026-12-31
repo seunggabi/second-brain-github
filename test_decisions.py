@@ -494,16 +494,16 @@ class DecisionTest(RepositoryTest):
             decisions.calibration("unknown")
 
     def test_what_counts_as_right_as_often_as_expected(self):
-        # Ten right ones at 100% are no surprise, and a low confidence that did not come true was right.
+        # Eleven right ones at 100% are no surprise, and a low confidence that did not come true was right.
         for project, outcomes, confidence, said in (
-                ("sure", ["right"] * 10, 100, "about as often as you expected: 100% sure on average and right 100%"),
+                ("sure", ["right"] * 11, 100, "about as often as you expected: 100% sure on average and right 100%"),
                 ("low", ["wrong"] * 9 + ["right"], 10, "about as often as you expected: 90% sure on average and right 90%"),
                 ("shy", ["right"] * 10, 55, "more often than you expected: 55% sure on average and right 100%"),
                 ("contrary", ["right"] * 10, 10, "less often than you expected: 90% sure on average and right 0%"),
                 ("mixed", ["mixed"] * 10, 50, "about as often as you expected: 50% sure on average and right 50%")):
             with self.subTest(project):
                 self.decide(project, outcomes, confidence, ["t"])
-                self.assertEqual(self.whole(project)["summary"], f"You were right {said} of the time, in 10 decisions so far.")
+                self.assertEqual(self.whole(project)["summary"], f"You were right {said} of the time, in {len(outcomes)} decisions so far.")
                 self.assertEqual([t["right_than_expected"] for t in self.whole(project)["tags"]],
                                  [w for w in ("less", "more") if said.startswith(w)])
 
