@@ -241,6 +241,21 @@ Without `--apply` you see each note with its added and removed tags and its new 
 - An AI client can take back only what AI clients changed. Your own bulk changes are yours to undo, here or in the dashboard. Changes from before the history named the program are not told apart.
 - `not_shown` counts notes that may not be named, such as held ones and those of projects that `hooks.json` excludes.
 
+## Settings
+
+```bash
+.venv/bin/python cli.py settings
+.venv/bin/python cli.py settings versions_kept 20
+.venv/bin/python cli.py settings versions_kept 20 --apply
+.venv/bin/python cli.py settings versions_kept --reset --apply
+```
+
+The first command shows every setting of this computer with its range and default. **Settings** in the dashboard has the same. AI clients cannot change them.
+
+- A setting that can delete notes or versions, or open what is left out, only shows the change without `--apply`.
+- `versions_kept` is how many earlier versions a note keeps, 10 to 50. A smaller number removes older versions with the next change of a note. The Git history keeps them. It belongs to this computer, so another one that writes to the same repository uses its own number.
+- Separate the items of a list with commas. An empty value empties it: with `source_rules` that allows no source, and `--reset` allows every source again.
+
 ## Empty the trash
 
 ```sh

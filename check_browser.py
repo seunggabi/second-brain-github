@@ -3762,7 +3762,46 @@ def proposed_changes(page):
     expect(box).to_have_count(0)
 
 
-CHECKS = dict(trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
+def all_settings(page):
+    """Every setting is shown, one that can delete asks first, an invalid value is named, and one is set back."""
+    page.click("nav a[href='#settings']")
+    box = page.locator("#all-settings")
+    expect(box.locator("form")).to_have_count(9)
+    versions, days = box.get_by_label("Earlier versions kept"), box.locator("form").filter(has_text="Earlier versions kept")
+    expect(versions).to_have_value("50")
+    asked, agree = [], [False]
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
+    versions.fill("12")
+    days.get_by_role("button", name="Save").click()
+    page.wait_for_timeout(500)
+    assert len(asked) == 1 and "removes older versions" in asked[0] and store.versions_kept() == 50, asked
+    agree[0] = True
+    days.get_by_role("button", name="Save").click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    assert store.versions_kept() == 12
+    versions.fill("3")
+    days.get_by_role("button", name="Save").click()
+    expect(days.get_by_role("alert")).to_contain_text("10 to 50")
+    days.get_by_role("button", name="Set back to default").click()
+    expect(versions).to_have_value("50")
+    assert store.versions_kept() == 50 and len(asked) == 2, asked
+    fits(page)
+
+
+def what_is_new(page):
+    """One line says once that the version changed."""
+    import dashboard
+    line = page.locator("#whats-new")
+    expect(line).to_be_empty()
+    page.evaluate("localStorage.seen = JSON.stringify('0.0.1')")
+    page.reload()
+    expect(line).to_contain_text(f"You now use version {dashboard.VERSION}.")
+    page.reload()
+    expect(page.locator("#status")).to_contain_text("memories")
+    expect(line).to_be_empty()
+
+
+CHECKS = dict(all_settings=all_settings, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals,
               owed_tasks=owed_tasks, library_map=library_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt,
               ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list,

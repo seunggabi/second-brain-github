@@ -316,9 +316,15 @@ def settings():
 
 def command(on=False, off=False, allow=None):
     """Import now, or only change the settings when one is given. The logins replace the earlier ones."""
-    chosen = settings()
     if not (on or off or allow is not None):
-        return import_notes(chosen["allow"])
+        return import_notes(settings()["allow"])
+    # Two programs that change different settings at once must keep both.
+    with store.locked(settings_path().with_name("phone-settings")):
+        return change(on, off, allow)
+
+
+def change(on, off, allow):
+    chosen = settings()
     if allow is not None:
         chosen["allow"] = [a.strip().removeprefix("@") for a in allow if a.strip()]
         if not all(re.fullmatch(r"[\w-]{1,50}", a, re.ASCII) for a in chosen["allow"]):

@@ -50,6 +50,8 @@
     "overview.py",
     "phone.py",
     "portability.py",
+    "preferences.py",
+    "CHANGELOG.md",
     "privacy.py",
     "profiles.py",
     "sources.py",

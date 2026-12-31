@@ -1,5 +1,4 @@
 import html
-import contextlib
 import http.client
 import json
 import os
@@ -38,6 +37,7 @@ import store
 import tasks
 import trash
 import weekly
+import preferences
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
@@ -53,6 +53,16 @@ BODY_LIMIT = 2 * 1024 * 1024
 RUNNING, LOCK = set(), threading.Lock()
 VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["project"]["version"]
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
+
+
+def whats_new():
+    """Return the first line under the heading of this version in CHANGELOG.md, or "" when there is none."""
+    try:
+        section = PAGE.with_name("CHANGELOG.md").read_text("utf-8").split(f"\n## [{VERSION}]", 1)[1].split("\n## ", 1)[0]
+    except (OSError, ValueError, IndexError):
+        return ""
+    return next((line.strip().lstrip("- ").replace("**", "") for line in section.splitlines()[1:]
+                 if line.strip() and not line.startswith("#")), "")
 
 
 def in_korean(page):
@@ -72,7 +82,7 @@ async def index(request):
     page = PAGE.read_text("utf-8")
     if request.cookies.get("brain_lang") == "ko":
         page = in_korean(page)
-    page = page.replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
+    page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
 
@@ -469,11 +479,7 @@ def configure(data):
     except RuntimeError:
         raise ValueError("Enter a project name, or the full path of a folder that starts with / or ~.") from None
     if data.get("exclude"):
-        for item in hook.waiting():
-            if item["excluded"]:
-                # One that is being saved right now was approved before.
-                with contextlib.suppress(ValueError):
-                    hook.settle(item["key"])
+        hook.discard_excluded()
     return captures()
 
 
@@ -617,6 +623,8 @@ ACTIONS = dict(
     forget=lambda d: brain.forget(d["id"]),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
+    settings=lambda d: preferences.listed(),
+    set_setting=lambda d: preferences.change(d["name"], d.get("value"), d.get("apply") is True, d.get("reset") is True),
     undo=lambda d: brain.undo(d["id"], d.get("revision", 0), d["expected"]),
     resolve=resolve,
     review=lambda d: decisions.review(d["id"], d["days"], d["notes"], d["since"]),
