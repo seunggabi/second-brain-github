@@ -2161,12 +2161,14 @@ def formatted(page):
                           ("[https://evil.example/\u202emoc.elpmaxe.knab](https://evil.example/)", "https://evil.example/\u202emoc.elpmaxe.knab (evil.example)")):
         assert page.evaluate("t => [...formatted(t).querySelectorAll('a')].map(a => a.textContent)", source) == [words], source
     # Text cannot turn the letters of that site around: its first letter stays left of its last one.
-    for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)"):
+    for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)",
+                   "\u202e https://evil.example/", "\u202e [https://evil.example/](https://evil.example/)"):
         assert page.evaluate("""t => {
             const shown = formatted(t); document.body.append(shown)
             const site = shown.querySelector('a bdi:last-of-type').firstChild
+            const at = site.data.indexOf('evil')
             const left = i => { const r = document.createRange(); r.setStart(site, i); r.setEnd(site, i + 1); return r.getBoundingClientRect().left }
-            const ok = site.data === 'evil.example' && left(0) < left(site.length - 1)
+            const ok = at >= 0 && left(at) < left(at + 11)
             shown.remove(); return ok }""", source), source
     # Above the limits the source is shown.
     wide = "|a" * 1500 + "|\n" + "|-" * 1500 + "|\n" + "|b|\n" * 10
@@ -3584,8 +3586,14 @@ def ai_changes(page):
         writer = store.WRITER.set(store.CLIENT)
         held = as_ai(brain.remember, order, "home")["id"]
         store.WRITER.reset(writer)
-    page.get_by_role("button", name="Refresh").click()
     waits = group.locator("article")
+    # The list of changes can arrive before the notes that wait. These must appear when they arrive.
+    answered(page)
+    page.evaluate("overview()")
+    expect(group).to_contain_text("1 memory not named here")
+    page.evaluate("load()")
+    expect(waits).to_have_count(1)
+    page.get_by_role("button", name="Refresh").click()
     expect(waits.get_by_role("group", name="Held text")).to_have_text(order)
     expect(group.locator("summary").first).to_contain_text("AI client (garden-client): 4 memories")
     assert store.load().entries[held]["tags"]

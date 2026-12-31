@@ -606,7 +606,7 @@ function inline(text, depth = 0, linked = false) {
       // Marks that turn the direction of text could also turn the name of the site, so it stands apart from the words.
       const turned = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069]/.test(said)
       return el('a', {href:to, target:'_blank', rel:'noopener noreferrer'},
-        named === host && !turned ? words : [el('bdi', {}, words), ' (', el('bdi', {dir:'ltr'}, host), ')'])
+        named === host && !turned ? el('bdi', {dir:'ltr'}, words) : [el('bdi', {}, words), ' (', el('bdi', {dir:'ltr'}, host), ')'])
     }
     if (escaped) out.push(escaped)
     else if (code) out.push(el('code', {}, code))
@@ -2292,8 +2292,14 @@ async function part(name, action, fields, render) {
     box.key = null
     return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', overview))
   }
-  const key = JSON.stringify([fields, found])
-  if (box.mine !== mine || box.key === key) return
+  if (box.mine !== mine) return
+  box.draw = () => drawPart(box, fields, found, render)
+  box.draw()
+}
+function drawPart(box, fields, found, render) {
+  // The changes by AI tools also show the notes that wait, which come with the library and not with this answer.
+  const key = JSON.stringify([fields, found, data.held.filter(n => !going.has(n.id)).map(n => [n.id, n.revision])])
+  if (box.key === key) return
   box.key = key
   const focused = box.contains(document.activeElement) && document.activeElement.dataset.press
   const lost = box.contains(document.activeElement)
@@ -2308,6 +2314,7 @@ function overview(opened = true) {
   if (!upgraded()) return
   // Reading every change is slow in a large library, so a save does not repeat it.
   if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
+  else $('ai-changes').draw()
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
