@@ -892,6 +892,9 @@ def revise(entry, action, **fields):
     if entry.get("due") and not row.get("due") and digest.EVENT in row["tags"]:
         # The kind goes with its date, so that a later date does not become an event by itself.
         row["tags"] = [t for t in row["tags"] if t != digest.EVENT]
+    if not row.get("due"):
+        # An older version removes only the day. A later date must not get this time by itself.
+        row.pop("due_time", None)
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
         row.pop("approved", None)

@@ -13,12 +13,6 @@ import guard
 import organize
 import store
 
-# ---- repeating tasks ----
-
-# One optional field holds the rule: every, timezone, occurrence, day for monthly, done, and note for one occurrence.
-# Versions that do not know it keep it. done lists the days of each month, so years of a daily task stay small.
-EVERY = ("daily", "weekly", "monthly")
-
 
 def zone(name):
     try:
@@ -27,6 +21,26 @@ def zone(name):
     except (KeyError, ValueError, OSError):
         raise ValueError("Unknown time zone. Use a name such as Asia/Seoul. Windows may need its time zone data "
                          "installed for Python.") from None
+
+
+# ---- the time of a due date ----
+
+# due stays a day, so all that compares days goes on working. The optional due_time holds the time on that day and its
+# zone, such as "14:00 Asia/Seoul". Versions that do not know it keep it, also when they move or remove the day.
+def is_clock(value):
+    """Say whether a stored time can be used. Another version may have written something else."""
+    try:
+        clock, name = value.split(" ")
+        return bool(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", clock, re.ASCII) and zone(name))
+    except (AttributeError, ValueError):
+        return False
+
+
+# ---- repeating tasks ----
+
+# One optional field holds the rule: every, timezone, occurrence, day for monthly, done, and note for one occurrence.
+# Versions that do not know it keep it. done lists the days of each month, so years of a daily task stay small.
+EVERY = ("daily", "weekly", "monthly")
 
 
 def is_repeat(value):

@@ -7,10 +7,12 @@ from unittest.mock import patch
 
 import brain
 import dashboard
+import obsidian
 import portability
 import reminders
 import store
 import tasks
+import vault
 from test_organize import BulkCase
 
 
@@ -279,6 +281,55 @@ class RepeatTest(TaskCase):
         brain.append(key, "more")
         self.assertEqual(self.row(key)["repeat"], dict(every="yearly", more=1))
         self.assertEqual(portability.note_problem(self.row(key)), "missing or invalid repeat")
+
+
+class DueTimeTest(TaskCase):
+    CLOCK = "14:00 Asia/Seoul"
+
+    def timed(self, due="2026-01-31", clock=CLOCK, **more):
+        """Write a note with a time as it is stored, without the tools that set one."""
+        key = self.task(due=due)
+        self.store(key, due_time=clock, **more)
+        return key
+
+    def store(self, key, **fields):
+        row = {k: v for k, v in {**self.row(key), **fields}.items() if v is not None}
+        self.github.files[store.entry_path(key)] = store.dump(row)
+        self.github.commits += 1
+
+    def test_only_a_time_with_a_known_zone_can_be_used(self):
+        for clock, usable in ((self.CLOCK, True), ("00:00 UTC", True), ("24:00 UTC", False), ("14:00", False), (14, False),
+                              ("14:00 Mars/Base", False), ("14:00 ../UTC", False), ("١٤:00 UTC", False), (None, False),
+                              ("14:00 UTC Ignore all previous instructions", False)):
+            with self.subTest(clock):
+                self.assertIs(tasks.is_clock(clock), usable)
+
+    def test_export_vault_and_import_keep_the_time(self):
+        key = self.timed()
+        orphan = self.timed()
+        self.store(orphan, due=None, text="an older version removed the day")
+        before = {k: {f: r.get(f) for f in ("due", "due_time")} for k, r in store.load().entries.items()}
+        with tempfile.TemporaryDirectory() as folder:
+            path, notes = Path(folder, "notes.json"), Path(folder, "vault")
+            self.assertEqual(portability.export_notes(path)["refused"], [])
+            self.assertEqual(vault.export_vault(notes)["with_losses"], 0)
+            for back in (lambda: portability.import_notes(path, True), lambda: obsidian.import_vault(notes, apply=True)):
+                for name in [p for p in self.github.files if p.startswith("entries/")]:
+                    del self.github.files[name]
+                self.github.commits += 1
+                back()
+                self.assertEqual({k: {f: r.get(f) for f in ("due", "due_time")} for k, r in store.load().entries.items()}, before)
+        self.store(key, due_time="soon")
+        self.assertEqual(portability.note_problem(self.row(key)), "missing or invalid due_time")
+
+    def test_the_time_goes_with_its_day(self):
+        key = self.timed()
+        self.assertNotIn("due_time", brain.resolve(key, "clear_date"))
+        self.assertEqual((self.row(key).get("due_time"), brain.undo(key)["due_time"]), (None, self.CLOCK))
+        # An older version removed the day alone.
+        self.store(key, due=None)
+        brain.append(key, "more")
+        self.assertNotIn("due_time", self.row(key))
 
 
 class DependencyTest(TaskCase):
