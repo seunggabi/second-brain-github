@@ -39,9 +39,24 @@ Permissions below are upstream's. Here every tool acts for one user with access 
 
 Value types and defaults are compared. Limits such as lengths and ranges are not.
 
+## Transports
+
+test_contract.py makes the same calls over stdio, `/mcp` (with the bearer token) and REST. It compares the whole result of each call, and the whole tool list of stdio and `/mcp`. Only IDs, times, dates, `request_id` and the state of the search model download are normalised. A tool without a route is called through `/mcp` in the REST run and is not compared there.
+
+| | stdio | `/mcp` | REST | Reason |
+|---|---|---|---|---|
+| Tools | all 35 | same list and schemas | 17 with a route | REST follows upstream paths where one exists |
+| Success | MCP content and structured content | identical | the bare JSON value, lists included | REST has no MCP envelope |
+| Tool error | `isError`, `Error executing tool NAME: message` | identical | an HTTP error status, `{error, kind, request_id}`, message without the prefix | HTTP has its own error form |
+| Unknown argument | ignored | ignored | error `Unknown parameter` | FastMCP drops it; REST refuses so that a misspelled filter does not widen the answer |
+| Access | the process that started it | bearer token, own address, no `Origin`, POST only, no session | same as `/mcp` | a local port is open to other programs |
+| Request size | no limit of its own | 2 MiB | 2 MiB | the server reads the whole request first |
+
+Tools without a REST route: `add_standing_instruction`, `calibration`, `delete_memory`, `digest`, `explore_memory`, `keep`, `list_decisions`, `list_recent`, `record_decision`, `resolve_decision`, `review_stale`, `save_digest`, `save_memory`, `search_memories`, `set_standing_instruction`, `standing_instructions`, `suggest_links`, `update_memory`. `GET /list` and `GET /trash` are REST only and return pages, not the `list_recent` result. The access and size rows are tested in test_http_api.py.
+
 ## Behavior
 
-Each row is exercised over stdio and the local REST API. The Streamable HTTP `/mcp` endpoint serves the same tools but these cases are not run over it, and results of the other tools are not compared over REST.
+Each row is exercised over stdio, Streamable HTTP `/mcp` and, where the tool has a route, the local REST API.
 
 | Case | Tool | Condition | Upstream | Here | Same |
 |---|---|---|---|---|---|
@@ -68,16 +83,16 @@ Summaries from reading the upstream source. Only the cases above are exercised, 
 | `resolve` | An authenticated identity is required; id is required; No memory found with ID; Action does not fit the entry (not a task, decision, standing instruction, derived insight or out of date); outcome needs result; snooze needs a future until; Only an author or team admin may change a shared entry |
 | `digest` | An authenticated identity is required; Pass exactly one of project or tag; Unknown or ambiguous team; No digest yet (text reply) |
 | `history` | An authenticated identity is required; id is required; No memory found with ID |
-| `remember` | Invalid decision, standing or commitment fields; Invalid when or validity date; when_kind requires when; Unknown or ambiguous team; Near-duplicate is not stored (text reply) |
+| `remember` | Invalid decision, standing or commitment fields; Invalid when or validity date; when_kind requires when; Unknown or ambiguous team; Near-duplicate is not stored (text reply); Content over 128 KB (text reply); Invalid project slug, as the project argument or a project: tag (text reply) |
 | `append` | No memory found with ID; Only an author or team admin may change a shared entry; Invalid when; when_kind requires when; Addition cannot be empty; The entry changed while saving; try again; Retired digest or deleted entry; Append failed |
 | `update` | Nothing to update; Tags and volatility need content; Invalid validity date; No memory found with ID; Only an author or team admin may change a shared entry; Content cannot be empty; The entry changed while saving; try again; Search index update failed |
 | `set_status` | No memory found with ID; Only an author or team admin may change a shared entry; Re-indexing failed; Invalid validity change |
 | `share` | An authenticated identity is required; Unknown or ambiguous team; No memory found with ID; Only an author or team admin may un-share; The entry changed while saving; try again |
 | `get_prompt_capsule` | An authenticated identity is required; project_id is required for a project capsule; project_id is valid only for a project capsule; Unknown or ambiguous team; Too many candidate notes; A note exceeds the size budget; Retrieval failed |
 | `recall` | Unknown or ambiguous team; Pass as_of, or after/before, not both; Invalid as_of date; Unknown project |
-| `list_recent` | in_trash works with n and workspace only; An authenticated identity is required for in_trash; Unknown or ambiguous team; Unknown project |
+| `list_recent` | in_trash works with n and workspace only; An authenticated identity is required for in_trash; Unknown or ambiguous team; Unknown project; actor must be a member of your team (text reply) |
 | `explore_memory` | - |
-| `get` | An authenticated identity is required for version; No memory found with ID |
+| `get` | An authenticated identity is required for version; No memory found with ID; Entry has no such version (text reply); Version no longer kept (text reply); No version visible, also for a deleted or unreadable entry (text reply) |
 | `forget` | No memory found with ID; Only an author or team admin may change a shared entry |
 | `undo` | Pass either id or group, not both; id is required unless group is given; Stale group; An authenticated identity is required for group; No memory found with ID; Only an author or team admin may change a shared entry; Nothing recorded to undo; Entry changed after you looked; Version no longer kept or unreadable; Search index update failed |
 | `link` | No memory found with ID; An entry cannot link to itself |
@@ -92,7 +107,7 @@ Not part of upstream. Pinned against commit c82e33c.
 |---|---|---|
 | `save_memory` | project="default", text | Enter both text and project; Storage limit exceeded (950 KB); Repository is not set, not private or unreachable |
 | `search_memories` | limit=10, mode="keyword", project="", query="" | Limit must be between 1 and 100; Unknown search mode; Repository is not set, not private or unreachable |
-| `update_memory` | expected_project, expected_text, memory_id, project, text | Enter both text and project; This memory already exists; This memory changed elsewhere; Memory not found; Repository is not set, not private or unreachable |
+| `update_memory` | expected_project, expected_text, memory_id, project, text | Enter both text and project; This memory already exists; This memory changed elsewhere; Memory not found; Storage limit exceeded (950 KB); Repository is not set, not private or unreachable |
 | `delete_memory` | memory_id | Repository is not set, not private or unreachable; an unknown ID returns false, not an error |
 
 ## Tools only here

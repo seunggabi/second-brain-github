@@ -255,7 +255,9 @@
     "Invalid when or validity date",
     "when_kind requires when",
     "Unknown or ambiguous team",
-    "Near-duplicate is not stored (text reply)"
+    "Near-duplicate is not stored (text reply)",
+    "Content over 128 KB (text reply)",
+    "Invalid project slug, as the project argument or a project: tag (text reply)"
    ]
   },
   "append": {
@@ -556,7 +558,8 @@
     "in_trash works with n and workspace only",
     "An authenticated identity is required for in_trash",
     "Unknown or ambiguous team",
-    "Unknown project"
+    "Unknown project",
+    "actor must be a member of your team (text reply)"
    ]
   },
   "explore_memory": {
@@ -578,7 +581,10 @@
    },
    "errors": [
     "An authenticated identity is required for version",
-    "No memory found with ID"
+    "No memory found with ID",
+    "Entry has no such version (text reply)",
+    "Version no longer kept (text reply)",
+    "No version visible, also for a deleted or unreadable entry (text reply)"
    ]
   },
   "forget": {
@@ -811,6 +817,7 @@
    "This memory already exists",
    "This memory changed elsewhere",
    "Memory not found",
+   "Storage limit exceeded (950 KB)",
    "Repository is not set, not private or unreachable"
   ],
   "delete_memory": [
