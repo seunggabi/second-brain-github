@@ -1544,7 +1544,25 @@ function editor() {
   const status = el('select', {}, options(STATUSES, note.status))
   const once = repeating(note) && note.task !== 'done' && finishing(note), task = el('select', {}, options({'':'Not a task', ...STATES}, note.task || ''))
   if (once) task.querySelector('[value=done]').remove()
-  const latest = el('div')
+  const latest = el('div'), copy = el('div')
+  // The version that the typing in the text field started from.
+  let origin = note.text
+  const merge = now => !same(text) && now.text !== origin && [mergePanel(text, origin, now.text, () => {
+    origin = text.defaultValue = now.text
+  })]
+  const offerCopy = () => copy.replaceChildren(button('Save yours as a new memory', async event => {
+    let result
+    const button = event.target
+    button.disabled = true
+    try {
+      result = await write('save', {text:text.value, project:project.value, tags:split(tags.value), due:due.value, task:!!task.value && task.value !== 'done'})
+    } catch (error) { return form.querySelector('.error').textContent = failed('saved', error) }
+    finally { button.disabled = false }
+    unkeep(DRAFT + note.id)
+    if (form.isConnected && $('detail').open) await view(result.id)
+    say('Saved as a new memory. The other one was not changed.')
+    load()
+  }))
   const draw = () => { if (look.open) look.lastElementChild.replaceWith(formatted(text.value)) }
   const look = el('details', {ontoggle:draw}, el('summary', {}, 'Preview'), el('div'))
   text.oninput = draw
@@ -1586,6 +1604,7 @@ function editor() {
         }
         const now = (conflict || lost(error)) && await current().catch(() => null)
         if (now && !holds(now, sent)) error.unsaved = true
+        if (['trashed', 'gone'].includes(error.kind)) offerCopy()
         if (!now || error.unsaved) throw error
         result = now
       }
@@ -1610,8 +1629,13 @@ function editor() {
       base = now
       form.querySelector('.error').textContent = NOTHING.saved + 'This memory changed somewhere else while you were editing.'
       latest.replaceChildren(el('p', {}, 'The version saved now is below. Fields you did not change now show it. Save again to keep your changes, or cancel.'),
-        oldText(now.text, 'Version saved now'), labels(now))
-    } catch (error) { form.querySelector('.error').textContent = NOTHING.saved + sentence(error) }
+        oldText(now.text, 'Version saved now'), labels(now), ...merge(now) || [])
+      if (same(text)) origin = now.text
+      offerCopy()
+    } catch (error) {
+      if (['trashed', 'gone'].includes(error.kind)) offerCopy()
+      form.querySelector('.error').textContent = NOTHING.saved + sentence(error)
+    }
   }}, el('h2', {id:'detail-title', tabIndex:-1}, 'Edit memory'), el('label', {}, 'Memory', text), look,
     el('div', {className:'fields'}, el('label', {}, 'Project', project),
       v2 && [el('label', {}, 'Tags, separated by commas', tags), el('label', {}, 'Due date', due),
@@ -1621,7 +1645,7 @@ function editor() {
       dropDraft()
       act(note, once.action, once.fields, once.said, event.target)
     })),
-    el('p', {className:'error', role:'alert'}), latest,
+    el('p', {className:'error', role:'alert'}), latest, copy,
     el('div', {className:'row'}, el('button', {className:'primary'}, 'Save changes'),
       button('Cancel', () => { if (settled()) { dropDraft(); view(note.id) } })),
     profile() && el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:kept('drafts') !== false, onchange:event => {
@@ -1642,7 +1666,8 @@ function editor() {
       const newer = draft.revision !== note.revision || !v2
       latest.append(el('p', {role:'status'}, `Your unsaved changes from ${moment(draft.at)} are back. Cancel discards them.`
         + (newer ? ' The memory may have changed since. The version saved now is below.' : '')))
-      if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note))
+      origin = open.history.find(h => h.revision === draft.revision)?.text ?? note.text
+      if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note), ...merge(note) || [])
     }
   }
   $('sheet').replaceChildren(form)
@@ -1762,6 +1787,81 @@ function runs(a, b) {
   }
   if (end) out.push([true, a.slice(a.length - end), b.slice(b.length - end)])
   return out
+}
+
+/* Three versions of a text as parts: {same: lines} or {base, mine, theirs}, where one side may equal the base. */
+function threeWay(base, mine, theirs) {
+  const old = base.split(/\r\n?|\n/), sides = [mine, theirs].map(text => {
+    let at = 0
+    return runs(old, text.split(/\r\n?|\n/)).flatMap(([same, left, right]) => {
+      const from = at
+      at += left.length
+      return same ? [] : [{from, to:at, lines:right}]
+    })
+  })
+  const out = []
+  let at = 0
+  while (sides[0].length || sides[1].length) {
+    const from = Math.min(...sides.map(s => s[0]?.from ?? Infinity)), own = [[], []]
+    let to = from, grew = true
+    // Changes that touch each other belong to one choice.
+    while (grew) {
+      grew = false
+      sides.forEach((s, n) => { while (s.length && s[0].from <= to) { to = Math.max(to, s[0].to); own[n].push(s.shift()); grew = true } })
+    }
+    if (from > at) out.push({same:old.slice(at, from)})
+    const [left, right] = own.map(list => {
+      const lines = []
+      let next = from
+      for (const change of list) { lines.push(...old.slice(next, change.from), ...change.lines); next = change.to }
+      return [...lines, ...old.slice(next, to)]
+    })
+    out.push({base:old.slice(from, to), mine:left, theirs:right})
+    at = to
+  }
+  if (at < old.length) out.push({same:old.slice(at)})
+  return out
+}
+
+/* Choose for each changed place. The result goes into the text field, and only Save changes stores it. */
+function mergePanel(field, base, theirs, used) {
+  const mine = field.value, parts = threeWay(base, mine, theirs), places = parts.filter(p => !p.same)
+  const text = lines => lines.join('\n'), told = el('p', {className:'error', role:'alert'})
+  const box = el('div', {data:{merge:''}}, el('h3', {}, 'Combine both versions'),
+    el('p', {}, 'Choose what to keep in each place. Your choices go into the text above, and nothing is saved until you save.'))
+  const sets = places.map((p, n) => {
+    const [one, two, was] = [p.mine, p.theirs, p.base].map(text)
+    const choices = one === two ? [['mine', 'Both made this change', p.mine]] : [['mine', one === was ? 'Yours (not changed)' : 'Yours', p.mine],
+      ['theirs', two === was ? 'Saved now (not changed)' : 'Saved now', p.theirs],
+      one !== was && two !== was && ['both', 'Both, yours first', [...p.mine, ...p.theirs]], one !== was && two !== was && ['base', 'As it was before both', p.base]]
+    // A place that both changed has no default, so that nobody's words go away unseen.
+    const first = one === two || two === was ? 'mine' : one === was ? 'theirs' : ''
+    return el('fieldset', {}, el('legend', {}, `Place ${n + 1} of ${places.length}`), choices.filter(Boolean).map(([value, label, lines]) => {
+      const radio = el('input', {type:'radio', name:'place' + n, value, defaultChecked:value === first})
+      radio.lines = lines
+      return el('div', {}, el('label', {className:'check'}, radio, label), oldText(lines.length ? text(lines) || '(empty line)' : '(nothing)', label))
+    }))
+  })
+  box.append(...sets, told, button('Use these choices', () => {
+    if (field.value !== mine) {
+      const again = mergePanel(field, base, theirs, used)
+      box.replaceWith(again)
+      again.querySelector('.error').textContent = 'You changed the text since, so choose again.'
+      return
+    }
+    const picked = sets.map(s => s.querySelector(':checked')), open = picked.indexOf(null)
+    if (open >= 0) {
+      told.textContent = `Choose a version for place ${open + 1}.`
+      return sets[open].querySelector('input').focus()
+    }
+    let n = 0
+    field.value = parts.flatMap(p => p.same || picked[n++].lines).join('\n')
+    used()
+    box.replaceChildren(el('p', {role:'status'}, 'Your choices are in the text above. Read it, then save.'))
+    field.dispatchEvent(new Event('input', {bubbles:true}))
+    field.focus()
+  }))
+  return box
 }
 
 const moment = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})

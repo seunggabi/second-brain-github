@@ -193,8 +193,8 @@ def conflict(page):
     note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
     brain.update(note["id"], "Changed by another client.")
     page.get_by_role("button", name="Save changes").click()
-    expect(page.locator("#sheet .error")).to_contain_text("changed somewhere else")
-    expect(page.locator("#sheet .old")).to_have_text("Changed by another client.")
+    expect(page.locator("#sheet .error").first).to_contain_text("changed somewhere else")
+    expect(page.locator("#sheet .old").first).to_have_text("Changed by another client.")
     expect(text).to_have_value("Evening walks help me think.")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .text")).to_have_text("Evening walks help me think.")
@@ -1608,12 +1608,12 @@ def unsaved_edits(page):
     offer.get_by_role("button", name="Continue editing").click()
     expect(page.locator("#sheet textarea")).to_have_value("Morning walks and <b>tea</b>")
     expect(page.locator("#sheet").get_by_label("Status")).to_have_value("draft")
-    expect(page.locator("#sheet .old")).to_have_count(0)
+    expect(page.locator("#sheet .old").first).to_have_count(0)
     page.reload()
     note = next(r for r in store.load().entries.values() if r["text"].startswith("Morning walks"))
     brain.append(note["id"], "Changed on another device.")
     offer.get_by_role("button", name="Continue editing").click()
-    expect(page.locator("#sheet .old")).to_contain_text("Changed on another device.")
+    expect(page.locator("#sheet .old").first).to_contain_text("Changed on another device.")
     page.get_by_role("button", name="Save changes").click()
     expect(page.locator("#sheet .text")).to_have_text("Morning walks and <b>tea</b>")
     page.keyboard.press("Escape")
@@ -1645,7 +1645,7 @@ def unsaved_edits(page):
     page.locator("#sheet textarea").fill("Morning walks password: abcd1234")
     assert saved() == 1
     page.get_by_role("button", name="Save changes").click()
-    expect(page.locator("#sheet .error")).to_contain_text("looks like it contains")
+    expect(page.locator("#sheet .error").first).to_contain_text("looks like it contains")
     assert saved() == 0
     page.locator("#sheet").get_by_label("Status").select_option("draft")
     assert saved() == 0
@@ -2071,6 +2071,56 @@ def try_instructions(page):
     assert store.load().entries == before
 
 
+def three_versions(page):
+    """Edits of two devices are combined place by place, seen before the save, and never lost."""
+    base = "title\none\ntwo\nthree\nfour\nfive"
+    key = brain.remember(base, "home")["id"]
+    row = lambda: store.load().entries[key]["text"]
+    page.reload()
+    open_note(page, "title")
+    page.get_by_role("button", name="Edit", exact=True).click()
+    text, save, use = page.locator("#sheet textarea").first, page.get_by_role("button", name="Save changes"), page.get_by_role("button", name="Use these choices")
+    text.fill("title\nONE mine\ntwo\nthree mine\nfour\nfive")
+    brain.update(key, "title\none\ntwo\nthree theirs\nfour\nfive theirs")
+    save.click()
+    places = page.locator("#sheet fieldset")
+    expect(places).to_have_count(3)
+    expect(places.nth(0).get_by_label("Yours", exact=True).first).to_be_checked()
+    expect(places.nth(2).locator("input[value=theirs]")).to_be_checked()
+    expect(places.nth(1).locator("input:checked")).to_have_count(0)
+    expect(places.nth(1)).to_contain_text("As it was before both")
+    use.click()
+    expect(page.locator("#sheet")).to_contain_text("Choose a version for place 2.")
+    places.nth(1).locator("input[value=both]").check()
+    use.click()
+    combined = "title\nONE mine\ntwo\nthree mine\nthree theirs\nfour\nfive theirs"
+    expect(text).to_have_value(combined)
+    assert "ONE" not in row()
+    # A second change elsewhere while the form is open.
+    brain.update(key, "new title\none\ntwo\nthree theirs\nfour\nfive theirs")
+    save.click()
+    expect(places.last.locator("input:checked")).to_have_count(1)
+    expect(page.locator("#sheet .error").first).to_contain_text("changed somewhere else")
+    for n in range(places.count()):
+        if not places.nth(n).locator("input:checked").count():
+            places.nth(n).locator("input[value=both]").check()
+    use.click()
+    value = text.input_value()
+    assert "ONE mine" in value and "new title" in value and "three theirs" in value and "five theirs" in value, value
+    save.click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    assert row() == value
+    # A note that was deleted meanwhile leaves the typed text and a way to keep it.
+    page.get_by_role("button", name="Edit", exact=True).click()
+    text.fill("My own copy")
+    brain.forget(key)
+    save.click()
+    page.get_by_role("button", name="Save yours as a new memory").click()
+    expect(page.locator("#toast")).to_contain_text("Saved as a new memory.")
+    expect(page.locator("#sheet .text")).to_have_text("My own copy")
+    assert store.load().entries[key].get("deleted_at")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2132,7 +2182,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
