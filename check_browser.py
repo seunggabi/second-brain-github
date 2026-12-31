@@ -1383,7 +1383,62 @@ def moved_project(page):
     expect(page.locator("#sheet ol li strong")).to_have_text("Moved to another project")
 
 
-CHECKS = dict(home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
+def errors_after_redraw(page):
+    """The reason of a refused save stays, whichever answer of two saves in one note comes first."""
+    key = open_decision(page, "The launch slips")
+    outcome, words = page.get_by_label("How did it turn out?"), page.get_by_label("Note (optional)")
+    refusal, failure = page.locator("#sheet .error").first, page.locator("#sheet .error").last
+    reason = "This memory changed somewhere else while you were editing."
+
+    def until(ready):
+        for _ in range(100):
+            if ready():
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError("The expected request did not come.")
+
+    # The first detail request redraws after the update, the second one belongs to the refused outcome.
+    for update, redraw_first in (("One.", True), ("Two.", False)):
+        brain.append(key, "Theirs.")
+        held = []
+        page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "detail" else r.continue_())
+        page.fill(UPDATE, update)
+        outcome.select_option("right")
+        words.fill("Still held")
+        page.get_by_role("button", name="Add update").click()
+        page.get_by_role("button", name="Save outcome").click()
+        until(lambda: len(held) == 2)
+        for answer in held if redraw_first else held[::-1]:
+            answer.continue_()
+            page.wait_for_timeout(500)
+        page.unroute("**/api")
+        expect(refusal).to_contain_text(reason)
+        expect(words).to_have_value("Still held")
+        expect(outcome).to_have_value("right")
+        expect(page.locator(UPDATE)).to_have_value("")
+        assert "Still held" not in store.load().entries[key]["text"]
+        answered(page)
+    # A failed update keeps its error when an outcome is saved after it.
+    page.route("**/api", lambda r: r.fulfill(status=502, json=dict(error="GitHub request failed.", kind="github"))
+               if r.request.post_data_json["action"] == "append" else r.continue_())
+    page.fill(UPDATE, "Three.")
+    page.get_by_role("button", name="Add update").click()
+    expect(failure).to_contain_text("This try saved nothing.")
+    page.unroute("**/api")
+    page.get_by_role("button", name="Save outcome").click()
+    expect(page.locator("#toast")).to_contain_text("Outcome saved.")
+    expect(refusal).to_be_empty()
+    expect(failure).to_contain_text("This try saved nothing.")
+    expect(page.locator(UPDATE)).to_have_value("Three.")
+    # Giving up the text also takes its error away.
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Undo last edit").click()
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    expect(failure).to_be_empty()
+
+
+CHECKS = dict(errors_after_redraw=errors_after_redraw,
+              home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
