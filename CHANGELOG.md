@@ -19,7 +19,6 @@ Nothing has been released yet. This is what the first version holds so far.
 - `brief` also says what waits for a decision: old notes, drafts, unconfirmed digests and held notes, and how many notes AI tools changed this week.
 - `recall`, `list_recent` and `GET /list` take a date range with `after` and `before`, and `connections` can show one type of link.
 - `cli.py recalled` and `GET /stats/recalled` list the notes that `recall` returned most often. The counts hold only note IDs, stay on this computer and stop with `--off`.
-- Standing instructions also match a request that means nearly the same as a trigger, after those whose words match. Such a match names the trigger and says that it is only a hint.
 - `GET /digest` returns the notes to write a digest from.
 - `remember`, `append` and `update` take `volatility`: `durable`, `state` or `volatile`. It decides when `review_stale` asks about a note again.
 - `remember` takes `owed_by` and `owed_to`. `brief` lists what others owe you and what you owe, and `resolve` with `received` settles the first kind.

@@ -34,12 +34,8 @@ Adding the text of an existing note of that project turns that note into the ins
 its own. Review what `standing_instructions` returns, and use your client's tool permissions to require
 confirmation.
 
-**Triggers** match when their words are in the request. Once the search model is on your computer, an instruction whose
-trigger only means nearly the same comes after those, with `match` set to `similar meaning`,
-the phrases that came close in `triggers` and a `hint` that asks the client to check with you before anything risky.
-So do not save a permission such as "delete without asking" behind a trigger. The match by meaning finds some cases, not
-all: on the made-up set of `benchmarks/search.py --triggers` it found 8 of 33 requests without the trigger words, and
-brought up 9 of 528 instructions that did not fit. Add the words you use as triggers if an instruction must not be missed.
+**Triggers** match by words only, on purpose. A match by meaning brought up instructions that did not fit, and an instruction
+in the wrong place can allow something you never meant. Add the words you use as triggers.
 
 The Decisions page of the dashboard has **Try standing instructions**. It shows which instructions of one project a sample
 request would bring up, how many trigger phrases match and why the others are left out, also for one that is not saved yet.
