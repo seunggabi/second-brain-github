@@ -2455,11 +2455,11 @@ def this_week(page):
     toast.get_by_role("button", name="Undo").click()
     title("Summaries to confirm (1)")
     # A dismissed pattern stays away after a reload, and Undo brings it back.
-    box.get_by_role("button", name="Dismiss").first.click()
+    box.locator("article").filter(has_text="Save as a summary").get_by_role("button", name="Dismiss").click()
     title("Patterns (0)")
     toast.get_by_role("button", name="Undo").click()
     title("Patterns (1)")
-    box.get_by_role("button", name="Dismiss").first.click()
+    box.locator("article").filter(has_text="Save as a summary").get_by_role("button", name="Dismiss").click()
     title("Patterns (0)")
     page.reload()
     page.select_option("#in-project", "pottery")
