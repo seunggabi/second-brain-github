@@ -38,7 +38,8 @@ def read(path):
             row = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(row, dict) and set(row) == set(FIELDS):
+        if (isinstance(row, dict) and set(row) == set(FIELDS) and isinstance(row["ids"], list)
+                and all(isinstance(row[k], str) for k in FIELDS[:-1]) and all(isinstance(i, str) for i in row["ids"])):
             rows.append(row)
     return rows
 
@@ -69,7 +70,9 @@ def add(path, operation, result, ids):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Appending keeps the rows of the server, the hooks and the dashboard when they write at once.
-        with open(path, "a", encoding="utf-8") as file:
+        with open(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8") as file:
+            # A log of an earlier version may be readable by others.
+            os.chmod(path, 0o600)
             file.write(json.dumps(row) + "\n")
         # shortcut: a row appended during this rare cleanup can be lost. Lock the file if that matters.
         if path.stat().st_size > SIZE_LIMIT:

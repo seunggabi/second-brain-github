@@ -162,6 +162,11 @@ class LauncherTest(unittest.TestCase):
     def test_documented_launcher_commands_and_options_exist(self):
         self.assertEqual({p.name: w for p in DOCS if (w := wrong_launcher_uses(p.read_text("utf-8")))}, {})
 
+    def test_the_readme_keeps_its_install_commands(self):
+        section = re.search(r"^## Install\n(.*?)^## ", read("README.md"), re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(section, "README has no Install section")
+        self.assertIn("node bin/second-brain-github.js", "".join(blocks(section[1], "sh")))
+
     def test_a_renamed_option_or_command_is_caught(self):
         readme = read("README.md")
         self.assertIn("--no-capture", readme)

@@ -220,6 +220,8 @@ def render(value, pad=""):
 
 
 def show_activity(since, operation, result, redact, keep_days):
+    if since:
+        brain.day(since, "since")
     path = store.activity_path()
     if keep_days is not None:
         if keep_days < 0:
