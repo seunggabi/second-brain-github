@@ -14,6 +14,7 @@ try { document.documentElement.dataset.theme = localStorage.theme || 'system' } 
 --green:light-dark(#135845,#9ad0b6);--on-green:light-dark(#fff,#0d211a);--hover:light-dark(#e0e7dc,#243730);
 --tint:light-dark(#dfeadf,#21392f);--tint-ink:light-dark(#205641,#b4dcc7);
 --red:light-dark(#a53720,#f4a088);--amber:light-dark(#f3e3bd,#46391a);--amber-ink:light-dark(#69480b,#f0d698);
+--s0:light-dark(#257de0,#338ced);--s1:light-dark(#f47230,#e76624);--s2:light-dark(#00b894,#00a888);--s3:light-dark(#f2a600,#d28e05);
 --serif:Georgia,"Noto Serif KR",AppleMyungjo,serif}
 [data-theme=light]{color-scheme:light}
 [data-theme=dark]{color-scheme:dark}
@@ -176,6 +177,28 @@ dialog[open]{animation:enter .22s ease-out}
 .graph .here circle{stroke-width:5}
 .graph text{font-size:18px;text-anchor:middle}
 .graph .node:not(.here){cursor:pointer}
+.report>section{margin-top:36px}
+.report>section>*+*,.report details>*+*{margin-top:10px}
+.report details{border-top:1px solid var(--line);padding:6px 0}
+.changed li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
+.changed li>div{flex:1 1 260px;min-width:0}
+.changed li+li{margin-top:0;padding-top:6px}
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.figures dd{margin:0;font:34px/1.2 var(--serif)}
+.figures dt{font-size:14px;color:var(--muted)}
+.figures div{display:flex;flex-direction:column-reverse;justify-content:flex-end;border-top:3px solid var(--line);padding-top:8px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.key li{display:flex;align-items:center;gap:6px;border:0;margin:0;padding:0}
+.key svg{width:12px;height:12px;flex:none}
+.bars{display:block;width:100%}
+.bars text{font:12px ui-monospace,monospace;fill:var(--muted)}
+.bars line{stroke:var(--line)}
+.s0{fill:var(--s0)}.s1{fill:var(--s1)}.s2{fill:var(--s2)}.s3{fill:var(--s3)}
+.bars .hit{fill:transparent}.bars .hit:hover{fill:var(--ink);opacity:.08}
+.scroll{overflow:auto}
+.scroll table{border-collapse:collapse;font-size:14px}
+.scroll th,.scroll td{border-bottom:1px solid var(--line);padding:4px 14px 4px 0;text-align:right;overflow-wrap:normal}
+.scroll th:first-child{text-align:left;white-space:nowrap}
 .compare{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
 .compare>*{white-space:pre-wrap;min-width:0;margin:0}
 .compare>small{grid-column:1/-1}
@@ -199,6 +222,7 @@ dialog #toast{left:auto;right:16px;transform:none}
 nav{order:1;width:100%}nav a{flex:1 0 auto;justify-content:center;padding:0 6px;overflow-wrap:normal}
 #theme{margin-left:auto}#repo{order:2;width:100%}
 h1{margin-top:32px}
+nav{display:grid;grid-template-columns:repeat(3,1fr)}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
 #filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
 }
@@ -211,7 +235,7 @@ h1{margin-top:32px}
 <path d="M18 32V14Q18 4 4 4V18Q4 31 18 32ZM18 32V14Q18 4 32 4V18Q32 31 18 32ZM4 13Q17 14 18 26Q19 14 32 13"/>
 </svg>
 <strong>Second Brain</strong><small id="repo"></small>
-<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#trash">Trash</a></nav>
+<nav aria-label="Views"><a href="#library">Library</a><a href="#today">Today</a><a href="#tasks">Tasks</a><a href="#decisions">Decisions</a><a href="#overview">Overview</a><a href="#trash">Trash</a></nav>
 <select id="theme" aria-label="Theme">
 <option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option>
 </select>
@@ -296,6 +320,17 @@ h1{margin-top:32px}
 <label>New instruction (optional)<textarea id="try-text" rows="2"></textarea></label>
 <label>Its trigger phrases, separated by commas<input id="try-triggers"></label></div>
 <button>Try it</button></form><div role="status"></div></details>
+</section>
+
+<section id="overview" class="report" hidden>
+<h1 tabindex="-1">Overview</h1>
+<p>What your AI tools changed, and how your library grows.</p>
+<div class="fields" data-v2><label>Project<select id="overview-project"><option value="">All projects</option></select></label></div>
+<div id="overview-old" hidden>The overview needs the new format. See the note above.</div>
+<section aria-labelledby="ai-title" data-v2><h2 id="ai-title">Changed by AI tools</h2>
+<p class="hint">Writes of the last 30 days that came from this computer. Other computers keep their own list.</p>
+<div id="ai-changes"></div></section>
+<section aria-labelledby="numbers-title" data-v2><h2 id="numbers-title">Statistics</h2><div id="numbers"></div></section>
 </section>
 
 <section id="trash" hidden>
@@ -1037,6 +1072,8 @@ function render(query, mode, message) {
   plan()
   board()
   decided()
+  fill($('overview-project'), 'All projects', data.projects)
+  overview()
   bin()
 }
 
@@ -1590,6 +1627,150 @@ async function move(note, state, focus) {
   }
 }
 
+// ---- overview ----
+
+/* Read one part of the overview and draw it only when it is new, so that a refresh does not fold or move anything. */
+async function part(name, action, fields, render) {
+  const box = $(name), mine = box.mine = {}
+  if (!box.childElementCount) box.replaceChildren(el('p', {role:'status'}, 'Loading…'))
+  let found
+  try { found = await request(action, {project:$('overview-project').value, ...fields}) } catch (error) {
+    if (box.mine !== mine) return
+    box.key = null
+    return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)), button('Try again', overview))
+  }
+  const key = JSON.stringify([fields, found])
+  if (box.mine !== mine || box.key === key) return
+  box.key = key
+  const focused = box.contains(document.activeElement) && document.activeElement.dataset.press
+  const lost = box.contains(document.activeElement)
+  box.replaceChildren(...render(found).filter(Boolean))
+  if (lost) (focused && box.querySelector(`[data-press="${focused}"]`) || heading()).focus()
+}
+
+/* The parts are read only while the page shows them. */
+function overview() {
+  if ($('overview').hidden || !data) return
+  $('overview-old').hidden = upgraded()
+  if (!upgraded()) return
+  part('ai-changes', 'ai_changes', {}, aiChanges)
+  part('numbers', 'statistics', {period}, numbers)
+}
+$('overview-project').onchange = overview
+
+const minute = at => new Date(at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})
+const RESULTS = {trash:'goes to the trash', restored:'comes back from the trash', earlier:'goes back to its earlier version'}
+// The groups that the reader opened, by the time they began.
+const unfoldedGroups = new Set()
+
+/* Write the undo of a group or of one note. The answer says how to take that back in the same way. */
+async function revert(items, pressed) {
+  if (pressed) pressed.disabled = true
+  say('Undoing…')
+  try {
+    const made = await write('undo_changes', {items, apply:true})
+    const [first] = made.kept
+    say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
+      + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
+      made.count && (() => revert(made.undo)))
+  } catch (error) {
+    if (pressed) pressed.disabled = false
+    say(failed('changed', error))
+  }
+  await load()
+  refocus()
+}
+
+function aiChanges({groups, more}) {
+  if (!groups.length) return [el('div', {className:'empty'}, el('h3', {}, 'No changes by AI tools'),
+    el('p', {}, 'When an AI client, a session hook or another program saves or edits a note, you see it here and can take it back.'))]
+  const back = n => ({id:n.id, revision:n.revision, to:n.to})
+  const box = el('div')
+  grow(box, groups, group => {
+    const open = group.notes.filter(n => n.to != null), plan = el('div', {role:'status'}), count = group.notes.length + group.omitted
+    const preview = button(`Preview undo of ${open.length === 1 ? 'one change' : open.length + ' changes'}`, async () => {
+      plan.replaceChildren(el('p', {}, 'Checking…'))
+      try {
+        const report = await request('undo_changes', {items:open.map(back)})
+        const apply = button(`Undo in ${notes(report.count)}`, event => revert(open.map(back), event.target), 'primary')
+        plan.replaceChildren(...[el('p', {}, report.count ? `This would happen, in one step:` : 'Nothing would change.'),
+          report.count > 0 && el('ul', {className:'old', tabIndex:0, aria:{label:'Notes that change back'}}, report.notes.map(n => el('li', {}, n.title + ' ', el('small', {}, `${n.project} · ${RESULTS[n.result]}`)))),
+          report.kept.length > 0 && el('ul', {}, report.kept.map(n => el('li', {}, `Stays as it is: ${n.title} `, el('small', {}, named(n.why))))),
+          report.count > 0 && el('div', {className:'row'}, apply, button('Cancel', () => { plan.replaceChildren(); preview.focus() }))].filter(Boolean))
+      } catch (error) { plan.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+    })
+    preview.dataset.press = 'preview' + group.start
+    const rows = el('ul', {className:'changed'})
+    grow(rows, group.notes, n => el('li', {data:{row:n.id}}, el('div', {},
+      // A note in the trash cannot be opened.
+      n.trashed ? el('p', {}, n.title) : item({id:n.id, text:n.title}),
+      el('small', {}, [n.kinds.length ? n.kinds.map(k => k === 'created' ? 'New' : CHANGES[k] || k).join(', ') : 'Changed', n.project,
+        n.trashed && 'in the trash', n.from_others && 'Written by someone else', n.kept].filter(Boolean).join(' · '))),
+      n.to != null && el('button', {type:'button', data:{press:'undo' + n.id}, aria:{label:'Undo: ' + shorten(n.title, 60)}, onclick:event => revert([back(n)], event.target)}, 'Undo')), 20)
+    // The button of a longer list needs something to focus.
+    return el('details', {open:unfoldedGroups.has(group.start) || group === groups[0] && !unfoldedGroups.size, ontoggle:event => event.target.open ? unfoldedGroups.add(group.start) : unfoldedGroups.delete(group.start)},
+      el('summary', {data:{press:'group' + group.start}}, `${group.tool}: ${notes(count)}, ${minute(group.end)}`), rows,
+      group.omitted > 0 && el('p', {className:'hint'}, `And ${notes(group.omitted)} more. Open them in the library.`),
+      group.not_shown > 0 && el('p', {className:'hint'}, `${notes(group.not_shown)} not named here: held for review, in a project that is archived, left out or not chosen, or gone.`),
+      open.length > 1 && preview, plan)
+  }, 10)
+  return [box, more > 0 && el('p', {className:'hint'}, `${more} older groups are not shown.`)]
+}
+
+let period = 'days'
+const PERIODS = {days:'Last 30 days', weeks:'Last 12 weeks', months:'Last 12 months'}
+
+function numbers({total, before, sources, bins, projects, open_tasks, links, unlinked, most_linked}) {
+  const pick = el('select', {data:{press:'period'}, onchange:() => { period = pick.value; overview() }}, options(PERIODS, period))
+  const sum = list => list.reduce((a, b) => a + b, 0), made = sum(bins.map(b => sum(b.counts)))
+  const day = b => period === 'months' ? new Date(b.start + 'T00:00').toLocaleDateString('en-US', {year:'numeric', month:'short'}) : (period === 'weeks' ? 'Week of ' : '') + show(b.start)
+  const said = b => `${day(b)}: ${notes(sum(b.counts))}` + (sum(b.counts) ? ` (${b.counts.map((n, i) => n && `${sources[i]}: ${n}`).filter(Boolean).join(', ')})` : '')
+  const figure = (value, label) => el('div', {}, el('dt', {}, label), el('dd', {}, String(value)))
+  const used = sources.map((name, i) => [name, i]).filter(([, i]) => bins.some(b => b.counts[i]))
+  let all = before
+  const table = el('details', {}, el('summary', {}, 'Show the chart as a table'), el('div', {className:'scroll', tabIndex:0, role:'group', aria:{label:'New notes by date and source'}}, el('table', {},
+    el('tr', {}, ['Date', ...sources, 'New', 'Total by then'].map(t => el('th', {scope:'col'}, t))),
+    bins.map(b => el('tr', {}, el('th', {scope:'row'}, day(b)), [...b.counts, sum(b.counts), all += sum(b.counts)].map(n => el('td', {}, String(n))))))))
+  const readout = el('small', {}, 'Point at a bar to read it.')
+  return [el('dl', {className:'figures'}, figure(total, total === 1 ? 'Memory' : 'Memories'), figure(made, 'New, ' + PERIODS[period].toLowerCase()), figure(projects, projects === 1 ? 'Project' : 'Projects'), figure(open_tasks, open_tasks === 1 ? 'Open task' : 'Open tasks'),
+      figure(sum(Object.values(links)), 'Links')),
+    el('h3', {}, 'New memories'), el('div', {className:'fields'}, el('label', {}, 'Period', pick)),
+    ...made ? [el('ul', {className:'key', aria:{label:'Colors'}}, used.map(([name, i]) => el('li', {}, draw('svg', {viewBox:'0 0 12 12', 'aria-hidden':'true'}, draw('rect', {width:12, height:12, rx:3, class:'s' + i})), name))),
+      bars(bins, b => sum(b.counts), said, readout), readout] : [el('p', {}, 'Nothing new in this period.')],
+    table,
+    el('h3', {}, 'Links'), el('p', {}, (Object.entries(links).map(([k, n]) => `${LINKS[k]?.[0] || k}: ${n}`).join(' · ') || 'No links yet.')
+      + (total ? ` ${notes(unlinked)} without a link.` : '')),
+    most_linked.length > 0 && el('p', {}, 'Most linked:'),
+    most_linked.length > 0 && el('ul', {}, most_linked.map(n => el('li', {}, item(n), el('small', {}, `${n.project} · ${n.links} ${n.links === 1 ? 'link' : 'links'}`)))),
+    el('p', {className:'hint'}, 'Counted are the notes that recall can find, by the day they were made. Trash, notes held for review, unconfirmed summaries, archived projects and projects that the session hooks leave out are not counted.')]
+}
+
+/* Bars with one color for each source, drawn at the width of the page so that the text keeps its size. */
+function bars(bins, sum, said, readout) {
+  const wide = Math.max(280, $('numbers').clientWidth), high = 200, left = 34, top = 10, floor = high - 24
+  const most = Math.max(...bins.map(sum)), step = (wide - left) / bins.length, gap = Math.min(4, step / 4)
+  // At most four lines, on whole numbers.
+  const unit = [1, 2, 5].flatMap((n, _, all) => Array.from({length:7}, (_, p) => n * 10 ** p)).sort((a, b) => a - b).find(n => most / n <= 4) || most
+  const scale = Math.ceil(most / unit) * unit, y = n => floor - n / scale * (floor - top)
+  const every = Math.ceil(bins.length / Math.max(2, Math.floor((wide - left) / 80)))
+  return draw('svg', {viewBox:`0 0 ${wide} ${high}`, class:'bars', role:'img', 'aria-label':`Bar chart. ${PERIODS[period]}: ${notes(bins.reduce((n, b) => n + sum(b), 0))} new, at most ${most} at once. The table below holds every number.`},
+    Array.from({length:scale / unit + 1}, (_, i) => i * unit).flatMap(n => [draw('line', {x1:left, x2:wide, y1:y(n), y2:y(n)}), draw('text', {x:left - 6, y:y(n) + 4, 'text-anchor':'end'}, String(n))]),
+    bins.flatMap((b, i) => {
+      const x = left + i * step + gap / 2
+      let below = 0
+      const rows = b.counts.map((n, s) => {
+        if (!n) return ''
+        const from = y(below), to = y(below += n), apart = below < sum(b) ? 2 : 0
+        // A gap between two colors, also for readers who cannot tell them apart.
+        return draw('rect', {class:'s' + s, x, width:Math.min(step - gap, 48), y:to + apart, height:Math.max(1, from - to - apart), rx:Math.min(2, step / 6)})
+      }).filter(Boolean)
+      const hit = draw('rect', {class:'hit', x:left + i * step, width:step, y:top, height:floor - top}, draw('title', {}, said(b)))
+      hit.onpointerenter = hit.onclick = () => { readout.textContent = said(b) }
+      const name = i % every === 0 && draw('text', {x, y:high - 6}, new Date(b.start + 'T00:00').toLocaleDateString('en-US', period === 'months' ? {month:'short'} : {month:'short', day:'numeric'}))
+      return [...rows, hit, ...name ? [name] : []]
+    }))
+}
+
 const confidence = d => d.confidence == null ? 'Confidence not set' : `Confidence ${d.confidence}%`
 
 function decided() {
@@ -1746,7 +1927,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#plan,#board,#decided')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#plan,#board,#decided,#overview')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -2390,11 +2571,12 @@ async function remove(event) {
 // ---- wiring ----
 
 function route() {
-  const name = ['today', 'tasks', 'decisions', 'trash'].find(n => '#' + n === location.hash) || 'library'
-  for (const id of ['library', 'today', 'tasks', 'decisions', 'trash']) $(id).hidden = id !== name
+  const name = ['today', 'tasks', 'decisions', 'overview', 'trash'].find(n => '#' + n === location.hash) || 'library'
+  for (const id of ['library', 'today', 'tasks', 'decisions', 'overview', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
+  overview()
 }
 
 function emptied() {

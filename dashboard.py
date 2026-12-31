@@ -21,6 +21,7 @@ import dates
 import decisions
 import hook
 import organize
+import overview
 import store
 import tasks
 import weekly
@@ -47,11 +48,6 @@ def known(value, allowed):
     if value not in allowed:
         raise ValueError("Unknown choice.")
     return value
-
-
-def in_view(snapshot, rows, project):
-    """Return the notes of one project, or without a project those of all that are not archived."""
-    return [r for r in rows if brain.in_project(r, project)] if project else brain.unarchived(snapshot, rows)
 
 
 def about(snapshot, notes):
@@ -89,7 +85,7 @@ def review(snapshot, on, project):
     # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
     rows += [r for r in snapshot.entries.values() if "sources_changed" in stale.get(r["id"], [])
              and not brain.digests.text_withheld(snapshot, r)]
-    rows = in_view(snapshot, rows, project)
+    rows = overview.in_view(snapshot, rows, project)
     rows.sort(key=lambda r: (not draft(r), r.get("updated_at") or r["created_at"]))
     return [dict(brain.view(r), reasons=stale.get(r["id"], [])) for r in rows]
 
@@ -159,7 +155,7 @@ def load(data):
         filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(r), **brain.hidden_mark(snapshot, r)) for r in rows],
         tasks=[dict(brain.view(r), waits=waits(snapshot, r)) for r in shown if r.get("task")],
         review=review(snapshot, on, data["project"]),
-        agenda=brain.agenda([r for r in in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
+        agenda=brain.agenda([r for r in overview.in_view(snapshot, brain.live(snapshot), data["project"]) if brain.is_current(r, on)], on),
         trash=[brain.view(r) for r in sorted(trash, key=lambda r: r["deleted_at"], reverse=True)])
 
 
@@ -369,6 +365,10 @@ ACTIONS = dict(
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
     undo_bulk=lambda d: organize.undo_bulk(d["group"], True),
+    ai_changes=lambda d: overview.changes(store.load(), d["project"]),
+    statistics=lambda d: overview.statistics(store.load(), d["project"], d["period"]),
+    library_map=lambda d: overview.library_map(store.load(), d["project"]),
+    undo_changes=lambda d: overview.undo_changes(d["items"], d.get("apply") is True),
     unlink=lambda d: brain.unlink(d["id"], d["target"], d["type"]),
 )
 

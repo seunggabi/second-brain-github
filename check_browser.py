@@ -481,8 +481,10 @@ def layout(page, shots=None):
             page.get_by_role("button", name="Edit", exact=True).click()
             look("memory-edit")
             page.keyboard.press("Escape")
-            for view in ("today", "tasks", "decisions", "trash"):
+            for view in ("today", "tasks", "decisions", "overview", "trash"):
                 page.click(f"nav a[href='#{view}']")
+                if view == "overview":
+                    expect(page.locator("#numbers svg.bars")).to_be_visible()
                 look(view)
             page.click("nav a[href='#library']")
 
@@ -700,9 +702,11 @@ def scan(page):
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
         expect(page.locator("#detail")).to_be_hidden()
-        for view in ("tasks", "decisions", "trash"):
+        for view in ("tasks", "decisions", "overview", "trash"):
             page.click(f"nav a[href='#{view}']")
             expect(page.locator(f"#{view}")).to_be_visible()
+            if view == "overview":
+                expect(page.locator("#numbers svg.bars")).to_be_visible()
             look(view)
     assert not problems, "\n" + "\n".join(problems[:30]) + f"\n{len(problems)} problems"
     # The scanner itself must see a fault.
@@ -2246,7 +2250,7 @@ def large_library(page):
         page.evaluate("scrollTo(0, document.body.scrollHeight)")
         page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         scrolled = time.perf_counter() - began
-        for view in ("tasks", "decisions", "trash"):
+        for view in ("tasks", "decisions", "overview", "trash"):
             page.click(f"nav a[href='#{view}']")
             counts[size].append(count())
         page.click("nav a[href='#library']")
@@ -2593,6 +2597,80 @@ def project_list(page):
     assert page.locator("#in-project").input_value() == "travel"
 
 
+def as_ai(action, *args, **more):
+    """Write as an AI client would. The log names the program by the file that was started."""
+    with patch.object(brain.store.activity.sys, "argv", ["/x/brain.py"]):
+        return action(*args, **more)
+
+
+def ai_changes(page):
+    """The changes of AI tools are listed, a group goes back after a preview, and one note alone too."""
+    first, second = note_with("library card")["id"], note_with("tires")["id"]
+    as_ai(brain.append, first, "by the client")
+    as_ai(brain.append, second, "also by the client")
+    as_ai(brain.remember, SCRIPT, "home")
+    page.click("nav a[href='#overview']")
+    group = page.locator("#ai-changes details")
+    expect(group).to_have_count(1)
+    expect(group.locator(".changed li")).to_have_count(3)
+    expect(group).to_contain_text("<script>window.hacked")
+    # A note that changes after the preview stays.
+    commits = world.github.commits
+    group.get_by_role("button", name="Preview undo of 3 changes").click()
+    expect(group).to_contain_text("goes to the trash")
+    assert world.github.commits == commits
+    brain.append(second, "mine")
+    group.get_by_role("button", name="Undo in 3 memories").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories changed back. One stayed as it is: It changed again since then.")
+    assert world.github.commits == commits + 2
+    assert "by the client" not in note_with("library card")["text"] and "mine" in note_with("tires")["text"]
+    expect(group).to_contain_text("It is already as it was before.")
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("2 memories changed back.")
+    assert "by the client" in note_with("library card")["text"]
+    # One note alone, with the keyboard. The focus stays on the page part.
+    third = as_ai(brain.remember, "Only this one", "home")["id"]
+    page.evaluate("load()")
+    group.get_by_role("button", name="Undo: Only this one").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
+    assert store.load().entries[third]["deleted_at"]
+    assert page.evaluate("document.activeElement !== document.body")
+    assert not page.evaluate("window.hacked")
+    # The project filter, and a note opened from here gives the focus back.
+    page.select_option("#overview-project", "travel")
+    expect(page.locator("#ai-changes")).to_contain_text("No changes by AI tools")
+    page.select_option("#overview-project", "")
+    opener = group.locator(".item").filter(has_text="Renew")
+    opener.click()
+    expect(page.locator("#detail-title")).to_have_text("Memory")
+    page.keyboard.press("Escape")
+    expect(opener).to_be_focused()
+
+
+def statistics(page):
+    """The numbers, the chart and its table agree, in each period and project, and the bars name themselves."""
+    page.click("nav a[href='#overview']")
+    box = page.locator("#numbers")
+    expect(box.locator(".figures")).to_contain_text("42")
+    expect(box.locator("svg.bars")).to_have_attribute("aria-label", "Bar chart. Last 30 days: 42 memories new, at most 42 at once. The table below holds every number.")
+    expect(box.locator(".key li")).to_have_text(["Saved directly", "Session capture"])
+    box.get_by_text("Show the chart as a table").click()
+    expect(box.locator("tr").last.locator("td")).to_have_text(["41", "1", "0", "0", "42", "42"])
+    box.locator(".hit").last.hover()
+    expect(box).to_contain_text("42 memories (Saved directly: 41, Session capture: 1)")
+    for period, rows in (("weeks", 13), ("months", 13)):
+        box.get_by_label("Period").focus()
+        box.get_by_label("Period").select_option(period)
+        expect(box.locator("tr")).to_have_count(rows)
+        expect(box.get_by_label("Period")).to_be_focused()
+        fits(page)
+    page.select_option("#overview-project", "travel")
+    expect(box.locator(".figures")).to_contain_text("Open task")
+    expect(box.locator("tr").last.locator("td").last).to_have_text("1")
+    expect(box).to_contain_text("No links yet. 1 memory without a link.")
+
+
 def review_sent_again(page):
     """A review whose answer was lost is stored once, after a redraw, another device's text and midnight."""
     import decisions
@@ -2654,7 +2732,7 @@ def damaged_storage(page):
     expect(page.locator("#problem")).to_be_empty()
 
 
-CHECKS = dict(held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
+CHECKS = dict(ai_changes=ai_changes, statistics=statistics, held_notes=held_notes, project_list=project_list, refused_draft=refused_draft, dates_in_text=dates_in_text, this_week=this_week, waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later, large_library=large_library, graph=graph, digest_citations=digest_citations, three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task, review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan, review_queue=review_queue, day_plan=day_plan, explained_order=explained_order, formatted=formatted, tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates, saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
