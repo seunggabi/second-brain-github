@@ -11,7 +11,7 @@ Checked against the code of `main` at 577de79 on 2026-12-31, by somebody who did
 - **missing**: no code for it.
 - **replaced**: it works another way here, for example with a tool or a page instead of a route.
 
-MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. Behavior was not compared side by side.
+MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
 Of the 155 items that make sense for a local program with one user, **72.6 of 100** are covered: implemented and replaced count 1, partial counts 0.5. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 

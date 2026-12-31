@@ -181,6 +181,31 @@ Run setup first. Then use these values in any client that starts local MCP serve
 }
 ```
 
+## Compared with Second Brain Cloudflare
+
+This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Both answered the same questions on one computer. The better side is named in the last column, also where it is not this project.
+
+<!-- benchmark: written by benchmarks/compare_upstream.py --table -->
+
+| Measure | Upstream, measured here | Published by upstream, not measured here | This project | Better |
+| --- | --- | --- | --- | --- |
+| LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.897 | here |
+| LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.833 | - |
+| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.500 | upstream |
+| Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | upstream |
+| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 0.750 | here |
+| Probe set, Korean, other words (12), recall in the first 10 | 0.667 | - | 0.500 | upstream |
+| Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
+| Search among 1,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Search among 10,000 notes, p95 | not measured | - | not measured, the computer was busy: load 57, limit 5 | - |
+| Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
+| Accounts | Cloudflare | - | GitHub | same |
+| Programs to install before setup | none with the desktop app | - | Node.js, Git, GitHub CLI, uv | upstream |
+
+<!-- /benchmark -->
+
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+
 ## Development
 
 ```sh

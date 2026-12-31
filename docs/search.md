@@ -21,7 +21,7 @@ python benchmarks/search.py --speed      # warm p95 and memory on 5,000 notes
 python benchmarks/search.py OTHER_CHECKOUT
 ```
 
-It uses fixed synthetic notes and queries, and needs the search model in the cache. Half of the queries of each kind are for tuning and the other half are reported beside them.
+It uses fixed synthetic notes and queries, and needs the search model in the cache. [Search compared with upstream](benchmark.md) uses other questions, which this search was not tuned on. Half of the queries of each kind are for tuning and the other half are reported beside them.
 
 | Top 5, tune half / other half | Before | Hybrid | `recall` |
 | --- | --- | --- | --- |

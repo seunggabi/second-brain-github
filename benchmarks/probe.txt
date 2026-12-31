@@ -1,0 +1,144 @@
+# Fixed Korean and English probe set. Made up. Written and committed before any search ran on it.
+# Do not change a line and do not tune a search with it. Notes: ID|text. Questions: kind|question|IDs of the notes that answer it.
+# kind: ko and en ask in the language of the note, cross asks in the other one. words: shares words with the note.
+# meaning: says it in other words. id: a code, number or name.
+
+[notes]
+n01|거실 공유기 비밀번호는 냉장고 옆 메모판에 붙여 두었다
+n02|거실 커튼은 봄맞이 때 세탁소에 맡긴다
+n03|아이 유치원 하원 시간은 네 시 반이고 할머니가 데리러 간다
+n04|아이 태권도 학원은 화요일과 목요일에 간다
+n05|엄마는 새우를 먹으면 두드러기가 난다
+n06|아빠 혈압약은 아침 식사 뒤에 한 알씩 드신다
+n07|현관 도어록 건전지를 지난달에 갈았다
+n08|보일러 점검 기사님은 11월 셋째 주에 오기로 했다
+n09|주말농장 상추는 물을 이틀에 한 번 준다
+n10|캠핑 의자 두 개를 옆집에 빌려주었다
+n11|전세 계약은 내년 8월에 끝나고 두 달 전에 집주인에게 알려야 한다
+n12|자전거 뒷바퀴에 바람이 자꾸 빠져서 튜브를 바꿔야 한다
+n13|피아노 조율은 1년에 한 번, 작년에는 10월에 했다
+n14|동네 빵집은 월요일에 문을 닫는다
+n15|여름휴가는 강릉으로 가고 숙소는 바다가 보이는 방으로 잡았다
+n16|겨울 이불은 침대 밑 상자에 넣어 두었다
+n17|세탁기 필터를 두 달마다 씻지 않으면 물이 잘 안 빠진다
+n18|친구 민트의 결혼식은 5월 둘째 토요일 오후 한 시
+n19|독서 모임 다음 책은 바다를 건너는 이야기로 정했다
+n20|안경 도수는 작년보다 조금 올랐고 새로 맞춘 곳은 역 앞 가게다
+n21|결제 서버는 매주 수요일 새벽에 재시작한다
+n22|장애가 나면 먼저 상태 페이지에 공지하고 그다음 원인을 찾는다
+n23|신규 화면은 디자인 검토를 받은 뒤에만 개발을 시작한다
+n24|로그 보관 기간을 90일에서 30일로 줄이기로 했다
+n25|주문 표에 색인을 추가했더니 조회가 여덟 배 빨라졌다
+n26|배포 담당은 주마다 돌아가고 이번 주는 라임 차례다
+n27|고객 문의 답변은 하루 안에 보내는 것이 원칙이다
+n28|외부 업체 계약서는 법무 확인 없이 서명하지 않는다
+n29|분기 목표는 가입 전환율을 3퍼센트에서 5퍼센트로 올리는 것이다
+n30|회의실 예약은 사흘 전부터 할 수 있다
+n31|재택근무는 월요일과 금요일에 한다
+n32|코드 검토는 두 사람이 승인해야 합칠 수 있다
+n33|오류 코드 PAY-3307은 카드사 응답이 늦을 때 나온다
+n34|오류 코드 PAY-3370은 한도를 넘었을 때 나온다
+n35|창고 열쇠 번호는 B-118이다
+n36|프린터 토너 모델은 TN-2480
+n37|버스 5511번이 집에서 회사까지 가장 빠르다
+n38|검색 기능은 사용자가 적어서 다음 버전에서 빼기로 했다
+n39|테스트 서버의 데이터는 매일 밤 지워진다
+n40|신입 교육 자료는 공용 폴더의 시작하기 문서에 있다
+m01|The spare house key is with the neighbour on the third floor
+m02|The car needs a new windscreen before the inspection in June
+m03|Grandma's lemon cake uses six eggs and no butter
+m04|I am allergic to penicillin
+m05|The dog gets his flea tablet on the first of every month
+m06|Our wedding anniversary is on 14 September
+m07|The bathroom tap drips unless you turn it hard to the right
+m08|The gym closes at nine on weekdays and at six on Sundays
+m09|Library card number is written inside the green notebook
+m10|The tomato seedlings go outside after the last frost in May
+m11|My sister prefers tea without sugar
+m12|The old laptop charger only works when the cable is bent
+m13|Swimming lessons for the kids start again in October
+m14|The electrician quoted 400 for rewiring the garage
+m15|We watched the documentary about octopuses and loved it
+m16|The hiking boots rub on the left heel, wear thick socks
+m17|The landlord wants the rent on the last working day of the month
+m18|The attic light switch is behind the door
+m19|The passport photos are in the desk's top drawer
+m20|The piano teacher moved to Wednesdays at five
+m21|We chose Postgres over Mongo because reports need joins
+m22|The nightly export fails when a customer name contains a tab
+m23|Never deploy on the day before a public holiday
+m24|The staging password rotates every 60 days
+m25|Feature requests go to the board, not to private messages
+m26|The mobile app must keep working without a network connection
+m27|Incident reviews are blameless and happen within three days
+m28|The finance team closes the books on the fifth working day
+m29|The new colleague starts on Monday and needs a badge
+m30|Cache entries expire after ten minutes because prices change often
+m31|We dropped support for the old browser in version 8
+m32|The vendor contract renews automatically unless cancelled in November
+m33|Build 7.14.2 broke printing on tablets
+m34|Build 7.14.8 fixed printing on tablets
+m35|Support ticket SUP-90417 is about duplicate invoices
+m36|The meeting room code is 4482
+m37|Invoices are sent as PDF and never as a link
+m38|The onboarding call is recorded and shared with the whole team
+m39|The backup restore drill took 47 minutes last time
+m40|Customers in Norway pay in local currency
+
+[questions]
+ko words|거실 커튼 세탁|n02
+ko words|주말농장 상추 물 주기|n09
+ko words|회의실 예약은 언제부터 되나|n30
+ko words|전세 계약 끝나는 때|n11
+ko words|세탁기 필터 청소|n17
+ko words|로그 보관 기간|n24
+ko words|고객 문의 답변 기한|n27
+ko words|테스트 서버 데이터|n39
+ko meaning|와이파이 암호 어디 적어 놨지|n01
+ko meaning|가족 중에 해산물 알레르기 있는 사람|n05
+ko meaning|아이 데리러 가는 사람|n03
+ko meaning|집에서 일하는 요일|n31
+ko meaning|난방 수리하러 언제 오나|n08
+ko meaning|풀 리퀘스트 머지 조건|n32
+ko meaning|서비스가 멈췄을 때 제일 먼저 할 일|n22
+ko meaning|데이터베이스 속도를 높인 방법|n25
+ko meaning|바닷가 여행 계획|n15
+ko meaning|이웃에게 빌려준 물건|n10
+ko meaning|없애기로 한 기능|n38
+ko meaning|이번 주에 릴리스하는 사람|n26
+ko id|PAY-3307|n33
+ko id|PAY-3370|n34
+ko id|TN-2480|n36
+ko id|5511번|n37
+en words|spare house key|m01
+en words|lemon cake eggs|m03
+en words|when does the gym close on Sundays|m08
+en words|nightly export fails|m22
+en words|vendor contract cancelled|m32
+en words|rent on the last working day|m17
+en words|backup restore drill|m39
+en words|swimming lessons for the kids|m13
+en meaning|which medicine must I avoid|m04
+en meaning|parasite treatment for the pet|m05
+en meaning|leaking faucet|m07
+en meaning|when can I plant vegetables in the garden|m10
+en meaning|why did we pick a relational database|m21
+en meaning|is it fine to release right before a day off|m23
+en meaning|offline mode|m26
+en meaning|how long are stored prices kept before refreshing|m30
+en meaning|footwear that hurts|m16
+en meaning|when does accounting finish the month|m28
+en meaning|what happens after an outage|m27
+en meaning|how does my sibling take her drink|m11
+en id|7.14.2|m33
+en id|7.14.8|m34
+en id|SUP-90417|m35
+en id|4482|m36
+cross|약 알레르기|m04
+cross|결혼기념일|m06
+cross|여권 사진은 어디에 있나|m19
+cross|공휴일 전날 배포|m23
+cross|when does the bakery close|n14
+cross|blood pressure medicine|n06
+cross|who approves a code review|n32
+cross|quarterly goal for sign-ups|n29
