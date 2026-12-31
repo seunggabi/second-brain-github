@@ -85,3 +85,9 @@ k8s = kubernetes
 - It works in one direction and one step. Meanings are not looked up again.
 - Quoted words are never expanded, and `--no-expand` turns it off for one search. Notes with the words as typed come first.
 - Edit, undo or delete it like any other note.
+
+## Spelling suggestions
+
+When no note matches the words, `find_memories` returns `suggestions` with a similar word from the notes and the query to try. It never searches for that by itself.
+
+Quoted text and words with digits, such as `ABC-1234`, get no suggestion. In the test set of `test_organize.py`, plain word search finds none of 22 misspelled words. The suggestion is right for 18 of them, wrong for none, and none of 23 other IDs and real words gets one. Short Korean words with a wrong letter are among the 4 without a suggestion. Other notes will give other numbers. Korean spacing needs no suggestion, because word search already ignores it.

@@ -18,6 +18,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `set_repeat` makes a task repeat daily, weekly or monthly in a time zone, and `finish_occurrence` completes, skips or edits one date.
 - The link type `depends_on` lets a task wait for another one, and `blocked_tasks` shows what each task waits for.
 - A note tagged `search-dictionary` gives the acronyms and synonyms of its project to `find_memories`.
+- `find_memories` offers a spelling when no note holds a word, and never uses it by itself.
 - `check_links` lists notes without links, links that lead nowhere and `[[names]]` that are not linked.
 - `completions` prints completion scripts for Bash, Zsh, Fish and PowerShell, and `help_json` describes every command as versioned JSON.
 - The Obsidian import puts folders into projects with `--map`, and its preview shows tags, other front matter fields, `[[links]]` and front matter that cannot be read.

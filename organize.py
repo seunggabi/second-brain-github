@@ -1,10 +1,11 @@
 """Find notes with filters, and change many notes at once after a preview."""
 import re
+from difflib import get_close_matches
 
 import brain
 import digest as digests
 import store
-from search_text import exact_match, fold, phrase_match
+from search_text import PARTICLE, exact_match, fold, phrase_match
 
 # ---- search filters ----
 
@@ -117,6 +118,25 @@ def expanded(rows, words, meanings):
         any(score([fold(r["text"]), *map(fold, r["tags"])]) for score in scores) for scores in tests[r["project"]])]
 
 
+def suggested(parts, rows):
+    """Offer a word of the notes for each plain word that no note holds. Words with digits are IDs, so they stay."""
+    known, found = None, []
+    for part in parts:
+        word = fold(part["value"])
+        if part["field"] != "text" or part["exclude"] or part["phrase"] or not re.fullmatch(r"[^\W\d_]{3,}", word):
+            continue
+        score = exact_match(word)
+        if any(score([fold(r["text"]), *map(fold, r["tags"])]) for r in rows):
+            continue
+        if known is None:
+            known = {PARTICLE.sub("", w) for r in rows for w in re.findall(r"[^\W\d_]{3,}", fold(r["text"]))}
+        # 0.85 was the lowest value that offered nothing for other real words in test_organize.TypoTest.
+        if near := get_close_matches(word, sorted(known), 1, 0.85):
+            query = " ".join(near[0] if p is part else p["text"] for p in parts)
+            found.append(dict(word=part["value"], instead=near[0], query=query))
+    return found
+
+
 @brain.server.tool()
 def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
     """Search with filters: project:, tag:, source:, status:, after: and before: a creation date. Put - in front to exclude.
@@ -128,6 +148,7 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
 
     Unquoted words also find their meanings in the dictionary of a memory's project: a memory tagged search-dictionary
     with lines such as k8s = kubernetes. expansions lists the meanings that were used. Turn this off with expand.
+    suggestions offers a spelling for a word that no memory holds. Ask the user before searching for it.
     """
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
@@ -139,12 +160,12 @@ def find_memories(query: str, limit: int = 10, expand: bool = True) -> dict:
     found, mode = brain.search(rows, words, "", "hybrid", drop_weak=True)
     plain = [p["value"] for p in parts if p["field"] == "text" and not p["exclude"] and not p["phrase"]]
     used, more = expanded(rows, plain, dictionaries(notes)) if expand else ([], [])
+    exact = {r["id"] for r in brain.rank(rows, words, "", "keyword", phrases=True)}
     if used:
         # Notes with the words as typed stay first, and those that only seem similar come last.
-        exact = {r["id"] for r in brain.rank(rows, words, "", "keyword", phrases=True)}
         first = [r for r in found if r["id"] in exact]
         found = list({r["id"]: r for r in [*first, *more, *found]}.values())
-    return dict(filters=parts, expansions=used, mode=mode, total=len(found),
+    return dict(filters=parts, expansions=used, suggestions=[] if exact or more else suggested(parts, rows), mode=mode, total=len(found),
                 results=[brain.view(r) for r in found[:limit]])
 
 
