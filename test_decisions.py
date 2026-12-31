@@ -87,6 +87,15 @@ class DecisionTest(RepositoryTest):
         self.assertTrue(text().endswith("Outcome right: held"), text())
         self.assertEqual(decisions.resolve_decision(item, "right", "held")["text"], text())
 
+    def test_an_outcome_sent_again_on_the_next_day_adds_nothing(self):
+        item = decisions.record_decision("Ships in March", 70, "2030-03-01", "a")["id"]
+        said = lambda: store.load().entries[item]["text"].count("Outcome right: held")
+        for day, outcome, notes, count in (("2030-03-01", "right", "held", 1), ("2030-03-02", "right", "held", 1), ("2030-03-03", "wrong", "no", 1),
+                                           ("2030-03-04", "right", "held", 2), ("2030-03-05", "right", "more", 2), ("2030-03-06", "right", "held", 3), ("2030-03-08", "right", "held", 4)):
+            with self.subTest(day), patch.object(brain, "today", lambda: day):
+                decisions.resolve_decision(item, outcome, notes)
+                self.assertEqual(said(), count)
+
     def test_a_save_sent_again_is_found_above_an_undated_paragraph(self):
         for save, word in ((lambda key, seen: decisions.review(key, 30, "no news", seen)["changed"], "no news"),
                            (lambda key, seen: decisions.resolve(key, "right", "held", since=seen)[1], "held")):

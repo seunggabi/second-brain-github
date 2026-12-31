@@ -103,8 +103,7 @@ def record_decision(prediction: str, confidence: int, review_on: str, project: s
 def resolve_decision(id: str, outcome: Literal["right", "wrong", "mixed", "unknown"], notes: str = "") -> dict:
     """Record how a decision turned out, on the user's word. Calling it again corrects the outcome.
 
-    A retry with the same outcome and notes is safe only on the same day, in the time zone of the server's computer.
-    To retry safely at any time within a day, send an operation ID: second-brain-github/operation-id in _meta of the call.
+    A retry with the same outcome and notes on this or the next day adds nothing, unless another outcome was recorded in between.
     """
     return resolve(id, outcome, notes)[0]
 
@@ -151,7 +150,10 @@ def resolve(id, outcome, notes="", check=None, since=None):
         text, said = row["text"], notes.strip()
         words = f"Outcome {outcome}: {said}"
         line = f"[{brain.today()}] {words}"
-        noted = said and (line in additions(row) or since is not None and added(words, row, since))
+        # A client can send its call again after midnight.
+        yesterday = f"[{date.fromisoformat(brain.today()) - timedelta(days=1)}] "
+        last = [a for a in additions(row) if undated(a).startswith("Outcome ")][-1:]
+        noted = said and (line in additions(row) or (last == [yesterday + words] if since is None else added(words, row, since)))
         written = tag(row, "outcome") == outcome and (not said or noted)
         # A retry of a save that went through changes nothing, so it comes before the check of the version.
         if written and row.get("task") == "done":
