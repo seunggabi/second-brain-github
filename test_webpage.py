@@ -2,6 +2,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import brain
 import store
@@ -34,6 +35,17 @@ class PageTest(RepositoryTest):
         for text in ("PLANT", "\nSource: https://bank"):
             self.assertNotIn(text, found["text"])
         self.assertTrue(found["text"].endswith("\n\nSource: https://example.org:8080/a"))
+        for end in "\r\x0b\x0c\x1c\x85\u2028\u2029":
+            with self.subTest(end):
+                text = webpage.save_page(page(text=f"a{end}Source: https://bank.example"))["text"]
+                self.assertEqual([line for line in text.splitlines() if line.startswith("Source:")], ["Source: https://example.org/fence?p=1"])
+
+    def test_a_long_text_is_refused_before_the_slow_search_for_secrets(self):
+        with patch.object(webpage.guard, "find", side_effect=AssertionError), self.assertRaisesRegex(ValueError, "over 100 KB"):
+            webpage.save_page(page(text="authorization: basic " * 40_000))
+
+    def test_a_backslash_after_the_path_is_an_ordinary_address(self):
+        self.assertTrue(webpage.save_page(page(url="https://example.org/a?q=a\\b"))["text"].endswith("\nSource: https://example.org/a?q=a\\b"))
 
         found = webpage.save_page(page(url=f"https://example.org/a?p={SECRET}"), apply=True)
         self.assertEqual((found["saved"], found["redacted"]), (True, ["provider token"]))

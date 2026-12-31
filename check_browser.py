@@ -3142,6 +3142,24 @@ def clip(page):
     size = small.viewport_size
     small.set_viewport_size(dict(size, width=size["width"] - 40))
     expect(small.locator("#save")).to_be_disabled()
+    small.set_viewport_size(size)
+    # The page that opened the window cannot lead a key or quick clicks to the button.
+    small.wait_for_timeout(1300)
+    small.evaluate("location.hash = 'save'")
+    small.wait_for_timeout(100)
+    small.keyboard.press("Space")
+    expect(small.locator("#save")).to_be_enabled()
+    assert small.evaluate("document.activeElement === document.body")
+    small.keyboard.press("Space")
+    small.set_viewport_size(dict(width=size["width"], height=size["height"] - 40))
+    spot = small.locator("#save").bounding_box()
+    for _ in range(16):
+        small.mouse.click(spot["x"] + 5, spot["y"] + 5)
+        small.wait_for_timeout(100)
+    expect(small.locator("#save")).to_be_disabled()
+    small.set_viewport_size(dict(width=250, height=200))
+    small.wait_for_timeout(1300)
+    expect(small.locator("#save")).to_be_disabled()
     small.close()
     assert world.github.commits == commits, "a closed preview saved something"
     small = opened(code)

@@ -65,10 +65,14 @@ function arm() {
   clearTimeout(armed)
   stood = place()
   $('save').disabled = true
-  if (shown && !busy && !saved && document.hasFocus()) armed = setTimeout(() => { $('save').disabled = false }, 1000)
+  // In a smaller window the button can be all that is seen of what it saves.
+  if (shown && !busy && !saved && document.hasFocus() && innerWidth >= 300 && innerHeight >= 300) armed = setTimeout(() => { $('save').disabled = false }, 1000)
 }
 addEventListener('focus', arm)
 addEventListener('blur', arm)
+// Quick clicks or keys that began before the button worked do not count, and an address with #save cannot give it the focus.
+for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => { if ($('save').disabled) arm() }, true)
+addEventListener('hashchange', () => { document.activeElement.blur(); scrollTo(0, 0); arm() })
 setInterval(() => { if (stood !== place()) arm() }, 100)
 
 async function preview() {

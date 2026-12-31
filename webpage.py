@@ -19,6 +19,7 @@ PARTS = frozenset("auth authorization credential jwt oauth otp passcode passwd p
 ENDINGS = tuple("accesskey apikey authkey loginkey password privatekey secret secretkey sessid sessionid token".split())
 BEFORE_KEY = frozenset("access api auth login private secret".split())
 UNCLEAR = "This address can be read in two ways, or holds a name or password, so nothing was taken."
+LARGE = "This is over 100 KB, the limit of one note. Select a shorter part of the page."
 HELP = "This is not a copied page. Select text on a page, click the bookmark and try again."
 
 
@@ -44,8 +45,8 @@ def parsed(page, origin=None):
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError):
         raise ValueError(HELP) from None
-    # A browser and urlsplit can read these as two different sites. location.href has none of them, except a name before @.
-    if "\\" in url or " " in url or not url.isprintable():
+    # A browser and urlsplit can read these as two different sites. location.href has none of them, except a name before @ and a \ after ? or #.
+    if "\\" in re.split("[?#]", url)[0] or " " in url or not url.isprintable():
         raise ValueError(UNCLEAR)
     try:
         address = urlsplit(url)
@@ -72,13 +73,16 @@ def save_page(page, project="default", apply=False, origin=None):
     """Preview a copied page, or save it with apply."""
     title, url, host, text = parsed(page, origin)
     content = "\n\n".join(p for p in (f"Web page: {title or host}", text) if p)
+    # Before guard, which is slow on a long text that only looks like secrets.
+    if len(content.encode()) > store.NOTE_LIMIT:
+        raise ValueError(LARGE)
     redacted = guard.find(f"{content}\n\nSource: {url}")
     if redacted:
         content, url = guard.redact(content), guard.redact(url)
     # Indented, a line of the page cannot pass for the address that ends the note. After redact, which changes spaces.
-    content = re.sub(r"(?m)^(?=Source:)", "  ", content) + f"\n\nSource: {url}"
+    content = re.sub(r"(^|[\n\v\f\r\x1c-\x1e\x85\u2028\u2029])(?=Source:)", r"\1  ", content) + f"\n\nSource: {url}"
     if len(content.encode()) > store.NOTE_LIMIT:
-        raise ValueError("This is over 100 KB, the limit of one note. Select a shorter part of the page.")
+        raise ValueError(LARGE)
     if not apply:
         return dict(saved=False, redacted=redacted, text=content, note=NOTICE)
     saved = brain.save_approved(content, project, tags=["web"], source=f"web:{host}"[:200], from_others=True)
