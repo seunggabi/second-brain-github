@@ -516,6 +516,39 @@ class LifecycleTest(RepositoryTest):
         for bad in ("2026-02-30", "soon"):
             self.assertRaises(ValueError, brain.remember, "x", when=bad)
 
+    def test_a_date_range_limits_recall_and_lists(self):
+        made = {}
+        for text, at in (("rent may", "2026-05-31T12:00:00"), ("rent june", "2026-06-01T00:00:00"),
+                         ("rent july", "2026-07-01T00:00:00")):
+            key = made[text] = brain.remember(text, project="p")["id"]
+            row, at = store.load().entries[key], datetime.fromisoformat(at).astimezone().isoformat()
+            store.mutate(lambda s: (None, {key: dict(row, created_at=at)}))
+        brain.link(made["rent june"], made["rent may"])
+        start = int(datetime(2026, 6, 1).astimezone().timestamp() * 1000)
+        for given, expected in ((dict(after="2026-06"), {"rent june", "rent july"}), (dict(before="2026-06-01"), {"rent may"}),
+                                (dict(after="2026-06", before="2026-07"), {"rent june"}), (dict(after=2026), set(made)),
+                                (dict(after=start, before=start + 1), {"rent june"}),
+                                (dict(after=str(start + 1)), {"rent july"}), ({}, set(made))):
+            with self.subTest(given):
+                self.assertEqual({r["text"] for r in brain.recall("rent", **given)["results"]}, expected)
+                self.assertEqual({r["text"] for r in brain.list_recent(**given)}, expected)
+        # A link does not lead out of the range.
+        self.assertEqual(len(brain.recall("june", hops=1)["results"]), 2)
+        self.assertEqual(len(brain.recall("june", hops=1, after="2026-06")["results"]), 1)
+        brain.forget(made["rent may"])
+        self.assertEqual([len(brain.list_recent(in_trash=True, after=a)) for a in ("2026-05", "2026-06")], [1, 0])
+        for bad in (dict(after="soon"), dict(before="9" * 30), dict(after="2026-02-30"), dict(after="2026-07", before="2026-06")):
+            for read in (lambda: brain.recall("rent", **bad), lambda: brain.list_recent(**bad)):
+                self.assertRaises(ValueError, read)
+
+    def test_connections_of_one_type(self):
+        new, old, other = (brain.save_memory(t)["id"] for t in ("new", "old", "other"))
+        brain.link(new, old, "supersedes")
+        brain.link(other, new)
+        self.assertEqual([[n["id"] for n in brain.connections(new, t)] for t in ("supersedes", "relates_to", "follows")],
+                         [[old], [other], []])
+        self.assertEqual(len(brain.connections(new)), 2)
+
     def test_links(self):
         a, b, c = (brain.save_memory(t)["id"] for t in ("alpha", "beta", "gamma"))
         self.assertRaises(ValueError, brain.link, a, a)

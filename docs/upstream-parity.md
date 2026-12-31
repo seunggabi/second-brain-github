@@ -148,15 +148,15 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
 | `get_prompt_capsule` | partial | `brain.get_prompt_capsule`. No workspace, team |
-| `recall` | partial | `brain.recall`. No date range, kind, explanation, workspace, team |
-| `list_recent` | partial | `brain.list_recent`. No date range, actor, workspace, team |
+| `recall` | partial | `brain.recall`. No kind, explanation, workspace, team |
+| `list_recent` | partial | `brain.list_recent`. No actor, workspace, team |
 | `explore_memory` | implemented | `explorer.register`. Panel features were not compared |
 | `get` | partial | `brain.get`. The argument is `revision`, not `version` |
 | `forget` | implemented | `brain.forget` |
 | `undo` | partial | `brain.undo`. No groups, `to_revision` instead of `to_version` |
 | `link` | partial | `brain.link`. No person or project links |
 | `unlink` | partial | `brain.unlink`. No person or project links |
-| `connections` | partial | `brain.connections`. No type filter |
+| `connections` | partial | `brain.connections`. No links to persons or projects |
 
 ### src/routes/admin.ts
 

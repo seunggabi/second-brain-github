@@ -131,14 +131,14 @@ async def run_tool(name, arguments):
     return result[1].get("result", result[1]) if isinstance(result, tuple) else json.loads(result[0].text)
 
 
-def list_entries(in_trash, project="", tag="", limit="50", cursor=""):
+def list_entries(in_trash, project="", tag="", limit="50", cursor="", after="", before=""):
     """Return one page, newest first. The cursor holds a position, so it survives changes between pages."""
     if not (limit.isascii() and limit.isdigit() and len(limit) < 4 and 1 <= int(limit) <= 100):
         raise ValueError("limit must be between 1 and 100.")
 
     def position(row):
         return [row["created_at"], row["id"]]
-    rows = sorted(brain.listed(store.load(), project, tag, in_trash), key=position, reverse=True)
+    rows = sorted(brain.listed(store.load(), project, tag, in_trash, after, before), key=position, reverse=True)
     if cursor:
         try:
             created, key = json.loads(base64.urlsafe_b64decode(cursor))
@@ -287,7 +287,7 @@ def create_app(token, address, on_stop=lambda: None):
         finally:
             on_stop()
 
-    paging = "project", "tag", "limit", "cursor"
+    paging = "project", "tag", "limit", "cursor", "after", "before"
     app = Starlette(lifespan=lifespan, exception_handlers={HTTPException: http_problem}, routes=[
         Route("/mcp", McpEndpoint(manager), methods=["POST"]),
         plain_route("/health", lambda: dict(status="ok")),

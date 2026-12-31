@@ -59,7 +59,7 @@ Routes without an MCP tool:
 
 | Route | Result |
 | --- | --- |
-| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
+| `GET /list`, `GET /trash` | One page, newest first. Optional: `project`, `tag`, `after` and `before` (creation date, or milliseconds as upstream), `limit` (1 to 100, default 50), `cursor`. Pass `next_cursor` to continue; it is `null` on the last page. |
 | `GET /health` | `{"status": "ok"}` without contacting GitHub |
 | `GET /config` | Repository, search model state and limits. Read only. |
 | `GET /quota` | Not an upstream route. Remaining GitHub allowance (`core`, `graphql`) and its reset time. GitHub's short-term secondary limits are not included. |

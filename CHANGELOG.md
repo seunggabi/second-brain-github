@@ -17,6 +17,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - Versioned storage format with tags, links, tasks, history and trash. New tools `remember`, `append`, `update`, `set_status`, `forget`, `undo`, `recall`, `get`, `list_recent`, `history`, `list_projects`, `link`, `unlink`, `connections`, `brief`, `resolve`, `move_task` and `get_prompt_capsule`.
 - `get_prompt_capsule` says why a slot is empty: `duplicate_slots`, `too_long` and `invalid_entries` name the slots and the note IDs.
 - `brief` also says what waits for a decision: old notes, drafts, unconfirmed digests and held notes, and how many notes AI tools changed this week.
+- `recall`, `list_recent` and `GET /list` take a date range with `after` and `before`, and `connections` can show one type of link.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.

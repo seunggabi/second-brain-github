@@ -201,6 +201,26 @@
    "properties": {
     "id": {
      "type": "string"
+    },
+    "type": {
+     "anyOf": [
+      {
+       "enum": [
+        "relates_to",
+        "caused_by",
+        "decided",
+        "follows",
+        "supersedes",
+        "drawn_from",
+        "depends_on"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -549,6 +569,28 @@
  "list_recent": {
   "input": {
    "properties": {
+    "after": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
+    },
+    "before": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
+    },
     "in_trash": {
      "default": false,
      "type": "boolean"
@@ -660,9 +702,31 @@
  "recall": {
   "input": {
    "properties": {
+    "after": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
+    },
     "as_of": {
      "default": "",
      "type": "string"
+    },
+    "before": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "integer"
+      }
+     ],
+     "default": ""
     },
     "hops": {
      "default": 0,
