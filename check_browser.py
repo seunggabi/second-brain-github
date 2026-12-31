@@ -2249,6 +2249,24 @@ def formatted(page):
                           ("https://example.org/a?b=1", "https://example.org/a?b=1"),
                           ("[https://evil.example/\u202emoc.elpmaxe.knab](https://evil.example/)", "https://evil.example/\u202emoc.elpmaxe.knab (evil.example)")):
         assert page.evaluate("t => [...formatted(t).querySelectorAll('a')].map(a => a.textContent)", source) == [words], source
+    # An address ends where its sentence goes on, and nothing of the text is lost.
+    wiki = "https://en.wikipedia.org/wiki/Foo_(bar)"
+    for source, found in (
+            *((f"See https://example.org/a{end}", ["https://example.org/a"]) for end in (
+                ",", ".", "?", "!", "...", ").", "'.", '" x', "。", "、b", "，然后", "？", "）", "」", "”", "를 보세요", "에서는", "입니다.", "', b")),
+            ("https://example.org를 열고 https://example.org/로 가기", ["https://example.org", "https://example.org/"]),
+            ("'https://example.org/a'을", ["https://example.org/a"]), ("https://example.org/a(참고)를", ["https://example.org/a"]),
+            *((f"{a}{wiki}{b}", [wiki]) for a, b in (("", ""), ("(see ", ")"), ("", "."), ("", "는 옛 이름"), ("<", ">"), ("[x](", ")"), ("**", "**"))),
+            ("https://ko.wikipedia.org/wiki/서울_(영화), https://ko.wikipedia.org/wiki/서울", ["https://ko.wikipedia.org/wiki/서울_(영화)", "https://ko.wikipedia.org/wiki/서울"]),
+            ("https://example.org/entry/React에서-상태관리 끝", ["https://example.org/entry/React에서-상태관리"]),
+            ("https://example.org/It's?a=1,2&b=c.d#e", ["https://example.org/It's?a=1,2&b=c.d#e"]), ("<https://example.org/a.>", ["https://example.org/a."]),
+            ("https://example.org/a)[x](https://example.org/b)", ["https://example.org/a", "https://example.org/b"]),
+            ("https://example.org/a,**b**", ["https://example.org/a,**b**"]), ("https://... https://(a) https://", []),
+            ("[a](javascript:alert(1)) javascript:alert(1), data:text/html,(x)", []), ("https://example.org/<img/src=x>", ["https://example.org/"])):
+        shown = page.evaluate("t => { const d = formatted(t); return [[...d.querySelectorAll('a')].map(a => a.getAttribute('href')), d.querySelectorAll('img').length, d.textContent] }", source)
+        assert shown[:2] == [found, 0], (source, shown)
+        if not {"[", "<", "*"} & set(source) or "<img" in source:
+            assert shown[2] == source, (source, shown)
     # Text cannot turn the letters of that site around: its first letter stays left of its last one.
     for source in ("[\u202ebank.example](https://evil.example/)", "\u202e [bank.example](https://evil.example/)",
                    "\u202e https://evil.example/", "\u202e [https://evil.example/](https://evil.example/)"):
@@ -2268,7 +2286,8 @@ def formatted(page):
     run = "x " + "`" * 40 + "a" + "`" * 40
     assert page.evaluate("t => { const d = formatted(t); return [d.querySelectorAll('code').length, d.textContent] }", run) == [0, run]
     # Hostile text must not hold up the page.
-    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000):
+    for bad in ("**" * 20000, "[" * 30000, "`" * 30001 + "a", "x " + "`" * 90000, "- " * 20000, "> " * 20000, "*a" * 20000, "|" * 30000 + "\n" + "|-" * 15000,
+                "https://a" + "." * 90000, "https://a(" * 9000, "https://a" + "_(b)" * 20000, "[a](b(" * 15000, "https://a" + "(" * 90000, "https://a.를" * 10000):
         assert page.evaluate("t => (formatted(t), true)", bad)
     page.get_by_role("button", name="Show as written").click()
     assert page.locator("#sheet p.text").inner_text() == raw
