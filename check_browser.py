@@ -1116,7 +1116,7 @@ def appended_twice(page):
     page.unroute("**/api")
     brain.append(note_with("Morning walks")["id"], "THEIRS")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator("#toast")).to_contain_text("it was not added again")
     assert note_with("Morning walks")["text"].count("MINE") == 1
     # The latest change is now the other device's, so no Undo is offered for it.
     expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
@@ -1607,7 +1607,7 @@ def update_after_outcome(page):
     expect(page.locator("#toast")).to_contain_text("Outcome saved.")
     expect(page.locator(UPDATE)).to_have_value("ONCE")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(page.locator("#toast")).to_contain_text("it was not added again")
     expect(page.locator(UPDATE)).to_have_value("")
     assert store.load().entries[key]["text"].count("ONCE") == 1
     # The latest change is the outcome, so an Undo offered for the update would take that back.
@@ -1669,6 +1669,21 @@ def taken_back(page):
         close()
         expect(page.locator("#detail")).to_be_hidden()
         before = text()
+    # The same words of today were there before, and only the lost try was undone. Nothing is stored, and the page says so.
+    brain.append(key, "TWIN")
+    page.reload()
+    open_note(page, "Morning walks")
+    lose("append")
+    page.fill(UPDATE, "TWIN")
+    page.get_by_role("button", name="Add update").click()
+    expect(error).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    brain.undo(key)
+    page.get_by_role("button", name="Add update").click()
+    expect(toast).to_contain_text("it was not added again")
+    assert text().count("] TWIN") == 1, text()
+    close()
+    expect(page.locator("#detail")).to_be_hidden()
     # A new note that was deleted, changed or moved to another project since then is not there any more either.
     for words, change in (("GONENOTE", brain.delete_memory), ("NEWNOTE", lambda id: brain.update(id, content="Something else")),
                           ("FARNOTE", lambda id: brain.update(id, project="far"))):
