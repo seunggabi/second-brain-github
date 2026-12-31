@@ -106,7 +106,7 @@ More ways to use your notes:
 - **[Session hooks](docs/hooks.md).** What automatic recall and capture send and save, and how to leave projects out.
 - **[Desktop reminders](docs/reminders.md)** for due notes.
 
-Search has three modes. **Keyword** finds notes that contain every word. Exact matches come first, then notes that match a Korean word without its particle. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first, then combines meaning with shared letters and words, and leaves out weak matches ([details](docs/search.md)). Semantic results are the nearest notes, even when the match is weak.
+Search has three modes. **Keyword** finds notes that contain every word. Exact matches come first, then notes that match a Korean word without its particle. **Semantic** ranks notes by meaning. **Hybrid** puts keyword matches first, then combines meaning with shared letters and words, and puts weak matches last, which `recall` leaves out ([details](docs/search.md)). Semantic results are the nearest notes, even when the match is weak.
 
 A repository in the original format accepts plain notes only and has no trash, so a deleted note leaves the file at once. Run `migrate --apply` to use tags, links and tasks. Clients with an older version of this server cannot write after that.
 

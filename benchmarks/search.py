@@ -118,6 +118,14 @@ long|공기청정기 필터 교체|L1
 long|data center emergency contact|L2
 long|배포 자동화 일정|L1
 long|who waters the plants|L2
+english|when is the electricity bill paid|k6
+english|which day do I pay the rent|k15
+english|when does my gym membership end|k19
+english|what should I do before renewing my passport|k20
+english|where are the winter tires stored|k22
+english|how often should I see the dentist|k14
+english|when do I water the flower pots|k21
+english|what gift did I pick for my parents|k17
 none|블록체인 채굴 수익|
 none|피아노 조율 비용|
 none|quantum chromodynamics lecture|
@@ -127,6 +135,11 @@ none|스키장 시즌권|
 none|wedding photographer quote|
 none|양자 컴퓨터 논문|
 """
+
+
+# The only answers that the search before rank fusion does not put in its top 5.
+MISSED_BEFORE = {"새 직원 준비물": {"e17"}, '"성산일출봉"': {"k11"}, "deployment on friday": {"m2"},
+                 "what should I do before renewing my passport": {"k20"}, "how often should I see the dentist": {"k14"}}
 
 
 def rows():
@@ -145,9 +158,16 @@ def queries():
 
 
 def quality(mode):
-    notes, totals = rows(), {}
+    notes, totals, lost = rows(), {}, []
+    # recall is hybrid search without the weak matches. Older checkouts have only hybrid.
+    options = {}
+    if mode == "recall" and "drop_weak" in brain.search.__code__.co_varnames:
+        options = dict(drop_weak=True)
     for half, category, query, relevant in queries():
-        found = [r["id"] for r in brain.search(notes, query, "", mode)[0][:TOP]]
+        ranked = brain.search(notes, query, "", "hybrid" if mode == "recall" else mode, **options)[0]
+        found = [r["id"] for r in ranked[:TOP]]
+        if mode == "recall":
+            lost += [f"{query}: {key}" for key in relevant - set(found) - MISSED_BEFORE.get(query, set())]
         total = totals.setdefault(half, dict(recall=0, mrr=0, answered=0, wrong=0, unanswered=0))
         total["wrong"] += len(set(found) - relevant)
         if relevant:
@@ -160,6 +180,8 @@ def quality(mode):
         t = totals[half]
         print(f"{mode:8} {half}  recall@{TOP}={t['recall'] / t['answered']:.3f}  mrr={t['mrr'] / t['answered']:.3f}  "
               f"wrong={t['wrong']}  returned_without_answer={t['unanswered']}")
+    if mode == "recall":
+        print(f"answers lost from the top {TOP}: {', '.join(lost) or 'none'}")
 
 
 def speed(count=5000):
@@ -191,5 +213,5 @@ if __name__ == "__main__":
     if "--speed" in sys.argv:
         speed()
     else:
-        for mode in ("keyword", "semantic", "hybrid"):
+        for mode in ("keyword", "semantic", "hybrid", "recall"):
             quality(mode)
