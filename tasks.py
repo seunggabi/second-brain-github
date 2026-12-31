@@ -239,7 +239,10 @@ def unmoved(row, due, changes):
     """
     after = {**row, **changes, "due": due}
     stays = after.get("task") != "done" and repeats(after) and brain.is_event(after)
-    return row.get("due") if stays and due == current(row).get("due") else due
+    shown = current(row).get("due")
+    # Read on an earlier day, it was an occurrence that has passed since then.
+    stays = stays and due and (due == shown or row["due"] < due < shown and following(repeats(row), due) == due)
+    return row.get("due") if stays else due
 
 
 @brain.server.tool()

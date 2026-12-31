@@ -69,6 +69,21 @@ class RepeatTest(TaskCase):
         with patch.object(brain, "today", return_value="2026-01-12"):
             self.assertEqual([(r["id"], r["due"]) for r in brain.brief()["overdue"]], [(late, "2026-01-05")])
 
+    def test_a_date_shown_on_an_earlier_day_moves_nothing(self):
+        day = ["2026-01-12"]
+        self.enterContext(patch.object(brain, "today", lambda: day[0]))
+        key = brain.remember("choir", project="p", when="2026-01-05", when_kind="event", task=True)["id"]
+        tasks.set_repeat(key, "weekly", "UTC")
+        shown = brain.append(key, "bring notes")["due"]
+        self.assertEqual((shown, brain.set_status(key, "canonical")["due"], self.row(key)["due"]), ("2026-01-12", "2026-01-12", "2026-01-05"))
+        day[0] = "2026-01-13"
+        self.assertEqual(brain.append(key, "and water", when=shown)["due"], "2026-01-19")
+        brain.update(key, content="choir practice", when=shown)
+        self.assertEqual((self.row(key)["due"], self.row(key)["repeat"]["occurrence"]), ("2026-01-05", "2026-01-05"))
+        # A day on which it never was is a new date.
+        brain.update(key, when="2026-01-13")
+        self.assertEqual(self.row(key)["due"], "2026-01-13")
+
     def test_the_next_date_is_shown_everywhere_and_is_not_stored_by_reading_it(self):
         clock = patch.object(brain, "today", return_value="2026-01-20")
         clock.start()
