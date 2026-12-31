@@ -30,9 +30,9 @@ def is_private(name):
     # accessToken has two parts, and so has token2.
     parts = [p.lower() for p in re.split(r"[\W\d_]+|(?<=[a-z])(?=[A-Z])", name) if p]
     # Capitals inside a word, as in JSessionID, must not hide it.
-    whole = re.split(r"[\W\d_]+", name.lower())
-    return (name.lower() in NAMES or any(p.removesuffix("s") in PARTS or p.removesuffix("s").endswith(ENDINGS) for p in parts + whole)
-            or any(before in dict(key=BEFORE_KEY, keys=BEFORE_KEY, code=BEFORE_CODE).get(last, ()) for words in (parts, whole) for before, last in zip(words, words[1:])))
+    whole = [p for p in re.split(r"[\W\d_]+", name.lower()) if p]
+    return (len(whole) == 1 and whole[0] in NAMES or any(p.removesuffix("s") in PARTS or p.removesuffix("s").endswith(ENDINGS) for p in parts + whole)
+            or any(before in dict(key=BEFORE_KEY, keys=BEFORE_KEY, code=BEFORE_CODE, response=("saml",)).get(last, ()) for words in (parts, whole) for before, last in zip(words, words[1:])))
 
 
 def parsed(page, origin=None):

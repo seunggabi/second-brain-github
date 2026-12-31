@@ -53,7 +53,7 @@ class PageTest(RepositoryTest):
 
     def test_private_fields_of_the_address_are_left_out(self):
         guide = Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8")
-        for start, words in (("it is the whole name", webpage.NAMES), ("it is a part of the name, also with an `s`", webpage.PARTS),
+        for start, words in (("it is the whole name, also with signs or digits around it, as in `code[]`", webpage.NAMES), ("it is a part of the name, also with an `s`", webpage.PARTS),
                              ("a part ends with it", webpage.ENDINGS), ("the part `key` or `keys` comes right after it", webpage.BEFORE_KEY),
                              ("the part `code` comes right after it", webpage.BEFORE_CODE)):
             [listed] = re.findall(rf"(?m)^  - Cut when {re.escape(start)}: (.*)$", guide)
@@ -64,7 +64,8 @@ class PageTest(RepositoryTest):
                 refresh_token secret session session_id sessionid sid sig signature ticket token x-amz-credential x-amz-security-token x-amz-signature
                 x-goog-credential x-goog-signature user[token] user.token token2 tokens accesstoken APIKey access_key session_date
                 otp_code passcode SAMLResponse verification_code JSessionID PHPSessID PassWord PassWd verificationCode verification-code aPi_Key
-                oobCode reset_code invite_code login_code api_keys apikeys sess pass activation_key""".split():
+                oobCode reset_code invite_code login_code api_keys apikeys sess pass activation_key
+                code[] _sid sid2 key[] ticket[0] saml_response SAML-Response""".split():
             encoded = "".join(f"%{ord(c):02x}" for c in name)
             for written in (name, name.upper(), encoded, encoded.upper()):
                 with self.subTest(written):
