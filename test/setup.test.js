@@ -940,3 +940,27 @@ test("uninstall works when ~/.cache is a link and never follows a link inside", 
   assert(fs.lstatSync(box.file(".cache")).isSymbolicLink() && fs.existsSync(disk));
   assert(fs.existsSync(path.join(outside, "keep")));
 });
+
+test("repair rebuilds the server without a new client or a new choice", (t) => {
+  const box = sandbox(t, { hook: true, accounts: [LOGIN, "other"] });
+  assert.match(box.run(["repair"]).text, /nothing to repair/);
+  box.ok(["setup", "--yes", "--account", LOGIN, "--clients", "cursor", "--recall"]);
+  const before = snapshot(box.home);
+  fs.rmSync(path.join(runtime(box), "brain.py"));
+  box.ok(["repair"]);
+  assert.deepEqual(snapshot(box.home), before);
+});
+
+test("an older version can be set up again over a newer one", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const release = (version) => {
+    const file = path.join(box.app, "package.json");
+    fs.writeFileSync(file, JSON.stringify({ ...json(file), version }));
+    box.ok(["setup", "--yes", "--recall"]);
+    return box.file(".second-brain-github", "versions", version);
+  };
+  const newer = release("9.0.0"), older = release("8.0.0");
+  assert(JSON.stringify(servers(box)).includes(older));
+  assert(!read(box.file(".cursor", "hooks.json")).includes(newer));
+  assert(fs.existsSync(path.join(newer, "brain.py")));
+});
