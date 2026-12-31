@@ -894,7 +894,10 @@ async function captured(given) {
   const typing = () => !given && [...box.querySelectorAll('textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
   if (typing()) return
   let found
+  // An answer that was asked for before a change must not take the change back.
+  const turn = box.turn = (box.turn || 0) + 1
   try { found = given || await request('captures') } catch { return }
+  if (box.turn !== turn) return
   if (typing()) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
@@ -950,7 +953,10 @@ async function captured(given) {
 async function proposed(given) {
   const box = $('proposals'), rules = $('proposal-settings')
   let found
+  // An answer that was asked for before a change must not take the change back.
+  const turn = box.turn = (box.turn || 0) + 1
   try { found = given || await request('proposals') } catch { return }
+  if (box.turn !== turn) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return

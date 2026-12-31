@@ -3267,6 +3267,17 @@ def proposed_changes(page):
     page.click("nav a[href='#settings']")
     page.get_by_label("Review bulk edits, merges").check()
     expect(page.locator("#toast")).to_contain_text("wait for you as pull requests now")
+    # An answer from before the change comes late and must not take it back.
+    page.evaluate("""() => { const real = window.fetch; let held = true
+      window.fetch = async (...a) => { const r = await real(...a); if (held && String(a[1]?.body).includes('"proposals"')) { held = false; await new Promise(done => setTimeout(done, 700)) }; return r } }""")
+    page.evaluate("void proposed()")
+    page.wait_for_timeout(300)
+    page.get_by_label("Review bulk edits, merges").uncheck()
+    expect(page.locator("#toast")).to_contain_text("are saved right away")
+    page.wait_for_timeout(900)
+    expect(page.get_by_label("Review bulk edits, merges")).not_to_be_checked()
+    page.get_by_label("Review bulk edits, merges").check()
+    expect(page.locator("#toast")).to_contain_text("wait for you as pull requests now")
     keys = [r["id"] for r in brain.live(store.load()) if not brain.digests.is_digest(r)][:2]
     token = digest.BY_CLIENT.set(True)
     try:
