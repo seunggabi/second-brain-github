@@ -96,6 +96,7 @@ The first command only shows which sources would open or close for your projects
 - An unknown source or a damaged file allows nothing until you fix it.
 - An import reads the rules before every commit and stops if they changed. Run it again to continue under the new rules.
 - `remember` and the other tools that you or your AI client call are not limited.
+- An import checks every project of a note, also those of earlier versions.
 - Every computer has its own file. A profile without one uses this file. To remove the rules, delete the file.
 
 ## Sessions that move between projects

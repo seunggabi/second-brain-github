@@ -223,7 +223,7 @@ def report_progress(done, total):
 
 def call(name, arguments):
     try:
-        result = asyncio.run(brain.server.call_tool(name, arguments))
+        result = asyncio.run(brain.server.call_tool(name, arguments, by_user=True))
     except ToolError as error:
         cause = error.__cause__
         # Only messages written for the user are shown. Other errors may quote a note or a credential.

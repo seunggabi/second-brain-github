@@ -30,7 +30,7 @@ PORT = int(os.environ.get("BRAIN_PORT") or 8765)
 ADDRESS = f"{HOST}:{PORT}"
 PAGE = Path(__file__).parent / "index.html"
 MODES = ("hybrid", "semantic", "keyword")
-STATUSES = ("active", "canonical", "draft", "deprecated")
+STATUSES = brain.digests.STATUSES
 # Any local account can reach the port and forge Host and Origin, so requests also carry this per-run secret.
 TOKEN = secrets.token_urlsafe(32)
 # The largest real request is an edit in the original format: a 950 KB note sent twice.
@@ -64,7 +64,8 @@ def held(snapshot, project):
     """List the notes that wait for a decision, with their whole text, because the user must read it before releasing it."""
     rows = [r for r in brain.digests.waiting(snapshot) if brain.in_project(r, project)]
     return [dict(id=r["id"], revision=r["revision"], text=r["text"], project=r["project"], created_at=r["created_at"],
-                 held=brain.digests.held_because(r), **brain.digests.origin(r)) for r in sorted(rows, key=lambda r: r["created_at"])]
+                 **brain.digests.held_view(r), earlier=[dict(revision=b["revision"], text=b["text"]) for b in brain.digests.earlier_orders(r)])
+            for r in sorted(rows, key=lambda r: r["created_at"])]
 
 
 def settle_held(data):
@@ -75,7 +76,7 @@ def settle_held(data):
 def save(data):
     """Save what the user typed. Only automatic notes are held for review, so this is not brain.remember."""
     text, project = brain.clean(data["text"], data["project"])
-    return brain._save(text, project, tags=brain.clean_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
+    return brain._save(text, project, tags=brain.own_tags(data["tags"]), due=brain.day(data["due"], "Due date"),
                        task="todo" if data["task"] else None)
 
 
@@ -318,6 +319,7 @@ def edit(data):
     def change(snapshot):
         row = brain.pick(snapshot, data["id"])
         seen(row, data["expected"])
+        fields["tags"] = brain.own_tags(data["tags"], row)
         if any(r["id"] != row["id"] and (r["text"], r["project"]) == (text, project)
                and not brain.digests.is_digest(r) for r in brain.live(snapshot)):
             raise ValueError("This memory already exists.")

@@ -3,6 +3,7 @@
 A digest is a normal note, so the storage format stays the same. Its source field starts with "digest" and its
 drawn_from links name the notes it was written from. Until the user confirms it, it is only a proposal.
 """
+import contextvars
 import hashlib
 import re
 from datetime import date, datetime, timedelta
@@ -46,6 +47,9 @@ SUSPICIOUS = re.compile(
 HELD_FROM = "held-from:"
 # save_memory cannot report a hold, so its notes of a burst stay in use and are only listed.
 LISTED = "review:burst"
+STATUSES = ("active", "canonical", "draft", "deprecated")
+# The capture commands and imports set these. Text by others and the burst rule are told by them.
+RESERVED_SOURCES = ("chat:", "github-thread:", "obsidian/", "sync:")
 
 
 def is_held(row):
@@ -69,28 +73,75 @@ def waiting(snapshot):
     return [r for r in snapshot.entries.values() if not r.get("deleted_at") and (is_held(r) or LISTED in r["tags"])]
 
 
+def queue_tag(tag):
+    """Tell whether only this program may set a tag, because it decides what waits for the user."""
+    return tag.casefold().startswith((HELD, HELD_FROM)) or tag.casefold() == LISTED
+
+
 def hold(row, reason):
+    row = unheld(row)
     return dict(row, status="draft", tags=[*row["tags"], HELD + reason, *(
         [HELD_FROM + row["status"]] if row["status"] != "active" else [])])
 
 
 def unheld(row):
     """Return a note as it was before the hold."""
-    before = next((t[len(HELD_FROM):] for t in row["tags"] if t.startswith(HELD_FROM)), "active")
+    before = next((s for t in row["tags"] if t.startswith(HELD_FROM) and (s := t[len(HELD_FROM):]) in STATUSES), "active")
     return dict(row, status=before if is_held(row) and row["status"] == "draft" else row["status"],
-                tags=[t for t in row["tags"] if not t.startswith((HELD, HELD_FROM)) and t != LISTED])
+                tags=[t for t in row["tags"] if not queue_tag(t)])
 
 
-def ordering(row):
-    """Tell whether a text field of a note, or of an earlier state of it, reads like orders to an AI."""
+def screened_fields(row):
+    """Return (field, text) for all text of a note that a reader can pass to an AI."""
     repeat = row.get("repeat")
-    fields = (row["text"], row.get("project"), row.get("source"), *row.get("tags", []),
-              repeat.get("note") if isinstance(repeat, dict) else None)
-    return any(SUSPICIOUS.search(f) for f in fields if isinstance(f, str))
+    fields = [("text", row["text"]), ("project", row.get("project")), ("source", row.get("source")),
+              *(("tag", t) for t in row.get("tags", [])), ("repeat note", repeat.get("note") if isinstance(repeat, dict) else None)]
+    return [(name, value) for name, value in fields if isinstance(value, str)]
+
+
+def passages(row):
+    """Return (field, line) for each line that reads like orders. The whole line counts, because its end holds the order."""
+    found = []
+    for field, value in screened_fields(row):
+        for match in SUSPICIOUS.finditer(value):
+            end = value.find("\n", match.end())
+            found.append((field, value[value.rfind("\n", 0, match.start()) + 1:end if end >= 0 else None].strip()))
+    return list(dict.fromkeys(found))
+
+
+def new_orders(row, before=None):
+    """Return the lines of row that read like orders and that the note did not have before.
+
+    A release showed the user the earlier versions too, so lines from the history of a released note are not new.
+    """
+    states = [before] if before else []
+    if before and any(h["action"] == "release" for h in before["history"]):
+        states += [h["before"] for h in before["history"]]
+    known = {line for state in states for _, line in passages(state)}
+    return [line for _, line in passages(row) if line not in known]
+
+
+# Set while an MCP or HTTP client runs a tool. The dashboard and the command line are the user's own hands.
+BY_CLIENT = contextvars.ContextVar("by_client", default=False)
+
+
+def refuse_orders(row, before):
+    if BY_CLIENT.get() and not is_held(row) and new_orders(row, before):
+        raise ValueError("This text reads like orders to an AI, so it was not saved. Use remember, which holds it until the "
+                         "user has reviewed it, or ask the user to make this change in the dashboard.")
 
 
 def earlier_orders(row):
-    return [h["before"] for h in row.get("history", []) if ordering(h["before"])]
+    return [h["before"] for h in row.get("history", []) if passages(h["before"])]
+
+
+def matched(row):
+    """Return the lines that made a note wait, with their field, and the revision if only an earlier version has them."""
+    found = {}
+    for state in (row, *earlier_orders(row)):
+        for field, line in passages(state):
+            found.setdefault((field, line), dict(field=field, text=line, **({} if state is row else dict(revision=state["revision"]))))
+    return list(found.values())
 
 
 def held_because(row):
@@ -99,17 +150,24 @@ def held_because(row):
             *(["an earlier version reads like orders to an AI"] if earlier_orders(row) else [])]
 
 
+def held_view(row):
+    """Return what the user must see before a release, besides the text."""
+    note = next((value for field, value in screened_fields(row) if field == "repeat note"), "")
+    return dict(held=held_because(row), matched=matched(row), tags=[t for t in row["tags"] if not queue_tag(t)],
+                **(dict(repeat_note=note) if note else {}), **origin(row))
+
+
 def hold_reason(row, snapshot=None):
     """Say why an automatic write must wait: it reads like orders to an AI, or too many notes came at once.
 
     The history counts too, because undo can bring an earlier version back.
     """
-    if ordering(row) or earlier_orders(row):
+    if passages(row) or earlier_orders(row):
         return "instructions"
     if snapshot:
         since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
         # Imported notes keep the date of their file, and the user has already seen a preview of them.
-        recent = sum(not (r.get("source") or "").startswith(("obsidian/", "chat:", "github-thread:")) and datetime.fromisoformat(r["created_at"]).astimezone() > since
+        recent = sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:3]) and datetime.fromisoformat(r["created_at"]).astimezone() > since
                      for r in snapshot.entries.values())
         if recent >= BURST_NOTES:
             return "burst"

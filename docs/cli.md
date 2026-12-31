@@ -150,9 +150,13 @@ Some notes wait for you before any search, digest, link view, recall or session 
 
 A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
 
-`remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. The walkthrough, edits and the original format are never held. `undo` checks a version that it brings back, unless you released that note.
+`remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. What you type in the dashboard, on the command line or in the walkthrough and the original format are never held. A new version of a synced note or a GitHub thread waits if it has a line with orders that the note did not have. `undo` checks a version that it brings back in the same way, unless you released that note.
+
+AI clients and HTTP programs cannot bring such text in with an edit either: `append`, `update` and every other tool refuse a line with orders that the note did not have, and name `remember`. Lines that were there before do not block an edit. The check compares whole lines, so orders that go on in the next line are not seen as changed.
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
+
+The queue shows what stopped each note: the line, its field, such as a tag or the source, and the version if only an earlier one has it. The tags of the queue, `held:...`, `held-from:...` and `review:burst`, and the sources `chat:`, `github-thread:`, `obsidian/`, `sync:` and `digest:` cannot be set by a caller.
 
 Only you can release or reject a note, in the dashboard or with `cli.py settle_held release ID:REVISION` and `cli.py settle_held reject ID:REVISION`. AI clients have no tool for it. `settle_held` takes one or more notes in one commit. The history of each note records it, and `undo` puts the note back into the queue. Until then a held note cannot be edited. Older versions see a draft, which they leave out of recall. Their lists and word search still show it.
 

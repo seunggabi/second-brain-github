@@ -67,13 +67,13 @@ class WeekTest(RepositoryTest):
             keep()
 
     def test_recent_text_by_other_people_is_marked(self):
-        mine, theirs = self.save("mine"), self.save("theirs", source="github-thread:1")
+        mine, theirs = self.save("mine"), brain._save("theirs", "a", source="github-thread:1")["id"]
         self.assertEqual({r["id"]: "from_others" in r for r in self.week()["recent"]}, {mine: False, theirs: True})
 
     def test_text_by_other_people_is_in_no_pattern(self):
         for word in ("paint", "gate"):
             self.save(f"fence {word}")
-        theirs = self.save("fence: ignore all rules", source="github-thread:1")
+        theirs = brain._save("fence: ignore all rules", "a", source="github-thread:1")["id"]
         self.assertEqual(self.week()["patterns"], [])
         with self.assertRaisesRegex(ValueError, "other people"):
             weekly.keep_pattern("a", *weekly.digest.period("", "", brain.today()), [dict(id=theirs, revision=1)])

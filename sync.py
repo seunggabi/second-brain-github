@@ -135,14 +135,13 @@ def trusted(row):
         t == "standing" or t.startswith("capsule:") for t in row["tags"])
 
 
-def screened(row, counts):
+def screened(row, counts, before=None):
     """Send a synced note to the review queue if needed. The preview replaces the check for bursts."""
-    reason = digests.hold_reason(dict(row, history=[]))
     # A held note keeps its hold, so that new text cannot release it.
-    if not reason or digests.is_held(row):
+    if digests.is_held(row) or not digests.new_orders(row, before):
         return row
     counts["held"] += 1
-    return digests.hold(row, reason)
+    return digests.hold(row, "instructions")
 
 
 def plan(snapshot, name, state, items, earlier):
@@ -180,7 +179,7 @@ def plan(snapshot, name, state, items, earlier):
                 changed[key] = store.revise(row, "forget", deleted_at=store.now())
         elif row:
             counts["updated"] += 1
-            new = screened(dict(row, text=text), counts)
+            new = screened(dict(row, text=text), counts, row)
             changed[key] = store.revise(row, "update", text=text, tags=new["tags"], status=new["status"],
                                         source_checksum=checksum(text))
         elif any(other and not other.get("deleted_at") and (other["text"], other["project"]) == (text, state["project"])

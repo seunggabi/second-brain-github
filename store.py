@@ -526,6 +526,9 @@ def prepared(snapshot, changed):
         if any(row.get(f) != previous.get(f) and len(row.get(f) or "") > 200 for f in ("project", "source")):
             raise ValueError("Project and source can hold up to 200 characters.")
         guard.check(*written_text(row, previous))
+        # The original format has no tags, so remember could not hold the text there.
+        if snapshot.format == 2:
+            digest.refuse_orders(row, previous or None)
     return serialize(snapshot, changed)
 
 

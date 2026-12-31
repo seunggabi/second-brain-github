@@ -34,7 +34,14 @@ ORIGINAL_TOOLS = ("save_memory", "search_memories", "update_memory", "delete_mem
 
 
 class Server(FastMCP):
-    async def call_tool(self, name, arguments):
+    async def call_tool(self, name, arguments, by_user=False):
+        token = digests.BY_CLIENT.set(not by_user)
+        try:
+            return await self.checked_call(name, arguments)
+        finally:
+            digests.BY_CLIENT.reset(token)
+
+    async def checked_call(self, name, arguments):
         tool = self._tool_manager.get_tool(name)
         if tool and name not in ORIGINAL_TOOLS:
             # A misspelled project filter must not quietly return every project.
@@ -88,6 +95,14 @@ def clean_tags(tags):
     if len(tags) > 64 or any(len(t) > 128 for t in tags):
         raise ValueError("Use at most 64 tags of 128 characters each.")
     return tags
+
+
+def own_tags(tags, row=None):
+    """Clean the tags that a caller gives. The tags of the review queue stay as they are on the note."""
+    tags, have = clean_tags(tags), [t for t in row["tags"] if digests.queue_tag(t)] if row else []
+    if wrong := next((t for t in tags if digests.queue_tag(t) and t not in have), None):
+        raise ValueError(f"The tag {wrong[:100]} is reserved for the review queue.")
+    return clean_tags([*tags, *have])
 
 
 def check_period(row):
@@ -489,7 +504,7 @@ def search(records, query, project, mode, drop_weak=False, explain=False):
 def save_memory(text: str, project: str = "default") -> dict:
     """Save a memory at the user's request. Secrets are rejected."""
     text, project = clean(text, project)
-    if digests.ordering(dict(text=text, project=project)):
+    if digests.passages(dict(text=text, project=project)):
         raise ValueError("This text reads like orders to an AI, so save_memory does not save it. "
                          "Use remember, which holds it until the user has reviewed it.")
     return _save(text, project, screen="list")
@@ -501,6 +516,22 @@ def save_approved(text, project, **fields):
     return _save(text, project, screen="text", **fields)
 
 
+def update_approved(id, text, expected_revision=0):
+    """Replace text by others with a version that the user approved in a preview. New orders in it send the note to review."""
+    def change(snapshot):
+        row = pick(snapshot, id)
+        if expected_revision and row["revision"] != expected_revision:
+            raise ValueError("This memory changed elsewhere. Refresh before editing.")
+        fields, held = dict(text=text), snapshot.format == 2 and digests.new_orders(dict(row, text=text), row)
+        if held:
+            waits = digests.hold(row, "instructions")
+            fields.update(tags=waits["tags"], status=waits["status"])
+        new = store.revise(row, "update", **fields)
+        refuse_duplicate(snapshot, {}, row, new)
+        return "instructions" if held else None, {id: new}
+    return store.mutate(change, "Update memory")
+
+
 def _save(text, project, screen="", **fields):
     """screen: "text" holds what reads like orders to an AI, "all" also holds a burst, "list" only lists a burst for a
     later review, and nothing holds no note."""
@@ -510,7 +541,7 @@ def _save(text, project, screen="", **fields):
         given = dict(fields, text=text, project=project, tags=fields.get("tags") or [])
         reason = digests.hold_reason(given, None if screen == "text" else snapshot) if screen and snapshot.format == 2 else None
         # The same text may be a note the user released, but orders in new tags or a new source must not reach it.
-        if reason == "instructions" and digests.ordering(dict(given, text="", project="")):
+        if reason == "instructions" and digests.passages(dict(given, text="", project="")):
             return hold_new(snapshot, reason)
         for row in live(snapshot):
             if row["text"] == text and row["project"] == project and row["status"] != "deprecated" and not digests.is_digest(row):
@@ -613,9 +644,9 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
     start, end = day(valid_from, "valid_from"), day(valid_until, "valid_until")
     if start and end and end <= start:
         raise ValueError("valid_until must be after valid_from.")
-    if digests.MARK.fullmatch(source.strip()):
-        raise ValueError("This source is reserved for digests. Use save_digest.")
-    return _save(text, project, screen="all", tags=clean_tags(tags), source=source.strip() or None, due=day(when, "when"),
+    if digests.MARK.fullmatch(source.strip()) or source.strip().casefold().startswith(digests.RESERVED_SOURCES):
+        raise ValueError("This source is reserved for digests, imports and captures. Use another one.")
+    return _save(text, project, screen="all", tags=own_tags(tags), source=source.strip() or None, due=day(when, "when"),
                  task="todo" if task else None, valid_from=start, valid_until=end)
 
 
@@ -654,7 +685,8 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
         seen.append(version)
         if version != seen[0]:
             raise ValueError("This memory changed elsewhere. Refresh before editing.")
-        before, row = row, store.revise(row, "update", **fields)
+        given = dict(fields, tags=own_tags(tags, row)) if tags is not None else fields
+        before, row = row, store.revise(row, "update", **given)
         refuse_duplicate(snapshot, {}, before, row)
         if "valid_from" in fields or "valid_until" in fields:
             check_period(row)
@@ -705,12 +737,11 @@ def undo(id: str, to_revision: int = 0, expected_revision: int = 0) -> dict:
             k: v for k, v in before.items() if k not in ("revision", "updated_at")}, "status": status})}
         # Only add_standing_instruction and resume approve, so going back never switches an instruction on.
         changed[id].pop("approved", None)
-        # A held note stays held. Orders come back only if the user released this note, which shows the earlier versions.
+        # A held note stays held. Orders come back only if the note has them now, or the user released it.
         if digests.is_held(row):
             if not digests.is_held(changed[id]):
                 changed[id] = digests.hold(changed[id], next(t for t in row["tags"] if t.startswith(digests.HELD))[len(digests.HELD):])
-        elif digests.ordering(before) and not digests.ordering(row) and snapshot.format == 2 and not digests.is_held(before) and not any(
-                h["action"] == "release" for h in row["history"]):
+        elif snapshot.format == 2 and not digests.is_held(before) and digests.new_orders(before, row):
             changed[id] = digests.hold(changed[id], "instructions")
         if set(tasks.prerequisites(before)) - set(tasks.prerequisites(row)):
             tasks.refuse_cycle({**snapshot.entries, **changed}, id)
@@ -1244,7 +1275,7 @@ def save_digest(project: str, text: str, start: str, end: str,
     text, project = clean(text, project)
     if len(text) > digests.DIGEST_CHARS:
         raise ValueError(f"A digest can hold up to {digests.DIGEST_CHARS} characters.")
-    tag = "".join(clean_tags([tag]))
+    tag = "".join(own_tags([tag]))
     start, end = digests.period(day(start, "start"), day(end, "end"), today())
 
     def change(snapshot):
@@ -1348,8 +1379,12 @@ def review_held(project: str = "", limit: int = 20) -> dict:
     snapshot = store.load()
     project = named_project(snapshot, project)
     rows = [r for r in digests.waiting(snapshot) if in_project(r, project)]
+    def short(view):
+        clip = lambda text: digests.excerpt(text, 1000)["text"]
+        return dict(view, matched=[dict(m, text=clip(m["text"])) for m in view["matched"]], tags=list(map(clip, view["tags"])),
+                    **{k: clip(view[k]) for k in ("repeat_note", "source") if k in view})
     items = [dict(id=r["id"], revision=r["revision"], project=r["project"], created_at=r["created_at"],
-                  held=digests.held_because(r), **digests.origin(r), **digests.excerpt(r["text"], 1000),
+                  **short(digests.held_view(r)), **digests.excerpt(r["text"], 1000),
                   **store.mark(r), **(dict(earlier=[digests.excerpt(b["text"], 1000)["text"] for b in found])
                                       if (found := digests.earlier_orders(r)) else {})) for r in rows[:limit]]
     return dict(items=items, omitted=len(rows) - len(items))

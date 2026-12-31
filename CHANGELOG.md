@@ -18,7 +18,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `find_memories` searches with filters for project, tag, source, status and date, and leaves out words or phrases.
 - `bulk_edit` changes the tags or the project of several notes in one commit, and `undo_bulk` takes that back.
 - `set_project` gives a project a description, other names and an ID that a rename does not change, and archives it. `bulk_edit` can show a note in several projects.
-- Automatic notes that look like orders to an AI, or come in a burst, wait in a queue: `review_held` lists them, and only you can release or reject them, in the dashboard or with `cli.py settle_held`. `save_memory` refuses text that looks like orders. `suggest_merges` previews near duplicates.
+- Automatic notes that look like orders to an AI, or come in a burst, wait in a queue: `review_held` lists them, and only you can release or reject them, in the dashboard or with `cli.py settle_held`. AI clients cannot add such text with `save_memory` or an edit. `suggest_merges` previews near duplicates.
 - `recall` with `as_of` also finds a note that was replaced later, for the days in its validity period.
 - `cli.py sources` limits session capture and imports to the sources and projects that you list, after a preview.
 - `list_tags` shows tags with their other spellings, and `rename_tag` renames or merges them after a preview.
