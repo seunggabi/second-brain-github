@@ -1107,13 +1107,15 @@ def upkeep(page):
     toast = page.locator("#toast")
     late.get_by_role("button", name="Done: Renew").focus()
     # The home view does not wait for GitHub.
-    world.delay = 0.5
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "settle" else r.continue_())
     page.keyboard.press("Enter")
     count(late, 0)
     assert note_with("Renew the library card")["task"] == "todo"
+    held[0].continue_()
+    page.unroute("**/api")
     expect(toast).to_contain_text("Marked done.")
     expect(page.locator("#library h1")).to_be_focused()
-    world.delay = 0
     toast.get_by_role("button", name="Undo").click()
     count(late, 1)
     page.locator("#home summary[aria-label^='Snooze: 회의록']").focus()
@@ -1252,6 +1254,8 @@ def update_after_outcome(page):
     expect(page.locator("#toast")).to_contain_text("Added.")
     expect(page.locator(UPDATE)).to_have_value("")
     assert store.load().entries[key]["text"].count("ONCE") == 1
+    # The latest change is the outcome, so an Undo offered for the update would take that back.
+    expect(page.locator("#toast").get_by_role("button", name="Undo")).to_have_count(0)
 
 
 CHECKS = dict(upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,

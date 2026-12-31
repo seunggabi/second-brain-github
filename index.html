@@ -244,7 +244,7 @@ const LINKS = {relates_to:['Related to','Related to'], caused_by:['Caused by','C
   follows:['Follows','Followed by'], supersedes:['Replaces','Replaced by'], drawn_from:['Drawn from','Source of']}
 const CHANGES = {update:'Edited', append:'Text added', status:'Status changed', forget:'Moved to trash', undo:'Undone or restored',
   link:'Linked', unlink:'Link removed', superseded:'Replaced by another memory', task:'Task moved', snooze:'Snoozed',
-  keep:'Checked, still true', resolve:'Outcome recorded', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
+  keep:'Checked, still true', move:'Moved to another project', resolve:'Outcome recorded', done:'Marked done', reopen:'Reopened', not_a_task:'Removed from tasks', clear_date:'Due date removed'}
 const REASONS = {expired:'Its end date has passed', sources_changed:'A note it was drawn from has changed',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year'}
@@ -974,10 +974,11 @@ function addition(note) {
       if (open.added?.text === sent && (result = await landed())) return
       try {
         result = await write('append', {id:note.id, text:text.value})
+        open.added = null
       } catch (error) {
         if (!lost(error)) throw error
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (open.added?.text !== sent) open.added = {text:sent, was:note.text}
+        if (open.added?.text !== sent) open.added = {text:sent, was:note.text, revision:note.revision}
         result = await landed().catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
@@ -985,7 +986,7 @@ function addition(note) {
     })
     if (!saved) return
     // Undo reverses the latest change, which is another one if something followed this update.
-    const latest = result.text.endsWith('] ' + text.value.trim())
+    const latest = !open?.added || result.revision === open.added.revision + 1
     text.value = ''
     if (open) open.added = null
     if (form.isConnected && $('detail').open) await view(note.id)
