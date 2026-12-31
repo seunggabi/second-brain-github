@@ -381,7 +381,7 @@ class HiddenEverywhereTest(DigestCase):
               "record_decision", "resolve_decision", "add_standing_instruction", "set_standing_instruction"}
     # A backup holds everything on purpose. The others read local files, another service or only record a vote.
     FILES = {"completions", "help_json", "export", "import", "rollback", "obsidian", "vault", "calendar",
-             "model_export", "model_check", "model_import", "compare_models", "chats", "github_capture", "vote", "walkthrough"}
+             "model_export", "model_check", "model_import", "compare_models", "chats", "github_capture", "vote", "walkthrough", "feed"}
     MARKED = {"get", "history", "list_recent", "list_page"}
 
     def output(self, *argv):

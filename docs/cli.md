@@ -339,6 +339,22 @@ A short walkthrough: save one note yourself, then ask a second AI client for it.
 
 Nothing is saved without `--apply`. Run it without options to see where you are; it never saves a second copy. **While it is open**, a read of that one note by an AI client is recorded on this computer with the time and the name **reported by the client**. No other read is logged and nothing is sent anywhere. `--finish` or `--skip` removes the record.
 
+## Change notifications
+
+A program on this computer can ask which notes changed. Register it with the projects it may see, then let it read on its own schedule. Nothing is sent anywhere and no background process runs.
+
+```sh
+python cli.py feed add my-tool --project default
+python cli.py feed read my-tool
+```
+
+Each event has an `id`, the note ID, the revision and `created`, `changed` or `removed`. It never holds note text or project names. `removed` means that the program can no longer see the note: it is in the trash, gone, hidden or in another project.
+
+- **Confirm a batch** with `read my-tool --after CURSOR`. Until then the same changes come again, with the same event IDs, so handle an ID only once. Do this after a crash or a lost reply too.
+- **A batch holds at most 100 events.** `more` tells that more are waiting.
+- **Nothing expires.** A program that was away for long gets the newest revision of each note, not every step in between.
+- **Projects** can be changed with `add` again. A dropped project sends no further events. `remove` forgets the program.
+
 ## Export
 
 ```sh
