@@ -1125,7 +1125,7 @@ async function proposed(given) {
           button('Make it again', change('propose_again', {number:p.number}, remade))),
         p.state === 'checking' && el('p', {}, 'GitHub is still checking whether it can be merged.'))))) : '',
     found.same_text ? el('section', {className:'notice'}, el('h2', {}, `Notes with the same text (${found.same_text.length})`),
-      el('p', {}, 'A merge on GitHub compares files only, so it can leave two equal notes. Keep one of each pair and delete the other.'),
+      el('p', {}, 'A merge on GitHub or an import can leave two equal notes. Keep one of each pair and delete the other.'),
       el('ul', {}, found.same_text.map(({ids, title}) => el('li', {}, el('span', {}, title), ' ', button('Open the first', event => view(ids[0], event.target)), ' ',
         button('Open the second', event => view(ids[1], event.target)))))) : '')
   rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, problem),

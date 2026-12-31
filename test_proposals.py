@@ -781,6 +781,13 @@ class MergeTest(ProposalTest):
         brain.forget(twin)
         self.assertNotIn("same_text", {**proposals.command("list"), **proposals.page()})
 
+    def test_a_broken_file_of_the_original_format_does_not_stop_the_list(self):
+        self.github.files = {"README.md": "x", "memories.json": "{broken"}
+        self.github.commits += 1
+        for found, items in ((proposals.command("list"), "proposals"), (proposals.page(), "items")):
+            self.assertEqual(found[items], [])
+            self.assertIn("memories.json", found["problem"])
+
     def test_the_branch_of_a_merge_on_github_goes_with_the_next_list(self):
         keys = self.notes("one", "two")
         for number, tag in enumerate(("first", "open", "fork", "pushed"), 1):
