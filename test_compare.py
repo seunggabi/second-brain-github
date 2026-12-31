@@ -14,6 +14,9 @@ from test_models import make_model
 
 SENTENCES = (*compare.NOTES, *(query for query, _ in compare.QUERIES))
 
+# A test run in the background ignores SIGINT, and a child process inherits that.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+
 
 class CompareTest(test_models.ModelTest):
     # The bundle tests run in test_models.
@@ -62,7 +65,7 @@ sys.exit(cli.main(["compare_models", sys.argv[1], sys.argv[1]]))
         self.addCleanup(process.kill)
         self.assertEqual(process.stdout.readline(), "comparing\n")
         process.send_signal(signal.SIGINT)
-        self.assertEqual(process.wait(), 130)
+        self.assertEqual(process.wait(30), 130)
         self.assertEqual(state(), before)
 
 
