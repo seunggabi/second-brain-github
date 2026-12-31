@@ -85,7 +85,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
-#update a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
+#update a,#whats-new a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
 #home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
@@ -289,6 +289,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <datalist id="projects"></datalist>
 <div id="problem" role="alert"></div>
 <div id="update"></div>
+<div id="whats-new" data-new="__NEW__"></div>
 <div id="drafts"></div>
 <div id="queue"></div>
 <div id="refused"></div>
@@ -400,6 +401,8 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option></select></label></div>
 <div id="draft-setting"></div>
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
+<section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
+<p class="hint">Each setting of this computer, with its range. AI clients cannot change them.</p><div id="all-settings"></div></section>
 <section aria-labelledby="capture-title"><h2 id="capture-title">Capture of sessions</h2><div id="capture-settings"></div></section>
 <section aria-labelledby="proposal-title"><h2 id="proposal-title">Large changes by AI clients</h2><div id="proposal-settings"></div></section>
 <section aria-labelledby="projects-title" data-v2><h2 id="projects-title">Projects</h2>
@@ -966,6 +969,7 @@ async function captured(given) {
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
+  if (given) preferred()
   const {waiting, exclude, review, problem} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
@@ -1024,6 +1028,7 @@ async function proposed(given) {
   const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
+  if (given) preferred()
   const {on, items, problem} = found
   const change = (action, fields, message) => async event => {
     event.target.disabled = true
@@ -1234,6 +1239,7 @@ function fill(select, first, names, label = n => n) {
 }
 
 function render(query, mode, message) {
+  preferred()
   $('repo').textContent = 'Private / ' + data.repo
   $('upgrade').hidden = upgraded()
   document.querySelectorAll('[data-v2]').forEach(n => n.hidden = !upgraded())
@@ -2059,6 +2065,82 @@ async function updates(again) {
     el('a', {href:RELEASES + version, target:'_blank', rel:'noopener noreferrer'}, 'What is new'), el('a', {href:'#settings'}, 'How to update'),
     button('Hide until the next version', () => { keepIn('newest', {...known, hidden:version}); box.replaceChildren(); heading().focus() }))) : '')
 }
+/* One line after the version changed, shown once. Nothing is asked of the network. */
+function whatsNew() {
+  const box = $('whats-new'), seen = kept('seen')
+  if (seen === VERSION || !keepIn('seen', VERSION) || !seen) return
+  box.replaceChildren(el('div', {className:'notice', role:'status'}, el('p', {}, `You now use version ${VERSION}. ${box.dataset.new}`),
+    el('a', {href:RELEASES + VERSION, target:'_blank', rel:'noopener noreferrer'}, 'All changes'),
+    button('Close', () => { box.replaceChildren(); heading().focus() })))
+}
+
+// ---- all settings ----
+
+const SETTING_NAMES = {trash_days:'Days before a note in the trash is deleted (0 to 3650, 0 is never)', versions_kept:'Earlier versions kept for each note (10 to 50)',
+  review_large_changes:'Review large changes by AI clients', review_captures:'Review captured sessions before they are saved',
+  include_others:'Recall notes that others wrote', phone_import_at_start:'Import notes from a phone at the start',
+  phone_allowed_logins:'GitHub logins whose issues are imported', excluded:'Projects and folders that the session hooks leave out',
+  source_rules:'Which source may capture into which project, as SOURCE:PROJECT'}
+const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
+const SETTING_WARNINGS = {
+  review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
+  review_captures:() => 'Save captured sessions from now on without asking you first?',
+  include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
+  phone_import_at_start:() => 'Import issues at every start? Issues of the allowed logins then become notes without a question.',
+  phone_allowed_logins:(logins, now, done) => `Change whose issues are imported? ${entriesOf(done)}`,
+  trash_days:(days, now, done) => days ? purgeQuestion(days, done.count + done.left) : '',
+  versions_kept:(wanted, now) => wanted < now ? `Keep ${wanted} earlier versions of each note? A smaller number removes older versions with the next change of a note. The Git history keeps them.` : '',
+  excluded:(entries, now, done) => `Change what the session hooks leave out? A project that is no longer left out is recalled and saved again, and captures that wait from a newly left out one are discarded. ${entriesOf(done)}`,
+  source_rules:(rules, now, done) => !rules ? `Let every source add notes again? ${done.note ? worded(done.note) : ''}`
+    : rules.length ? `Change which sources may add notes? ${entriesOf(done)}`
+      : `Allow no source to add notes? Captures and imports then save nothing. ${entriesOf(done)}`}
+
+async function preferred(given) {
+  const box = $('all-settings')
+  let found
+  // Text that is being typed is not replaced by a refresh.
+  if (!given && box.contains(document.activeElement)) return
+  try { found = given || await request('settings') } catch { return }
+  const key = JSON.stringify(found)
+  if (box.key === key) return
+  box.key = key
+  box.replaceChildren(...found.map(setting => {
+    const {name, value, problem} = setting, on = typeof setting.default === 'boolean'
+    const input = el('input', {type:on ? 'checkbox' : 'text', name, id:'set-' + name})
+    if (on) input.checked = input.defaultChecked = value === true
+    else input.value = input.defaultValue = Array.isArray(value) ? value.join(', ') : value ?? ''
+    // An empty list of rules allows nothing, so no rules at all must not look like it.
+    if (name === 'source_rules' && value === null && !problem) input.placeholder = 'No rules: every source is allowed'
+    // A comma separates the entries here, so a list with one inside would come back cut apart.
+    const whole = Array.isArray(value) && value.some(entry => entry.includes(','))
+    input.readOnly = whole
+    const told = el('p', {className:'error', role:'alert'}, problem || '')
+    const save = async (fields, event) => {
+      event.target.disabled = true
+      told.textContent = ''
+      try {
+        let done = await write('set_setting', {name, seen:value, ...fields})
+        if (!done.applied) {
+          const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
+          if (warning && !confirm(warning)) return
+          done = await write('set_setting', {name, seen:value, ...fields, apply:true})
+        }
+        document.activeElement.blur()
+        await load()
+        box.key = ''
+        await preferred()
+        $('set-' + name).focus()
+        say(done.note ? worded(done.note) : 'Saved.')
+      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
+    }
+    return el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
+      el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
+      name === 'versions_kept' ? el('p', {className:'hint'}, 'A smaller number removes older versions with the next change of a note. The Git history keeps them.') : '',
+      whole ? el('p', {className:'hint'}, 'An entry holds a comma, so change this list on the command line:', el('code', {}, ` cli.py settings ${name} --add ENTRY --remove ENTRY`))
+        : el('div', {className:'row'}, el('button', {}, 'Save'), button('Set back to default', event => save({reset:true}, event))), told)
+  }))
+}
+
 $('updates').onchange = event => {
   if (!keepIn('updates', event.target.checked)) say('Not saved. This browser does not let the page store anything more.')
   updates(true)
@@ -2548,7 +2630,9 @@ function reviewForm(note, decision) {
 function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   grow($('bin'), data.trash, note => el('article', {className:'note'},
-    el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
+    el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
+      note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),
+      note.days_left != null && el('p', {}, note.days_left ? `${note.days_left === 1 ? '1 day' : note.days_left + ' days'} left` : 'Deleted for good at the next start')),
     el('div', {}, el('p', {className:'text'}, shorten(note.text)), labels(note)),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:note.id}, onclick:event => undo(note, event.target)}, 'Restore'),
       button('Delete for good', event => confirm(`Delete this note for good? ${PURGING}`) &&
@@ -2574,6 +2658,8 @@ async function empty(action, fields, message, pressed) {
   refocus()
 }
 
+const purgeQuestion = (days, count) => `Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`
+
 async function retain(days, before, pick) {
   if (days) {
     let due
@@ -2582,7 +2668,7 @@ async function retain(days, before, pick) {
     catch (error) { say(failed('changed', error)) }
     pick.disabled = false
     const count = due && due.count + due.left
-    if (!due || !confirm(`Delete notes for good ${days} days after they went to the trash? ${count ? `This deletes ${count} now.` : 'None is that old now.'} They cannot be restored here afterwards, and digests made from them stay hidden. Git history, clones, exports and backups keep their text.`)) return pick.value = before
+    if (!due || !confirm(purgeQuestion(days, count))) return pick.value = before
   }
   await empty('retention', {days, apply:true}, done => !days ? 'Notes stay in the trash until you delete them.'
     : `Saved. Deleted for good: ${done.count}.` + (done.left ? ` ${done.left} more go at the next start.` : ''), pick)
@@ -3418,5 +3504,6 @@ drafts()
 route()
 load()
 updates()
+whatsNew()
 </script>
 </html>

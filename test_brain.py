@@ -605,6 +605,15 @@ class LifecycleTest(RepositoryTest):
         # There is nothing left to remove, so no version is made.
         self.assertEqual(brain.update(key, valid_until="none")["revision"], row["revision"])
 
+    def test_update_removes_the_start_date(self):
+        key = brain.remember("lives in Boston", valid_from="2018", valid_until="2020-06")["id"]
+        row = brain.update(key, valid_from="None")
+        self.assertEqual((row.get("valid_from"), row["valid_until"], row["revision"]), (None, "2020-06-01", 2))
+        self.assertEqual(brain.undo(key)["valid_from"], "2018-01-01")
+        row = brain.update(key, valid_from="none", valid_until="none")
+        self.assertEqual(("valid_from" in row, "valid_until" in row), (False, False))
+        self.assertEqual(brain.update(key, valid_from="none")["revision"], row["revision"])
+
     def test_a_date_range_limits_recall_and_lists(self):
         made = {}
         for text, at in (("rent may", "2026-05-31T12:00:00"), ("rent june", "2026-06-01T00:00:00"),

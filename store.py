@@ -862,6 +862,27 @@ def in_force(row):
             and (row.get("valid_from") or "") <= today() < (row.get("valid_until") or "9999"))
 
 
+# Conflicts are found by the revision, so any number keeps them. Undo needs the last change that no link made, and a try that
+# is sent again is recognised by the version that it wrote. Ten leaves room for nine changes after it. With more, both
+# refuse and write nothing.
+VERSIONS_KEPT, FEWEST_VERSIONS = 50, 10
+
+
+def versions_file():
+    import hook
+
+    return hook.home() / "versions.json"
+
+
+def versions_kept():
+    """Return how many earlier versions a changed note keeps. A damaged file keeps the most, so that nothing is lost."""
+    try:
+        found = json.loads(versions_file().read_text("utf-8"))["kept"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return VERSIONS_KEPT
+    return found if type(found) is int and FEWEST_VERSIONS <= found <= VERSIONS_KEPT else VERSIONS_KEPT
+
+
 def revise(entry, action, **fields):
     """Return a new revision of the entry that keeps the previous state in its history."""
     # The approval stays out of history, so no undo in any version can bring it back.
@@ -874,7 +895,7 @@ def revise(entry, action, **fields):
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
         row.pop("approved", None)
-    row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-50:]
+    row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-versions_kept():]
     return row
 
 

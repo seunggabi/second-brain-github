@@ -61,8 +61,8 @@ class DigestTest(ServerTest):
         sources = [brain.Source(id=s["id"], revision=s["revision"]) for s in found["sources"]]
         key = brain.save_digest("a", "zebra summary", found["start"], found["end"], sources)["id"]
         self.assertEqual([r["id"] for r in self.get("/list")["entries"]], [source])
-        for path in ("/list", "/trash"):
-            self.assertEqual(self.get(path, project="no notes"), dict(entries=[], next_cursor=None))
+        for path, more in (("/list", {}), ("/trash", dict(delete_after_days=None))):
+            self.assertEqual(self.get(path, project="no notes"), dict(entries=[], next_cursor=None, **more))
         brain.set_status(key, "canonical")
         shown = {r["id"]: r for r in self.get("/list")["entries"]}
         self.assertEqual(set(shown), {source, key})

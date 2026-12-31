@@ -880,18 +880,20 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
            volatility: HOLDS | None = None, when_kind: WHEN_KINDS | None = None, reason: str = "") -> dict:
     """Change the given fields of a memory. Pass expected_revision to reject a stale edit.
 
-    valid_until: none removes the end date. when_kind: the kind of the date in when, as in remember. Left out, an event
+    valid_from and valid_until: none removes the date. when_kind: the kind of the date in when, as in remember. Left out, an event
     stays one. volatility: how long it holds, as in remember.
     """
     # An empty text means that the argument was left out, so it cannot also mean to remove the date.
     endless = valid_until.strip().lower() == "none"
+    startless = valid_from.strip().lower() == "none"
     due, until = dates_of(when, when_kind, "" if endless else valid_until)
     if until and endless:
         raise ValueError("Pass valid_until, or when with when_kind valid_until, not both.")
     fields = dict(text=content.strip() or None, project=store.composed(project.strip()) or None, due=due,
                   tags=None if tags is None else clean_tags(tags),
-                  valid_from=day(valid_from, "valid_from"), valid_until=until)
-    fields = {k: v for k, v in fields.items() if v is not None or k == "valid_until" and endless}
+                  valid_from=None if startless else day(valid_from, "valid_from"), valid_until=until)
+    cleared = [k for k, gone in (("valid_from", startless), ("valid_until", endless)) if gone]
+    fields = {k: v for k, v in fields.items() if v is not None or k in cleared}
     if not fields and not volatility:
         raise ValueError("Nothing to change.")
     seen = [expected_revision] if expected_revision else []
@@ -910,7 +912,7 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
             given = dict(given, tags=dated(row, given.get("tags", row["tags"]), when_kind))
             given["due"] = tasks.unmoved(row, due, given)
         # Nothing is left to change after a shown date comes back or a missing end date is removed.
-        empty = endless and not row.get("valid_until") or due and given["due"] != due
+        empty = any(not row.get(k) for k in cleared) or due and given["due"] != due
         if empty and not volatility and all(row.get(k) == v for k, v in given.items()):
             return shown(snapshot, row), {}
         before, row = row, store.revise(row, "update", **given)
@@ -1409,7 +1411,7 @@ def link(source_id: str, target_id: str, type: LINKS = "relates_to", reason: str
     """Connect two memories, read as source TYPE target. supersedes also deprecates the target.
 
     The target stays deprecated while the source is in the trash. unlink or undo makes it current again, unless
-    its last 50 changes no longer show the earlier status. Use set_status then. depends_on: the source task waits
+    the versions that it keeps no longer show the earlier status. Use set_status then. depends_on: the source task waits
     for the target task. about_person: the target is a memory about that person. part_of_project: the target is the
     memory that describes the project, whose ID list_projects returns.
     """

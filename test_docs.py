@@ -238,5 +238,27 @@ class SetupStepsTest(RepositoryTest):
         self.assertNotEqual(self.run_after(re.sub(r"^export BRAIN_REPO.*\n", "", guide, flags=re.MULTILINE)), 0)
 
 
+def summary_line(changelog, version):
+    """Return the line under the heading of a version, None without a heading, or "" when it is no summary of one line."""
+    found = changelog.split(f"\n## [{version}]", 1)
+    if len(found) == 1:
+        return None
+    lines = [*found[1].splitlines()[1:], "", ""]
+    while lines and not lines[0].strip():
+        del lines[0]
+    first, after = lines[0].strip(), lines[1].strip()
+    return first if first and not first.startswith(("#", "-", "*")) and len(first) <= 200 and not after else ""
+
+
+class ReleaseSummaryTest(unittest.TestCase):
+    def test_a_released_version_has_one_line_under_its_heading(self):
+        here = Path(__file__).parent
+        version = json.loads((here / "package.json").read_text("utf-8"))["version"]
+        self.assertNotEqual(summary_line((here / "CHANGELOG.md").read_text("utf-8"), version), "")
+        self.assertEqual(summary_line("\n## [1.0.0] - 2027\n\nSettings.\n\n### Added\n", "1.0.0"), "Settings.")
+        for bad in ("\n### Added\n\n- One.\n", "\nTwo\nlines.\n"):
+            self.assertEqual(summary_line("\n## [1.0.0] - 2027\n" + bad, "1.0.0"), "")
+
+
 if __name__ == "__main__":
     unittest.main()
