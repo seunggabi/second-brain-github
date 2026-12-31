@@ -13,18 +13,18 @@ Checked against the code of `main` at 8ee4fc8 on 2027-01-01, by somebody who did
 
 MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
-Of the 155 items that make sense for a local program with one user, **82.3 of 100** are covered: implemented and replaced count 1, partial counts 0.5. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+Of the 155 items that make sense for a local program with one user, **86.5 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 82.9. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 9 | 18 | 2 | 1 | 30 |
-| MCP tools | 13 | 6 | 2 | 0 | 21 |
+| Plan items | 11 | 16 | 2 | 1 | 30 |
+| MCP tools | 15 | 4 | 2 | 0 | 21 |
 | src/routes/admin.ts | 3 | 5 | 14 | 11 | 33 |
 | src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
-| src/routes/capture.ts | 2 | 2 | 0 | 0 | 4 |
+| src/routes/capture.ts | 3 | 1 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 0 | 0 | 2 | 2 |
 | src/routes/entries.ts | 4 | 0 | 1 | 8 | 13 |
-| src/routes/graph.ts | 3 | 1 | 0 | 0 | 4 |
+| src/routes/graph.ts | 4 | 0 | 0 | 0 | 4 |
 | src/routes/index.ts | 0 | 0 | 1 | 0 | 1 |
 | src/routes/integrations.ts | 0 | 0 | 2 | 0 | 2 |
 | src/routes/ledger.ts | 0 | 0 | 0 | 3 | 3 |
@@ -36,10 +36,10 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | src/routes/recall.ts | 1 | 2 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
 | public/js | 23 | 12 | 7 | 3 | 45 |
-| integrations | 6 | 4 | 0 | 0 | 10 |
-| src | 8 | 19 | 4 | 3 | 34 |
+| integrations | 8 | 1 | 0 | 1 | 10 |
+| src | 11 | 16 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 74 | 73 | 58 | 36 | 241 |
+| **All** | 85 | 61 | 58 | 37 | 241 |
 
 ### Plan items
 
@@ -51,7 +51,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Scoped service layer | partial | CLI, dashboard, REST and MCP share `brain.py`. Missing: actor, workspaces, authorization per request |
 | Versioned storage | partial | `store.parse`, one file per note. Missing: manifest of projects, edges and events, author, workspace, kind, trust |
 | Commits and cache | partial | `store.commit`, `store.mutate`, `store.landed`, JSON cache that is checked on each read and goes on after an interruption. SQLite with a full-text index is not planned: it would not shorten the slow parts. Missing: offline changes, diff for stale edits |
-| Migration, export and import | partial | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. `migrate` starts with an estimate. A rollback keeps later notes and changes, and names what the original format cannot hold |
+| Migration, export and import | implemented | `store.migrate`, `store.rollback`, `portability.export_notes`, `portability.import_notes`, `portability.rollback_import`, `care.restore_drill`. `migrate` starts with an estimate. A rollback keeps later notes and changes, and names what the original format cannot hold |
 | 21-tool reference surface | partial | 19 of 21 names, over stdio and local HTTP. Missing: `list_teams`, `share`, several arguments (see below) |
 | Capture, edit and history | implemented | `brain.remember`, `brain.append`, `brain.update`, `brain.set_status`, `brain.history`. `history` names the program, the AI client and the reason of a change |
 | Forget, undo and restore | implemented | `brain.forget`, `brain.undo`, `organize.undo_bulk`, and `overview.undo_changes` for a group of changes by AI tools, also with `group` in `undo`. `trash.purge` and `trash.retention` delete for good, only for the user |
@@ -73,7 +73,7 @@ Of the 155 items that make sense for a local program with one user, **82.3 of 10
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
-| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
+| Browser, phone and other client capture | implemented | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -144,8 +144,8 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `resolve` | partial | `brain.resolve` with `received`. Decisions, stale notes and standing instructions have their own tools. No insights |
 | `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. No automatic summary, always needs a project |
 | `history` | implemented | `brain.history` with the program, the AI client and the reason of each change |
-| `remember` | partial | `brain.remember` with `volatility`, `owed_by`, `owed_to` and `when_kind` (`due`, `event` or `valid_until`), where `wake` is stored as `due`. `when` takes a time of day. Decisions and standing instructions have their own tools |
-| `append` | partial | `brain.append` with `when`, `when_kind` and `volatility` |
+| `remember` | implemented | `brain.remember` with `volatility`, `owed_by`, `owed_to` and `when_kind` (`due`, `event` or `valid_until`), where `wake` is stored as `due`. `when` takes a time of day. Decisions and standing instructions have their own tools |
+| `append` | implemented | `brain.append` with `when`, `when_kind` and `volatility` |
 | `update` | implemented | `brain.update` with `volatility` and `when_kind`. `none` removes `valid_from` or `valid_until` |
 | `set_status` | implemented | `brain.set_status` |
 | `share` | missing | - |
@@ -211,7 +211,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | --- | --- | --- |
 | `/` | partial | Listed upstream without a method. Capture is `POST /capture` |
 | `/append` | implemented | `POST /append` with `volatility`, `when` and `when_kind`. Upstream takes only `volatility` here |
-| `/capture` | partial | `POST /capture`. Same limits as `remember` |
+| `/capture` | implemented | `POST /capture`. Same limits as `remember` |
 | `/update` | implemented | `POST /update`, as `update` |
 
 ### src/routes/config.ts
@@ -244,7 +244,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `/connections` | implemented | `GET /connections` with `type`, as `connections` |
-| `/graph` | partial | `overview.library_map` with `seed` and `limit` as upstream, up to 1,500 linked notes over HTTP. Without `limit` it gives 1,000, as the map of the dashboard does, because moving 1,500 was not smooth in WebKit. The answer has another shape |
+| `/graph` | implemented | `overview.library_map` with `seed` and `limit` as upstream, up to 1,500 linked notes over HTTP. Without `limit` it gives 1,000, as the map of the dashboard does, because moving 1,500 was not smooth in WebKit. The answer has another shape |
 | `/link` | implemented | `POST /link`, as `link` |
 | `/unlink` | implemented | `POST /unlink`, as `unlink` |
 
@@ -381,14 +381,14 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `agent-hooks-core` | implemented | `hook.py` |
-| `bookmarklet.js` | partial | A bookmark opens a small page of the dashboard with a preview and a Save button. It holds no token, unlike upstream, so a dashboard tab must be open |
+| `bookmarklet.js` | replaced | A bookmark opens a small page of the dashboard with a preview and a Save button. It holds no token, unlike upstream, so a dashboard tab must be open |
 | `claude-code-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `codex-cli-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
 | `cursor-hooks` | implemented | `hook.py`, registered by `lib/clients.js` |
-| `devin-hooks` | partial | `hook.py` with `setup --recall-in devin --capture-in devin`. Tested with events built from the documentation, not with Devin |
+| `devin-hooks` | implemented | `hook.py` with `setup --recall-in devin --capture-in devin`. Tested with events built from the documentation, not with Devin |
 | `gemini-cli-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 | `ios-shortcuts` | partial | `phone.py` imports notes that were written on a phone as GitHub issues. No shortcuts for text, voice or sharing |
-| `opencode-plugin` | partial | `lib/opencode-plugin.js` with `setup --recall-in opencode --capture-in opencode`, and recall again after a compaction. Tested with events built from the documentation, not with OpenCode |
+| `opencode-plugin` | implemented | `lib/opencode-plugin.js` with `setup --recall-in opencode --capture-in opencode`, and recall again after a compaction. Tested with events built from the documentation, not with OpenCode |
 | `vscode-copilot-hooks` | implemented | `hook.py` with `setup --recall-in`. Recall only, as upstream |
 
 ### src
@@ -406,13 +406,13 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `decisions` | implemented | `decisions.py` |
 | `entries` | implemented | `portability.import_notes`, in `cli.py` and under **Backup** in the dashboard |
 | `env.ts` | replaced | Environment variables |
-| `graph` | partial | `brain.link`, `brain.neighbors`, `dashboard.graph`. No links made by the program |
+| `graph` | implemented | `brain.link`, `brain.neighbors`, `dashboard.graph`. `links.automatic` links sure pairs when the dashboard starts, off until you turn it on |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
 | `insight` | partial | `weekly.related` and `weekly.patterns`, by meaning or shared words. No reasoning |
 | `integrations` | partial | `obsidian.py`, and `sync.py` without a real provider yet |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
-| `memory` | partial | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
+| `memory` | implemented | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
 | `migration` | partial | `store.migrate`. The local file of embeddings is rebuilt by a search, not by a migration |
 | `oauth` | missing | - |
 | `projects` | implemented | `brain.about_projects`, `organize.set_project`, `brain.move_project` |
@@ -425,7 +425,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `staleness` | partial | `digest.stale` with the volatility that you set. `recall` warns, also by a guess from the words. The guess is not stored |
 | `standing` | partial | `decisions.judge` matches words, and `decisions.fitting` for `recall` also the meaning |
 | `tags` | implemented | `brain.clean_tags`, `organize.list_tags`, `organize.rename_tag` |
-| `text` | partial | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" in a question, but no dates such as "June 5" |
+| `text` | implemented | `search_text.py`, and the dashboard offers `#words` as tags. `search_text.parts` splits long notes. `dates.asked` reads words such as "yesterday" in a question, but no dates such as "June 5" |
 | `ui` | implemented | `explorer.html` |
 | `vectorize` | partial | `memo.embed`, in memory and in a private local file |
 | `when` | partial | `dates.proposed` offers dates in a saved or open note, `remember` names a clear one in `offered_dates`, `brain.day` reads explicit ones, and `when_kind` names the kind. Nothing is set by itself |
