@@ -26,11 +26,17 @@ class CompareTest(test_models.ModelTest):
     def test_stopping_a_comparison_leaves_the_search_as_it_was(self):
         bundle.install(self.seed_bundle())
         active = brain.embedding_model()
-        with patch.object(compare, "evaluate", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        def stopped(model):
+            # The search answers while the comparison runs.
+            brain.remember("car tyre")
+            self.assertEqual(len(brain.search_memories("tyre", mode="hybrid")), 1)
+            raise KeyboardInterrupt
+
+        with patch.object(compare, "evaluate", stopped), self.assertRaises(KeyboardInterrupt):
             compare.compare("active", str(self.model))
         self.assertIs(brain.embedding_model(), active)
         brain.remember("car engine oil")
-        self.assertEqual(len(brain.search_memories("car", mode="hybrid")), 1)
+        self.assertEqual(len(brain.search_memories("car", mode="hybrid")), 2)
 
 
 if __name__ == "__main__":
