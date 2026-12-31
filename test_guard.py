@@ -44,6 +44,8 @@ SECRETS = [
     # The data of a card's stripe, and a number filled up to the length of an ID
     *((text.ljust(size, "F"), C) for text in (C + "D30121010000", C + "d3012101000000000") for size in (32, 40, 64) if len(text) <= size),
     *((C + pad * 16, C) for pad in "fF"),
+    # The groups of a UUID, but without its version
+    ("cafe" + "-".join(["4111", "1111", "1111", "1111", "a" * 12]), "4111-1111-1111-1111"),
     ("a" * 28 + "4111 1111 1111 1111", "1111 1111 1111"), ("a" * 16 + "\u200b" + C, C),
     # Keys and headers
     (PGP, "Secondfakeline"), (PGP, "lQOYBFake"),

@@ -91,7 +91,7 @@ RESIDENT = re.compile(rf"(?<!\d){_BIRTH}[1-8]\d{{6}}(?!\d)")
 # the check, so the whole word must have exactly that form and hold a letter other than D and F. The data of a
 # card's stripe is digits with a D, filled up with F.
 ID = re.compile(r"(?<!\w)(?:(?=[0-9df]*[abce])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})"
-                r"|(?=[0-9df-]{0,35}[abce])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?!\w)", re.IGNORECASE)
+                r"|(?=[0-9df-]{0,35}[abce])[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?!\w)", re.IGNORECASE)
 
 
 def _is_card(text):
