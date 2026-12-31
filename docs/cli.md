@@ -138,11 +138,11 @@ Without `--apply` you see each note with its added and removed tags and its new 
 ## Tasks that repeat
 
 ```sh
-.venv/bin/python cli.py set_repeat ID monthly --timezone Asia/Seoul
-.venv/bin/python cli.py finish_occurrence ID 2026-01-31 done
-.venv/bin/python cli.py finish_occurrence ID 2026-02-28 skip
-.venv/bin/python cli.py finish_occurrence ID 2026-03-31 edit --when 2026-04-02 --note "bring the ladder"
-.venv/bin/python cli.py set_repeat ID never
+.venv/bin/python cli.py set_repeat TASK_ID monthly --timezone Asia/Seoul
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-01-31 done
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-02-28 skip
+.venv/bin/python cli.py finish_occurrence TASK_ID 2030-03-31 edit --when 2030-04-02 --note "bring the ladder"
+.venv/bin/python cli.py set_repeat TASK_ID never
 ```
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
@@ -173,7 +173,7 @@ This writes every task with a due date as an all-day event. Import the file into
 ## Tasks that wait for others
 
 ```sh
-.venv/bin/python cli.py link ID NEEDED_ID --type depends_on
+.venv/bin/python cli.py link TASK_ID NEEDED_ID --type depends_on
 .venv/bin/python cli.py blocked_tasks --project home
 ```
 
