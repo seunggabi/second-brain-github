@@ -150,7 +150,7 @@ Some notes wait for you before any search, digest, link view, recall or session 
 
 A sync with a service is checked for `instructions` only. You start it after a preview, as an import, so its size alone holds nothing.
 
-`remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Edits and the original format are never held. `undo` checks a version that it brings back, unless you released that note.
+`remember` and the session capture check both. An import checks only the first, in every earlier version of a note too, and lists such notes under `held`. Chats and GitHub threads that you approved in a preview are also checked only for the first, and the result says `held`. The walkthrough, edits and the original format are never held. `undo` checks a version that it brings back, unless you released that note.
 
 `save_memory` refuses a text that reads like orders and names `remember`. A burst does not stop it: those notes stay in use, and `review_held` lists them as `saved in a burst, in use`.
 

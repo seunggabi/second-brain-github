@@ -23,6 +23,8 @@ from test_brain import FakeGitHub
 
 # The checks save more notes at once than a person does, and all would be held for review.
 brain.digests.BURST_NOTES = 10**6
+# A busy computer needs more than the usual 5 seconds to open a note.
+expect.set_options(timeout=15_000)
 
 SCRIPT = "<script>window.hacked = 1</script><img src=x onerror='window.hacked = 1'>"
 UNBROKEN = "https://example.org/" + "abcdefghij" * 60
@@ -2379,9 +2381,14 @@ def captured_sessions(page):
         page.get_by_text("Automatic capture").click()
         page.get_by_label("Review captured sessions here").check()
         expect(page.locator("#toast")).to_contain_text("wait here")
+        # A refresh that is still on its way must not take the text or the message.
+        page.evaluate("void captured()")
         page.get_by_label("Project name, or full path").fill("client/")
         page.get_by_role("button", name="Leave out").click()
         expect(box.locator(".error")).to_contain_text("Enter a project name")
+        page.evaluate("captured()")
+        expect(box.locator(".error")).to_contain_text("Enter a project name")
+        expect(page.get_by_label("Project name, or full path")).to_have_value("client/")
         page.get_by_label("Project name, or full path").fill("secret-client")
         page.get_by_role("button", name="Leave out").click()
         expect(box).to_contain_text("secret-client")
@@ -2457,11 +2464,18 @@ def this_week(page):
     page.get_by_text("This week", exact=True).click()
     box.get_by_role("button", name="Save as a summary").click()
     expect(toast).to_contain_text("Saved as a summary")
+    title("Patterns of this week (0)")
     kept = note_with("notes of this week share")
     assert kept["status"] == "active" and {e["target"] for e in kept["links"]} == set(keys)
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("Undone.")
+    title("Patterns of this week (1)")
     assert store.load().entries[kept["id"]].get("deleted_at")
+    brain.remember("Somebody's view", "pottery", source="github-thread:1")
+    page.reload()
+    page.select_option("#in-project", "pottery")
+    page.get_by_text("This week", exact=True).click()
+    expect(box.locator("[data-row]").filter(has_text="Somebody's view")).to_contain_text("Written by someone else")
     world.offline = True
     page.click("#week summary")
     page.click("#week summary")

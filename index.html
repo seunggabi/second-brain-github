@@ -790,9 +790,11 @@ function queue() {
 async function captured(given) {
   const box = $('captured')
   // Text that is being trimmed is not replaced by a refresh.
-  if (!given && [...box.querySelectorAll('textarea')].some(f => !same(f))) return
+  const typing = () => !given && [...box.querySelectorAll('textarea,input:not([type=checkbox])')].some(f => !same(f))
+  if (typing()) return
   let found
   try { found = given || await request('captures') } catch { return }
+  if (typing()) return
   const {waiting, exclude, review, problem} = found, open = box.querySelector('details')?.open
   const change = (action, fields, message) => async event => {
     event.preventDefault()
@@ -1378,7 +1380,7 @@ async function week() {
     el('h3', {tabIndex:-1}, `Changes (${total})`),
     total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
       el('li', {}, Object.entries(found.kinds).map(([k, n]) => `${k === 'created' ? 'New' : CHANGES[k] || k}: ${n}`).join(' · '))) : el('p', {className:'hint'}, 'Nothing changed in the last 7 days.'),
-    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}`)))),
+    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}${n.from_others ? ' · Written by someone else' : ''}`)))),
     ...part('Summaries to confirm', found.summaries, 'No summary waits for your yes.', n => el('article', {className:'note', data:{row:n.id}},
       el('time', {dateTime:n.created_at}, show(n.created_at)), el('div', {}, item(n), el('small', {}, n.project + (n.ready ? '' : '. A source changed or is gone, so it cannot be confirmed.')),
         el('div', {className:'row'}, n.ready && button('Confirm', event => act(n, 'accept', {expected:{revision:n.revision, text:n.text, project:n.project}}, 'Confirmed.', event.target)),

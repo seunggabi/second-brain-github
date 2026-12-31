@@ -4,6 +4,7 @@ No real provider exists yet. A provider has a method pages(cursor, scopes) that 
 dict(items, cursor, more), where an item is dict(id, scope, text) or dict(id, scope, deleted=True).
 It raises RateLimited or Revoked. It keeps its own credentials: nothing here stores one.
 """
+import functools
 import hashlib
 import json
 import re
@@ -66,6 +67,15 @@ def connected(name):
     return state
 
 
+def alone(function):
+    @functools.wraps(function)
+    def run(name, *args, **kwargs):
+        with store.locked(state_path(name)):
+            return function(name, *args, **kwargs)
+    return run
+
+
+@alone
 def connect(name, project, scopes):
     if status(name):
         raise ValueError(f"{name} is already connected.")
@@ -73,11 +83,13 @@ def connect(name, project, scopes):
                            paused=False, revoked=False))
 
 
+@alone
 def pause(name, paused=True):
     state = connected(name)
     return save(name, {**state, "paused": paused, "revoked": paused and state["revoked"]})
 
 
+@alone
 def change_scopes(name, scopes):
     """Start over, so that newly chosen scopes bring their older items. Notes of dropped scopes stay."""
     state = connected(name)
@@ -92,6 +104,7 @@ def tag(name, scope):
     return store.composed(f"sync:{name}:{scope}".strip())
 
 
+@alone
 def disconnect(name):
     """Forget the cursor. The notes stay."""
     state_path(name).unlink(missing_ok=True)
@@ -199,8 +212,9 @@ def sync(name, provider, apply=False):
         except RateLimited as error:
             return dict(total, applied=apply, retry_after=error.retry_after)
         except Revoked:
-            if status(name):
-                save(name, {**status(name), "paused": True, "revoked": True})
+            with store.locked(state_path(name)):
+                if status(name):
+                    save(name, {**status(name), "paused": True, "revoked": True})
             raise
 
         def change(snapshot):
@@ -210,16 +224,18 @@ def sync(name, provider, apply=False):
             counts, changed = plan(snapshot, name, state, page["items"], preview)
             return (counts, changed), changed if apply else {}
 
-        counts, changed = store.mutate(change, "Sync notes") if apply else change(store.load())[0]
-        for kind, number in counts.items():
-            total[kind] = total.get(kind, 0) + number
-        if not apply:
-            preview.update(changed)
-        if page["more"] and page["cursor"] == cursor:
-            raise ValueError("The provider did not move to the next page.")
-        if apply:
-            unchanged()
-            save(name, {**state, "cursor": page["cursor"]})
+        # Locked from the last look at the state to the saved cursor, so that a pause cannot fall between them.
+        with store.locked(state_path(name)):
+            counts, changed = store.mutate(change, "Sync notes") if apply else change(store.load())[0]
+            for kind, number in counts.items():
+                total[kind] = total.get(kind, 0) + number
+            if not apply:
+                preview.update(changed)
+            if page["more"] and page["cursor"] == cursor:
+                raise ValueError("The provider did not move to the next page.")
+            if apply:
+                unchanged()
+                save(name, {**state, "cursor": page["cursor"]})
         cursor = page["cursor"]
         if not page["more"]:
             return dict(total, applied=apply)

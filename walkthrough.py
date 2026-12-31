@@ -61,7 +61,7 @@ def walkthrough(text="", project="default", apply=False, finish=False, skip=Fals
             return dict(step="not started", would_save=text.strip(), project=project,
                         next="Nothing was saved. Add --apply to save this note.")
         # The same text and project give the same note, so starting again after a skip makes no copy.
-        data = dict(id=brain.remember(text, project)["id"], reads=[])
+        data = dict(id=brain._save(*brain.clean(text, project))["id"], reads=[])
         write(data)
     row = store.load().entries.get(data["id"])
     if not row or row.get("deleted_at"):

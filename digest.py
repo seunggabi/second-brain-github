@@ -52,6 +52,13 @@ def is_held(row):
     return any(t.startswith(HELD) for t in row.get("tags") or [])
 
 
+HELD_HINT = "Held for review, so no search or recall finds it yet. Read it with review_held, then release or reject it in the dashboard or with cli.py settle_held."
+
+
+def held_result(reason):
+    return dict(held=reason, next=HELD_HINT) if reason else {}
+
+
 def kept(snapshot):
     """Return the notes outside the trash that are not held. Every list of notes to read starts here."""
     return [r for r in snapshot.entries.values() if not r.get("deleted_at") and not is_held(r)]
@@ -102,7 +109,7 @@ def hold_reason(row, snapshot=None):
     if snapshot:
         since = datetime.now().astimezone() - timedelta(minutes=BURST_MINUTES)
         # Imported notes keep the date of their file, and the user has already seen a preview of them.
-        recent = sum(not (r.get("source") or "").startswith("obsidian/") and datetime.fromisoformat(r["created_at"]).astimezone() > since
+        recent = sum(not (r.get("source") or "").startswith(("obsidian/", "chat:", "github-thread:")) and datetime.fromisoformat(r["created_at"]).astimezone() > since
                      for r in snapshot.entries.values())
         if recent >= BURST_NOTES:
             return "burst"

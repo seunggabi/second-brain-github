@@ -211,7 +211,7 @@ def graph(data):
     if type(depth) is not int or not 1 <= depth <= GRAPH_DEPTH:
         raise ValueError(f"Choose 1 to {GRAPH_DEPTH} steps.")
     first = brain.pick(snapshot, start)
-    rows = {r["id"]: r for r in brain.live(snapshot) if not data["project"] or r["project"] == first["project"]} | {start: first}
+    rows = {r["id"]: r for r in brain.live(snapshot) if not data["project"] or brain.in_project(r, first["project"])} | {start: first}
     links = {(r["id"], e["target"], e["type"]) for r in rows.values() for e in r["links"] if e["target"] in rows and e["target"] != r["id"]}
     beside = {}
     for source, target, _ in sorted(links):

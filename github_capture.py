@@ -2,6 +2,7 @@
 import re
 
 import brain
+import digest
 import guard
 import store
 
@@ -67,11 +68,13 @@ def capture(repo, number, fields=DEFAULT_FIELDS, project="default", apply=False)
         status = "new"
     result = dict(status=status, redacted=redacted, more_comments=len(replies) == LIMIT, saved=False)
     if found:
-        result["id"] = found["id"]
+        waits = brain.tagged(found, digest.HELD) if not found.get("deleted_at") else []
+        result.update(id=found["id"], **digest.held_result(", ".join(waits)))
     if not apply:
         return dict(result, text=text, note=NOTICE)
     if status == "new":
-        result.update(saved=True, id=brain.remember(text, project, tags=["github"], source=source)["id"])
+        saved = brain.save_approved(text, project, tags=["github"], source=source)
+        result.update(saved=True, id=saved["id"], **digest.held_result(saved.get("held")))
     elif status == "changed":
         brain.update(found["id"], content=text, expected_revision=found["revision"] if snapshot.format == 2 else 0)
         result["saved"] = True

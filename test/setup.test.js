@@ -947,8 +947,18 @@ test("repair rebuilds the server without a new client or a new choice", (t) => {
   box.ok(["setup", "--yes", "--account", LOGIN, "--clients", "cursor", "--recall"]);
   const before = snapshot(box.home);
   fs.rmSync(path.join(runtime(box), "brain.py"));
+  assert.doesNotMatch(read(path.join(box.bin, "uv.log")), /--reinstall/);
   box.ok(["repair"]);
+  assert.match(read(path.join(box.bin, "uv.log")), /--reinstall/);
   assert.deepEqual(snapshot(box.home), before);
+  for (const extra of [["--clients", "cursor"], ["--profile", "x.json"]]) {
+    assert.match(box.run(["repair", ...extra]).text, /Repair takes no --profile/);
+  }
+  fs.writeFileSync(box.file(".claude.json"), "{");
+  fs.rmSync(path.join(runtime(box), "brain.py"));
+  assert.match(box.ok(["repair"]), /Claude Code: left as it is/);
+  assert(fs.existsSync(path.join(runtime(box), "brain.py")));
+  fs.rmSync(box.file(".claude.json"));
   fs.writeFileSync(path.join(box.bin, "gh.json"), JSON.stringify({ accounts: [LOGIN], repos: {} }));
   const gone = box.run(["repair"]);
   assert.equal(gone.code, 1);
@@ -990,4 +1000,15 @@ test("recall-only clients get their hook on request, keep it and lose it at unin
   box.ok(["uninstall", "--yes"]);
   assert(!fs.existsSync(copilot) && !fs.existsSync(devin));
   assert.deepEqual(json(box.file(".gemini", "settings.json")), { theme: "x" });
+});
+
+test("a settings file with comments that only names our folder does not stop setup, repair or uninstall", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".gemini", "settings.json");
+  fs.mkdirSync(path.dirname(file));
+  const mine = '{\n  // added by hand\n  "mcpServers": {"notes": {"command": "~/.second-brain-github/run"}}\n}\n';
+  fs.writeFileSync(file, mine);
+  for (const command of ["setup", "repair", "uninstall"]) box.ok([command, "--yes"]);
+  assert.equal(fs.readFileSync(file, "utf8"), mine);
+  assert(!fs.existsSync(box.file(".second-brain-github", "versions")));
 });

@@ -492,16 +492,23 @@ def save_memory(text: str, project: str = "default") -> dict:
     if digests.ordering(dict(text=text, project=project)):
         raise ValueError("This text reads like orders to an AI, so save_memory does not save it. "
                          "Use remember, which holds it until the user has reviewed it.")
-    return _save(text, project, listed=True)
+    return _save(text, project, screen="list")
 
 
-def _save(text, project, screen=False, listed=False, **fields):
-    """screen holds a note that must wait for the user. listed only lists a note of a burst for a later review."""
+def save_approved(text, project, **fields):
+    """Save text by others that the user approved in a preview. It is still checked for orders, but not for a burst."""
+    text, project = clean(text, project)
+    return _save(text, project, screen="text", **fields)
+
+
+def _save(text, project, screen="", **fields):
+    """screen: "text" holds what reads like orders to an AI, "all" also holds a burst, "list" only lists a burst for a
+    later review, and nothing holds no note."""
 
     def change(snapshot):
         # The original format has no tags, so nothing can be held there.
         given = dict(fields, text=text, project=project, tags=fields.get("tags") or [])
-        reason = digests.hold_reason(given, snapshot) if (screen or listed) and snapshot.format == 2 else None
+        reason = digests.hold_reason(given, None if screen == "text" else snapshot) if screen and snapshot.format == 2 else None
         # The same text may be a note the user released, but orders in new tags or a new source must not reach it.
         if reason == "instructions" and digests.ordering(dict(given, text="", project="")):
             return hold_new(snapshot, reason)
@@ -517,7 +524,7 @@ def _save(text, project, screen=False, listed=False, **fields):
                     added["tags"] = clean_tags([*row["tags"], *tags])
                 return {"id": row["id"], "created": False}, {
                     row["id"]: store.revise(row, "update", **added)} if added else {}
-        if reason and screen:
+        if reason and screen != "list":
             return hold_new(snapshot, reason)
         row = new_row()
         if reason:
@@ -608,7 +615,7 @@ def remember(content: str, project: str = "default", tags: list[str] | None = No
         raise ValueError("valid_until must be after valid_from.")
     if digests.MARK.fullmatch(source.strip()):
         raise ValueError("This source is reserved for digests. Use save_digest.")
-    return _save(text, project, screen=True, tags=clean_tags(tags), source=source.strip() or None, due=day(when, "when"),
+    return _save(text, project, screen="all", tags=clean_tags(tags), source=source.strip() or None, due=day(when, "when"),
                  task="todo" if task else None, valid_from=start, valid_until=end)
 
 
