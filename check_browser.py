@@ -66,7 +66,7 @@ class World:
     def api(self, path, payload=None):
         time.sleep(self.delay)
         if self.offline:
-            raise RuntimeError("GitHub request failed.")
+            raise store.Offline("GitHub request failed.")
         with self.lock:
             return self.github.api(path, payload)
 
@@ -399,6 +399,8 @@ def offline(page):
     world.offline = True
     save(page, "Keep this text")
     expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#capture-error")).not_to_contain_text("may have been saved")
+    expect(page.get_by_role("button", name="Keep in this browser and send later")).to_be_visible()
     expect(page.locator("#text")).to_have_value("Keep this text")
     # Without a network the local server still answers, so the browser is the one that knows.
     page.evaluate("Object.defineProperty(navigator, 'onLine', {value: false, configurable: true})")
