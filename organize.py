@@ -154,13 +154,16 @@ def bulk(plan, apply, message):
             raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
         report, fields = plan(snapshot, permitted(snapshot))
         # The time in the history marks the group. The storage format needs no new field for it.
-        stamp, changed, notes, conflicts = store.now(), {}, [], []
+        stamp, changed, notes, conflicts, bound = store.now(), {}, [], [], []
         for key, new in fields.items():
             before = snapshot.entries[key]
             row = store.revise(before, "bulk", **new)
             row["updated_at"] = row["history"][-1]["at"] = stamp
             if other := brain.duplicate(snapshot, changed, before, row):
                 conflicts.append(dict(id=key, same_text_as=other))
+            # No undo brings back an approval, and a digest that moves with its sources is hidden from the undo.
+            if row["project"] != before["project"] and (store.in_force(before) or digests.is_digest(before)):
+                bound.append(key)
             changed[key] = row
             notes.append(dict(id=key, title=title(before), project=before["project"],
                               **(dict(new_project=row["project"]) if row["project"] != before["project"] else {}),
@@ -168,7 +171,11 @@ def bulk(plan, apply, message):
                               removed=[t for t in before["tags"] if t not in row["tags"]]))
         shown = dict(report, applied=False, count=len(changed), notes=notes[:SHOWN], omitted=max(0, len(notes) - SHOWN))
         problem = None
-        if conflicts:
+        if bound:
+            shown["cannot_move"] = bound
+            problem = ("A standing instruction or a digest cannot be moved in a way that can be undone. Leave out the "
+                       "notes under cannot_move, or rename the whole project with move_project.")
+        elif conflicts:
             shown["conflicts"] = conflicts
             problem = "Another memory in the new project has the same text. Leave out the notes under conflicts."
         elif len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
@@ -198,8 +205,8 @@ def bulk_edit(ids: list[str], add_tags: list[str] | None = None, remove_tags: li
     """Add or remove tags on several memories, or move them to another project. Read-only without apply.
 
     Show the preview to the user and pass apply only after they agree. All notes change in one commit, or none if one
-    cannot. The result then has group: undo_bulk takes the whole group back. A standing instruction that changes this
-    way is off until it is resumed.
+    cannot. The result then has group: undo_bulk takes the whole group back. Standing instructions in use and digests
+    cannot be moved.
     """
     adding, removing, target = brain.clean_tags(add_tags), brain.clean_tags(remove_tags), store.composed(project.strip())
     ids = list(dict.fromkeys(ids))

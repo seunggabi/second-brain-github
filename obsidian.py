@@ -103,10 +103,9 @@ def front_matter(text):
             "the list of tags is not closed on its line, so it is not read" if broken else None)
 
 
-def wiki_links(name, text, files):
-    """Say which chosen file each [[link]] means. Files that were left out are not named."""
+def wiki_links(name, text, known):
+    """Say which file of `known`, by its folded name without .md, each [[link]] means."""
     found, folder = [], posixpath.dirname(name)
-    known = {f[:-3].casefold(): f for f in files if not secret_name(f)}
     for target in dict.fromkeys(m.strip() for m in organize.WIKI_LINK.findall(organize.CODE.sub("", text))):
         path = nfc(target).replace("\\", "/")
         relative_path = path.startswith(("./", "../"))
@@ -368,10 +367,12 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     refused += [dict(path=names[r["id"]], reason=r["reason"]) for r in result["refused"]]
     new = [names[r["id"]] for r in result["new"]]
     details, by_id = [], {note["id"]: note for note in notes}
+    # Files that were left out are not named. Built once, because every note looks its links up here.
+    known = {f[:-3].casefold(): f for f in files if not secret_name(f)}
     for note in (by_id[r["id"]] for r in result["new"]):
         fields, problem = front_matter(note["text"])
         details.append(dict(path=names[note["id"]], project=note["project"], tags=note["tags"], other_fields=fields,
-                            links=wiki_links(names[note["id"]], note["text"], files),
+                            links=wiki_links(names[note["id"]], note["text"], known),
                             **(dict(problem=problem) if problem else {})))
     unchanged += [names[r["id"]] for r in result["identical"]]
     changed += [names[r["id"]] for r in result["conflicting"]]
