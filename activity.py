@@ -21,7 +21,7 @@ AI_PROGRAMS = ("brain", "hook", "http_api")
 OPERATIONS = ("Save memory", "Update memory", "Delete memory", "Move memory to trash", "Append to memory",
               "Undo memory change", "Move project", "Link memories", "Unlink memories", "Propose digest",
               "Keep memory", "Resolve decision", "Review decision", "Reopen decision", "Change standing instruction",
-              "Import memories", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
+              "Import memories", "Import from phone", "Sync notes", "Roll back an import", "Capture session", "Set memory status", "Snooze item",
               "Resolve item", "Move task", "Migrate", "Roll back format",
               "Edit several memories", "Undo a bulk change", "Undo a group of changes", "Rename tag", "Set up project", "Settle held memories",
               "Set repeating task", "Change one occurrence of a task", "Note on a digest")
@@ -71,7 +71,8 @@ def add(path, operation, result, ids):
     program = Path(sys.argv[0]).stem
     # The full time tells which change of a note this row wrote. See overview.matched.
     row = dict(at=datetime.now(timezone.utc).isoformat(),
-               actor=program if program in PROGRAMS else "other",
+               # The user wrote these notes, whichever program was open. They are no change by an AI client.
+               actor=program if program in PROGRAMS and operation != "Import from phone" else "other",
                operation=operation if operation in OPERATIONS else "other", result=result,
                ids=[i for i in ids if isinstance(i, str) and re.fullmatch(r"[0-9a-f]{32}", i)][:100])
     try:

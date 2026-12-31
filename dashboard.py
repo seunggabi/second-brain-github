@@ -23,6 +23,7 @@ import decisions
 import hook
 import organize
 import overview
+import phone
 import portability
 import store
 import tasks
@@ -545,4 +546,5 @@ if __name__ == "__main__":
     # The link is printed and not opened, because a browser command line is visible to other accounts.
     # The token sits in the fragment, which the browser never sends and the server never logs.
     print(f"Open http://{ADDRESS}/#token={TOKEN}", flush=True)
+    phone.start()
     uvicorn.run(app, host=HOST, port=PORT, log_level="warning")
