@@ -690,6 +690,10 @@ class LifecycleTest(RepositoryTest):
         due = dated("roof invoice", -300, due=day(-1))
         changed = dated("roof colour", -300, updated_at=f"{day(-1)}T12:00:00+00:00")
         self.assertEqual((found("roof invoice yesterday"), found("roof colour yesterday")), ([due], [changed]))
+        weekly = dated("roof check", -300, due=day(-7), task="todo", tags=["when:event"],
+                       repeat=dict(every="weekly", timezone="Asia/Seoul", occurrence=day(-7), done={}))
+        self.assertEqual(found("roof check today"), [weekly])
+        self.assertNotIn("note", brain.recall("roof check today")["dates"])
         # Dates that the client gives come first, and the original tools read none from the words.
         self.assertNotIn("dates", brain.recall("roof repair yesterday", after="2020"))
         self.assertNotIn("dates", brain.recall("roof repair yesterday", as_of=day(-2)))
