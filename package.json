@@ -53,6 +53,7 @@
     "sync.py",
     "tasks.py",
     "vault.py",
+    "webpage.py",
     "index.html",
     "pyproject.toml",
     "uv.lock"

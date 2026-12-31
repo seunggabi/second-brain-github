@@ -1054,3 +1054,21 @@ test("a settings file with comments that only names our folder does not stop set
   assert.equal(fs.readFileSync(file, "utf8"), mine);
   assert(!fs.existsSync(box.file(".second-brain-github", "versions")));
 });
+
+test("the bookmark of the command line guide copies the selection and asks when it may not", async () => {
+  const code = /^javascript:(.*)$/m.exec(read(path.join(REPO, "docs", "cli.md")))[1];
+  // Browsers decode a percent sign and cut the address at a hash.
+  assert(!/[%#]/.test(code));
+  const page = (navigator) => {
+    const said = [];
+    new Function("document", "location", "getSelection", "navigator", "alert", "prompt", code)({ title: "T" }, { href: "https://example.org/" },
+      () => ({ toString: () => "picked" }), navigator, (text) => said.push(["alert", text]), (_, text) => said.push(["prompt", text]));
+    return new Promise((done) => setTimeout(() => done(said), 10));
+  };
+  const wanted = { title: "T", url: "https://example.org/", text: "picked" };
+  let copied;
+  assert.equal((await page({ clipboard: { writeText: async (text) => { copied = text; } } }))[0][0], "alert");
+  assert.deepEqual(JSON.parse(copied), wanted);
+  const [[kind, text]] = await page({});
+  assert.deepEqual([kind, JSON.parse(text)], ["prompt", wanted]);
+});
