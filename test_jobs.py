@@ -90,13 +90,13 @@ class JobTest(RepositoryTest):
         for _ in range(jobs.RETRIES):
             self.assertTrue(jobs.claim("maintain")[0])
             self.at += timedelta(minutes=31)
-        self.assertEqual((self.go(), len(self.runs)), ("gave up", 1), "a job that crashes does not start every hour")
+        self.assertEqual((self.go(), len(self.runs)), ("waiting", 1), "a job that crashes does not start every hour")
 
     def test_the_retry_budget_and_a_retry_by_hand(self):
         for _ in range(jobs.RETRIES):
             with self.assertRaises(ValueError):
                 self.go(error=ValueError("secret text"))
-        self.assertEqual((self.go(), self.row()["failed"], len(self.runs)), ("gave up", 3, 3))
+        self.assertEqual((self.go(), self.row()["failed"], len(self.runs)), ("waiting", 3, 3))
         self.assertNotIn("secret", jobs.state_path().read_text())
         self.assertEqual(self.go(again=True), "ran")
         self.assertEqual((self.row()["failed"], self.row()["count"], self.row()["error"]), (0, 7, ""))
@@ -107,13 +107,40 @@ class JobTest(RepositoryTest):
         self.at += timedelta(days=1)
         self.assertEqual(self.go(), "ran", "a new day has a new budget")
 
-    def test_a_weekly_job_that_gave_up_is_tried_the_next_day(self):
-        for _ in range(jobs.RETRIES):
-            with self.assertRaises(ValueError):
-                self.go("weekly", error=ValueError())
-        self.assertEqual((self.go("weekly"), self.row("weekly")["next"]), ("gave up", "2026-06-18T00:00:00+00:00"))
-        self.at += timedelta(days=1)
-        self.assertEqual(self.go("weekly"), "ran")
+    def test_a_job_that_fails_all_night_still_runs_in_the_morning(self):
+        # A Monday, then every hour for a week. Only from 9 to 12 o'clock it can work, as when a screen has to be on.
+        start, ran, tries = utc(2026, 6, 15), dict(weekly=[], maintain=[], index=[]), dict(weekly=0, maintain=0, index=0)
+        for hour in range(7 * 24):
+            self.at = start + timedelta(hours=hour)
+            for job in ran:
+                def action():
+                    tries[job] += 1
+                    if not 9 <= self.at.hour < 12:
+                        raise ValueError
+                    return True, 1
+                with contextlib.suppress(ValueError):
+                    if jobs.attempt(job, action) == "ran":
+                        ran[job].append(self.at.day)
+        self.assertEqual(ran, dict(weekly=[15], maintain=list(range(15, 22)), index=list(range(15, 22))))
+        self.assertEqual(tries["weekly"], 10, "a notice is tried on every call")
+        self.assertLess(tries["maintain"], 7 * 8, "the limit still saves most of the tries")
+
+    def test_a_run_across_midnight_leaves_the_new_day_to_do(self):
+        self.at = utc(2026, 6, 17, 23, 55)
+
+        def slow():
+            self.at += timedelta(minutes=10)
+            return True, 1
+        self.assertEqual(jobs.attempt("maintain", slow), "ran")
+        self.assertEqual(self.row()["done"], "maintain@2026-06-17")
+        self.assertEqual(self.go(), "ran")
+
+    def test_a_run_that_the_user_stops_gives_the_lease_back(self):
+        for error in (KeyboardInterrupt(), SystemExit()):
+            with self.assertRaises(type(error)):
+                self.go(error=error)
+            self.assertEqual((self.row()["lease"], self.row()["error"], self.row()["failed"]), (None, "stopped", 0))
+        self.assertEqual(self.go(), "ran")
 
     def test_offline_and_a_request_limit_use_no_retry(self):
         for _ in range(5):
@@ -237,6 +264,30 @@ class RunTest(RepositoryTest):
         self.shown.assert_called_once()
         self.assertIsNotNone(maintenance.summary())
 
+    def test_offline_asks_github_only_once(self):
+        with patch.object(store, "load", side_effect=store.Offline("GitHub was not reached.")) as load:
+            self.assertEqual(self.main("--weekly", "--maintain", "--index")[0], 0)
+        self.assertEqual(load.call_count, 1)
+
+    def test_a_broken_state_file_does_not_hold_back_a_reminder(self):
+        brain.remember("pay", when=brain.today())
+        with patch.object(store, "locked", side_effect=PermissionError(13, "Permission denied", "state")):
+            code, _, err = self.main("--maintain")
+        self.assertEqual((code, "not found" in err or "Permission denied" in err), (1, True), err)
+        self.shown.assert_called_once()
+        self.assertIsNone(maintenance.summary(), "without the lease nothing else runs")
+
+    def test_without_a_repository_status_says_so(self):
+        for flag in ("--status", "--dry-run"):
+            with patch.dict(os.environ, BRAIN_REPO=""):
+                code, out, err = self.main(flag)
+            self.assertEqual((code, out, "BRAIN_REPO" in err), (1, "", True))
+
+    def test_a_week_that_was_announced_is_done_also_without_the_state_file(self):
+        with patch.object(reminders, "announced", return_value=True):
+            self.main("--weekly")
+        self.assertNotEqual(jobs.read()["jobs"]["weekly"]["done"], "")
+
     def test_a_retry_runs_only_that_job(self):
         self.assertEqual(self.main("--maintain")[0], 0)
         with patch.object(maintenance, "run", wraps=maintenance.run) as run:
@@ -261,6 +312,10 @@ class RunTest(RepositoryTest):
         cached["blobs"][name][1] = cached["blobs"][name][1].replace("Garden", "Gxrden")
         path.write_text(json.dumps(cached))
         self.assertIn("Gxrden", store.load().entries[key]["text"], "a plain read trusts the copy")
+        for name in ("load", "fetch_blobs"):
+            with patch.object(store, name, side_effect=store.Offline("GitHub was not reached.")), self.assertRaises(store.Offline):
+                maintenance.check_index()
+            self.assertEqual(json.loads(path.read_text()), cached, "nothing leaves the copy before GitHub has answered")
         self.assertEqual(maintenance.check_index(), 1)
         self.assertEqual(store.load().entries[key]["text"], "Garden plan")
 

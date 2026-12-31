@@ -187,7 +187,7 @@ def run(names, show_text=False, again=False):
             break
         if again:
             print(f"{name}: {how}")
-        elif how in ("limited", "gave up"):
+        elif how in ("limited", "waiting"):
             print(f"{name}: {how}. See reminders.py --status", file=sys.stderr)
     for text in errors:
         print(f"error: {text}", file=sys.stderr)
@@ -281,7 +281,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="show which jobs would run now, and run none")
     mode.add_argument("--status", action="store_true", help="show times and counts of every job")
-    mode.add_argument("--retry", choices=list(jobs.EVERY), help="run this job now, also when it is done or gave up")
+    mode.add_argument("--retry", choices=list(jobs.EVERY), help="run this job now, also when it is done or waits")
     parser.add_argument("--profile", default="", help="use this profile, as setup writes it for Windows")
     args = parser.parse_args(argv)
     try:

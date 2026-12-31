@@ -47,7 +47,7 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 - It changes no note and confirms nothing. Proposals stay out of search and recall until you say yes.
 - It keeps one small file beside the local copy of your notes, one for each profile, with codes, days and counts. The file holds no text and no names.
 - Running it again on the same day changes nothing unless your notes changed. On the first run nothing counts as new. A proposal that was gone for up to 30 days is not new again.
-- With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it, up to 3 times a day. It shows no notification.
+- With `--maintain` the hourly run does it once a day. After a failure, or when the computer was off, the next run does it. After 3 failures it is tried every 3 hours. It shows no notification.
 
 ## Missed jobs
 
@@ -57,7 +57,7 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 .venv/bin/python reminders.py --retry maintain
 ```
 
-`--status` shows when each job last succeeded, when it can run next, how many items it counted and how often it failed. `--dry-run` shows which jobs would run now. Both only read a file on this computer. `--retry` runs one job now, also when it is done or gave up.
+`--status` shows when each job last succeeded, when it can run next, how many items it counted and how often it failed. `--dry-run` shows which jobs would run now. Both only read a file on this computer. `--retry` runs one job now, also when it is done or waits.
 
 | Job | Flag | Runs | What it does |
 | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 - After sleep or a stopped program, each missed job runs once, not once for each missed hour or day.
 - Two runs at the same moment: one does the job and the other leaves it. This lock does not work on Windows. There, Task Scheduler does not start a task that still runs, but a run by hand can cross with it.
 - A run that was stopped holds its job for at most 30 minutes. It counts as a failure.
-- After 3 failures on one day a daily or weekly job waits for the next day, or for `--retry`. Being offline does not count, and neither does a request limit of GitHub.
+- After 3 failures on one day `maintain` and `index` are tried every 3 hours for the rest of that day, or at once with `--retry`. The two notices are never held back by failures. Being offline does not count, and neither does a request limit of GitHub.
 - Days follow the time zone of the computer. After a move to an earlier time zone a job does not run a second time for the same day.
 - One small file for each notes repository, beside the local copy, holds job names, times and counts. If it is damaged, each job runs again, and what was already announced is not announced twice.
 - No job changes a note. Sorting notes into projects or tags needs a language model, so no job does it.

@@ -23,6 +23,10 @@ DAYS = dict(day=1, week=7)
 # Shorter than the hour between two calls, so the next call can take over from a run that was stopped.
 LEASE = timedelta(minutes=30)
 RETRIES = 3
+# After that a job is tried less often instead of never: what fails all night can work in the morning.
+PAUSE = timedelta(hours=3)
+# A failure must not silence what only announces something.
+NOTICES = ("reminders", "weekly")
 LONGEST_WAIT = timedelta(days=1)
 ERRORS = ("", "offline", "limited", "failed", "stopped")
 # done is the key of the last success, and tried the local day that failed counts for.
@@ -87,8 +91,9 @@ def usable(job, row):
 
 def read():
     """Return {zone, jobs}. A damaged part counts as never run: each job also remembers itself what it announced."""
+    path = state_path()
     try:
-        state = json.loads(state_path().read_text("utf-8"))
+        state = json.loads(path.read_text("utf-8"))
         rows, zone = state["jobs"], state["zone"]
         return dict(zone=zone if isinstance(zone, str) else "",
                     jobs={job: rows[job] if usable(job, rows.get(job)) else dict(EMPTY) for job in EVERY})
@@ -134,9 +139,7 @@ def blocked(job, row, at, zone=None):
         return ""
     if finished(job, row, at, zone):
         return "done"
-    if ahead(row["wait"], at, LONGEST_WAIT):
-        return "waiting"
-    return "gave up" if row["tried"] == today(at, zone) and row["failed"] >= RETRIES else ""
+    return "waiting" if ahead(row["wait"], at, LONGEST_WAIT) else ""
 
 
 def next_run(job, row, at, zone=None):
@@ -149,15 +152,19 @@ def next_run(job, row, at, zone=None):
         return start + timedelta(hours=1) if row["done"] == key(job, at) else at
     if not why:
         return at
-    # A weekly job that gave up is tried again the next day, so one bad morning does not cost the whole week.
-    last, days = (row["done"].partition("@")[2], DAYS[EVERY[job]]) if why == "done" else (row["tried"], 1)
     # The start of a local day, which is 23 or 25 hours away when the clock changes.
-    start = datetime.combine(date.fromisoformat(last) + timedelta(days=days), time())
+    start = datetime.combine(date.fromisoformat(row["done"].partition("@")[2]) + timedelta(days=DAYS[EVERY[job]]), time())
     return start.replace(tzinfo=zone) if zone else start.astimezone()
 
 
+def fail(job, row, at):
+    row["failed"] += 1
+    if job not in NOTICES and row["failed"] >= RETRIES:
+        row["wait"] = stamp(at + PAUSE)
+
+
 def claim(job, again=False):
-    """Take the lease. Return (owner, "") or ("", why not). again starts over a job that is done or gave up."""
+    """Take the lease. Return (owner, "") or ("", why not). again starts a job that is done or waits."""
     with store.locked(state_path()):
         state, at = read(), now()
         row = state["jobs"][job]
@@ -165,7 +172,8 @@ def claim(job, again=False):
             return "", "running"
         if row["lease"]:
             # That run never came back. It counts, or a job that crashes would start every hour.
-            row.update(lease=None, failed=row["failed"] + 1, error="stopped")
+            row.update(lease=None, error="stopped")
+            fail(job, row, at)
         if again:
             row.update(done="", wait="", failed=0)
         elif why := blocked(job, row, at):
@@ -186,8 +194,9 @@ def release(job, owner, **result):
         row = state["jobs"][job]
         # A run that took longer than its lease may have lost it to another worker.
         if row["lease"] and row["lease"]["owner"] == owner:
-            failed = row["failed"] + (result.get("error") == "failed")
-            row.update(result, lease=None, failed=failed)
+            row.update(result, lease=None)
+            if result.get("error") == "failed":
+                fail(job, row, at)
             row["next"] = stamp(next_run(job, row, at))
             write(state)
 
