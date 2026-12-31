@@ -57,8 +57,10 @@ def decision(row):
 
 
 def decisions(project, snapshot=None):
+    # The page passes its own snapshot, and a project that it still shows can be gone by now.
+    find = brain.named_project if snapshot else brain.known_project
     snapshot = snapshot or store.load()
-    project = brain.named_project(snapshot, project)
+    project = find(snapshot, project)
     return [decision(r) for r in brain.live(snapshot)
             if "decision" in r["tags"] and r["status"] != "deprecated" and brain.in_project(r, project)]
 

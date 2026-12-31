@@ -59,6 +59,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -630,6 +646,22 @@
      "default": false,
      "type": "boolean"
     },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "task",
+        "decision",
+        "note"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "n": {
      "default": 10,
      "type": "integer"
@@ -771,6 +803,22 @@
      "default": 0,
      "type": "integer"
     },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "task",
+        "decision",
+        "note"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "project": {
      "default": "",
      "type": "string"
@@ -895,6 +943,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
@@ -1461,6 +1525,22 @@
     "when": {
      "default": "",
      "type": "string"
+    },
+    "when_kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "due",
+        "event",
+        "valid_until"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [

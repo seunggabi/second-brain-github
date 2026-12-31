@@ -146,11 +146,30 @@ class DashboardDecisionTest(RepositoryTest):
             self.assertEqual(shown["decisions"][state], decisions.list_decisions(project, state))
         return shown
 
+    def test_recall_lists_and_the_page_filter_by_kind(self):
+        plain, task = (brain.remember(f"roof {t}", "a", task=t == "task")["id"] for t in ("note", "task"))
+        made = decisions.record_decision("roof decision", 70, "2030-03-01", "a")["id"]
+        self.call("resolve", id=made, outcome="right", notes="held",
+                  expected={k: v for k, v in brain.get(made).items() if k in ("revision", "text", "project")})
+        self.assertEqual(brain.get(made)["task"], "done", "a finished decision is still a decision")
+        brain.link(plain, task)
+        for kind, expected in (("note", {plain}), ("task", {task}), ("decision", {made}), (None, {plain, task, made})):
+            shown = self.call("load", query="", project="", tag="", mode="keyword", kind=kind or "")["rows"]
+            for found in (brain.recall("roof", kind=kind)["results"], brain.recall("roof", kind=kind, hops=1)["results"],
+                          brain.list_recent(kind=kind), shown):
+                self.assertEqual({r["id"] for r in found}, expected, kind)
+        self.call("load", 400, query="", project="", tag="", mode="keyword", kind="else")
+        brain.forget(task)
+        self.assertEqual([r["id"] for r in brain.list_recent(kind="task", in_trash=True)], [task])
+
     def test_same_numbers_edits_and_projects(self):
         key = decisions.record_decision("출시는 3월이다", 70, "2030-03-01", "a")["id"]
         decisions.record_decision("other", 10, "2030", "b")
+        brain.remember("no decision", "none")
         empty = self.same_as_mcp("none")
         self.assertEqual(sum(b["count"] for s in ("stated", "inferred") for b in empty["calibration"][s]), 0)
+        # The project that the page still shows can be gone by now.
+        self.assertEqual(self.shown("gone")["decisions"]["open"], [])
         self.assertEqual(len(self.same_as_mcp("")["decisions"]["open"]), 2)
         self.assertEqual(self.call("detail", id=key)["decision"], dict(
             confidence=70, outcome=None, reviews=0, next_interval=30))
@@ -158,6 +177,7 @@ class DashboardDecisionTest(RepositoryTest):
         self.assertEqual(self.same_as_mcp("a")["calibration"]["stated"][3]["accuracy"], 0.5)
         self.assertEqual(self.same_as_mcp("b")["decisions"]["resolved"], [])
         note = self.call("detail", id=key)["note"]
+        brain.remember("no decision", "a")
         self.call("edit", id=key, text=note["text"], project="b", due=note["due"], status="active", task="done",
                   tags=["decision", "confidence:90", "outcome:mixed"],
                   expected={k: note[k] for k in ("revision", "text", "project")})
@@ -363,7 +383,12 @@ class StandingTest(RepositoryTest):
             clock[0] = date(2030, 1, 3)
             brain.update(key, valid_until="2031")
 
-        for name, step in (("status", lambda k: [brain.set_status(k, s) for s in ("deprecated", "active")]),
+        def endless(key):
+            brain.update(key, valid_until=(clock[0] + timedelta(days=1)).isoformat())
+            clock[0] += timedelta(days=2)
+            brain.update(key, valid_until="none")
+
+        for name, step in (("end date removed", endless), ("status", lambda k: [brain.set_status(k, s) for s in ("deprecated", "active")]),
                            ("link", relink),
                            ("text", lambda k: [brain.update(k, content=c) for c in ("other", "text")]),
                            ("expiry", expire)):

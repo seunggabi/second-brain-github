@@ -142,6 +142,9 @@ def library(page):
     page.select_option("#in-tag", "decision")
     expect(page.locator("#list article")).to_have_count(1)
     page.select_option("#in-tag", "")
+    page.select_option("#in-kind", "decision")
+    expect(page.locator("#list article")).to_have_count(1)
+    page.select_option("#in-kind", "")
     page.select_option("#in-project", "home")
     expect(page.locator("#status")).to_have_text("3 of 42 memories")
     page.select_option("#mode", "keyword")
@@ -2572,9 +2575,9 @@ def dates_in_text(page):
     expect(part.locator("li")).to_have_count(2)
     expect(part.locator("li").first).to_contain_text("“Return the <b>ladder</b> by")
     expect(part.locator("li").last).to_contain_text("Which one is it?")
-    expect(part.locator("li").last.get_by_role("button")).to_have_count(2)
+    expect(part.locator("li").last.get_by_role("button")).to_have_count(4)
     assert "due" not in store.load().entries[key]
-    part.locator("li").last.get_by_role("button").last.click()
+    part.locator("li").last.get_by_role("button", name="Due ").last.click()
     expect(page.locator("#toast")).to_contain_text("Due date set to Apr 3")
     assert store.load().entries[key]["due"] == f"{year}-04-03"
     expect(part).to_have_count(0)
@@ -2584,6 +2587,25 @@ def dates_in_text(page):
     part.get_by_role("button").first.click()
     expect(page.locator("#toast")).to_contain_text("changed")
     assert "due" not in store.load().entries[key]
+    # The day of an event is never late, and nothing has to be marked as done.
+    page.keyboard.press("Escape")
+    today = date.today().isoformat()
+    talk = brain.remember("The talk", "home", when="2020-01-01", when_kind="event", task=True)["id"]
+    brain.remember("The concert", "home", when="2020-01-01", when_kind="event")
+    brain.remember("The dentist", "home", when=today, when_kind="event")
+    page.reload()
+    for name in ("The talk", "The concert", "The dentist"):
+        expect(article(page, name).locator(".due")).to_contain_text("Event ")
+        expect(article(page, name).locator(".late,.tag")).to_have_count(0)
+    expect(article(page, "The concert").locator(".upkeep")).to_have_count(0)
+    expect(article(page, "The talk").locator(".upkeep")).to_have_count(1)
+    expect(page.locator("#home section").first).not_to_contain_text("The ")
+    expect(page.locator("#home section").nth(1)).to_contain_text("The dentistEvent ")
+    page.click("nav a[href='#today']")
+    titles = lambda part: page.locator(f"#plan h2:has-text('{part}') + div .item").all_inner_texts()
+    assert titles("Events") == ["The dentist"]
+    assert "The talk" in titles("Later or without a date") and "The talk" not in titles("Due, not planned")
+    assert store.load().entries[talk]["task"] == "todo"
 
 
 def refused_draft(page):

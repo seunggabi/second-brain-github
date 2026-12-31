@@ -165,7 +165,10 @@ def load(data):
     snapshot, on = store.load(), brain.today()
     notes = brain.stored(snapshot)
     query, mode, tag = data["query"], known(data["mode"], MODES), data["tag"]
-    wanted, query, parts, wrong = narrow(snapshot, [r for r in notes if not tag or tag in r["tags"]], query)
+    # A page that was opened before an update sends no kind.
+    kind = known(data.get("kind") or None, (None, *get_args(brain.KINDS)))
+    wanted, query, parts, wrong = narrow(
+        snapshot, [r for r in notes if (not tag or tag in r["tags"]) and brain.of_kind(r, kind)], query)
     # As in organize.find_memories: an archived project shows only when it is named.
     shown = brain.unarchived(snapshot, notes)
     if not data["project"] and not any(p["field"] == "project" and not p["exclude"] for p in parts):
@@ -461,7 +464,8 @@ ACTIONS = dict(
     finish=lambda d: tasks.finish_occurrence(d["id"], d["occurrence"], "done"),
     accept=accept,
     captures=captures,
-    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"]),
+    set_due=lambda d: brain.update(d["id"], when=d["due"], expected_revision=d["revision"],
+                                   when_kind=known(d.get("kind"), (None, "due", "event"))),
     week=lambda d: weekly.week(store.load(), d["project"]),
     keep_pattern=lambda d: weekly.keep_pattern(d["project"], d["start"], d["end"], [{k: s[k] for k in ("id", "revision")} for s in d["sources"]]),
     configure_hooks=configure,

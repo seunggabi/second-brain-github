@@ -148,6 +148,7 @@ class HeldTest(BulkCase):
         row = digest.hold(dict(store.new_entry(ORDER, "p"), source=source), "instructions")
         store.mutate(lambda s: (None, {row["id"]: row}), owns=store.ANY)
         self.assertEqual(digest.saved(store.load(), "p", ""), [])
+        brain.save_memory("in use", "p")
         self.assertNotIn("zebra", json.dumps(brain.digest("p")))
 
     def imported(self):

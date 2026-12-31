@@ -13,6 +13,10 @@ In the dashboard, **Explain the order of search results** shows the values that 
 
 Each `recall` result has a `snippet` and a `reason`. When the words are only in the tags, the reason says so and the snippet is empty. A draft has "unreviewed draft" in its reason and comes after a reviewed note that matches equally well. A note is one result. Scope, status and `as_of` filters apply before ranking. Apart from IDs, keyword mode and semantic mode rank as before.
 
+A project that does not exist is an error that names the known ones, in `recall` and in the other tools that read one project. `search_memories` still returns an empty list. A project with only notes in the trash or held for review counts as one that does not exist, except where a tool lists or counts those notes.
+
+`kind` limits `recall` and `list_recent` to one kind of note, and the dashboard has the same filter: `task` for notes on the task board, `decision` for recorded decisions, `note` for all others. It is read from the note itself, so notes of any age have a kind. These are not the kinds of upstream, `episodic` and `semantic`, which a language model chooses.
+
 ## Benchmark
 
 ```sh

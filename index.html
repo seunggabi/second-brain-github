@@ -103,7 +103,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #needs{padding:14px 0;border-bottom:1px solid var(--line)}
 #needs .note:first-child{border-top:0}
 #needs .row{margin-top:8px}
-#filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,minmax(0,150px)) auto;gap:8px}
+#filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,minmax(0,136px)) auto;gap:8px}
 #chips{display:flex;flex-wrap:wrap;gap:8px}
 #chips:not(:empty){margin-top:8px}
 #chips li{display:flex;margin:0;padding:0;border:0}
@@ -234,7 +234,7 @@ dialog #toast{left:auto;right:16px;transform:none}
 
 @media(max-width:900px){
 #board{grid-template-columns:1fr}.column{min-height:0;padding-bottom:12px}
-#filters{grid-template-columns:repeat(4,minmax(0,1fr))}#filters input{grid-column:1/4}#filters button{grid-row:1;grid-column:4}
+#filters{grid-template-columns:repeat(5,minmax(0,1fr))}#filters input{grid-column:1/5}#filters button{grid-row:1;grid-column:5}
 .note{grid-template-columns:minmax(0,1fr)}.note time{padding:0}
 }
 @media(max-width:680px){
@@ -296,6 +296,9 @@ nav{display:grid;grid-template-columns:repeat(4,1fr)}
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
 <select id="in-tag" aria-label="Tag" data-v2><option value="">All tags</option></select>
+<select id="in-kind" aria-label="Kind" data-v2>
+<option value="">All kinds</option><option value="task">Tasks</option><option value="decision">Decisions</option><option value="note">Other notes</option>
+</select>
 <select id="mode" aria-label="Search by">
 <option value="hybrid">Best match</option><option value="semantic">Meaning</option><option value="keyword">Exact words</option>
 </select>
@@ -486,11 +489,14 @@ const isAuto = note => note.tags?.includes('auto-capture')
 const owed = note => (note.tags || []).map(t => /^owed-(by|to):(.+)$/.exec(t)).filter(Boolean)
   .map(([, way, name]) => way === 'by' ? `${name} owes you this` : `You owe this to ${name}`).join(' · ')
 
+/* The date is the day of an event, so it is never late. The rule is that of brain.is_event. */
+const isEvent = note => !!note.due && !!note.tags?.includes('when:event') && !note.tags.includes('decision')
+
 function labels(note, project = true, on = data.today) {
-  const late = note.due < on && note.task !== 'done'
+  const late = note.due < on && note.task !== 'done' && !isEvent(note)
   return el('div', {className:'meta'},
     project && el('span', {}, note.project),
-    note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : 'Due ') + show(note.due)),
+    note.due && el('span', {className:late ? 'due late' : 'due'}, (late ? 'Overdue ' : isEvent(note) ? 'Event ' : 'Due ') + show(note.due)),
     note.task && el('span', {className:'state'}, STATES[note.task]),
     repeating(note) && el('span', {className:'state'}, REPEATS[note.repeat.every]),
     note.snoozed_until > data.today && el('span', {className:'state'}, 'Snoozed until ' + show(note.snoozed_until)),
@@ -499,7 +505,7 @@ function labels(note, project = true, on = data.today) {
     isAuto(note) && el('span', {className:'auto', title:'Saved automatically by an AI client'}, 'Auto-captured'),
     owed(note) && el('span', {className:'state'}, owed(note)),
     (note.tags || []).map(t => t.startsWith('volatility:') && Object.hasOwn(LASTS, t.slice(11)) ? el('span', {className:'state'}, LASTS[t.slice(11)])
-      : !/^owed-(by|to):/.test(t) && el('span', {className:'tag'}, '#' + t)),
+      : !/^owed-(by|to):/.test(t) && !(t === 'when:event' && isEvent(note)) && el('span', {className:'tag'}, '#' + t)),
     note.similarity != null && el('span', {}, 'similarity ' + note.similarity.toFixed(2)))
 }
 
@@ -997,7 +1003,7 @@ async function proposed(given) {
   if (inside && !given) (inside.querySelector('input,button,a') || heading()).focus()
 }
 
-const FILTERS = {query:'query', project:'in-project', tag:'in-tag', mode:'mode', sort:'sort'}
+const FILTERS = {query:'query', project:'in-project', tag:'in-tag', kind:'in-kind', mode:'mode', sort:'sort'}
 
 /* Named searches of this account and repository. Only the words and filters are kept, never what they found. */
 function searches() {
@@ -1144,7 +1150,7 @@ async function load(message = '') {
   $('list').ariaBusy = 'true'
   try {
     const project = $('in-project').value
-    const fresh = await request('load', {query, mode, project, explain:$('explain').checked, tag:$('in-tag').value,
+    const fresh = await request('load', {query, mode, project, explain:$('explain').checked, tag:$('in-tag').value, kind:$('in-kind').value,
       decision_project:$('decision-project').value})
     // A newer request or an unfinished write would make this answer outdated.
     if (mine !== turn) return
@@ -1215,11 +1221,11 @@ function render(query, mode, message) {
 
 function listNotes(message = '') {
   const query = $('query').value.trim(), mode = $('mode').value
-  const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('sort').value])
+  const list = $('list'), key = JSON.stringify([query, mode, $('in-project').value, $('in-tag').value, $('in-kind').value, $('sort').value])
   // A refresh after a change must not fold up what the reader already opened.
   const first = list.dataset.key === key ? Math.max(30, +list.dataset.shown) : 30
   list.dataset.key = key
-  const filtered = query || $('in-project').value || $('in-tag').value
+  const filtered = query || $('in-project').value || $('in-tag').value || $('in-kind').value
   const count = data.total === 1 ? '1 memory' : data.total + ' memories'
   $('status').textContent = [message, filtered ? `${data.rows.length} of ${count}` : count].filter(Boolean).join(' ')
   grow($('list'), ordered(data.rows), note => el('article', {className:'note', data:{row:note.id}},
@@ -1388,7 +1394,7 @@ function chips() {
     el('button', {type:'button', data:{press:'remove'}, aria:{label:'Remove ' + p.text}, onclick:() => join(i, '')}, '×'))))
 }
 
-function clear() { for (const id of ['query', 'in-project', 'in-tag']) $(id).value = '' }
+function clear() { for (const id of ['query', 'in-project', 'in-tag', 'in-kind']) $(id).value = '' }
 
 function searchState(query, mode) {
   const box = $('search-state'), limited = query && data.mode !== mode
@@ -1426,7 +1432,7 @@ function home() {
   $('home').replaceChildren(...[['Overdue', overdue, 'Nothing is late'], ['Next 7 days', upcoming, 'Nothing is due soon'],
     ['Open, no date', open_tasks, 'No open tasks']].map(([title, all, none]) => {
       const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
-      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), (note.due || owed(note)) && el('small', {}, [note.due && show(note.due), owed(note)].filter(Boolean).join(' · ')),
+      grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), (note.due || owed(note)) && el('small', {}, [note.due && (isEvent(note) ? 'Event ' : '') + show(note.due), owed(note)].filter(Boolean).join(' · ')),
         upkeep(note, 'home')), 3, unfolded(title))
       return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
         el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
@@ -1664,9 +1670,9 @@ function night(found) {
 }
 $('week').ontoggle = () => week()
 
-/* Done and Snooze for a task or a note with a due date. A decision is done when its outcome is recorded. */
+/* Done and Snooze for a task or a note with a due date. A decision is done when its outcome is recorded, and an event passes by itself. */
 function upkeep(note, place) {
-  if (!upgraded() || !(note.task || note.due) || note.task === 'done' || note.status === 'deprecated' || note.approved) return null
+  if (!upgraded() || !(note.task || note.due && !isEvent(note)) || note.task === 'done' || note.status === 'deprecated' || note.approved) return null
   const key = place + note.id, name = shorten(note.text, 60)
   const date = days => { const d = new Date(); d.setDate(d.getDate() + days); return d.toLocaleDateString('sv-SE') }
   const snooze = (until, pressed) => act(note, 'settle', {how:'snooze', until}, `Snoozed until ${show(until)}.`, pressed)
@@ -1738,7 +1744,8 @@ function plan() {
   const open = [...overdue, ...upcoming, ...open_tasks].filter(n => !(n.snoozed_until > day))
   // A pick that is done, snoozed or filtered out is only not shown, so that it comes back to its place.
   const shown = picks.map(p => ({...p, note:open.find(n => n.id === p.id)})).filter(p => p.note)
-  const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day)
+  const rest = open.filter(n => !picks.some(p => p.id === n.id)), due = rest.filter(n => n.due <= day && !isEvent(n)),
+    events = rest.filter(n => isEvent(n) && n.due === day)
   const change = (next, id, press) => {
     if (!keepIn(key, {...saved, ...next})) return say('Not saved. This browser does not let the page store anything more.')
     plan()
@@ -1764,8 +1771,9 @@ function plan() {
       i > 0 && press('up', 'Move up', note, () => change({picks:swap(note.id, shown[i - 1].id)}, note.id, 'up')),
       i < shown.length - 1 && press('down', 'Move down', note, () => change({picks:swap(note.id, shown[i + 1].id)}, note.id, 'down')),
       press('remove', 'Take off today', note, () => change({picks:picks.filter(p => p.id !== note.id)}, note.id, 'add')))),
+    ...part('Events', events, n => row(n, profile() && add(n))),
     ...part('Due, not planned', due, n => row(n, profile() && add(n))),
-    ...part('Later or without a date', rest.filter(n => !due.includes(n)), n => row(n, profile() && add(n))),
+    ...part('Later or without a date', rest.filter(n => !due.includes(n) && !events.includes(n)), n => row(n, profile() && add(n))),
     ...(open.length ? [] : [el('div', {className:'empty'}, el('h2', {}, 'Nothing to do'), el('p', {}, 'Notes with a due date and open tasks appear here.'))]))
 }
 // AI tools write while the page is out of sight, and it can stay open over the start of a day.
@@ -2538,7 +2546,7 @@ async function receipt() {
   box.key = key
   box.hidden = false
   box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
-      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && 'due ' + show(note.due), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
+      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + show(note.due), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
       similar && el('p', {}, 'You have a similar note:')),
     similar && item(similar), dates.length > 0 && proposedDates(note, dates),
@@ -2556,14 +2564,14 @@ function forgetReceipt() {
 /* Dates that the text names. Each choice shows the words it comes from, and only a click sets the due date. */
 function proposedDates(note, found, title = 'Dates in the text') {
   const day = d => new Date(d + 'T00:00').toLocaleDateString('en-US', {weekday:'short', year:'numeric', month:'short', day:'numeric'})
-  const set = due => async event => {
+  const set = (due, kind) => async event => {
     if (!settled()) return
     const pressed = event.target
     pressed.disabled = true
     try {
-      const saved = await write('set_due', {id:note.id, due, revision:note.revision})
+      const saved = await write('set_due', {id:note.id, due, kind, revision:note.revision})
       if (pressed.isConnected && $('detail').open && pressed.closest('#sheet')) await view(note.id)
-      say(`Due date set to ${show(due)}.`, () => undo(saved))
+      say(`${kind === 'event' ? 'Event' : 'Due date'} set to ${show(due)}.`, () => undo(saved))
     } catch (error) {
       pressed.disabled = false
       say(failed('changed', error))
@@ -2572,7 +2580,7 @@ function proposedDates(note, found, title = 'Dates in the text') {
   }
   return el('section', {className:'dates'}, title && el('h3', {}, title), el('ul', {}, found.map(f => el('li', {},
     el('p', {}, `“${f.around}”`, f.days.length > 1 && ` “${f.words}” can mean more than one day. Which one is it?`),
-    el('div', {className:'row'}, f.days.map(d => button(`Due ${day(d)}`, set(d))))))))
+    el('div', {className:'row'}, f.days.flatMap(d => [button(`Due ${day(d)}`, set(d, 'due')), button(`Event ${day(d)}`, set(d, 'event'))]))))))
 }
 
 const NOTED = {Correction:'Correction', Unsupported:'Not supported by its source', Checked:'Checked, supported'}
@@ -3159,7 +3167,7 @@ $('text').onkeydown = event => {
   if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
 $('filters').onsubmit = event => { event.preventDefault(); load() }
-$('in-project').onchange = $('in-tag').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
+$('in-project').onchange = $('in-tag').onchange = $('in-kind').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
 $('decision-state').onchange = () => data && decided()
 $('detail').onkeydown = event => {
   // The browser would close the dialog at once and lose typed text.

@@ -609,7 +609,8 @@ def keep_reserved(row, before, writer, strict, owns):
         return digest.queue_tag(tag) or (
             writer == CLIENT and digest.has_own_tool(tag) and not digest.fold(tag).startswith(owns))
 
-    have = [t for t in before["tags"] if fixed(t)] if before else []
+    undated = before and before.get("due") and not row.get("due")
+    have = [t for t in before["tags"] if fixed(t) and not (undated and t == digest.EVENT)] if before else []
     if wrong := next((t for t in row["tags"] if fixed(t) and t not in have), None):
         raise ValueError(f"The tag {wrong[:100]} is reserved. Only the tool that it belongs to sets it.")
     source = row.get("source") or ""
@@ -730,6 +731,9 @@ def revise(entry, action, **fields):
     before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
+    if entry.get("due") and not row.get("due") and digest.EVENT in row["tags"]:
+        # The kind goes with its date, so that a later date does not become an event by itself.
+        row["tags"] = [t for t in row["tags"] if t != digest.EVENT]
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
         row.pop("approved", None)
