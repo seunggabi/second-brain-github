@@ -61,7 +61,7 @@ class DatesTest(unittest.TestCase):
     def test_a_date_that_a_question_writes_out(self):
         june = "2026-06-05", "2026-06-06"
         for text, words, days, rest in (
-                ("what did we decide on June 5?", "on June 5", june, "what did we decide?"), ("June 5 meeting", "June 5", june, "meeting"), ("June 5 notes", "June 5", june, "notes"),
+                ("what did we decide on June 5?", "on June 5", june, "what did we decide?"), ("June 5 meeting", "June 5", june, "meeting"), ("June 5 notes", "June 5", june, "notes"), ("June 5 bus ticket", "June 5", june, "bus ticket"),
                 ("the meeting of June 5", "June 5", june, "the meeting of"), ("roof, the 5th of June", "5th of June", june, "roof, the"),
                 ("who came on 5 June to dinner", "on 5 June", june, "who came to dinner"), ("last June 5 trip", "last June 5", june, "trip"),
                 ("budget around June 5", "around June 5", ("2026-06-02", "2026-06-09"), "budget"),

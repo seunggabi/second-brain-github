@@ -121,7 +121,7 @@ NOT_BEFORE = re.compile(rf"\s*[-–—~/:]\s*\d|[.,]?\d|%|\ \d|\ (?:and|or|to|th
                         r"|\s*(?:이후|이전|이래|부터|까지|보다|대비|기준|이내|안에|내에|내로|말고|빼고|빼면|제외|외에|외의|이외|아닌|아니"
                         r"|(?:(?:하루|이틀|사흘|나흘|며칠|일주일|\d+\ ?(?:일|주|달))\s*)?(?:전|후|뒤)(?:에\w{0,2}|엔|의|까지|부터|으?로)?(?!\w))", re.IGNORECASE)
 # More than one of something, as in "call Jun 5 times" and "March 2000 steps".
-COUNTED = re.compile(r"\s+(?:(?!(?:notes|memories|tasks|meetings|events|plans|decisions|changes)\b)[a-z]+s|people|men|women|children)\b", re.IGNORECASE)
+COUNTED = re.compile(r"\s+(?:(?!(?:notes|memories|tasks|meetings|events|plans|decisions|changes|was|is|has|this)\b)[a-z]+(?<![su])s|people|men|women|children)\b", re.IGNORECASE)
 LEAD = re.compile(r"(?:\b(?P<around>around)|\bon|\bin|\bduring|(?P<last>\blast|지난))\ $", re.IGNORECASE)
 KOREAN_END = re.compile(r"(?P<around>\ ?(?:쯤|경|무렵|즈음|전후))?(?:에는|에도|에|엔|의|은|는|도|자|날)?(?!\w)")
 AROUND = timedelta(days=3)

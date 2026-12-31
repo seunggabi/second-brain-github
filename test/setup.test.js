@@ -530,7 +530,9 @@ test("uninstall keeps hook files unless the user agrees", (t) => {
   const log = box.file(".second-brain-github", "hooks.log");
   box.ok(["--yes"]);
   fs.writeFileSync(log, "x");
-  assert.match(box.ok(["uninstall", "--yes"]), /hooks\.log[^]*kept/);
+  // A choice such as automatic links must not come back unseen with the next setup.
+  fs.writeFileSync(box.file(".second-brain-github", "links.json"), "{}");
+  assert.match(box.ok(["uninstall", "--yes"]), /hooks\.log[^]*links\.json[^]*kept/);
   assert(fs.existsSync(log));
   box.ok(["uninstall"], "y\ny\n");
   assert(!fs.existsSync(box.file(".second-brain-github")));
