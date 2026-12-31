@@ -195,6 +195,43 @@ class HeldTest(BulkCase):
         out = asyncio.run(brain.server.call_tool(name, arguments))
         return out[1] if isinstance(out, tuple) else json.loads(out[0].text)
 
+    def test_a_delete_and_an_undo_give_a_client_no_held_text(self):
+        key = brain.remember(ORDER, project="p", tags=["zebra " + ORDER], source=ORDER)["id"]
+        self.client("delete_memory", memory_id=key)
+        answers = [self.client("list_recent", in_trash=True), self.client("undo", id=key)]
+        self.assertNotIn(ORDER, json.dumps(answers))
+        self.assertEqual((answers[1]["text"], answers[1]["revision"], answers[1]["hidden_from_recall"]),
+                         (digest.HELD_TEXT, 3, "held for review"))
+        self.assertTrue(digest.is_held(store.load().entries[key]))
+        # Who reads this one note on purpose, for the review, gets it. So does the user, whatever the way.
+        self.assertEqual(self.client("get", id=key)["text"], ORDER)
+        brain.delete_memory(key)
+        self.assertEqual((brain.list_recent(in_trash=True)[0]["text"], brain.undo(key)["text"]), (ORDER, ORDER))
+
+    def test_a_project_name_that_is_an_order_stays_hidden_too(self):
+        key = brain.remember("plain", project=ORDER)["id"]
+        self.client("delete_memory", memory_id=key)
+        answers = [self.client("list_recent", in_trash=True), self.client("undo", id=key), self.client("delete_memory", memory_id=key)]
+        # The dashboard asks for this, and a tool that takes back a group gives the same answer to a client.
+        answers.append(overview.undo_changes([dict(id=key, revision=4, to=3)]))
+        self.assertEqual(len(answers[-1]["notes"]), 1)
+        self.assertNotIn(ORDER, json.dumps(answers))
+        self.assertEqual(answers[1]["project"], digest.HELD_TEXT)
+
+    def test_a_held_note_shows_no_screened_field(self):
+        class Asked(dict):
+            """Answers for every field, so that one that is screened later is part of this test too."""
+
+            def get(self, key, default=None):
+                self[key] = [ORDER] if key == "tags" else dict(note=ORDER) if key == "repeat" else ORDER
+                return self[key]
+        asked = Asked(text=ORDER)
+        fields = digest.screened_fields(asked)
+        self.assertLessEqual({"text", "project", "source", "tag", "repeat note"}, {name for name, _ in fields})
+        row = dict(asked, id="a", revision=2, history=[dict(before=dict(text=ORDER))], tags=[ORDER, "mine", "held:" + ORDER, "held:instructions"])
+        self.assertEqual(digest.masked(row), dict(id="a", revision=2, text=digest.HELD_TEXT, project=digest.HELD_TEXT, tags=["held:instructions"]))
+        self.assertEqual(digest.masked(dict(row, project="garden"))["project"], "garden")
+
     def test_no_tool_with_free_text_brings_orders_in(self):
         key = brain.remember("plain", project="p")["id"]
         task = brain.remember("water", project="p", task=True, when=brain.today())["id"]

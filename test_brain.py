@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import unittest
@@ -88,8 +89,9 @@ class FakeGitHub:
                 return any(t != base.get(f) and self.files.get(f) not in (base.get(f), t) for f, t in tip.items())
             state = values.get("state", "OPEN")
             if state != "OPEN":
-                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=False, headRef=(
-                    dict(id=p["headRefName"]) if p["headRefName"] in self.refs else None)) for p in self.pulls if p["state"] == state]
+                nodes = [dict(p, mergeable="UNKNOWN", isCrossRepository=p.get("isCrossRepository", False), headRef=(
+                    dict(id=p["headRefName"], target=dict(oid=self.refs[p["headRefName"]])) if p["headRefName"] in self.refs else None))
+                    for p in self.pulls if p["state"] == state]
                 return dict(repository=dict(id="R", visibility=self.visibility, viewerPermission=self.permission, ref=None,
                                             pullRequests=dict(nodes=nodes)))
             nodes = [dict(p, mergeable="CONFLICTING" if clash(p) else "MERGEABLE", isCrossRepository=p.get("isCrossRepository", False),
@@ -132,6 +134,7 @@ class FakeGitHub:
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
             self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
             self.commits += 1
+            pull["headRefOid"] = data["expectedHeadOid"]
             pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True))
         elif action == "closePullRequest":
             pull["state"], answer = "CLOSED", dict(pullRequest=dict(closed=True))
@@ -1602,6 +1605,17 @@ class ModelTest(unittest.TestCase):
         fetch.assert_not_called()
         loader.assert_called_once_with(folder)
 
+    def test_two_first_searches_load_it_once(self):
+        self.cache(brain.MODEL_REVISION, "model.safetensors", "tokenizer.json", "config.json")
+        # Without a lock the second caller arrives while the first one is still loading.
+        with self.loader(side_effect=lambda folder: time.sleep(0.2) or Mock()) as loader:
+            threads = [threading.Thread(target=brain.embedding_model) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(loader.call_count, 1)
+
     def test_other_or_partial_revision_downloads_the_pinned_one(self):
         self.cache("0" * 40, "model.safetensors", "tokenizer.json", "config.json")
         self.cache(brain.MODEL_REVISION, "tokenizer.json", "config.json")
@@ -1689,6 +1703,21 @@ class RankingTest(unittest.TestCase):
             self.assertEqual(brain.rank(rows, "car", "a", "hybrid")[0]["text"], "car")
             self.assertEqual(brain.rank(rows, "", "", "semantic"), rows)
             self.assertEqual(model.return_value.encode.call_count, 2)
+
+    def test_a_short_identifier_comes_before_longer_ones(self):
+        import numpy as np
+
+        texts = [f"Release v2.{n} is out" for n in range(19, 9, -1)] + ["The notes of v2.1.", "Release v12.1"]
+        rows = [dict(text=t, project="a") for t in texts]
+        self.assertEqual([r["text"] for r in brain.rank(rows, "v2.1", "", "keyword")], ["The notes of v2.1.", *texts[:10]])
+        self.assertEqual(brain.rank(rows, "2.1", "", "keyword")[0]["text"], "The notes of v2.1.")
+        with patch.object(brain, "embedding_model") as model:
+            # By meaning the note that is wanted comes last.
+            model.return_value.encode.return_value = np.array([*([[1, 0]] * 10), [0, 1], [0, 1], [1, 0]])
+            self.assertEqual(brain.rank(rows, "v2.1", "", "hybrid")[0]["text"], "The notes of v2.1.")
+        # A longer number is still found, for the same reason as before.
+        self.assertEqual(brain.evidence(rows[0], "v2.1")["reason"], "words as typed")
+        self.assertEqual([r["why"]["words"] for r in brain.rank(rows, "v2.1", "", "keyword", explain=True)][:2], [2, 1])
 
     def test_decomposed_korean_matches(self):
         rows = [dict(text=unicodedata.normalize("NFD", "제주 여행"), project="a")]

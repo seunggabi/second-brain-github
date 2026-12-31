@@ -2794,21 +2794,21 @@ function editor() {
 
 function addition(note) {
   const text = el('textarea', {rows:2, required:true, data:{draft:'add'}}), later = el('div')
-  // The saved note, if an earlier attempt added this text although its answer was lost.
+  // The saved note if an earlier attempt was saved although its answer was lost, false if it was not, null if unknown.
   const landed = async tried => {
-    const now = (await request('detail', {id:note.id})).note
-    // Another device may have added its own update after this one.
-    const count = body => (body + '\n\n[').split('] ' + text.value.trim() + '\n\n[').length
-    return count(now.text) > count(tried.was) && now
+    const found = await request('landed', {id:note.id, try:tried.operation, was:tried.was, text:text.value.trim()})
+    tried.latest = found.latest
+    return found.saved ? found.note : found.saved
   }
   const form = el('form', {onsubmit:async event => {
     event.preventDefault()
     const sent = text.value.trim()
     let result, tried = open.added.get(sent)
+    const operation = tried?.operation || crypto.randomUUID()
     const saved = await submit(form, async () => {
       try {
         if (tried && (result = await landed(tried))) return
-        result = await write('append', {id:note.id, text:text.value})
+        result = await write('append', {id:note.id, text:sent, operation})
         tried = null
       } catch (error) {
         error.unsure = !!tried
@@ -2821,7 +2821,7 @@ function addition(note) {
           throw error
         }
         // The next try looks again, in case the first one is still on its way. The note may be redrawn before that.
-        if (!tried) open.added.set(sent, tried = {was:note.text, revision:note.revision})
+        if (!tried) open.added.set(sent, tried = {was:note.text, operation})
         result = await landed(tried).catch(() => null)
         if (result === false) error.unsaved = true
         if (!result) throw error
@@ -2829,7 +2829,7 @@ function addition(note) {
     })
     if (!saved) return
     // Undo reverses the latest change, which is another one if something followed this update.
-    const latest = !tried || result.revision === tried.revision + 1
+    const latest = !tried || tried.latest
     text.value = ''
     later.replaceChildren()
     open?.added.clear()

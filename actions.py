@@ -66,7 +66,10 @@ MARKED = re.compile(r"<!-- second-brain: ([^<>]+) -->")
 
 
 def issues():
-    """Return the repository and {key: issue} of every issue that a run opened, also those that the user closed."""
+    """Return the repository and {key: issues} of every issue that a run opened, also those that the user closed.
+
+    Two runs at the same moment can open two issues with one key.
+    """
     owner, name = store.repository().split("/")
     found, after = {}, None
     while True:
@@ -77,7 +80,7 @@ def issues():
         for issue in repo["issues"]["nodes"]:
             # Anybody who can open an issue can write a mark.
             if issue["author"] == BOT and (mark := MARKED.search(issue["body"] or "")):
-                found[mark[1]] = issue
+                found.setdefault(mark[1], []).append(issue)
         if not repo["issues"]["pageInfo"]["hasNextPage"]:
             return repo, found
         after = repo["issues"]["pageInfo"]["endCursor"]
@@ -141,7 +144,7 @@ def import_phone():
 def close_resolved():
     """Close the issues of notes that are resolved, moved, snoozed or gone, and of earlier weeks."""
     _, known = issues()
-    still = {key: issue for key, issue in known.items() if issue["state"] == "OPEN"}
+    still = [(key, issue) for key, same in known.items() for issue in same if issue["state"] == "OPEN"]
     if not still:
         return
     on, snapshot = brain.today(), store.load()
@@ -149,7 +152,7 @@ def close_resolved():
               if r.get("due") and r.get("task") != "done" and brain.is_current(r, on)
               and not (brain.is_event(r) and r["due"] < on)}
     wanted.add(jobs.key("weekly", jobs.now()))
-    for key, issue in still.items():
+    for key, issue in still:
         if key not in wanted:
             # Without its mark, so that a note that comes back is announced again. What the user closed keeps the mark.
             store.graphql(CLOSE, input=dict(id=issue["id"], state="CLOSED", body=MARKED.sub("", issue["body"]).rstrip()))

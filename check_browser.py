@@ -886,13 +886,13 @@ def undo_elsewhere(page):
 
 
 def refused(page):
-    """When the note shows that nothing was stored, the page says so."""
+    """When the note shows that an edit was not stored, the page says so. An update that never arrived may still be on its way."""
     open_note(page, "Morning walks")
     page.route("**/api", lambda r: r.abort() if r.request.post_data_json["action"] in ("append", "edit")
                else r.continue_())
     page.fill("#sheet textarea[data-draft=add]", "never sent")
     page.get_by_role("button", name="Add update").click()
-    expect(page.locator("#sheet .error")).to_contain_text("This try saved nothing.")
+    expect(page.locator("#sheet .error")).to_contain_text("It may have been saved.")
     page.once("dialog", lambda d: d.accept())
     page.get_by_role("button", name="Edit", exact=True).click()
     page.locator("#sheet textarea").fill("never sent either")
@@ -1039,7 +1039,7 @@ def appended_twice(page):
         action = route.request.post_data_json["action"]
         if action == "append":
             route.fetch()
-        route.abort() if action in ("append", "detail") else route.continue_()
+        route.abort() if action in ("append", "detail", "landed") else route.continue_()
     open_note(page, "Use one commit")
     page.route("**/api", answer_lost)
     page.fill("#sheet textarea[data-draft=add]", "DISCARDED")
@@ -1400,6 +1400,58 @@ def deleting(page):
     assert not asked, asked
 
 
+def same_update_elsewhere(page):
+    """An update is told by its try, not by its text, when another device adds or removes the same words."""
+    key = note_with("Morning walks")["id"]
+    text = lambda: note_with("Morning walks")["text"]
+    toast, error, add = page.locator("#toast"), page.locator("#sheet .error"), page.get_by_role("button", name="Add update")
+
+    def other_first(route):
+        """This try never arrives, and another device adds the same words. Nobody can know that it will not arrive later."""
+        if route.request.post_data_json["action"] == "append":
+            brain.append(key, "SAME")
+            route.abort()
+        else:
+            route.continue_()
+    open_note(page, "Morning walks")
+    page.route("**/api", other_first)
+    page.fill(UPDATE, "SAME")
+    add.click()
+    expect(error).to_contain_text("It may have been saved.")
+    page.unroute("**/api")
+
+    def not_saved(route):
+        """GitHub gives this try no answer and does not save it, and another device adds the same words."""
+        if route.request.post_data_json["action"] == "append":
+            with patch.object(store, "commit", side_effect=store.Unconfirmed("no answer")):
+                route.fetch()
+            brain.append(key, "OTHER")
+            route.abort()
+        else:
+            route.continue_()
+    page.route("**/api", not_saved)
+    page.fill(UPDATE, "OTHER")
+    add.click()
+    expect(error).to_contain_text("This try saved nothing.")
+    page.unroute("**/api")
+    page.fill(UPDATE, "SAME")
+
+    def other_removes(route):
+        """This try is saved, its answer is lost, and another device takes out the older one."""
+        if route.request.post_data_json["action"] == "append":
+            route.fetch()
+            brain.update(key, content=text().replace(f"\n\n[{brain.today()}] SAME", "", 1))
+            route.abort()
+        else:
+            route.continue_()
+    page.route("**/api", other_removes)
+    add.click()
+    expect(toast).to_contain_text("Added.")
+    expect(toast.get_by_role("button", name="Undo")).to_have_count(0)
+    page.unroute("**/api")
+    assert text().count("SAME") == 1, text()
+
+
 def update_after_outcome(page):
     """An update whose answer was lost is stored once, also when an outcome redrew the note in between."""
     key = open_decision(page, "The launch slips")
@@ -1408,7 +1460,7 @@ def update_after_outcome(page):
         action = route.request.post_data_json["action"]
         if action == "append":
             route.fetch()
-        route.abort() if action in ("append", "detail") else route.continue_()
+        route.abort() if action in ("append", "detail", "landed") else route.continue_()
     page.route("**/api", answer_lost)
     page.fill(UPDATE, "ONCE")
     page.get_by_role("button", name="Add update").click()
@@ -3381,7 +3433,7 @@ CHECKS = dict(trash_for_good=trash_for_good, proposed_changes=proposed_changes, 
               errors_after_redraw=errors_after_redraw,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
-              upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome,
+              upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
               outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,

@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated, Literal
@@ -378,7 +378,7 @@ def view(row):
 
 def glimpse(row, limit=300):
     """Return the start of a note for a list or a link. Unlike live(), a link can lead to a note that waits for review."""
-    return dict(text=digests.HELD_TEXT if digests.is_held(row) else row["text"][:limit], **store.mark(row))
+    return dict(text=digests.masked(row)["text"][:limit], **store.mark(row))
 
 
 def hidden_mark(snapshot, row):
@@ -386,9 +386,14 @@ def hidden_mark(snapshot, row):
     return dict(hidden_from_recall=reason) if reason else {}
 
 
-def shown(snapshot, row, version=None):
-    """View a note, or an earlier version of it, for an AI client. Use this for notes that do not come from live()."""
+def shown(snapshot, row, version=None, asked=False):
+    """View a note, or an earlier version of it, for an AI client. Use this for notes that do not come from live().
+
+    asked: the client asked to read this one note. No list and no answer to a change gives it the text of a held one.
+    """
     out = dict(view(version or row), **hidden_mark(snapshot, row))
+    if digests.is_held(row) and not asked and store.WRITER.get() == store.CLIENT:
+        out = digests.masked(out)
     if digests.text_withheld(snapshot, row):
         out["text"] = digests.WITHHELD
     return out
@@ -440,6 +445,19 @@ def files_differ(folder):
     return False
 
 
+def one_at_a_time(load):
+    """Let a second caller wait for the first one. lru_cache alone would load for both."""
+    lock = threading.Lock()
+
+    @wraps(load)
+    def run():
+        with lock:
+            return load()
+    run.cache_clear = load.cache_clear
+    return run
+
+
+@one_at_a_time
 @lru_cache(maxsize=1)
 def embedding_model():
     damaged, folder = _download["damaged"], None
@@ -967,7 +985,7 @@ def evidence(row, query, by_id=False):
     if by_id:
         reason = "memory ID"
     elif exact:
-        reason = "words as typed" if exact == 2 else "words without particles or spacing"
+        reason = "words as typed" if exact == 2 or all(any(w in f for f in fields) for w in words.split()) else "words without particles or spacing"
         if not exact_match(words)(fields):
             reason = "quoted words"
         if not score([text]):
@@ -1068,9 +1086,9 @@ def get(id: str, revision: int = 0) -> dict:
     if revision and revision != row["revision"]:
         for item in row["history"]:
             if item["before"]["revision"] == revision:
-                return dict(shown(snapshot, row, item["before"]), id=id)
+                return dict(shown(snapshot, row, item["before"], asked=True), id=id)
         raise ValueError("That revision is not available.")
-    return shown(snapshot, row)
+    return shown(snapshot, row, asked=True)
 
 
 @server.tool()
@@ -1097,7 +1115,7 @@ def history(id: str) -> list[dict]:
     row = pick(snapshot, id, trashed=True, held=True)
     return [shown(snapshot, row, dict(action=h["action"], at=h["at"], revision=h["before"]["revision"], text=h["before"]["text"],
                                       **(dict(by=by) if (by := store.signer(h)) else {}),
-                                      **(dict(reason=reason) if (reason := store.why(h)) else {}), **store.mark(row)))
+                                      **(dict(reason=reason) if (reason := store.why(h)) else {}), **store.mark(row)), asked=True)
             for h in reversed(row["history"])]
 
 
@@ -1268,6 +1286,10 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         total = len(changed)
         if snapshot.format == 2 and not proposals.active():
             changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+        if operation := operations.CURRENT.get():
+            operation.resumes = True
+            if not changed and operation.tries is None:
+                operation.refuse_repeat(snapshot)
         return (report(snapshot), len(changed), total - len(changed)), changed
 
     found, count, left = store.mutate(change, "Move project", reason, owns=MOVED)

@@ -695,6 +695,72 @@ class MergeTest(ProposalTest):
         with self.assertRaisesRegex(ValueError, "no open proposal 7"):
             proposals.merge(7)
 
+    def test_a_merge_leaves_no_two_notes_with_the_same_text(self):
+        first, second = self.notes("one", "two")
+        self.ai("bulk_edit", ids=[first, second], project="q", apply=True)
+        # Saved after the proposal, so the preview did not name it.
+        twin = brain.remember("one", "q")["id"]
+        before = dict(self.github.files)
+        with self.assertRaises(ValueError) as refused:
+            proposals.merge(1)
+        self.assertIn(f"{first} and {twin}", str(refused.exception))
+        self.assertIn("proposals again 1", str(refused.exception))
+        self.assertEqual(self.github.files, before)
+        made = proposals.again(1)
+        self.assertEqual([n["id"] for n in made["left_out"]], [first])
+        proposals.merge(made["proposal"]["number"])
+        self.assertEqual({k: brain.get(k)["project"] for k in (first, second)}, {first: "a", second: "q"})
+
+    def test_a_merge_looks_at_the_notes_as_they_are_now(self):
+        key, other = self.notes("one", "two")
+        self.ai("bulk_edit", ids=[key, other], project="q", apply=True)
+        twin = brain.remember("one", "q")["id"]
+        brain.forget(twin)
+        proposals.merge(1)
+        self.assertEqual(brain.get(key)["project"], "q")
+
+    def test_a_move_may_bring_the_same_text_as_it_does_without_a_proposal(self):
+        [key] = self.notes("one")
+        brain.remember("one", "q")
+        self.ai("move_project", source="a", target="q", apply=True)
+        proposals.merge(1)
+        self.assertEqual(brain.get(key)["project"], "q")
+
+    def merge_on_github(self, number):
+        pull = self.github.pulls[number - 1]
+        store.graphql(proposals.MERGE, input=dict(pullRequestId=pull["id"], expectedHeadOid=self.github.refs[pull["headRefName"]]))
+        return pull["headRefName"]
+
+    def test_the_branch_of_a_merge_on_github_goes_with_the_next_list(self):
+        keys = self.notes("one", "two")
+        for number, tag in enumerate(("first", "open", "fork", "pushed"), 1):
+            self.tag(keys, tag)
+        gone, still, fork, pushed = (p["headRefName"] for p in self.github.pulls)
+        for number in (1, 3, 4):
+            self.merge_on_github(number)
+        self.github.pulls[2]["isCrossRepository"] = True
+        # Somebody went on with this branch after the merge.
+        self.github.refs[pushed] = "later"
+        # A branch that a person named alike, and one that has no pull request.
+        own = proposals.PREFIX + "mine"
+        self.github.pulls.append(dict(self.github.pulls[0], id="P9", number=9, headRefName=own))
+        self.github.refs.update({own: self.github.pulls[0]["headRefOid"], proposals.PREFIX + "0" * 20: "x"})
+        before = set(self.github.refs)
+        self.github.permission = "READ"
+        proposals.show()
+        self.assertEqual(set(self.github.refs), before)
+        self.github.permission = "ADMIN"
+        self.assertEqual([p["number"] for p in proposals.show()], [2])
+        self.assertEqual(set(self.github.refs), before - {gone})
+
+    def test_a_branch_that_cannot_be_removed_does_not_stop_the_list(self):
+        self.tag(self.notes("one", "two"))
+        self.tag(self.notes("three", "four"))
+        name = self.merge_on_github(1)
+        self.github.refuse = {"deleteRef"}
+        self.assertEqual([p["number"] for p in proposals.show()], [2])
+        self.assertIn(name, self.github.refs)
+
     def test_a_pull_request_from_a_fork_is_no_proposal(self):
         keys = self.notes("one", "two")
         self.tag(keys)

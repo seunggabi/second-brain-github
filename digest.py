@@ -129,6 +129,23 @@ def screened_fields(row):
     return [(name, value) for name, value in fields if isinstance(value, str)]
 
 
+# Where a screened field has another name than its key in the note.
+KEYS = {"tag": "tags", "repeat note": "repeat"}
+
+
+def masked(row):
+    """Return a note for a list, a link or the answer to a change. A held one loses all text that an AI could follow.
+
+    Every screened field goes. A client needs the project and the marks of the hold, so these stay if they are no orders.
+    """
+    if not is_held(row):
+        return row
+    plain = lambda text: not passages(dict(text=text))
+    gone = {"history", *(KEYS.get(name, name) for name, _ in screened_fields(row))}
+    out = dict({k: v for k, v in row.items() if k not in gone}, text=HELD_TEXT, tags=[t for t in row["tags"] if queue_tag(t) and plain(t)])
+    return dict(out, project=row["project"] if plain(row["project"]) else HELD_TEXT) if "project" in row else out
+
+
 def readings(text):
     """Yield (pattern, text) for each way to read a text. All have the same lines, but not the same positions."""
     yield UNSEEN, text
@@ -473,7 +490,7 @@ def cited(snapshot, row):
     for key in drawn_from(row):
         source, item = snapshot.entries.get(key), dict(id=key, change=changes.get(key))
         if item["change"] not in ("trashed", "missing") and is_held(source):
-            item.update(text=HELD_TEXT, revision=source["revision"], exact=False)
+            item.update(text=masked(source)["text"], revision=source["revision"], exact=False)
         elif item["change"] not in ("trashed", "missing"):
             versions = [source, *(h["before"] for h in reversed(source["history"]))]
             found = next((v for v in versions if fingerprint(v) in known), None)

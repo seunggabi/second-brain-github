@@ -182,7 +182,7 @@ class GateCase(test_digest.DigestCase):
             load=dict(query="", mode="hybrid", tag="", project=""), model={}, check=dict(text="x", project="p", tags=[]), detail=dict(id=k["job"]),
             graph=dict(id=k["job"], depth=2, project=False), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
             settle_held=dict(id=k["held"], revision=1, how="reject"), edit=dict(view, text="new", project="p", tags=[], due="", status="active", task=None),
-            append=dict(id=k["plain"], text="new"), move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
+            append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
             finish=dict(id=k["task"], occurrence=k["on"]), accept=view, captures={}, set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
             keep_pattern=dict(project="p", start=k["start"], end=k["end"], sources=[dict(id=k[n], revision=1) for n in ("plain", "other")]),
             configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"),
@@ -404,8 +404,7 @@ class OutTest(GateCase):
                 self.assertEqual(answer.status_code, 200, answer.text)
                 found = answer.json()
                 if path == "/trash":
-                    self.assertEqual([r["hidden_from_recall"] for r in found["entries"] if HELD in r["text"]], ["held for review"])
-                    found["entries"] = [r for r in found["entries"] if HELD not in r["text"]]
+                    self.assertEqual([r["text"] for r in found["entries"] if r.get("hidden_from_recall") == "held for review"], [digest.HELD_TEXT])
                 self.judge(path, found)
             for path, name in writes.items():
                 for argument, value in texts(self.tools()[name]):

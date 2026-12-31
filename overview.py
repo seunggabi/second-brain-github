@@ -205,7 +205,7 @@ def undo_changes(items, apply=False, reason="", most=NOTES):
     def change(snapshot):
         if snapshot.format == 1:
             raise ValueError(f"The original format has no history, so this could not be undone. {store.MIGRATE_HINT}")
-        named = lambda row: dict(title=brain.digests.HELD_TEXT if brain.digests.is_held(row) else organize.title(row), **store.mark(row))
+        named = lambda row: dict(title=organize.title(brain.digests.masked(row)), **store.mark(row))
         now, changed, notes, kept, back, stamp = snapshot, {}, [], [], [], store.now()
         for item in items:
             key, before = item["id"], snapshot.entries.get(item["id"])
@@ -226,7 +226,7 @@ def undo_changes(items, apply=False, reason="", most=NOTES):
                 continue
             changed.update(new)
             now = replace(now, entries={**now.entries, **new})
-            notes.append(dict(named(new[key]), id=key, project=new[key]["project"],
+            notes.append(dict(named(new[key]), id=key, project=brain.digests.masked(new[key])["project"],
                               result="trash" if new[key].get("deleted_at") else "restored" if before.get("deleted_at") else "earlier"))
             back.append(dict(id=key, to=before["revision"]))
         if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):

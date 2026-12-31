@@ -76,6 +76,31 @@ class DecisionTest(RepositoryTest):
         decisions.resolve_decision(item, "right")
         self.assertFalse(decisions.review(item, 30, "no news", seen)["changed"])
 
+    def test_a_note_that_begins_like_a_saved_one_is_saved(self):
+        item = decisions.record_decision("Ships in March", 70, "2030-03-01", "a")["id"]
+        text = lambda: store.load().entries[item]["text"]
+        seen = text()
+        decisions.review(item, 30, "no news\n\n[1] the log", seen)
+        self.assertTrue(decisions.review(item, 30, "no news", seen)["changed"])
+        decisions.resolve_decision(item, "right", "held\n\n[2] the log")
+        decisions.resolve_decision(item, "right", "held")
+        self.assertTrue(text().endswith("Outcome right: held"), text())
+        self.assertEqual(decisions.resolve_decision(item, "right", "held")["text"], text())
+
+    def test_a_save_sent_again_is_found_above_an_undated_paragraph(self):
+        for save, word in ((lambda key, seen: decisions.review(key, 30, "no news", seen)["changed"], "no news"),
+                           (lambda key, seen: decisions.resolve(key, "right", "held", since=seen)[1], "held")):
+            with self.subTest(word):
+                item = decisions.record_decision(f"Ships {word}", 70, "2030-03-01", "a")
+                self.assertTrue(save(item["id"], item["text"]))
+                brain.update(item["id"], content=brain.get(item["id"])["text"] + "\n\nwithout a date")
+                with patch.object(brain, "today", lambda: "2999-01-01"):
+                    self.assertFalse(save(item["id"], item["text"]))
+                self.assertEqual(brain.get(item["id"])["text"].count(f": {word}"), 1)
+                # Once it is taken out, the same save counts as a new one.
+                brain.update(item["id"], content=item["text"] + "\n\nwithout a date")
+                self.assertTrue(save(item["id"], item["text"]))
+
     def test_a_preview_of_instructions_agrees_with_the_tool_and_writes_nothing(self):
         every = decisions.add_standing_instruction("Answer in Korean", "a")["id"]
         ship = decisions.add_standing_instruction("Run the checks", "a", ["ship", "release"])["id"]
