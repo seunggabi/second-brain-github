@@ -429,6 +429,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
             elif undo and isinstance(error, RuntimeError):
                 error.args = (f"{error} To undo what was added: {undo}",)
             raise
+    waiting.update(names[key] for key in result.get("held", ()))
     refused += [dict(path=names[r["id"]], reason=r["reason"]) for r in result["refused"]]
     new = [names[r["id"]] for r in result["new"]]
     details, by_id = [], {note["id"]: note for note in notes}

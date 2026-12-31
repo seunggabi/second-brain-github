@@ -412,6 +412,13 @@ class HostileTest(MailCase):
                 mail.save_mail([path], subjects=["trip"])
                 self.assertLess(time.process_time() - start, 10)
 
+    def test_every_line_end_of_the_parser_counts(self):
+        nested = "Subject: Trip\n" + "".join(f"Content-Type: multipart/mixed; boundary=b{n}\n\n--b{n}\n" for n in range(300)) + "x\n" * 1_000
+        for end in ("\n", "\r\n", "\r"):
+            with self.subTest(end), patch.object(mail, "WORK_LIMIT", 300_000):
+                shown = mail.save_mail([self.file(nested.replace("\n", end).encode(), name="one.eml")], subjects=["trip"])
+                self.assertEqual([r["reason"] for r in shown["refused"]], ["a message has too many parts"])
+
     def test_strange_dates_are_no_date_and_the_next_import_goes_on(self):
         dates = ("Mon, 02 Mar 1900 00:00:00 +0000", "Mon, 02 Mar 9999 00:00:00 +0000", "Mon, 02 Mar 2026 00:00:00 +9999", "Mon, 02 Mar 2026 14:05:07 +0130",
                  "Fri, 31 Dec 1999 23:59:60 -0000", "x" * 500)
