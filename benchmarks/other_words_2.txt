@@ -1,0 +1,87 @@
+# More questions that share no content word with the note that answers them, for the comparison of search models. Made up.
+# Written and committed before any candidate model was scored. Do not change a line. All of them are only for the final score (held).
+# The notes are searched together with those of other_words.txt. Format: as there.
+
+[notes]
+c01|아버지는 무릎 수술을 받고 나서 계단을 피하신다
+c02|막내는 어두운 곳을 무서워해서 작은 등을 켜 두고 잔다
+c03|가스 밸브는 싱크대 위 찬장 안쪽에 있다
+c04|거북이는 사흘에 한 번만 먹이를 준다
+c05|시금치는 데친 뒤 찬물에 바로 헹궈야 색이 산다
+c06|욕실 타일 틈에 곰팡이가 피면 식초를 뿌린다
+c07|월급날은 25일이고 주말이면 하루 앞당겨 들어온다
+c08|기타 줄은 석 달마다 새것으로 간다
+c09|미용실은 사거리 약국 위층이 제일 솜씨가 좋다
+c10|삼촌은 대구로 내려가서 식당을 차렸다
+c11|공항에는 출발 세 시간 전에 가야 마음이 놓인다
+c12|헌 옷은 아파트 입구 초록색 통에 넣는다
+c13|고객 명단을 내려받으려면 팀장 승인이 있어야 한다
+c14|광고비는 다음 분기에 절반으로 깎는다
+c15|긴급 전화 당번은 일주일씩 돌아가며 선다
+c16|지도 기능은 유료라서 빼고 주소만 글로 보여 준다
+c17|채용 면접은 두 번으로 줄였다
+c18|날짜는 모두 세계 표준시로 저장하고 화면에서만 바꾼다
+c19|협력사와는 메신저 대신 이메일로만 이야기한다
+c20|사무실 임대는 올해 말까지만 하고 작은 곳으로 간다
+d01|Dad avoids stairs since his knee operation
+d02|Our youngest is scared of the dark and sleeps with a small lamp on
+d03|The gas valve is inside the cupboard above the stove
+d04|The tortoise gets fed every third day
+d05|Rinse spinach in cold water right after boiling so it stays green
+d06|Spray vinegar on the mould between the bathroom tiles
+d07|Wages arrive on the 25th, or a day earlier on weekends
+d08|I replace the guitar strings every three months
+d09|The best haircut in town is above the pharmacy at the crossroads
+d10|Uncle Ben moved to Leeds and opened a restaurant
+d11|Be at the airport three hours before departure
+d12|Old clothes go in the green container by the gate
+d13|Downloading the customer list needs approval from the team lead
+d14|The advertising budget is cut in half next quarter
+d15|The on-call phone passes to someone else every week
+d16|We removed the map because it costs money and show the address as text
+d17|Job interviews were reduced to two rounds
+d18|All dates are stored in UTC and converted only on the screen
+d19|We talk to partners by email only, never in chat
+d20|The office lease ends in December and we move to a smaller place
+
+[questions]
+ko meaning|다리가 불편한 가족|c01
+ko meaning|아이가 밤에 불을 끄지 않는 이유|c02
+ko meaning|부엌에서 불이 나면 잠가야 하는 것|c03
+ko meaning|애완동물 밥 주는 간격|c04
+ko meaning|나물 무칠 때 초록빛 유지하는 요령|c05
+ko meaning|화장실 청소 세제 대용품|c06
+ko meaning|급여 입금 시점|c07
+ko meaning|악기 관리 주기|c08
+ko meaning|머리 자르기 좋은 가게|c09
+ko meaning|친척 중 요식업 하는 사람|c10
+ko meaning|비행기 타러 얼마나 일찍 나서나|c11
+ko meaning|안 입는 의류 버리는 방법|c12
+ko meaning|개인정보 파일 다운로드 권한|c13
+ko meaning|마케팅 예산 축소|c14
+ko meaning|야간 장애 대응 담당 교대|c15
+ko meaning|위치 표시를 없앤 까닭|c16
+ko meaning|신규 인력 선발 과정 단축|c17
+ko meaning|타임존 처리 규칙|c18
+ko meaning|외부 파트너와 소통하는 채널|c19
+ko meaning|회사 이전 계획|c20
+en meaning|parent with a bad leg|d01
+en meaning|child afraid at night|d02
+en meaning|what to shut in the kitchen in case of fire|d03
+en meaning|how frequently does the reptile eat|d04
+en meaning|keeping vegetables bright when cooking|d05
+en meaning|cleaning fungus in the shower|d06
+en meaning|salary payment date|d07
+en meaning|musical instrument upkeep|d08
+en meaning|good barber|d09
+en meaning|relative who runs a food business|d10
+en meaning|how early to arrive for a flight|d11
+en meaning|where to donate used garments|d12
+en meaning|who may export user data|d13
+en meaning|marketing spend reduction|d14
+en meaning|rotation for emergency duty|d15
+en meaning|why is there no location view|d16
+en meaning|shorter hiring process|d17
+en meaning|time zone handling|d18
+en meaning|communication channel with outside companies|d19
+en meaning|relocating our workplace|d20

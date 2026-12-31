@@ -139,17 +139,17 @@ def parts(text, size=PART):
 
 def prepare(text, tokenizer):
     """Return the words worth embedding, or the original text when nothing would remain."""
-    kept = []
+    known, split = [], []
     for word in re.findall(r"\w+", text.casefold()):
         word = PARTICLE.sub("", word)
         if word in FILLER:
             continue
         if word in LOANWORDS:
-            kept.append(LOANWORDS[word])
+            known.append(LOANWORDS[word])
             continue
         pieces = [t.strip("▁") for t in tokenizer.encode(word, add_special_tokens=False).tokens]
         pieces = [p for p in pieces if p]
         shredded = len(pieces) > 1 and re.fullmatch("[가-힣]+", word) and all(len(p) == 1 for p in pieces)
-        if not shredded:
-            kept.append(word)
-    return " ".join(kept) or text
+        (split if shredded else known).append(word)
+    # Single syllables carry less meaning, so whole words count twice beside them. The copy goes last: a long text is cut there.
+    return " ".join([*known, *split, *known] if split else known) or text
