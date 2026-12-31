@@ -215,6 +215,74 @@ class CalendarImportTest(RepositoryTest):
             calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL)
             self.assertLess(time.perf_counter() - start, 1, piece)
 
+    def test_events_that_still_run_and_durations(self):
+        report = self.bring(
+            event("trip", day("20261220"), "Trip", "DTEND;VALUE=DATE:20270110"),
+            event("over", day("20261201"), "Over", "DURATION:P3D"),
+            event("stay", day("20261201"), "Stay", "DURATION:P6W"),
+            event("talk", ":20270105T010000Z", "Talk", "DURATION:PT1H30M"),
+            event("camp", day("20261001"), "Camp", "DURATION:P20D", "RRULE:FREQ=MONTHLY"), past=0)
+        text = {r: n["text"] for r, n in self.notes().items()}
+        self.assertEqual(sorted(text), ["Camp", "Stay", "Talk", "Trip"])
+        self.assertEqual(text["Trip"], "Trip\nDate: 2026-12-20\nTime: all day\nUntil: 2027-01-09")
+        self.assertIn("Time: 10:00-11:30", text["Talk"])
+        self.assertIn("Date: 2027-01-01", text["Camp"])
+        self.assertEqual(report["left_out"], {"not in the window": 1})
+
+    def test_a_note_of_several_projects_needs_all_of_them_allowed(self):
+        self.bring(event("a", day("20270105")), project="work")
+        brain.remember("seed", "home")
+        brain.organize.bulk_edit([self.notes()["Dentist"]["id"]], add_projects=["home"], apply=True)
+        with patch("calendar_import.sources.rules", return_value={("import", "work")}):
+            report = self.bring(event("a", day("20270108")))
+        self.assertEqual([x["reason"] for x in report["refused"]], [sources.NOT_ALLOWED])
+        self.assertEqual(self.notes()["Dentist"]["due"], "2027-01-05")
+
+    def fast(self, *parts):
+        self.file.write_bytes(ics(*parts).encode())
+        start = time.perf_counter()
+        report = calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL)
+        self.assertLess(time.perf_counter() - start, 2)
+        return report
+
+    def test_repeated_values_and_exceptions_cost_little(self):
+        rules = ["BYDAY=" + ",".join(["MO"] * 160), "BYDAY=" + ",".join(["-1FR"] * 90),
+                 "BYMONTHDAY=" + ",".join(["1"] * 200), "BYMONTHDAY=1;BYMONTH=" + ",".join(["1"] * 200)]
+        for rule in rules:
+            freq = "YEARLY" if "BYMONTH=" in rule else "WEEKLY" if rule.startswith("BYDAY=MO") else "MONTHLY"
+            self.assertEqual(calendar_import.read_rule(f"FREQ={freq};{rule}", None)[4:7], tuple(
+                sorted(set(v)) for v in calendar_import.read_rule(f"FREQ={freq};{rule}", None)[4:7]))
+        excluded = "EXDATE:" + ",".join(["20200101T000000Z"] * 500_000)
+        report = self.fast(event("x", ":20261201T100000Z", "X", "RRULE:FREQ=DAILY", excluded))
+        self.assertEqual([x["reason"] for x in report["unsupported"]], ["too many exceptions"])
+        many = "EXDATE:" + ",".join(["20200101T000000Z"] * 4_000)
+        self.fast(*[event(str(n), ":20261201T100000Z", "X", "RRULE:FREQ=DAILY", many) for n in range(40)])
+        zone = "\n".join(["BEGIN:VTIMEZONE", "TZID:Made Up", *["BEGIN:STANDARD", "DTSTART:19700101T000000",
+                          "TZOFFSETTO:+0100", "RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=1", "END:STANDARD"] * 2_000, "END:VTIMEZONE"])
+        self.fast(zone, *[event(str(n), ";TZID=Made Up:20261201T100000", "X", "RRULE:FREQ=DAILY") for n in range(50)])
+
+    def test_runs_of_dial_letters_cost_little(self):
+        for piece in (",", "1", " ", ",, ", "*", "#"):
+            about = "DESCRIPTION:" + piece * (5_000_000 // len(piece))
+            self.fast(*[event(str(n), day("20270105"), "L", about if not n else "DESCRIPTION:" + piece * 20_000)
+                        for n in range(20)])
+
+    def test_odd_values_do_not_stop_the_import(self):
+        orphan = "BEGIN:VEVENT\nUID:o\nRECURRENCE-ID:20270105T010000Z\nSUMMARY:Orphan\nEND:VEVENT"
+        report = self.bring(
+            orphan, event("s", day("20270106"), "Huge", "SEQUENCE:" + "9" * 10_000),
+            event("s", day("20270106"), "Huge", "SEQUENCE:²"),
+            event("m", ":20270107T010000Z", "Mixed", "DTEND:20270107T110000"), apply=False)
+        self.assertEqual(sorted(x["title"] for x in report["new"]), ["Huge", "Mixed", "Orphan"])
+
+    def test_large_events_and_time_zones_are_read_once(self):
+        lines = [f"X-N:{n}" for n in range(200_000)]
+        self.fast(event("p", ":20261201T100000Z", "Props", "RRULE:FREQ=DAILY", *lines))
+        zone = "\n".join(["BEGIN:VTIMEZONE", "TZID:Made Up", *["BEGIN:STANDARD", "DTSTART:19700101T000000",
+                          "TZOFFSETTO:+0100", "END:STANDARD"] * 50_000, "END:VTIMEZONE"])
+        report = self.fast(zone, *[event(str(n), ";TZID=Made Up:20270105T100000", "Z") for n in range(2_000)])
+        self.assertEqual(report["left_out"], {"more that are not supported": 1_800})
+
     def test_capture_source_rules_apply_as_to_any_import(self):
         with patch("calendar_import.sources.rules", return_value={("import", "work")}):
             report = self.bring(event("a", day("20270105")))
@@ -227,6 +295,13 @@ class CalendarImportTest(RepositoryTest):
         self.file.write_bytes(b"\xef\xbb\xbfBEGIN:VCALENDAR\n" + folded + b"\nEND:VCALENDAR\n")
         report = calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL)
         self.assertEqual(report["new"][0]["title"], "치과 예약")
+        odd = ics(event("x", day("20270105"), "Odd", "no colon here"), event("y", day("20270106"), "Fine")).encode()
+        for content in (odd, odd.replace(b"no colon here", b"DESCRIPTION:\xff")):
+            self.file.write_bytes(content.replace(b"VERSION:2.0", b"VERSION:2.0\r\nstray"))
+            report = calendar_import.import_calendar(str(self.file), today="2027-01-01", local=SEOUL)
+            self.assertEqual([x["title"] for x in report["new"]], ["Fine"])
+            self.assertEqual([x["title"] for x in report["unsupported"]], ["Odd"])
+            self.assertRegex(report["unsupported"][0]["reason"], r"^broken line \d+$")
         for broken in (b"", b"hello", b"BEGIN:VCALENDAR\nBEGIN:VEVENT\n", b"BEGIN:VCALENDAR\nEND:VEVENT\n", b"\xff\xfe"):
             self.file.write_bytes(broken)
             with self.assertRaises(ValueError, msg=broken):

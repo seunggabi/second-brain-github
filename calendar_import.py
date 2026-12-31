@@ -35,6 +35,12 @@ RAW_LIMIT = 20_000
 LINE_LIMIT = 1_000
 RULE_LIMIT = 500
 PASSES = 5
+# No property of a file can have this name.
+BROKEN = "broken line"
+EXCEPTION_LIMIT = 5_000
+ZONE_PARTS = 50
+LOOKBACK = 366
+SHOWN_LIMIT = 200
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 FIELDS = dict(SUMMARY="first line of the note", DTSTART="due date, and the Date and Time lines", DTEND="Until or Time line",
               LOCATION="Location line", RRULE="Repeats line", DESCRIPTION="text after the other lines",
@@ -48,7 +54,8 @@ LINK = re.compile(r"(?i)\b(?:(?:https?|ftp|zoommtg|msteams|webex|facetime|skype)
 # A number to call, or the meeting ID and passcode that follow it in one-tap links.
 DIAL = re.compile(r"\+\d[\d ().-]{6,}\d|\(\+?\d{1,4}\)[ .-]?\d{3,4}[ .-]?\d{4}"
                   r"|(?<![\d-])\d{2,4}[ .-]\d{3,4}[ .-]\d{4}(?![\d-])|(?<![\d-])(?:15|16|18)\d\d-\d{4}(?![\d-])"
-                  r"|(?<!\d)01[016789]\d{7,8}(?!\d)|,,+\s*[*#]?\d|(?<!\d)\d{3,}#|\*\d{3,}")
+                  r"|(?<!\d)01[016789]\d{7,8}(?!\d)|(?<!,),{2,20}\s{0,5}[*#]?\d|(?<!\d)\d{3,30}#|\*\d{3}")
+DURATION = re.compile(r"\+?P(?:(\d{1,4})W)?(?:(\d{1,5})D)?(?:T(?:(\d{1,6})H)?(?:(\d{1,7})M)?(?:(\d{1,8})S)?)?")
 CODE_LINE = re.compile(r"(?i)(?:passcode|password|passwort|meeting id|conference id|access code|dial[- ]?in|\bpin\b|회의 ?id|암호|비밀번호)")
 # Letters that show nothing and can split a link or a code, besides those that are not printable.
 IGNORABLE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
@@ -64,17 +71,23 @@ def parse(data):
     """Return the VCALENDAR components as (name, properties, children). Raise ValueError for a broken file."""
     # Unfolded as bytes, because a fold may fall inside one letter.
     data = re.sub(rb"(?:\r\n|\n|\r)[ \t]", b"", data.removeprefix(b"\xef\xbb\xbf"))
-    try:
-        lines = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    except UnicodeError:
-        raise ValueError("The file is not UTF-8 text.") from None
     found, stack, count = [], [], 0
-    for number, line in enumerate(lines, 1):
-        if not line.strip():
-            continue
-        match = LINE.fullmatch(line)
+    for number, raw in enumerate(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n"), 1):
+        try:
+            line = raw.decode("utf-8")
+        except UnicodeError:
+            line, match = "?", None
+        else:
+            if not line.strip():
+                continue
+            match = LINE.fullmatch(line)
         if not match:
-            raise ValueError(f"The calendar file is broken at line {number}.")
+            if not stack:
+                raise ValueError("This is not a calendar file, or it is not UTF-8 text.")
+            # What an alarm or a time zone holds is read elsewhere or not at all.
+            if stack[-1][0] == "VEVENT":
+                stack[-1][1].append((BROKEN, {}, str(number)))
+            continue
         name, value = match[1].upper(), match[3]
         if name == "BEGIN":
             node = (value.strip().upper(), [], [])
@@ -137,6 +150,7 @@ class FileZone(tzinfo):
                 until = stamp(rule["UNTIL"])[0].year if "UNTIL" in rule else None
                 rule = (int(rule.get("BYMONTH", start.month)), int(by[1]), WEEKDAYS.index(by[2]))
             self.parts.append((start, offset, rule, until))
+        self.known = {}
         if not self.parts:
             raise Unsupported("unknown time zone")
 
@@ -157,9 +171,10 @@ class FileZone(tzinfo):
 
     def utcoffset(self, when):
         naive = when.replace(tzinfo=None)
-        past = [(onset, offset) for start, offset, rule, until in self.parts
-                for onset in self.onsets(start, rule, until, naive.year) if onset <= naive]
-        return max(past)[1] if past else self.parts[0][1]
+        if naive.year not in self.known:
+            self.known[naive.year] = [(onset, offset) for start, offset, rule, until in self.parts
+                                      for onset in self.onsets(start, rule, until, naive.year)]
+        return max((x for x in self.known[naive.year] if x[0] <= naive), default=(None, self.parts[0][1]))[1]
 
     def dst(self, when):
         return None
@@ -194,7 +209,14 @@ def moment(params, value, zones):
     except (KeyError, ValueError, OSError):
         if name not in zones:
             raise Unsupported("unknown time zone") from None
-        return when.replace(tzinfo=FileZone(zones[name]))
+        if isinstance(zones[name], tuple):
+            # Read once, also when it cannot be used.
+            node, zones[name] = zones[name], None
+            if len(node[2]) <= ZONE_PARTS:
+                zones[name] = FileZone(node)
+        if zones[name] is None:
+            raise Unsupported("unknown time zone") from None
+        return when.replace(tzinfo=zones[name])
 
 
 def instant(when):
@@ -234,8 +256,10 @@ def read_rule(text, start):
             if not found or found[1] and freq in ("DAILY", "WEEKLY"):
                 raise Unsupported("repeat rule")
             days.append((int(found[1] or 0), WEEKDAYS.index(found[2])))
+        days = list(dict.fromkeys(days))
         month_days = [int(v) for v in rule["BYMONTHDAY"].split(",")] if "BYMONTHDAY" in rule else []
         months = [int(v) for v in rule["BYMONTH"].split(",")] if "BYMONTH" in rule else []
+        month_days, months = list(dict.fromkeys(month_days)), list(dict.fromkeys(months))
         interval, count = int(rule.get("INTERVAL", 1)), int(rule["COUNT"]) if "COUNT" in rule else None
         week_start = WEEKDAYS.index(rule.get("WKST", "MO"))
     except ValueError:
@@ -327,6 +351,50 @@ def private(node):
     return first(node, "CLASS")[1].strip().upper() in ("PRIVATE", "CONFIDENTIAL")
 
 
+def length(node, zones):
+    """Return how long an event lasts, from DTEND or DURATION."""
+    params, value = first(node, "DTSTART")
+    if not value:
+        return timedelta()
+    start = moment(params, value, zones)
+    default = timedelta(days=0 if isinstance(start, datetime) else 1)
+    params, value = first(node, "DTEND")
+    if value:
+        end = moment(params, value, zones)
+        if isinstance(end, datetime) != isinstance(start, datetime):
+            return default
+        if isinstance(end, datetime) and not (end.tzinfo and start.tzinfo):
+            end, start = end.replace(tzinfo=None), start.replace(tzinfo=None)
+        found = instant(end) - instant(start)
+    else:
+        parts = DURATION.fullmatch(first(node, "DURATION")[1].strip().upper())
+        if not parts:
+            return default
+        weeks, days, hours, minutes, seconds = (int(v or 0) for v in parts.groups())
+        found = timedelta(weeks=weeks, days=days, hours=hours, minutes=minutes, seconds=seconds)
+    return found if found > timedelta() else default
+
+
+def ends(when, lasting, local):
+    """Return the end on the clock of this computer. For a date it is the day after the last one."""
+    if isinstance(when, datetime) and when.tzinfo:
+        return (instant(when) + lasting).astimezone(local)
+    return when + lasting
+
+
+def last_day(when, lasting, local):
+    start = day_of(local_time(when, local))
+    if not lasting:
+        return start
+    step = timedelta(seconds=1) if isinstance(when, datetime) else timedelta(days=1)
+    return max(start, day_of(ends(when, lasting, local) - step))
+
+
+def sequence(node):
+    found = first(node, "SEQUENCE")[1].strip()
+    return int(found) if re.fullmatch(r"[0-9]{1,9}", found) else 0
+
+
 def pick(master, changes, zones, low, high, today, local, steps):
     """Return (the event to show, its start) for one series or single event, or None when no day is in the window."""
     found = {}
@@ -338,14 +406,17 @@ def pick(master, changes, zones, low, high, today, local, steps):
             raise Unsupported("repeat rule")
         # Two extra days, because the day on this clock can differ from the day where the event is.
         margin = timedelta(days=2)
-        starts = occurrences(start, text, low - margin, high + margin, steps) if text else [start]
+        # One that began before the window may still run.
+        back = timedelta(days=min(length(master, zones).days, LOOKBACK)) + margin
+        starts = occurrences(start, text, low - back, high + margin, steps) if text else [start]
         found = {instant(w): (master, w) for w in starts}
-        for name, params, value in master[1]:
-            if name == "EXDATE":
-                for part in value.split(","):
-                    gone = instant(moment(params, part, zones))
-                    for key in [k for k in found if k == gone or not isinstance(gone, datetime) and day_of(found[k][1]) == gone]:
-                        del found[key]
+        excluded = [(params, part) for name, params, value in master[1] if name == "EXDATE"
+                    for part in value.split(",", EXCEPTION_LIMIT)]
+        if len(excluded) > EXCEPTION_LIMIT:
+            raise Unsupported("too many exceptions")
+        gone = {instant(moment(params, part, zones)) for params, part in excluded}
+        # An exception that is a date excludes what begins on that day.
+        found = {k: v for k, v in found.items() if k not in gone and day_of(v[1]) not in gone}
     for node in changes:
         params, value = first(node, "RECURRENCE-ID")
         if params.get("RANGE"):
@@ -355,12 +426,19 @@ def pick(master, changes, zones, low, high, today, local, steps):
         if not cancelled(node):
             params, value = first(node, "DTSTART")
             found[key] = (node, moment(params, value, zones) if value else moment(*first(node, "RECURRENCE-ID"), zones))
-    inside = sorted(((day_of(local_time(w, local)), str(w), node, w) for node, w in found.values()), key=lambda x: x[:2])
-    inside = [x for x in inside if low <= x[0] <= high]
+    inside, lengths = [], {}
+    for node, when in found.values():
+        # Once for each event, because a series has many days and its event may have many lines.
+        if id(node) not in lengths:
+            lengths[id(node)] = length(node, zones)
+        day, last = day_of(local_time(when, local)), last_day(when, lengths[id(node)], local)
+        if day <= high and last >= low:
+            inside.append((day, str(when), last, node, when))
     if not inside:
         return None
-    _, _, node, when = next((x for x in inside if x[0] >= today), inside[-1])
-    return node, when
+    inside.sort(key=lambda x: x[:2])
+    day, _, last, node, when = next((x for x in inside if x[2] >= today), inside[-1])
+    return node, when, day, last
 
 
 def visible(value):
@@ -413,17 +491,8 @@ def note_text(node, when, master, zones, local, dropped):
     title = " ".join(clean(first(node, "SUMMARY")[1], dropped, title=True).split()) or "Event"
     start = local_time(when, local)
     lines = [title, f"Date: {day_of(start).isoformat()}"]
-    params, value = first(node, "DTEND")
-    end = moment(params, value, zones) if value else None
-    base_params, base_value = first(node, "DTSTART")
-    if end is not None and base_value:
-        base = moment(base_params, base_value, zones)
-        if isinstance(end, datetime) == isinstance(base, datetime) == isinstance(when, datetime):
-            # The length is that of the event, also for a later occurrence of a series.
-            length = instant(end) - instant(base)
-            end = local_time(instant(when) + length, local) if isinstance(when, datetime) and when.tzinfo else when + length
-        else:
-            end = None
+    lasting = length(node if first(node, "DTSTART")[1] or not master else master, zones)
+    end = ends(when, lasting, local) if lasting else None
     if not isinstance(start, datetime):
         lines.append("Time: all day")
         if end is not None and (end - start).days > 1:
@@ -461,11 +530,21 @@ def select(calendars, today, days, past, include_private, local):
                 else:
                     series.setdefault(uid, []).append((child, cancel))
     items, gone, steps = [], [], [STEPS]
+
+    def report_unsupported(node, reason, hidden=False):
+        title = ""
+        if len(unsupported) < SHOWN_LIMIT:
+            title = " ".join(clean(first(node, "SUMMARY")[1], Counter(), title=True).split())
+            hidden = hidden or not include_private and private(node) or guard.find(title)
+        unsupported.append(dict(title="[withheld]" if hidden else title[:100], reason=reason, from_others=True))
+
     for uid, found in series.items():
         masters = [(n, c) for n, c in found if not first(n, "RECURRENCE-ID")[1]]
         changes = [n for n, _ in found if first(n, "RECURRENCE-ID")[1]]
-        master, cancel = max(masters, key=lambda x: int(first(x[0], "SEQUENCE")[1] or 0) if first(x[0], "SEQUENCE")[1].isdigit() else 0,
-                             default=(None, False))
+        master, cancel = max(masters, key=lambda x: sequence(x[0]), default=(None, False))
+        if broken := next((value for n, _ in found for name, _, value in n[1] if name == BROKEN), None):
+            report_unsupported(found[0][0], f"broken line {broken}", any(private(n) for n, _ in found) and not include_private)
+            continue
         try:
             # A change without its series, such as one invitation to one date, is an event of its own.
             groups = [(uid, master, changes)] if master else [
@@ -483,26 +562,34 @@ def select(calendars, today, days, past, include_private, local):
                 if not chosen:
                     left["not in the window"] += 1
                     continue
-                node, when = chosen
-                day = day_of(local_time(when, local))
-                lost = Counter()
-                text = note_text(node, when, main, zones, local, lost)
-                for name, label in (("ATTENDEE", "attendees"), ("ORGANIZER", "organizers"), ("URL", "links"), ("ATTACH", "attachments"),
-                                    ("CONFERENCE", "conference details"), ("X-GOOGLE-CONFERENCE", "conference details")):
-                    lost[label] += sum(p[0] == name for p in node[1])
-                lost["alarms"] += sum(c[0] == "VALARM" for c in node[2])
-                dropped += lost
-                items.append(dict(id=key, scope=SCOPE, text=text, day=day.isoformat()))
+                node, when, day, last = chosen
+                items.append(dict(id=key, scope=SCOPE, day=day.isoformat(), past=last < today,
+                                  event=(node, when, main)))
         except (Unsupported, OverflowError, ValueError) as error:
             reason = str(error) if isinstance(error, Unsupported) else "unreadable date"
-            title = " ".join(clean(first(found[0][0], "SUMMARY")[1], Counter(), title=True).split())
-            hidden = not include_private and any(private(n) for n, _ in found) or guard.find(title)
-            unsupported.append(dict(title="[withheld]" if hidden else title[:100], reason=reason, from_others=True))
-    # Coming events first, so that the limit drops the far and the past ones.
-    items.sort(key=lambda i: (i["day"] < today.isoformat(), i["day"], i["id"]))
+            report_unsupported(found[0][0], reason, not include_private and any(private(n) for n, _ in found))
+    # Running and coming events first, so that the limit drops the far and the past ones.
+    items.sort(key=lambda i: (i["past"], i["day"], i["id"]))
     if len(items) > EVENT_LIMIT:
         left[f"over the limit of {EVENT_LIMIT}"] = len(items) - EVENT_LIMIT
-    return items[:EVENT_LIMIT], gone, items, left, dropped, unsupported
+    kept = []
+    for item in items[:EVENT_LIMIT]:
+        node, when, main = item["event"]
+        lost = Counter()
+        try:
+            text = note_text(node, when, main, zones, local, lost)
+        except (Unsupported, OverflowError, ValueError):
+            report_unsupported(node, "unreadable date")
+            continue
+        for name, label in (("ATTENDEE", "attendees"), ("ORGANIZER", "organizers"), ("URL", "links"), ("ATTACH", "attachments"),
+                            ("CONFERENCE", "conference details"), ("X-GOOGLE-CONFERENCE", "conference details")):
+            lost[label] += sum(p[0] == name for p in node[1])
+        lost["alarms"] += sum(c[0] == "VALARM" for c in node[2])
+        dropped.update(lost)
+        kept.append(dict(id=item["id"], scope=SCOPE, text=text, day=item["day"]))
+    if len(unsupported) > SHOWN_LIMIT:
+        left["more that are not supported"] = len(unsupported) - SHOWN_LIMIT
+    return kept, gone, items, left, dropped, unsupported[:SHOWN_LIMIT]
 
 
 def moved_here(row):
@@ -542,7 +629,8 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
             row = changed.get(key) or snapshot.entries.get(key)
             alive = row and not row.get("deleted_at")
             into = row["project"] if row else project
-            if not item.get("deleted") and not sources.allowed("import", into, rules):
+            allowed = all(sources.allowed("import", p, rules) for p in (brain.projects_of(row) if row else [project]))
+            if not item.get("deleted") and not allowed:
                 counts, found = dict(refused=1), {}
             elif alive and row["text"] != item.get("text") and moved_here(row):
                 counts, found = dict(conflicts=1), {}
@@ -559,7 +647,7 @@ def import_calendar(path, project="default", days=60, past=7, include_private=Fa
                 if counts.get(kind):
                     # New and changed text is shown whole, so that names left in it are seen before --apply.
                     text = dict(text=item["text"]) if name in ("new", "updated") else {}
-                    if name == "refused" and not sources.allowed("import", into, rules):
+                    if name == "refused" and not allowed:
                         text = dict(reason=sources.NOT_ALLOWED)
                     report[name].append(dict(shown, **text))
         chosen = set(keys.values())
