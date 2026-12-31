@@ -1380,7 +1380,7 @@ def lost_exclusion(source, target):
         if True not in found:
             return dict(exclusion_limit=(
                 f"{file} on this computer leaves out whole folders. The source project was not found in them, but hidden folders, links, "
-                f"folders further down that are no repository, repositories inside a repository and more than {hook.SEARCHED_FOR_A_MOVE:,} folders were not searched. If it is in one of "
+                f"folders further down that are no repository, repositories inside a repository, folders that cannot be read or not in time and more than {hook.SEARCHED_FOR_A_MOVE:,} folders were not searched. If it is in one of "
                 "those, exclude the new name first."
             )) if hook.settings()[1] else {}
         unnamed = hook.is_path(target) or hook.unusable(target)

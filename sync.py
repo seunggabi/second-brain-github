@@ -250,8 +250,8 @@ def sync(name, provider, apply=False):
             counts, changed, left = store.mutate(change, "Sync notes", writer=store.OTHERS) if apply else change(store.load())[0]
             number += 1
             refused += [dict(page=number, **item) for item in left]
-            for kind, number in counts.items():
-                total[kind] = total.get(kind, 0) + number
+            for kind, count in counts.items():
+                total[kind] = total.get(kind, 0) + count
             if not apply:
                 preview.update(changed)
             if page["more"] and page["cursor"] == cursor:
