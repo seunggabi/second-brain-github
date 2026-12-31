@@ -646,8 +646,12 @@ def admit(row, before, snapshot, writer="", checked=False, orders="refuse", burs
     strict = checked or writer == CLIENT
     states = [before, *(h["before"] for h in before["history"])] if before else []
     # One that is stored already stays, so that the rest of such a note can change.
-    if writer == CLIENT and broken_lines(row) - {value for state in states for value in broken_lines(state)}:
-        raise ValueError(ONE_LINE)
+    if writer == CLIENT and (broken := broken_lines(row) - {value for state in states for value in broken_lines(state)}):
+        import brain
+
+        # The name of a project that exists is no new text, also in the tags that this program writes with it.
+        if broken - {start + r["project"] for r in snapshot.entries.values() for start in ("", brain.ALIAS, brain.MEMBER, "capsule:project:")}:
+            raise ValueError(ONE_LINE)
     if snapshot.format == 1:
         # The original format has no tags, so nothing can wait there.
         if checked and orders == "refuse" and digest.new_orders(row, before):
@@ -966,6 +970,9 @@ def revise(entry, action, **fields):
         row.pop("due_time", None)
     # Once off, or about to be, it stays off until add or resume approves it again. One that waited comes into use now.
     if action != "resume" and not (in_force(row) and (in_force(entry) or action == "release" and digest.is_held(entry))):
+        # decisions.approved_tags reads this name as proof that the instruction was on. No older program writes it.
+        if action == "status" and "standing" in entry["tags"] and entry.get("approved") == approval(entry):
+            action = "switched_off"
         row.pop("approved", None)
     row["history"] = [*entry["history"], dict(action=action, at=row["updated_at"], before=before)][-versions_kept():]
     return row

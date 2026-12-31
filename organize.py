@@ -223,6 +223,13 @@ def title(row):
     return digests.excerpt(row["text"].strip().split("\n")[0].strip(), 80)["text"]
 
 
+def refuses(snapshot, key, row):
+    try:
+        store.prepared(snapshot, {key: row}, owns=(brain.MEMBER,))
+    except ValueError:
+        return True
+
+
 def bulk(plan, apply, message, reason=""):
     """Preview or write plan(snapshot, permitted notes) -> (report, {id: changed fields}) as one group in one commit."""
     import portability
@@ -271,6 +278,8 @@ def bulk(plan, apply, message, reason=""):
                 store.prepared(snapshot, changed, owns=(brain.MEMBER,))
             except ValueError as error:
                 problem = str(error)
+                # The refusal names the first one only.
+                shown["cannot_change"] = [key for key, row in changed.items() if refuses(snapshot, key, row)][:SHOWN]
         return shown, changed, problem, stamp
 
     if not apply:

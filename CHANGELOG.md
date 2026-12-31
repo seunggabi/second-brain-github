@@ -132,11 +132,11 @@ Nothing has been released yet. This is what the first version holds so far.
 
 ### Changed
 
-- A standing instruction with a common trigger can be resumed in `default` only if it was switched on there before. A tag, an old version or a move through the trash is not enough. Give an older one that you edited another trigger.
+- A standing instruction with a common trigger can be resumed in `default` only if it was switched on there before. A tag, an old version, a move through the trash or a stop by an older version after a move is not enough. Give an older one that you edited another trigger.
 - The preview of a merge says under `exclusion_spreads` when `hooks.json` excludes another name of the old project, because the notes of the target are then left out too.
-- An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It also cannot write a line break into a tag, a source or a project name.
-- `proposals` and the dashboard name notes with the same text that a merge on GitHub left.
-- A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there.
+- An AI client can no longer change the text of a note that you released when orders stand only in its source or a tag, and none of the other tags or the source either. It cannot bring a version from before the release that holds orders back into use. It also cannot write a line break into a tag, a source or a project name.
+- `proposals` and the dashboard name notes with the same text that a merge on GitHub or an import left.
+- A synced note or calendar event that the service deleted comes back from the trash with its item. One that you put into the trash stays there, and a date that you changed stays too.
 - `set_clear_dates` sets a day only when the line says that there is something to do then, so far fewer wrong days get in. Some good days are only offered now.
 - The list of notes that are out of date by their words has fewer false alarms: fines, licences, riddles, novels and films are left out. It finds more rents, fees, versions, homes and jobs.
 - The day of something cancelled and a date in the name of a file, a version or a newspaper are no offer any more. `dentist:2027-02-03` and `bday party June 5` are.

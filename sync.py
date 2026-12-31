@@ -147,6 +147,13 @@ def left_there(row):
     return last["before"].get("source_checksum") if gone else None
 
 
+def dated_here(row):
+    """Tell whether the last change of the date was made here. A sync changes a date only together with the checksum."""
+    versions = [row, *(h["before"] for h in reversed(row["history"]))]
+    return next((after.get("source_checksum") == before.get("source_checksum") for after, before in zip(versions, versions[1:])
+                 if after.get("due") != before.get("due")), False)
+
+
 def named(item):
     """Return the ID of a refused item if it can be shown. The service chose it, and an AI may read the answer."""
     key = item.get("id") if isinstance(item, dict) else None
@@ -192,7 +199,7 @@ def plan(snapshot, name, state, items, earlier, refused=None):
         # One item that could not be written would stop every later page.
         if not deleted and (not text or len(text.encode()) > store.NOTE_LIMIT or len(source) > 200
                             or len(tag(name, item["scope"])) > 128
-                            or store.broken_lines(dict(text="", source=source, tags=[tag(name, item["scope"])]))
+                            or not row and store.broken_lines(dict(text="", source=source, tags=[tag(name, item["scope"])]))
                             or guard.find(text) or guard.find(source) or guard.find(str(item["id"]))
                             or guard.find(tag(name, item["scope"]))):
             counts["refused"] += 1
@@ -206,6 +213,8 @@ def plan(snapshot, name, state, items, earlier, refused=None):
                 counts["trashed"] += 1
                 changed[key] = store.revise(row, "forget", deleted_at=store.now(), source_checksum=None)
         elif row:
+            if back and dated_here(row):
+                dated = {}
             new = store.admit(store.revise(row, "update", text=text, source_checksum=checksum(text), deleted_at=None, **dated), row, snapshot, store.OTHERS)
             # The text can have been saved again while the note was in the trash.
             if back and brain.duplicate(snapshot, {**earlier, **changed}, row, new):
