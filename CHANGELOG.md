@@ -205,6 +205,7 @@ Intended differences from the first four tools:
 - A digest whose source changed, was marked wrong or is gone can no longer be confirmed, also not in the project summary or with `set_status`. The project summary says so. A confirmed one stays, and the summary says that recall leaves it out. (#287)
 - The [comparison with the upstream project](docs/upstream-parity.md) also covers its release 4.2.8, and counts what is covered anew.
 - `calendar_import`, `mail`, `obsidian` and `notion` no longer save again by themselves what you deleted for good. They name it, and `--include-deleted` saves it. (#288)
+- The same search on the same notes gives the same order in every run. Until now two notes that matched the query almost equally could swap places from one run to the next. (#297)
 
 ### Security
 

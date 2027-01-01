@@ -2555,5 +2555,32 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
         self.assertIn(store.MIGRATE, (self.ROOT / "docs" / "cli.md").read_text("utf-8"))
 
 
+def print_order():
+    """Print the order of one search. OrderTest runs this in processes of its own, which differ only in their hash seed."""
+    import numpy as np
+
+    words = [f"word{i}" for i in range(24)]
+    # Twin notes hold different words that are equally rare, so only the order of the additions can part their shares.
+    # Each holds at least 9 of its 12 words, enough for shared words to count, and the words differ in rarity.
+    chosen = random.Random(1)
+    patterns = [chosen.sample(range(12), chosen.randint(9, 11)) for _ in range(12)]
+    texts = [*["unrelated"] * 20, *(" ".join(words[i::2][j] for j in pattern) for pattern in patterns for i in (0, 1))]
+    notes = [dict(id=f"n{i}", text=text, project="default", tags=[]) for i, text in enumerate(texts)]
+    # Every note is equally close in meaning, so the shared words alone decide between two notes that hold some.
+    model = SimpleNamespace(encode=lambda given: np.ones((len(given), 1)), tokenizer=None)
+    with patch.object(brain, "embedding_model", lambda: model), patch.object(brain, "prepare", lambda text, _: text), \
+            patch.object(brain, "model_state", return_value="ready"):
+        print([r["id"] for r in brain.search(notes, " ".join(words), "", "hybrid")[0]])
+
+
+class OrderTest(unittest.TestCase):
+    def test_search_order_does_not_depend_on_the_hash_seed(self):
+        orders = [subprocess.run([sys.executable, "-c", "from tests.test_brain import print_order; print_order()"],
+                                 cwd=Path(__file__).parents[1], env=dict(os.environ, PYTHONHASHSEED=seed),
+                                 capture_output=True, text=True, check=True, timeout=60).stdout for seed in ("1", "2")]
+        self.assertIn("n43", orders[0])
+        self.assertEqual(orders[0], orders[1])
+
+
 if __name__ == "__main__":
     unittest.main()
