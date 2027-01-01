@@ -867,6 +867,13 @@ test("uninstall removes a hook file that setup made and keeps one that was there
   assert.equal(read(claude), "{}\n");
 });
 
+test("uninstall names the file of renames, which holds project names", (t) => {
+  const box = sandbox(t, { hook: true });
+  box.ok(["--yes", "--capture"]);
+  fs.writeFileSync(box.file(".second-brain-github", "renamed.json"), "{}");
+  assert(box.ok(["uninstall", "--yes"]).includes(box.file(".second-brain-github", "renamed.json")));
+});
+
 test("the diagnostics report holds no planted secret, name, path or note", (t) => {
   const box = sandbox(t, { accounts: ["PLANT-account"], clients: ["cursor"] });
   box.ok(["--yes", "--repo", "PLANT-account/PLANT-repo"]);
