@@ -23,8 +23,9 @@ UNRECORDED = set()
 
 
 NO_RECORD = "This request may have been saved already, but there is no record of it. Read the memories first."
-UNREAD = ("Nothing was written now. The record of earlier tries cannot be read, so this request may have been saved already. "
-          "Read the memories, and check the access to {}.")
+UNREAD = ("Nothing was written now. The record of earlier tries cannot be read or written, so this request may have been saved "
+          "already. Read the memories, check the access to {} and the free space, and then send the same request again with the "
+          "same operation ID.")
 
 
 def newest(rows):
@@ -185,12 +186,17 @@ class Operation:
         # Here, so that a tool that only reads still answers. A request with the guarantee writes its record in the cache only.
         if not self.optional and path() in self.unread:
             raise ValueError(UNREAD.format(path()))
-        self.write(None)
+        try:
+            self.write(None)
+        except OSError as error:
+            raise ValueError(UNREAD.format(path())) from error
 
     def finish(self, result):
         # A call that wrote nothing can run again.
         if self.tries is not None:
-            self.write(result)
+            # The change is saved by now, and the record from begin() stops a repeat.
+            with contextlib.suppress(OSError):
+                self.write(result)
 
     def write(self, result):
         try:
