@@ -1158,10 +1158,18 @@ async function captured(given) {
     if (told) told.textContent = ''
     event.target.disabled = true
     try {
-      const now = await write(action, typeof fields === 'function' ? fields() : fields)
+      const {accepted, ...now} = await write(action, typeof fields === 'function' ? fields() : fields)
       await captured(now)
       heading().focus()
-      say(message)
+      if (accepted === undefined) say(message)
+      else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
+      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, async () => {
+        try {
+          await write('forget', {id:accepted.id, seen:accepted.revision})
+          say('Moved to trash. Git history also keeps it.')
+        } catch (error) { say(failed('changed', error)) }
+        load()
+      })
       load()
     } catch (error) {
       event.target.disabled = false
@@ -1194,6 +1202,9 @@ async function captured(given) {
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
         onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
+        // Whoever read the text here has reviewed it.
+        !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
+          onclick:change('settle_capture', () => ({key:c.key, text:text.value, accepted:true}), 'Saved and accepted.')}, 'Save and accept'),
         button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
@@ -1202,7 +1213,7 @@ async function captured(given) {
   // The answer to one session must not undo the trimming of another.
   const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
-      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
+      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it. A draft waits under "Needs a look" until you accept it.'), el('ul', {}, waiting.map(session))) : '')
   for (const [of, text] of trimmed) {
     const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
     if (field) field.value = text
@@ -1233,11 +1244,13 @@ async function otherNames({exclude, waiting}) {
   const found = await request('captures', {names:true}).catch(() => null)
   if (otherNames.turn !== turn) return
   for (const row of $('captured').querySelectorAll('li[data-key]')) {
-    const why = found?.refused?.[row.dataset.key], save = row.querySelector('.save'), said = row.querySelector('.refused')
-    if (!save) continue
+    const why = found?.refused?.[row.dataset.key], saves = row.querySelectorAll('.save'), said = row.querySelector('.refused')
+    if (!saves.length) continue
     // Without an answer the button stays, and the server refuses what it must.
-    save.disabled = false
-    save.hidden = !!why
+    for (const save of saves) {
+      save.disabled = false
+      save.hidden = !!why
+    }
     said.hidden = !why
     said.textContent = why ? worded(why) : ''
   }

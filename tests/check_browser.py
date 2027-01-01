@@ -1138,6 +1138,44 @@ def results_in_view(page):
     assert top >= 0 and left >= 100, (top, left)
 
 
+def accept_captured(page):
+    """A captured session is saved and accepted in one step, with the text that stands there, and one Undo takes back both."""
+    import json
+    import hook
+    folder, toast = hook.home() / "hooks", page.locator("#toast")
+    folder.mkdir(exist_ok=True)
+    for name in ("one", "two"):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The gutter of {name} leaks", project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+    page.reload()
+    row = page.locator("#captured li[data-key=one]")
+    saves = row.locator("button.save")
+    # The draft stays first.
+    expect(saves).to_have_text(["Save as a draft", "Save and accept"])
+    row.locator("textarea").fill("The gutter leaks at the left corner")
+    page.set_viewport_size(dict(width=320, height=700))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    page.locator("#captured li[data-key=two] textarea").fill("Two is still being read")
+    saves.nth(1).click()
+    expect(toast).to_contain_text("Saved and accepted.")
+    expect(row).to_have_count(0)
+    # The answer to one leaves the text of the other alone.
+    expect(page.locator("#captured textarea")).to_have_value("Two is still being read")
+    note = note_with("at the left corner")
+    assert (note["status"], note["revision"], note["project"]) == ("active", 1, "one"), note
+    expect(page.locator("#needs")).not_to_contain_text("left corner")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Moved to trash.")
+    assert store.load().entries[note["id"]].get("deleted_at")
+    page.locator("#captured button.save").first.click()
+    expect(toast).to_contain_text("Saved as a draft.")
+    assert note_with("still being read")["status"] == "draft"
+    for file in folder.glob("one.*"), folder.glob("two.*"):
+        for one in file:
+            one.unlink()
+
+
 def one_review(page):
     """The window of a draft accepts it, and a save is told once."""
     toast, box = page.locator("#toast"), page.locator("#receipt")
@@ -6619,7 +6657,7 @@ def first_language(page):
         context.close()
 
 
-CHECKS = dict(one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
