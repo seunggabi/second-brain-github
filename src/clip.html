@@ -34,7 +34,21 @@ input{display:block;width:100%}
 // No id, because the page that opened this one could then move the focus to the button by its address.
 const $ = name => document.querySelector(`[data-id=${name}]`)
 const SAID = {}
-const say = text => { $('status').textContent = SAID[text] ?? text }
+// As worded() in index.html: {} in a listed text stands for a value, and {1*} takes one in the language of the page.
+const SHAPES = Object.keys(SAID).filter(k => k.includes('{}')).sort((a, b) => b.length - a.length)
+  .map(k => [new RegExp('^' + k.split('{}').map(t => t.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('([^]+?)') + '$'), SAID[k]])
+function worded(text) {
+  if (Object.hasOwn(SAID, text)) return SAID[text]
+  for (const [shape, said] of SHAPES) {
+    const values = text?.match(shape)
+    if (values) return said.replace(/\{(\d)(\*?)\}/g, (_, n, own) => {
+      const value = values[n], whole = own ? worded(value) : value
+      return own && whole === value ? value.split(', ').map(worded).join(', ') : whole
+    })
+  }
+  return text
+}
+const say = text => { $('status').textContent = worded(text) }
 try { document.documentElement.dataset.theme = localStorage.theme || '' } catch {}
 
 const LIMIT = 1_000_000, tried = new Set()

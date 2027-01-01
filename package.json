@@ -32,6 +32,7 @@
     "src/dates.py",
     "src/decisions.py",
     "src/demo.py",
+    "src/choices.py",
     "src/digest.py",
     "src/clip.html",
     "src/explorer.html",
@@ -71,6 +72,7 @@
     "src/webpage.py",
     "src/index.html",
     "src/korean.json",
+    "src/spanish.json",
     "pyproject.toml",
     "uv.lock"
   ],

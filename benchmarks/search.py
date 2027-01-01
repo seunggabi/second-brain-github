@@ -260,6 +260,8 @@ if __name__ == "__main__":
     # What the user of this computer chose must not change the numbers. An older version has no such choice.
     if hasattr(brain, "least_needed"):
         brain.needed = lambda: dict(brain.NEEDED)
+    if "choices" in sys.modules:
+        sys.modules["choices"].read = lambda *_: {}
     if "--speed" in sys.argv:
         speed()
     else:

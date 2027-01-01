@@ -138,6 +138,10 @@ Nothing has been released yet. This is what the first version holds so far.
 - `set_status` and `forget` name in `still_deprecated` the older note that the retired one had replaced, and say how to bring it back.
 - `save_digest` refuses unknown keys in `sources` by name, and `recall` no longer says `hybrid` when the search model failed and only words were compared.
 - A **Move** menu or a list of tasks to wait for that is open on a task card stays open, with the focus, when the board reads the list again.
+- **Needs a look** and `review_stale` notice more notes that went out of date, in English who is employed at what, a job or role at a company and a plan, and in English and Korean an appointment, meeting or deadline that is ahead without a day. Write a person as I, he, she or a relative without the name: a name looks the same as a program.
+- Five more settings, with the values of before as their defaults: `snippet_length`, `old_note_days`, `decision_review_days`, `trigger_least_meaning` and `burst_notes`. Only you can change them, and none can turn the hold of a burst off.
+- The dashboard also speaks Spanish: choose it in **Settings**. English stays the default.
+- `doctor` counts the captured sessions that wait on this computer, and the dashboard says when one waits for you because the answer of GitHub was lost. One that cannot be saved goes after 180 days, and `hooks.log` says so.
 
 ### Changed
 
@@ -163,6 +167,8 @@ Nothing has been released yet. This is what the first version holds so far.
 - In the versioned format, `delete_memory` moves a note to the trash instead of removing it.
 - On the command line, `delete_memory` needs `--yes` in the original format, which has no trash.
 - Undo of a renamed, merged or deleted project `default` is no longer refused because one standing instruction has a common trigger. That one comes back switched off, and the preview says so. Notes that were only added to a project come back from the trash in their place after two undos in a row.
+- A project in the archive stays there when it is renamed in more than one commit, as with more than 500 notes. Before, its notes showed in every search afterwards. Between the commits of a rename or its undo, both names now count as archived, and as left out when `hooks.json` names an earlier name.
+- The undo of a rename, merge or deletion leaves alone what another computer moved at the same moment, and an undo in several commits brings back as many notes as the preview says.
 
 Intended differences from the first four tools:
 

@@ -53,10 +53,11 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
+| `unchanged_for_long` | The same rule when the [setting](cli.md#settings) `old_note_days` has another number. `review_stale` names it in `old_after_days` |
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
-| `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home or a job (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
+| `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home, a job or something you plan to do (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. One that you call ahead of you without a day, as in "I have a dentist appointment", counts as over a month after the note was written. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
 
-`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit, a rule, a fine or a licence is left out, and so is a note about a novel, a film, a game or an exercise. A note that you `keep` is not listed for this reason again until its text changes.
+`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit, a rule, a fine or a licence is left out, and so is a note about a novel, a film, a game or an exercise. A name alone is not read as a person: "Redis lives in Docker" looks the same as "Jonas lives in Porto". Write "my friend lives in Porto", or give the note `--volatility state`. A meeting that repeats, or a weekday without "this" or "next" and without a date, is not read as one that is ahead. A plan for a named year or month is left out, and so are Korean plans, which rarely say whose they are. A note that you `keep` is not listed for this reason again until its text changes.
 
 Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state`.
 
@@ -66,7 +67,7 @@ Say how long a note holds with `volatility` in `remember`, `append` or `update`,
 | --- | --- | --- |
 | "costs $40", `가격은 3만원` | `volatile` | `likely_to_change` after 30 days |
 | "phone plan", "works at", `요금제`, a version that is in use | `state` | `likely_to_change` after 180 days |
-| "birthday is", "allergic to", `생일은` | `durable` | No `unchanged_for_a_year` |
+| "birthday is", "allergic to", `생일은` | `durable` | No `unchanged_for_a_year` or `unchanged_for_long` |
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 

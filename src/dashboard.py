@@ -63,6 +63,8 @@ BODY_LIMIT = 2 * 1024 * 1024
 RUNNING, LOCK = set(), threading.Lock()
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
+# The file is chosen from this table, never named after what a cookie says.
+LANGUAGES = {"ko": "korean.json", "es": "spanish.json"}
 
 
 def whats_new():
@@ -75,25 +77,27 @@ def whats_new():
                  if line.strip() and not line.startswith("#")), "")
 
 
-def in_korean(page):
-    """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
+def translated(page, language):
+    """Return the page in the language. Only its source changes, never a note, and what the file does not list stays English."""
+    if language not in LANGUAGES:
+        return page
+    name = LANGUAGES[language]
     try:
-        words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
+        words = json.loads(PAGE.with_name(name).read_text("utf-8"))
         said = "const SAID = " + json.dumps(dict(words["server"]), ensure_ascii=False)
         # Longest first, so that a sentence wins over a word at its start.
         listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
         return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
     except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
         # Without its words the page still has to open, or nobody could change the language back.
-        logging.getLogger(__name__).warning("korean.json cannot be used, so the page is in English: %s", type(error).__name__)
+        logging.getLogger(__name__).warning("%s cannot be used, so the page is in English: %s", name, type(error).__name__)
         return page
 
 
 async def index(request):
     # /clip is the small page that the bookmark opens.
     page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
-    if request.cookies.get("brain_lang") == "ko":
-        page = in_korean(page)
+    page = translated(page, request.cookies.get("brain_lang"))
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 
@@ -192,11 +196,11 @@ def receipt(key):
     return out
 
 
-def review(snapshot, on, project):
+def review(snapshot, on, project, numbers=None):
     """List automatic drafts, then notes that may be out of date. The rules are those of review_stale."""
     if snapshot.format == 1:
         return []
-    stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on)}
+    stale = {r["id"]: reasons for r, reasons in brain.digests.stale(snapshot, "", on, numbers=numbers)}
     draft = lambda r: r["status"] == "draft" and "auto-capture" in r["tags"]
     rows = [r for r in brain.live(snapshot) if draft(r) or r["id"] in stale]
     # A changed source takes a confirmed digest out of recall, and only the user can say whether it still holds.
@@ -242,9 +246,9 @@ def rename_tag(data):
 QUOTED = 30
 
 
-def quoted(row, query):
+def quoted(row, query, size, least):
     """Quote the place of a long note that matched, when the start of the note, which the list shows, does not hold it."""
-    quote = brain.evidence(row, query)["snippet"] if "part" in row else ""
+    quote = brain.evidence(row, query, False, size, least)["snippet"] if "part" in row else ""
     return dict(quote=quote) if quote and quote not in " ".join(row["text"][:400].split()) else {}
 
 
@@ -293,15 +297,17 @@ def load(data):
     before = (date.fromisoformat(on) - timedelta(days=1)).isoformat()
     earlier = [e for e in (tasks.upcoming(r, before) for r in current if r.get("task") != "done")
                if brain.is_event(e) and tasks.day_here(e) == before]
+    numbers = brain.choices.numbers()
+    size, least = brain.snippet_length(numbers), brain.least_needed()
     return dict(
         decisions={state: decisions.in_state(decided, state) for state in ("open", "resolved")},
         calibration=decisions.calibrate(decided, snapshot),
         # The page keeps drafts, searches and templates in the browser under this name. Without one it keeps none.
         account=os.environ.get("BRAIN_GH_USER", ""), repo=snapshot.repo, format=snapshot.format, total=len(shown), today=on,
         projects=sorted({p for r in notes for p in brain.projects_of(r)}), about=about(snapshot, notes), held=held(snapshot, data["project"]), tags=sorted({t for r in notes for t in r["tags"]}),
-        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query) if i < QUOTED else {})) for i, r in enumerate(rows)],
+        filters=parts, query_error=wrong, mode=used, model="failed" if broken else brain.model_state(), rows=[dict(brain.view(tasks.current(r)), **brain.hidden_mark(snapshot, r), **(quoted(r, query, size, least) if i < QUOTED else {})) for i, r in enumerate(rows)],
         tasks=[dict(brain.view(tasks.current(r)), waits=waits(snapshot, r)) for r in shown if r.get("task")],
-        review=review(snapshot, on, data["project"]),
+        review=review(snapshot, on, data["project"], numbers),
         agenda=brain.agenda(current, on), earlier_events=[brain.view(e) for e in earlier],
         trash=[dict(brain.view(r), **brain.hidden_mark(snapshot, r), deleted_by=trash.deleted_by(r), back=trash.comes_back(r), days_left=trash.days_left(r, kept))
                for r in sorted(deleted, key=lambda r: r["deleted_at"], reverse=True)],
@@ -327,9 +333,10 @@ def ask(data):
     # The rule of settings_help in recall.
     strict = {f"search_least_{k}": [v, search_text.NEEDED[k]] for k, v in search_text.needed().items()
               if v > search_text.NEEDED[k]} if used == "hybrid" and rows and not found else {}
+    size, least = brain.snippet_length(), brain.least_needed()
     return dict(question=question, project=project, mode=used, more=max(0, len(found) - EVIDENCE), strict=strict, evidence=[
         dict({k: brain.view(r).get(k) for k in ("id", "status", "created_at")}, title=organize.title(r),
-             **brain.evidence(r, question, by_id and i == 0), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
+             **brain.evidence(r, question, by_id and i == 0, size, least), **store.mark(r)) for i, r in enumerate(found[:EVIDENCE])])
 
 
 def newest(data):
@@ -383,10 +390,13 @@ def detail(key):
         if reason := store.why(row["history"][place]):
             change["reason"] = reason
     states = [*(h["before"] for h in row["history"]), row][::-1]
+    still = brain.idle(row)
     for change, after, before in zip(past, states, states[1:]):
         values = [decisions.decision(r)["outcome"] for r in (before, after)]
         if values[0] != values[1] or change["action"] == "resolve" and "decision" in after["tags"]:
             change["outcome"] = values
+    # The start and the end of a rename say nothing to the user.
+    past = [change for change, place in zip(past, reversed(range(len(past)))) if place not in still]
     def origin(n):
         source, target = (key, n["id"]) if n["direction"] == "outgoing" else (n["id"], key)
         return proposed_links.origin(brain.made(snapshot.entries[source], target, n["type"]))
@@ -732,7 +742,7 @@ ACTIONS = dict(
     tags=lambda d: organize.list_tags(),
     rename_tag=rename_tag,
     set_project=set_project,
-    move_project=lambda d: finished(lambda: whole_projects.rename(d["source"], d["target"], d.get("apply") is True)),
+    move_project=lambda d: finished(lambda: whole_projects.rename(d["source"], d["target"], d.get("apply") is True, d.get("target_exists"))),
     export=export,
     clip=lambda d: webpage.save_page(d["page"], d["project"], d.get("apply") is True, str(d["origin"])),
     most_recalled=lambda d: brain.most_recalled(project=d["project"]),

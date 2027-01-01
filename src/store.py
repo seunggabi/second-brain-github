@@ -864,6 +864,7 @@ def mutate(change, message="Update memories", reason="", **way):
     instead when the user wants to review those. reason: why, for the history and the pull request. way: how the change comes in, see
     admit. The check can change a note, so a result that depends on the saved notes is a function of {id: entry}.
     """
+    import brain
     import proposals
 
     with activity.recorded(activity_path(), message) as entry:
@@ -885,19 +886,22 @@ def mutate(change, message="Update memories", reason="", **way):
             files = {**files, **(extra[0] if extra else {})}
             if operation := operations.CURRENT.get():
                 operation.begin({k: rows.get(k) for k in changed}, snapshot)
-            if check := CHECK.get():
-                check(snapshot, rows)
+            refused = check(snapshot, rows) if (check := CHECK.get()) else None
             # Here, because a retry can change more notes than the first try, and no tool can leave this out.
             if proposals.wanted(changed, message):
                 # A note that waits already is not written again.
                 written = {k: r for k, r in rows.items() if not r or r["id"] == k}
                 return proposals.instead(snapshot, written, files, result, message, fields.get("reason", ""))
+            if snapshot.format == 2:
+                files |= serialize(snapshot, brain.ended(snapshot, rows))
             try:
                 commit(snapshot, files, message)
                 entry["wrote"] = True
                 memo.keep(row for row in {**snapshot.entries, **rows}.values() if row)
                 return result
             except Conflict:
+                if refused:
+                    refused()
                 if attempt == RETRIES - 1:
                     raise
                 time.sleep(random.uniform(0, 0.2 * 2 ** min(attempt, 4)))
@@ -905,7 +909,10 @@ def mutate(change, message="Update memories", reason="", **way):
 
 @contextlib.contextmanager
 def checked(check):
-    """Call check(snapshot, {id: entry}) before each commit in this block. An error that it raises stops the commit."""
+    """Call check(snapshot, {id: entry}) before each commit in this block. An error that it raises stops the commit.
+
+    What it returns, if anything, is called when another computer was faster and nothing of that commit arrived.
+    """
     token = CHECK.set(check)
     try:
         yield
