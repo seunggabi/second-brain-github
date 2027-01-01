@@ -12,6 +12,7 @@ import choices
 import dates
 import decisions
 import digest
+import excluded
 import hook
 import links
 import phone
@@ -81,21 +82,23 @@ def allow_sources(value):
 
 
 def configure(key):
-    return lambda value: hook.configure(**{key: value})
+    return lambda value: excluded.configure(**{key: value})
 
 
 def check_excluded(value):
     try:
-        missing = hook.parsed(json.dumps(dict(exclude=value)))[3]
+        missing = excluded.parsed(json.dumps(dict(exclude=value)))[3]
+    except excluded.Waits as error:
+        raise ValueError(str(error)) from None
     except RuntimeError:
         raise ValueError("excluded takes project names, or full paths that start with / or ~, without patterns. Nothing was changed.") from None
-    if set(missing) - set(hook.raw_settings().get("exclude", [])):
+    if set(missing) - set(excluded.raw_settings().get("exclude", [])):
         raise ValueError("This folder does not exist, so it would exclude nothing. Nothing was changed.")
     return {}
 
 
 def leave_out(value, named=()):
-    hook.write_settings(None, None, None, None, value, named)
+    excluded.write_settings(None, None, None, None, value, named)
     hook.discard_excluded()
 
 
@@ -169,13 +172,13 @@ TABLE = dict(
     set_clear_dates=Setting(False, ON_OFF, dates.sets_due, dates.set_due, lambda old, new: False,
                             about="When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back."),
     review_large_changes=Setting(False, ON_OFF, proposals.on, proposals.switch, TURNED_OFF),
-    review_captures=Setting(False, ON_OFF, lambda: hook.raw_settings().get("review", False), configure("review"), TURNED_OFF),
-    include_others=Setting(False, ON_OFF, hook.include_others, configure("include_others"), TURNED_ON),
+    review_captures=Setting(False, ON_OFF, lambda: excluded.raw_settings().get("review", False), configure("review"), TURNED_OFF),
+    include_others=Setting(False, ON_OFF, excluded.include_others, configure("include_others"), TURNED_ON),
     phone_import_at_start=Setting(False, ON_OFF, lambda: phone.settings()["at_start"],
                                   lambda value: phone.command(on=value, off=not value), TURNED_ON),
     phone_allowed_logins=Setting([], "GitHub logins", lambda: phone.settings()["allow"], lambda value: phone.change(False, False, value),
                                  ALWAYS, check_logins, lambda: phone.settings_path().with_name("phone-settings"), private=True),
-    excluded=Setting([], "project names, or full paths of folders", lambda: hook.raw_settings().get("exclude", []), leave_out,
+    excluded=Setting([], "project names, or full paths of folders", lambda: excluded.raw_settings().get("exclude", []), leave_out,
                      ALWAYS, check_excluded, lambda: hook.home() / "hooks.json", private=True),
     source_rules=Setting(None, f"SOURCE:PROJECT rules, where the sources are {', '.join(sources.PROVIDERS)} and * means every project",
                          source_rules, allow_sources, ALWAYS, check_sources, lambda: profiles.home() / "sources.json", private=True),
@@ -193,7 +196,7 @@ def shown(name):
     out = dict(name=name, default=setting.default, range=setting.range, **(dict(about=setting.about) if setting.about else {}))
     try:
         value = setting.read()
-        note = name == "excluded" and hook.shared_note()
+        note = name == "excluded" and excluded.shared_note()
         return dict(out, value=value, **(dict(note=note) if note else {}))
     except (ValueError, RuntimeError, OSError) as error:
         # One damaged file must not hide the other settings. The message can hold a path with the account name.
@@ -272,7 +275,7 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
         # None is also what a file that cannot be read looks like, and setting it back can open what that file closes.
         done = apply or wanted == old and not unread or not setting.asks(old, wanted)
         # Adding an entry that counts only in doubt settles it, also when the list stays as it is. That needs --apply.
-        if name == "excluded" and not apply and set(add) & hook.doubted():
+        if name == "excluded" and not apply and set(add) & excluded.doubted():
             done = False
         if done:
             # An entry that the user adds again is decided, also when the list had it already.

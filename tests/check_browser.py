@@ -20,6 +20,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 import brain
+import profiles
 import proposals
 import store
 from tests.test_brain import FakeGitHub
@@ -3153,6 +3154,7 @@ def kept_for_later(page):
 def captured_sessions(page):
     """A capture is shown, shortened and saved or discarded, and its project can be left out from then on."""
     import json
+    import excluded
     import hook
     folder = hook.home() / "hooks"
     folder.mkdir(exist_ok=True)
@@ -3205,7 +3207,7 @@ def captured_sessions(page):
         expect(box.locator("h2")).to_contain_text("(1)")
         three.get_by_role("button", name="never capture").click()
         expect(box.locator("h2")).to_have_count(0)
-        assert hook.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
+        assert excluded.raw_settings() == {"exclude": [str(places["three"])]} and not hook.waiting()
         assert not any("Said in" in r["text"] for r in store.load().entries.values())
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
@@ -3224,13 +3226,13 @@ def captured_sessions(page):
         expect(box).to_contain_text("secret-client")
         expect(box).to_contain_text("Leave out any other project in it by its name too.")
         expect(box).not_to_contain_text("The excluded folders hold more than")
-        with patch.object(hook, "search_limit", lambda: "The excluded folders hold more than 2,000 folders"):
+        with patch.object(excluded, "search_limit", lambda: "The excluded folders hold more than 2,000 folders"):
             page.evaluate("captured()")
             expect(box).to_contain_text("The excluded folders hold more than 2,000 folders")
         page.once("dialog", lambda d: d.accept())
         box.locator("li").filter(has_text="secret-client").get_by_role("button", name="Remove").click()
         expect(box).not_to_contain_text("secret-client")
-        assert hook.raw_settings() == {"exclude": [str(places["three"])], "review": True}
+        assert excluded.raw_settings() == {"exclude": [str(places["three"])], "review": True}
         # Only a yes ends the review.
         page.once("dialog", lambda d: d.dismiss())
         page.get_by_label("Review captured sessions here").click()
@@ -3238,12 +3240,12 @@ def captured_sessions(page):
         page.once("dialog", lambda d: d.accept())
         page.get_by_label("Review captured sessions here").click()
         expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
-        assert not hook.raw_settings().get("review")
+        assert not excluded.raw_settings().get("review")
         # A new project with the earlier name of an excluded, renamed one is left out too, and the page says why.
         import organize
         organize.set_project("one", description="", aliases=["barn"], apply=True)
         brain.save_memory("A new barn", project="barn")
-        hook.configure(exclude="barn")
+        excluded.configure(exclude="barn")
         page.reload()
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
@@ -3266,38 +3268,47 @@ def captured_sessions(page):
             raise AssertionError("It was saved.")
         except ValueError as error:
             assert 'the name "barn" too' in str(error), error
-        hook.configure(include="barn")
+        excluded.configure(include="barn")
         page.evaluate("captured()")
         expect(one.get_by_role("button", name="Save as a draft")).to_be_enabled()
         expect(one).not_to_contain_text("is excluded now")
+        # Nobody knows whether a folder that cannot be read is excluded, so the page names the folder and offers no save.
+        (places["two"] / ".git").write_text("gitdir: ../nowhere")
+        page.evaluate("captured()")
+        two = page.locator("#captured section li[data-key='later-two']")
+        expect(two).to_contain_text("nobody can tell whether it is excluded: ")
+        expect(two).to_contain_text(places["two"].name)
+        expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
+        expect(two.get_by_role("button", name="Discard", exact=True)).to_be_visible()
+        (places["two"] / ".git").unlink()
         for name in ("one", "two"):
             hook.settle(f"later-{name}")
-        hook.configure(exclude="barn")
+        excluded.configure(exclude="barn")
         page.reload()
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
-        hook.configure(exclude="One")
+        excluded.configure(exclude="One")
         page.evaluate("captured()")
         expect(box).not_to_contain_text("earlier name of one")
-        hook.configure(include="One")
-        hook.configure(exclude="one")
+        excluded.configure(include="One")
+        excluded.configure(exclude="one")
         assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
         page.evaluate("captured()")
         expect(box).not_to_contain_text("earlier name of one")
         # A folder with the earlier name leaves out both too.
         # Also when the folder differs from the earlier name in case.
         (places["one"] / "Barn").mkdir()
-        hook.configure(include="one")
-        hook.configure(include="barn")
-        hook.configure(exclude=str(places["one"] / "Barn"))
+        excluded.configure(include="one")
+        excluded.configure(include="barn")
+        excluded.configure(exclude=str(places["one"] / "Barn"))
         page.evaluate("captured()")
         expect(box).to_contain_text("has the name Barn, which is also an earlier name of one, so both projects are left out")
         assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
-        hook.configure(include=str(places["one"] / "Barn"))
-        hook.configure(exclude="barn")
-        hook.configure(exclude="one")
+        excluded.configure(include=str(places["one"] / "Barn"))
+        excluded.configure(exclude="barn")
+        excluded.configure(exclude="one")
         # What the sentence advises does what it says.
-        hook.configure(include="barn")
+        excluded.configure(include="barn")
         assert organize.excluded({"one", "barn"}, store.load()) == {"one"}
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
@@ -4802,11 +4813,11 @@ def focus_after_refresh(page):
         lost = page.evaluate(look)
         assert not lost, (view, lost)
     # Another client left a project out in the meantime, so the settings are drawn again with the reader in them.
-    import hook
+    import excluded
     page.click("nav a[href='#settings']")
     box = page.locator("#capture-settings")
     box.get_by_role("button", name="Leave out").focus()
-    hook.configure(exclude="client")
+    excluded.configure(exclude="client")
     page.evaluate("load()")
     expect(box).to_contain_text("client")
     expect(box.locator("input").first).to_be_focused()
@@ -4896,7 +4907,7 @@ def damaged_dates(page):
 
 def without_account(page):
     """Without BRAIN_GH_USER, a save and a refresh still work. A setting that was not stored shows its old value."""
-    import hook
+    import excluded
     with patch.dict(os.environ, BRAIN_GH_USER=""):
         page.reload()
         expect(page.locator("#status")).to_have_text("42 memories")
@@ -4911,7 +4922,7 @@ def without_account(page):
         page.click("nav a[href='#settings']")
         expect(page.locator("#draft-setting input")).to_have_count(0)
         review = page.get_by_label("Review captured sessions here")
-        with patch.object(hook, "configure", side_effect=OSError):
+        with patch.object(excluded, "configure", side_effect=OSError):
             review.click()
             expect(page.locator("#toast")).to_contain_text("Something went wrong")
         expect(review).not_to_be_checked()
@@ -5426,9 +5437,9 @@ def backup_file(page):
 
 def settings_after_failure(page):
     """Settings that the first load could not read say why, and are read again when the view is opened."""
-    import hook
+    import excluded
     # The list of exclusions is drawn also without the notes.
-    hook.configure(exclude="secret-client")
+    excluded.configure(exclude="secret-client")
     down, refuse = ["load", "settings", "captures", "proposals"], dict(status=502, json=dict(error="GitHub request failed.", kind="github"))
     page.route("**/api", lambda r: r.fulfill(**refuse) if r.request.post_data_json["action"] in down else r.continue_())
     page.reload()
@@ -5731,7 +5742,7 @@ def draft_of_days_ago(page):
 def all_settings(page):
     """Every setting is shown, one that can delete asks first, an invalid value is named, and one is set back."""
     import choices
-    import hook
+    import excluded
     import sources
     page.click("nav a[href='#settings']")
     box = page.locator("#all-settings")
@@ -5815,15 +5826,15 @@ def all_settings(page):
     others.get_by_role("checkbox").check()
     others.get_by_role("button", name="Save").click()
     page.wait_for_timeout(500)
-    assert "other people" in asked[-1] and not hook.include_others(), asked
+    assert "other people" in asked[-1] and not excluded.include_others(), asked
     # An entry that was added elsewhere after the page was read stays.
     left = box.locator("form").filter(has_text="session hooks leave out")
-    hook.configure(exclude="secret-client")
+    excluded.configure(exclude="secret-client")
     left.get_by_role("textbox").fill("mine")
     left.get_by_role("button", name="Save").click()
     expect(left.get_by_role("alert")).to_contain_text("changed since it was read")
-    assert hook.raw_settings()["exclude"] == ["secret-client"]
-    hook.configure(exclude="one, two")
+    assert excluded.raw_settings()["exclude"] == ["secret-client"]
+    excluded.configure(exclude="one, two")
     page.reload()
     expect(left.get_by_role("textbox")).not_to_be_editable()
     expect(left).to_contain_text("cli.py settings excluded")
@@ -5909,9 +5920,8 @@ def main():
         server = uvicorn.Server(uvicorn.Config(dashboard.app, log_level="error"))
         running = threading.Thread(target=server.run, kwargs=dict(sockets=[listener]), daemon=True)
         running.start()
-        import hook
         # The projects that hooks leave out must not come from the home of this computer.
-        with patch.object(hook, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
+        with patch.object(profiles, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
             browser = getattr(playwright, args.browser).launch()
             for name in args.checks or [c for c in CHECKS if args.browser == "chromium" or c not in CHROMIUM_ONLY]:
                 world.reset()

@@ -1402,11 +1402,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
 
 def count_recalls(snapshot, results):
     """Count on this computer which notes recall returned, except those of projects that the session hooks leave out."""
-    import hook
+    import excluded
 
     # A mistake in hooks.json must not stop a recall. Nothing is counted then.
     with contextlib.suppress(RuntimeError, OSError, ValueError):
-        hidden = hook.hidden_projects(snapshot, {p for r in results for p in projects_of(r)})
+        hidden = excluded.hidden_projects(snapshot, {p for r in results for p in projects_of(r)})
         path, ids = store.recalls_path(), [r["id"] for r in results if not hidden & set(projects_of(r))]
         # Another program is writing: the answer is worth more than an exact count.
         with store.locked(path, wait=False) as free:
@@ -1650,22 +1650,22 @@ def moved(snapshot, row, source, target):
 
 def lost_exclusion(source, target):
     """Say why a move would give notes that hooks.json keeps from AI clients to the hooks, or what was not checked."""
-    import hook
+    import excluded
 
     file = "~/.second-brain-github/hooks.json"
     try:
         # A folder proves nothing about the target, because an unknown one elsewhere can have the same name.
-        if hook.name_excluded(target):
+        if excluded.name_excluded(target):
             return {}
-        found = hook.project_exclusion(source, hook.SEARCHED_FOR_A_MOVE)
+        found = excluded.project_exclusion(source, excluded.SEARCHED_FOR_A_MOVE)
         if True not in found:
             return dict(exclusion_limit=(
                 f"{file} on this computer leaves out whole folders. The source project was not found in them, but hidden folders, links, "
-                f"folders further down that are no repository, repositories inside a repository, folders that cannot be read or not in time and more than {hook.SEARCHED_FOR_A_MOVE:,} folders were not searched. If it is in one of "
+                f"folders further down that are no repository, repositories inside a repository, folders that cannot be read or not in time and more than {excluded.SEARCHED_FOR_A_MOVE:,} folders were not searched. If it is in one of "
                 "those, exclude the new name first."
-            )) if hook.settings()[1] else {}
-        unnamed = hook.is_path(target) or hook.unusable(target)
-        if unnamed and hook.project_exclusion(target) == {True}:
+            )) if excluded.settings()[1] else {}
+        unnamed = excluded.is_path(target) or excluded.unusable(target)
+        if unnamed and excluded.project_exclusion(target) == {True}:
             return dict(exclusion_limit=f"The new name cannot be an entry in {file}, so only the known folder of the target "
                                         "is left out. Other folders with that project name are not covered.")
     except PermissionError:

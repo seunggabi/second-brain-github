@@ -140,7 +140,7 @@ class RecalledTest(RepositoryTest):
         for project in ("open", "secret", "shut"):
             brain.remember("tea " + project, project)
         organize.set_project("shut", archived=True, apply=True)
-        with patch("hook.project_exclusion", side_effect=lambda name: {name == "secret"}):
+        with patch("excluded.project_exclusion", side_effect=lambda name: {name == "secret"}):
             self.recall()
             self.recall(project="shut")
             self.assertEqual(self.counts(), {"tea open": 1})
@@ -160,7 +160,7 @@ class RecalledTest(RepositoryTest):
         brain.forget(gone)
         self.assertEqual((figures(), figures(project="open")), ([7, 3], [3, 1]))
         organize.set_project("shut", archived=True, apply=True)
-        with patch("hook.project_exclusion", side_effect=lambda name: {name == "secret"}):
+        with patch("excluded.project_exclusion", side_effect=lambda name: {name == "secret"}):
             self.assertEqual((figures(), figures(project="secret")), ([3, 1], [0, 0]))
         held = next(r["id"] for r in store.load().entries.values() if r["text"] == "tea old open")
         with patch.object(brain.digests, "is_held", lambda row: row["id"] == held):
@@ -172,7 +172,7 @@ class RecalledTest(RepositoryTest):
         for text in ("[" * 200_000, "[]", '{"counts": {"x": 1}}', '{"counts": 3}'):
             path.write_text(text)
             self.assertEqual((len(self.recall()), self.counts()), (1, dict(tea=1)))
-        with patch("hook.project_exclusion", side_effect=ValueError("hooks.json")):
+        with patch("excluded.project_exclusion", side_effect=ValueError("hooks.json")):
             self.assertEqual(len(self.recall()), 1)
         path.unlink()
         path.mkdir()

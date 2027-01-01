@@ -7,9 +7,11 @@ from unittest.mock import patch
 import activity
 import brain
 import digest
+import excluded
 import hook
 import organize
 import overview
+import profiles
 import store
 from tests.test_brain import RepositoryTest
 
@@ -17,7 +19,7 @@ from tests.test_brain import RepositoryTest
 class OverviewTest(RepositoryTest):
     def setUp(self):
         super().setUp()
-        hooks = patch.object(hook, "home", lambda: Path(store.activity_path()).parent)
+        hooks = patch.object(profiles, "home", lambda: Path(store.activity_path()).parent)
         hooks.start()
         self.addCleanup(hooks.stop)
 
@@ -46,11 +48,11 @@ class OverviewTest(RepositoryTest):
         source = brain.remember("a source", "a")["id"]
         found = brain.digest("a")
         digest = brain.save_digest("a", "a proposal", found["start"], found["end"], [brain.Source(id=source, revision=1)])["id"]
-        excluded = brain.remember("private", "client")["id"]
-        hook.configure(exclude="client")
+        closed = brain.remember("private", "client")["id"]
+        excluded.configure(exclude="client")
         archived = brain.remember("old", "attic")["id"]
         organize.set_project("attic", archived=True, apply=True)
-        return dict(held=held, trash=trash, digest=digest, excluded=excluded, archived=archived)
+        return dict(held=held, trash=trash, digest=digest, excluded=closed, archived=archived)
 
 
 class ChangesTest(OverviewTest):
@@ -351,7 +353,7 @@ class NumbersTest(OverviewTest):
         organize.set_project("shut", archived=True, apply=True)
         both = [(p, "roof", overview.MANY) for p in ("a", "b")]
         self.assertEqual((found(), found("a"), found("shut")), (both, both[:1], [("shut", "roof", overview.MANY)]))
-        with patch("hook.project_exclusion", side_effect=lambda name: {name == "b"}):
+        with patch("excluded.project_exclusion", side_effect=lambda name: {name == "b"}):
             self.assertEqual((found(), found("b")), (both[:1], []))
         # A digest of the whole project is none of the tag. One that still waits for a yes is.
         for tag, left in (("", both), ("roof", both[1:])):

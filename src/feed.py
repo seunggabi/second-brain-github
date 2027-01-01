@@ -44,11 +44,11 @@ def save(name, state):
 def current(projects):
     """Return ({ID: [revision, projects]}, the IDs of which nobody can tell now whether the tool may know them)."""
     # hook imports brain, and brain must be able to import without it.
-    import hook
+    import excluded
 
-    names, folders, mapped, _ = hook.settings()
-    closed = names | {hook.folded(Path(folder).name) for folder in folders} | {
-        hook.folded(name) for path, name in mapped.items() if any(Path(path).is_relative_to(f) for f in folders)}
+    names, folders, mapped, _ = excluded.settings()
+    closed = names | {excluded.folded(Path(folder).name) for folder in folders} | {
+        excluded.folded(name) for path, name in mapped.items() if any(Path(path).is_relative_to(f) for f in folders)}
     snapshot = store.load()
     rows = sorted(brain.live(snapshot), key=lambda row: (row.get("updated_at") or row.get("created_at", ""), row["id"]))
     about = brain.about_projects(snapshot)
@@ -56,15 +56,15 @@ def current(projects):
     unknown, found, unsure = set(), {}, set()
     for name in {p for own in map(brain.projects_of, rows) if not set(projects).isdisjoint(own) for p in own} - set(projects):
         try:
-            if hook.left_out(name, about):
-                closed.add(hook.folded(name))
+            if excluded.left_out(name, about):
+                closed.add(excluded.folded(name))
         except PermissionError:
             unknown.add(name)
     for row in rows:
         own = brain.projects_of(row)
         inside = [name for name in own if name in projects]
         # A note that also belongs to an excluded project stays unannounced for a tool that was not given that project.
-        if inside and not any(hook.folded(name) in closed for name in own if name not in projects):
+        if inside and not any(excluded.folded(name) in closed for name in own if name not in projects):
             if unknown.isdisjoint(own):
                 found[row["id"]] = [row.get("revision", 1), inside]
             else:
