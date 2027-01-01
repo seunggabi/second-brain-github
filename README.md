@@ -197,12 +197,11 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 
 | Measure | Upstream, measured here | Published by upstream, not measured here | This project | Better |
 | --- | --- | --- | --- | --- |
-| LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.907 | here |
+| LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.907 | no clear difference, tuned on these questions |
 | LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.859 | - |
-| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.667 | here |
-| Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | upstream |
-| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 1.000 | here |
-| Probe set, English, other words (12), recall in the first 10 | 1.000 | - | 0.917 | upstream |
+| Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.667 | no clear difference, tuned on these questions |
+| Probe set, English, other words (12), recall in the first 5 | 1.000 | - | 0.917 | no clear difference |
+| Probe set, question and note in different languages (8), recall in the first 5 | 0.250 | - | 1.000 | here, tuned on these questions |
 | Search among 1,000 notes, p95 | not measured | - | 5.7 ms (worst of 5 runs 9.1 ms) | - |
 | Search among 10,000 notes, p95 | not measured | - | 40.6 ms (worst of 5 runs 48.5 ms) | - |
 | Empty home to the first note saved and found | not measured | "about two minutes" with the desktop app | 26.2 s, one run at load 22, without the GitHub sign-in and the search model | - |
@@ -211,7 +210,21 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 
 <!-- /benchmark -->
 
-Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. The probe questions in other words were in view when Korean words got their weight, so those rows do not prove a better search: of 40 new Korean questions, 14 were found before and 16 after. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few, and most gaps are one or two of them. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. For a row of questions, "Better" names a side only if the exact two-sided sign test over the questions on which the two differ gives p < 0.05. The probe questions in other words and in another language were in view when Korean words got their weight, so those rows do not prove a better search: of 40 new Korean questions, 14 were found before and 16 after. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+
+What upstream has and this project does not:
+
+- AI apps on the web and the phone reach it at a remote address. Here only programs on this computer connect; from a phone you can write a note as a GitHub issue.
+- A desktop app for Windows and macOS. This project runs on macOS and Linux.
+- Search by meaning runs in Cloudflare. Here a model of about 530 MB is downloaded first.
+- Sharing in a team, with a private and a shared layer.
+
+What this project has and upstream does not:
+
+- Import from exported `.eml` and `.mbox` mail and from a Notion export, with no mail or Notion account connected. Upstream connects to such accounts.
+- Notes are files in a private Git repository. Upstream keeps them in a Cloudflare database.
+
+[Feature by feature](docs/upstream-parity.md).
 
 ## Development
 

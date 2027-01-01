@@ -33,6 +33,14 @@ class BenchmarkTest(unittest.TestCase):
                 share = sum(g in row["ranked"][:k] for g in gold[row["id"]]) / len(gold[row["id"]])
                 self.assertAlmostEqual(row[f"recall{k}"], share, 3, row["id"])
 
+    def test_a_side_is_named_only_when_the_sign_test_passes(self):
+        better = compare_upstream.better
+        for side, sign in (("here", 1), ("upstream", -1)):
+            self.assertEqual(better([sign] * 6 + [0] * 9), side)  # p = 0.031
+            self.assertEqual(better([sign] * 5), "no clear difference")  # p = 0.0625
+            self.assertEqual(better([sign] * 8 + [-sign] * 2), "no clear difference")  # p = 0.109
+        self.assertEqual(better([0, 0]), "no clear difference")
+
     def test_the_sample_takes_a_share_of_each_type(self):
         questions = [dict(id=i, category="ab"[i % 4 == 0]) for i in range(40)] + [dict(id=99, category="rare")]
         chosen = compare_upstream.stratified(questions, 8)
