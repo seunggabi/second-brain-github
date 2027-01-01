@@ -188,9 +188,13 @@ Intended differences from the first four tools:
 - Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. They need `--commit` with the commit that the list or the preview named, and take no other one.
 - While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 - A project rename that stopped halfway keeps its archived notes hidden when the new name was renamed again. A page that lost the answer to a commit asks for a new preview, and the message that refuses a name says to which name the rename was going.
+- In Korean and Spanish, the dashboard and the page that saves a web page now translate the errors with a fixed text too, and the reasons why an import stopped or notes are refused.
 - In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once.
+- A proposal whose branch was changed is also refused for a trash time that no tool writes, a field that is set to null and a link that is there twice. **Changed by AI tools** reads every entry of a note, not only behind a recent last one.
+- In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once. It also counts again once after the update, and what waits from such a project is neither sent nor deleted until you decide.
 - A captured session that waits on this computer follows its project after a rename. If a new project uses the earlier name by then, you decide about sessions from before it. (#212)
 - A captured session whose note you deleted for good is not saved again by itself when it goes on in a fork of OpenCode or without the record on this computer. It waits for your decision, and a fork saves only its new messages. Run setup again for OpenCode. `docs/hooks.md` names the cases that are not noticed. (#244)
+- The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 
 ### Security
 

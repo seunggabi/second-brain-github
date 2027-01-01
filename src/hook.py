@@ -287,7 +287,7 @@ def shared_note():
         return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
                 "in it. Correct that file.")
     if doubted():
-        return (f"The shared file {file} excludes what you had taken out of the profile {profiles.chosen()}. It counts "
+        return (f"The shared file {file} has excluded what you had taken out of the profile {profiles.chosen()}. It counts "
                 "again, because nothing shows that the hooks.json of the profile still leaves it out. Take it out once more to allow it, or add it again to keep it out.")
     return ""
 
@@ -474,11 +474,15 @@ def write_settings(exclude, include, review, others, excluded, named=()):
     if shared is not None:
         # Without a list of its own, nothing of an earlier record holds.
         first = not present(home() / "hooks.json")
+        written = stamp(text)
         # A shared file that is away for a moment must not make the program forget what was taken out.
         if not first and not present(profiles.base() / "hooks.json"):
-            shared = taken_over(content(home() / "hooks.json"))
+            before, shared, _ = copied_record()
+            # A list that did not hold for the file stays without a stamp: it then counts as in doubt, not as taken out.
+            if before != stamp(content(home() / "hooks.json")):
+                written = None
         # First, because hooks.json then does not match it until it is written too, and all shared entries count.
-        replace(copied_file(), json.dumps(dict(hooks=stamp(text), shared=shared,
+        replace(copied_file(), json.dumps(dict(hooks=written, shared=shared,
                                               doubt=sorted(doubt & set(data.get("exclude", [])))), ensure_ascii=False) + "\n")
     replace(home() / "hooks.json", text)
 
@@ -944,7 +948,13 @@ def blocked(client, payload):
 
 
 def held(file, folders):
-    """Tell whether the folders leave this session out only in doubt. As in may_send, it is then not deleted."""
+    """Tell whether what waits of this session stays: the folders leave it out only in doubt, as in may_send, or the
+    settings cannot be read. Nothing is sent while they cannot, and may_send asks them again.
+    """
+    try:
+        settings()
+    except (RuntimeError, ValueError, OSError):
+        return True
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         listed = sure_settings()
         return (any(map(excluded, folders)) and not any(excluded(f, listed) for f in folders)
@@ -1074,6 +1084,19 @@ def keep_told(file, told):
         replace(file, json.dumps(sorted(told)), follow=False)
 
 
+def untell(item):
+    """Take the messages of a session that was not saved out of .had, so that a later end or a fork can save them."""
+    # One that was sent may have arrived and been deleted for good since.
+    if item.get("client") == "opencode" and item.get("had") and not item.get("sent"):
+        file = home() / "hooks" / item["had"]
+        left = (told_in(file) or set()) - set(item["marks"])
+        if not item["first"]:
+            keep_told(file, left)
+        elif not left:
+            # Without the file the next end counts as the first again, and looks for a note that was deleted for good.
+            file.unlink(missing_ok=True)
+
+
 def end(client, payload, folders):
     # Two ends of one session at the same moment would both take the same messages.
     with store.locked(home() / "hooks" / "had") if client == "opencode" else contextlib.nullcontext():
@@ -1113,7 +1136,7 @@ def take(client, payload, folders):
     else:
         real = transcript(client, path)
     messages = extract(client, real, project, secrets)
-    told, forked = set(), []
+    told, forked, size = set(), [], 0
     if client == "opencode":
         told = told_in(had)
         if told is None and later and messages:
@@ -1128,11 +1151,13 @@ def take(client, payload, folders):
                 if (marks := told_in(file)) is None:
                     forked.append(file.stem)
                 told |= marks or set()
+            # A short message in a fork counts together with what it came after.
+            size = sum(map(len, messages))
         messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
         return block(client, payload)
-    if sum(map(len, messages)) < SESSION_MINIMUM:
+    if not messages or max(size, sum(map(len, messages))) < SESSION_MINIMUM:
         return
     project = project_for(folders[0])
     if not sources.allowed(client, project, sources.rules()):
@@ -1153,12 +1178,14 @@ def take(client, payload, folders):
         return
     try:
         # Only the checked extract is written, never the transcript or a message with a secret.
+        marks = {*map(digest_of, messages)}
+        taken_now = told | marks
         kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets), forked=forked,
+                    had=had.name, first=not later, marks=sorted(marks if later else taken_now),
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
-        taken_now = told | {*map(digest_of, messages)}
         if raw_settings().get("review"):
-            replace(claim.with_suffix(".review"), json.dumps(kept), follow=False)
+            replace(claim.with_suffix(".review"), json.dumps(dict(kept, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
             if client == "opencode":
                 keep_told(had, taken_now)
@@ -1168,18 +1195,22 @@ def take(client, payload, folders):
         try:
             # An earlier text of this session may have arrived, so the mark stays.
             replace(unsent, json.dumps(dict(kept, folders=folders, sent=was_sent(unsent), **destination())), follow=False)
-            drop_unsent()
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
         if client == "opencode":
             keep_told(had, taken_now)
+        # After that, because it can take marks of this session out again.
+        try:
+            drop_unsent()
+        except OSError as error:
+            try_record(client, "end", error)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   cwd=HERE, start_new_session=True)
         with worker.stdin as pipe:
-            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0], forked=forked)).encode())
+            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0], forked=forked, kept=dict(kept, folders=folders))).encode())
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
@@ -1206,7 +1237,7 @@ def deleted_for_good(snapshot, client, key):
 
 
 def save(client, job):
-    """Save one capture. Return what left it out, "excluded" or "rules", else None."""
+    """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None."""
     source = f"{client}-session:{job['key']}"
     if guard.find(source):
         # The digits of a hash can pass for a card number, and then the session would never be saved.
@@ -1241,18 +1272,23 @@ def save(client, job):
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
-        if renamed_here(snapshot, job["project"]):
+        # Also its own name, which can be excluded since the last check.
+        if name_excluded(job["project"]) or renamed_here(snapshot, job["project"]):
             # Left out only in doubt: the session stays until the user decides.
-            return "excluded" if renamed_here(snapshot, job["project"], sure_settings()) else "wait", {}
+            sure = name_excluded(job["project"], sure_settings()) or renamed_here(snapshot, job["project"], sure_settings())
+            return "excluded" if sure else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return "rules", {}
+        # The original format has no file for each note and no trash.
+        keys = [] if job.get("approved") or snapshot.format == 1 else [k for k in (job["key"], *job.get("forked", ())) if not k.startswith(LATER)]
+        if any(store.entry_path(note_id(client, k)) in snapshot.skipped for k in keys):
+            return "damaged", {}
         if sent:
             return "ask", {}
-        # Last, because it asks GitHub. The original format has no notes of their own and no trash.
-        if not job.get("approved") and snapshot.format == 2 and any(
-                deleted_for_good(snapshot, client, k) for k in (job["key"], *job.get("forked", ())) if not k.startswith(LATER)):
-            return "ask", {}
+        # Last, because it asks GitHub.
+        if any(deleted_for_good(snapshot, client, k) for k in keys):
+            return "purged", {}
         new = store.new_entry(job["text"], job["project"], source=source)
         row = {**new, "id": own or new["id"],
                "tags": ["auto-capture"],
@@ -1263,9 +1299,24 @@ def save(client, job):
         guard.check(job["text"], job["project"])
         with store.checked(sending):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
-        if result == "ask":
-            # The page then tells why this one waits.
-            note(unsent, sent=True)
+        if result in ("ask", "purged", "damaged") and not unsent.exists():
+            # The disk was full when the session ended, or an exclusion removed the file since then.
+            if not (kept := job.get("kept")) or kept_out(kept):
+                result = "excluded"
+            else:
+                try:
+                    replace(unsent, json.dumps(dict(kept, **destination())), follow=False)
+                except OSError:
+                    untell(kept)
+                    raise RuntimeError("A session has to wait, but it could not be written to this computer, so it is not kept. "
+                                       "Free some space on the disk. The session is tried again when it ends another time.") from None
+        if result == "damaged":
+            hold_back(unsent, json.loads(unsent.read_text("utf-8")), "the file of its note, or of the session it was forked from, is damaged")
+            claim.unlink(missing_ok=True)
+            return "damaged"
+        if result == "purged":
+            note(unsent, why="purged")
+        if result in ("ask", "purged"):
             return to_review(unsent)
         if result == "wait":
             claim.unlink(missing_ok=True)
@@ -1396,6 +1447,15 @@ def moment(text):
     return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
 
 
+def later_names(name, about, snapshot):
+    """Return the projects that had this name before, by an alias or a rename made here."""
+    import brain
+
+    found = [p for p, item in about.items() if p != name and name.casefold() in map(str.casefold, item["aliases"])]
+    return found + [p for p in renames().get(name.casefold(), {}).get("to", ())
+                    if p not in found and any(p in brain.projects_of(r) for r in snapshot.entries.values())]
+
+
 def followed(name, snapshot, at):
     """Return (the project that a rename took the name to, what is in doubt): "reused", "unfinished", "unreadable" or ""."""
     import brain
@@ -1403,9 +1463,7 @@ def followed(name, snapshot, at):
     about = brain.about_projects(snapshot)
     if "earlier" in about.get(name, {}):
         return name, "unfinished"
-    owners = [p for p, item in about.items() if p != name and name.casefold() in map(str.casefold, item["aliases"])]
-    owners += [p for p in renames().get(name.casefold(), {}).get("to", ())
-               if p not in owners and any(p in brain.projects_of(r) for r in snapshot.entries.values())]
+    owners = later_names(name, about, snapshot)
     # When each note came to the name: a note that was moved here can be older than the project.
     here = [moment((brain.arrived(r) or {}).get("at") or r["created_at"])
             for r in snapshot.entries.values() if name in brain.projects_of(r)] if owners else []
@@ -1501,6 +1559,7 @@ def give_up(file, why):
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         item = json.loads(file.read_text("utf-8"))
         client, day = item["client"], kept_since(item)
+        untell(item)
     # First, so that no session goes without a word.
     write_log(client, "save", f"A session of {day} that could not be saved was removed, because {why}.")
     file.unlink(missing_ok=True)
@@ -1544,7 +1603,9 @@ def send_unsent():
                     continue
                 if may:
                     saving = True
-                    save(client, dict(text=item["text"], project=item["project"], key=file.stem, forked=item.get("forked", [])))
+                    if save(client, dict(text=item["text"], project=item["project"], key=file.stem, forked=item.get("forked", []))) == "damaged":
+                        # It waits for the user, however old it is.
+                        continue
                     refusals = 0
             except Exception as error:
                 # Once for all sessions, because the log starts again when it is full, and then what was removed is forgotten.
@@ -1608,6 +1669,8 @@ def may_send(file, item):
             raise
         project, doubt = followed(item["project"], snapshot, item["at"])
         if doubt == "reused" and not item.get("sent"):
+            # The list of waiting sessions says this without asking GitHub.
+            note(file, why="reused", then=item["project"], later=later_names(item["project"], brain.about_projects(snapshot), snapshot))
             to_review(file)
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because its project was "
                       "renamed and the earlier name is in use again.")
@@ -1642,6 +1705,7 @@ def may_send(file, item):
         return False
     if asks:
         # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
+        note(file, why="review" if before else "rules")
         to_review(file)
         if not before:
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because sources.json allows "
@@ -1651,6 +1715,13 @@ def may_send(file, item):
 
 
 # ---- review before saving ----
+
+def short(folder):
+    """Return a folder as the list of waiting sessions shows it, without the path of the home folder."""
+    with contextlib.suppress(ValueError):
+        return (Path("~") / Path(folder).relative_to(Path.home().resolve())).as_posix()
+    return folder
+
 
 def waiting():
     """Return the captured sessions that wait for the user, oldest first."""
@@ -1664,6 +1735,7 @@ def waiting():
         try:
             item = json.loads(file.read_text("utf-8"))
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
+                              place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
                               excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue

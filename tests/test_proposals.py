@@ -970,6 +970,74 @@ class MergeTest(ProposalTest):
             tree[path] = store.dump({**row, **{k: v(row) if callable(v) else v for k, v in fields.items()}})
         return change
 
+    def written(self, action, **fields):
+        """Return a change that puts into the first note an entry of a client that no tool writes."""
+        def change(tree, keys):
+            row = store.revise(self.row(keys[0]), action, **{k: v for k, v in fields.items() if v is not None})
+            row["history"][-1]["by"] = "brain"
+            tree[store.entry_path(keys[0])] = store.dump(dict(row, **{k: v for k, v in fields.items() if v is None}))
+        return change
+
+    def test_what_no_preview_shows_is_refused(self):
+        twice = dict(target="f" * 32, type="relates_to")
+        for name, change in (
+                ("a trash long before the note", self.written("forget", deleted_at="1990-01-01T00:00:00+00:00")),
+                ("a trash in the future", self.written("forget", deleted_at="2999-01-01T00:00:00+00:00")),
+                ("a trash at no time", self.written("forget", deleted_at="soon")),
+                ("a new field that is null", self.written("bulk", tags=["nice"], **{"some text": None})),
+                ("a trash that is null", self.written("bulk", tags=["nice"], deleted_at=None)),
+                ("the same link twice", self.written("link", links=[twice, twice]))):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+
+    def emptied(self, field, value, action, **fields):
+        """Return a change that sets to null a field that the first note has. No tool writes null."""
+        def change(tree, keys):
+            path = store.entry_path(keys[0])
+            had = store.revise(self.row(keys[0]), "update", **{field: value(self.row(keys[0]))})
+            self.github.files[path] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, action, **fields)
+            row["history"][-1]["by"] = "brain"
+            tree[path] = store.dump(dict(row, **{field: None}))
+        return change
+
+    def test_a_field_of_a_note_that_is_set_to_null_is_refused(self):
+        for name, change in (
+                ("trash time", self.emptied("deleted_at", lambda row: store.now(), "undo")),
+                ("due day", self.emptied("due", lambda row: "2030-01-01", "undo")),
+                ("mark of a kept note", self.emptied("kept_as", lambda row: digest.text_mark(row["text"]), "update", text="other words"))):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+
+    def test_an_undo_that_brings_a_link_back_twice_is_refused(self):
+        link = dict(target="f" * 32, type="relates_to")
+
+        def change(tree, keys):
+            had = store.revise(store.revise(self.row(keys[0]), "link", links=[link]), "unlink", links=[])
+            self.github.files[store.entry_path(keys[0])] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, "undo", links=[link, link])
+            row["history"][-1]["by"] = "brain"
+            tree[store.entry_path(keys[0])] = store.dump(row)
+        self.refused("cannot be accepted", self.alone(change))
+
+    def test_a_null_that_a_note_already_holds_stops_nothing(self):
+        def change(tree, keys):
+            path = store.entry_path(keys[0])
+            had = dict(self.row(keys[0]), source=None)
+            self.github.files[path] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, "bulk", tags=["nice"])
+            row["history"][-1]["by"] = "brain"
+            tree[path] = store.dump(dict(row, source=None))
+        self.alone(change)
+        code, found = self.cli("proposals", "merge", "1", *self.at(1))
+        self.assertEqual((code, found), (0, dict(number=1, merged=True)))
+
     def test_an_approval_that_was_put_in_on_the_branch_is_refused(self):
         words = "says that you approved it.*Nothing was changed"
         keys = self.alone(self.edited(tags=["standing"], approved=lambda row: store.approval(dict(row, tags=["standing"]))))
