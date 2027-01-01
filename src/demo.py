@@ -3,8 +3,12 @@
 The notes live in this process and a temporary folder. Both are gone when you stop it. Connections to other computers
 and other programs are refused.
 """
+import asyncio
 import base64
 import hashlib
+import io
+import json
+import logging
 import os
 import signal
 import socket
@@ -17,6 +21,10 @@ NOTES = (("Library books are due every second Friday", "home", []),
          ("Seed potatoes go in after the last frost", "garden", ["plants"]),
          ("Decision: keep the team calendar in one place", "work", ["decision"]),
          ("부엌 수도꼭지 필터는 석 달마다 바꾼다", "home", []))
+# An AI client makes this change, so that there is one to look at and take back.
+CHANGED, CHANGE = NOTES[1], "Water the tomatoes at noon"
+SESSION = ("When do the seed potatoes go in, and how deep do they have to be?",
+           "Remember that the bed next to the shed gets no sun before ten, so the beans go somewhere else.")
 
 
 class Repository:
@@ -56,6 +64,35 @@ def refuse_outside(event, args):
         raise RuntimeError("The demo does not contact other computers or start programs.")
 
 
+async def change_as_client(saved):
+    """Edit a note the way an AI client does: through a tool of the MCP server."""
+    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp.types import Implementation
+
+    import brain
+    (old, project, _), new = CHANGED, CHANGE
+    client = Implementation(name="claude-code", version="demo")
+    async with create_connected_server_and_client_session(brain.server._mcp_server, client_info=client) as session:
+        done = await session.call_tool("update_memory", dict(
+            memory_id=saved[old]["id"], text=new, project=project, expected_text=old, expected_project=project))
+        if done.isError:
+            raise RuntimeError(done.content[0].text)
+
+
+def end_session(folder):
+    """End a made-up session of Claude Code through the session hook, which keeps it for a review."""
+    import excluded
+    import hook
+    project, transcript = Path(folder, "garden"), Path(folder, ".claude", "projects", "demo.jsonl")
+    project.mkdir()
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("".join(json.dumps(dict(type="user", cwd=str(project), message=dict(content=text))) + "\n"
+                                  for text in SESSION), "utf-8")
+    excluded.configure(review=True)
+    hook.run("claude", "end", io.BytesIO(json.dumps(dict(
+        session_id="demo", cwd=str(project), transcript_path=str(transcript))).encode()))
+
+
 def free_port():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -70,7 +107,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="second-brain-demo-") as folder:
         os.environ.update(BRAIN_REPO="demo/notes", BRAIN_CACHE_DIR=str(Path(folder, "cache")), HOME=folder,
                           HF_HUB_OFFLINE="1", BRAIN_PORT=os.environ.get("BRAIN_DEMO_PORT") or str(free_port()))
-        os.environ.pop("BRAIN_GH_USER", None)
+        # With the others, the demo would look for a profile or for sessions in the folders of the user.
+        for name in ("BRAIN_GH_USER", "BRAIN_PROFILE", "CLAUDE_CONFIG_DIR", "DEVIN_PROJECT_DIR"):
+            os.environ.pop(name, None)
         sys.addaudithook(refuse_outside)
 
         import uvicorn
@@ -81,8 +120,10 @@ def main():
         store.api = repository.api
         brain.download_model = lambda: None
         brain.model_state = lambda: "missing"
-        for text, project, tags in NOTES:
-            brain.remember(text, project, tags=tags)
+        saved = {text: brain.remember(text, project, tags=tags) for text, project, tags in NOTES}
+        logging.getLogger("mcp").setLevel(logging.WARNING)
+        asyncio.run(change_as_client(saved))
+        end_session(folder)
         import dashboard
         print("Demo with made-up notes. Nothing leaves this computer. Press Ctrl+C to leave; the demo notes are removed.")
         print(f"Open http://{dashboard.ADDRESS}/#token={dashboard.TOKEN}", flush=True)

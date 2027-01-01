@@ -317,6 +317,7 @@
   "'Search for'": "'Buscar'",
   "'Remove '": "'Quitar '",
   "'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '": "'Solo se muestran coincidencias exactas de palabras. No se pudo cargar el modelo de búsqueda por significado. Comprueba tu conexión e inténtalo de nuevo. Si la descarga ya terminó, reinicia el panel. '",
+  "'Showing exact word matches only. Search by meaning needs a model that is not being downloaded here. The demo never downloads it.'": "'Solo se muestran coincidencias exactas de palabras. La búsqueda por significado necesita un modelo que aquí no se está descargando. La demo nunca lo descarga.'",
   "'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.'": "'Solo se muestran coincidencias exactas de palabras. La búsqueda por significado necesita descargar un modelo una vez, y se está haciendo en segundo plano. Puedes seguir trabajando. Los resultados se actualizan cuando esté listo.'",
   "'Search by meaning is ready.'": "'La búsqueda por significado está lista.'",
   "` in ${data.project}`": "` en ${data.project}`",
