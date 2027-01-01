@@ -1227,3 +1227,231 @@ test("setup asks every question as a line of text that the keyboard answers", (t
   // Setup itself adds no colour, cursor movement or redrawn line. In a terminal, readline draws the typed line.
   assert.doesNotMatch(text, /[\x1b\r]/);
 });
+
+test("our hook written with other quotes is replaced and removed, and the hooks of the user stay", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const cursor = box.file(".cursor", "hooks.json"), gemini = box.file(".gemini", "settings.json");
+  const setup = ["--yes", "--recall", "--recall-in", "gemini"];
+  box.ok(setup);
+  const versions = box.file(".second-brain-github", "versions");
+  const mine = [`/usr/bin/env BRAIN_REPO=a/b my-tool --log ${versions}/x`, `echo "${versions}/x"`,
+    `'${versions}/0.1.0/.venv/bin/python' '${box.file("hook.py")}' --client cursor --event start`,
+    `python3 '${box.file("lint.py")}' '${versions}/0.1.0/hook.py'`];
+  const change = (file, event, rewrite) => {
+    const data = json(file), item = data.hooks[event][0], hook = item.hooks ? item.hooks[0] : item;
+    hook.command = rewrite(hook.command);
+    data.hooks[event].push(...mine.map((command) => (item.hooks ? { hooks: [{ type: "command", command }] } : { command })));
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  };
+  const commands = (file, event) => json(file).hooks[event].map((item) => (item.hooks ? item.hooks[0] : item).command);
+  const wanted = commands(cursor, "sessionStart")[0];
+  change(cursor, "sessionStart", (command) => command.replaceAll("'", '"'));
+  change(gemini, "SessionStart", (command) => command.replaceAll("'", '"').replace("--client gemini", '"--client" "gemini"'));
+  box.ok(setup);
+  assert.deepEqual(commands(cursor, "sessionStart"), [...mine, wanted]);
+  assert.equal(commands(gemini, "SessionStart").length, mine.length + 1);
+  const quoted = JSON.stringify(json(gemini)).replaceAll("--client gemini", "'--client' 'gemini'");
+  fs.writeFileSync(gemini, quoted);
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(commands(cursor, "sessionStart"), mine);
+  assert.deepEqual(commands(gemini, "SessionStart"), mine);
+});
+
+test("a comment with the words of our hook stops nothing, and a real hook beside a comment does", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const gemini = box.file(".gemini", "settings.json"), cursor = box.file(".cursor", "hooks.json");
+  fs.mkdirSync(path.dirname(gemini));
+  const folder = box.file(".second-brain-github", "versions");
+  const comment = (name) => `{\n  // '${folder}/x' --client ${name} --event start\n  /* --client ${name} --event end */\n  "url": "http://x"\n}\n`;
+  fs.writeFileSync(gemini, comment("gemini"));
+  for (const command of ["setup", "repair"]) box.ok([command, "--yes"]);
+  fs.writeFileSync(cursor, comment("cursor"));
+  const real = `{\n  // mine\n  "x": "'${folder}/x/hook.py' --client gemini --event start"\n}\n`;
+  fs.writeFileSync(gemini, real);
+  const result = box.run(["uninstall", "--yes"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /Gemini CLI: .*not valid JSON/);
+  assert.doesNotMatch(result.text, /Cursor: .*not valid JSON/);
+  assert.equal(read(gemini), real);
+  fs.writeFileSync(gemini, comment("gemini"));
+  box.ok(["uninstall", "--yes"]);
+  assert.equal(read(gemini), comment("gemini"));
+  assert.equal(read(cursor), comment("cursor"));
+});
+
+test("a settings file on one line stays on one line, and {} is {} again", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const servers = box.file(".cursor", "mcp.json"), hooks = box.file(".cursor", "hooks.json"), gemini = box.file(".gemini", "settings.json");
+  fs.mkdirSync(path.dirname(gemini));
+  const mine = '{"mcpServers":{"other":{"command":"x"}}}', theme = '{"theme":"dark"}\n';
+  fs.writeFileSync(servers, mine);
+  fs.writeFileSync(hooks, "{}");
+  fs.writeFileSync(gemini, theme);
+  box.ok(["--yes", "--recall", "--capture", "--recall-in", "gemini"]);
+  assert(!read(servers).includes("\n"));
+  assert.equal(read(gemini).trimEnd().split("\n").length, 1);
+  // A second change makes a copy that holds our hook.
+  box.ok(["--yes", "--no-capture"]);
+  box.ok(["uninstall", "--yes"]);
+  assert.equal(read(servers), mine);
+  assert.equal(read(hooks), "{}");
+  assert.equal(read(gemini), theme);
+
+  fs.writeFileSync(hooks, '{"version": 1}\n');
+  box.ok(["--yes", "--recall"]);
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(json(hooks), { version: 1 }, "a version of the user stays");
+});
+
+test("a folder that is a link to a missing folder is named for each client", (t) => {
+  const box = sandbox(t, { hook: true });
+  box.env.CLAUDE_CONFIG_DIR = box.file("claude");
+  box.ok(["--yes"]);
+  const gone = box.file("gone"), folders = [box.file("claude"), box.file(".codex"), box.file(".cursor")];
+  for (const folder of folders) {
+    fs.renameSync(folder, `${folder}.old`);
+    fs.symlinkSync(gone, folder);
+  }
+  for (const args of [["--yes"], ["--dry-run"], ["doctor"]]) {
+    const { code, text } = box.run(args);
+    assert.equal(code, 1, text);
+    for (const folder of folders) assert(text.includes(`${folder} is a link to a folder that does not exist`), `${args}: ${text}`);
+  }
+  for (const folder of folders) assert.equal(fs.readlinkSync(folder), gone);
+  assert(!fs.existsSync(gone));
+});
+
+test("a hook folder that is a link to a missing folder is named before the first write too", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["claude"] });
+  const claude = box.file(".claude"), gemini = box.file(".gemini");
+  for (const folder of [claude, gemini]) fs.symlinkSync(box.file("gone"), folder);
+  const asked = ["--yes", "--recall", "--recall-in", "gemini"];
+  for (const args of [[...asked, "--dry-run"], asked]) {
+    const { code, text } = box.run(args);
+    assert.equal(code, 1, text);
+    for (const folder of [claude, gemini]) assert(text.includes(`${folder} is a link to a folder that does not exist`), `${args}: ${text}`);
+  }
+});
+
+test("our hook with variables or blanks that the user added is still ours", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const hooks = box.file(".cursor", "hooks.json");
+  const forms = {
+    "another variable": (command) => command.replace("env ", "env GH_CONFIG_DIR=/x HTTPS_PROXY=http://proxy:1 "),
+    "a value with a blank": (command) => command.replace(" BRAIN_GH_USER", ` PATH='/a b:/bin' NOTE="c d" OTHER=e\\ f BRAIN_GH_USER`),
+    "two blanks": (command) => command.replace("env ", "env  ").replace(" BRAIN_GH_USER", "  BRAIN_GH_USER"),
+    "a variable that is quoted as a whole": (command) => command.replace("env ", 'env "PATH=/a b:/bin" '),
+    "another program in front": (command) => `nice -n 5 ${command}`,
+    "a line that goes on": (command) => command.replace(" --client", " \\\n  --client"),
+    "other order": (command) => command.replace(/(--client \w+) (--event \w+)/, "$2 $1"),
+  };
+  for (const [name, form] of Object.entries(forms)) {
+    const change = () => {
+      const data = json(hooks);
+      for (const hook of Object.values(data.hooks).flat()) {
+        assert.notEqual(form(hook.command), hook.command);
+        hook.command = form(hook.command);
+      }
+      fs.writeFileSync(hooks, JSON.stringify(data, null, 2));
+    };
+    const count = () => Object.fromEntries(Object.entries(json(hooks).hooks).map(([event, items]) => [event, items.length]));
+    box.ok(["--yes", "--recall", "--capture"]);
+    change();
+    assert.match(box.ok(["doctor"]), /Cursor: connected, recall on, capture on/, name);
+    box.ok(["--yes", "--no-capture"]);
+    assert.deepEqual(count(), { sessionStart: 1 }, name);
+    change();
+    box.ok(["--yes", "--capture"]);
+    assert.deepEqual(count(), { sessionStart: 1, stop: 1, sessionEnd: 1 }, name);
+    change();
+    box.ok(["uninstall", "--yes"]);
+    assert(!fs.existsSync(hooks), name);
+  }
+});
+
+test("a hook that also holds something of the user is named with its copy, and never printed", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".cursor", "hooks.json"), setup = ["--yes", "--recall"], secret = "tok-PLANTED";
+  const said = /^Cursor: 1 hook held more than our command and was replaced or removed\. The file from before is (.*)$/m;
+  const check = (args, command) => {
+    const data = json(file);
+    data.hooks.sessionStart[0].command = command;
+    fs.writeFileSync(file, JSON.stringify(data));
+    const text = box.ok(args), copy = said.exec(text)?.[1];
+    assert(copy, text);
+    assert(!text.includes(secret), text);
+    assert.equal(json(copy).hooks.sessionStart[0].command, command);
+  };
+  assert.doesNotMatch(box.ok(setup), said);
+  const ours = json(file).hooks.sessionStart[0].command;
+  for (const command of [`my-tool ${secret} && ${ours}`, `${ours} ; my-tool ${secret}`, `${ours} || my-tool ${secret}`, `${ours} | tee ${secret}`,
+    `echo "${ours}" >> ${secret}`, `my-tool ${secret} # ${ours}`]) check(setup, command);
+  assert.equal(json(file).hooks.sessionStart[0].command, ours);
+  check(["uninstall", "--yes"], `my-tool ${secret} && ${ours}`);
+  assert(!fs.existsSync(file), "setup made this file");
+});
+
+test("our hook is found with the paths of Windows and a blank in the home folder", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "windows "));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "hooks.json"), home = "C:\\Users\\first last", versions = `${home}\\.second-brain-github\\versions\\0.1.0`;
+  const state = (script) => {
+    const command = `'${versions}\\.venv\\bin\\python' -I '${script}' --client cursor --event start`;
+    fs.writeFileSync(file, JSON.stringify({ hooks: { sessionStart: [{ command }] } }));
+    const code = `const modules = require("node:module"), { win32 } = require("node:path"), load = modules._load;
+      modules._load = (name, ...rest) => (name === "node:path" ? win32 : load(name, ...rest));
+      const { hookState } = require(${JSON.stringify(path.join(REPO, "lib", "clients.js"))});
+      console.log(hookState({ hooks: process.argv[1], events: { start: "sessionStart" } }).recall);`;
+    const result = spawnSync(process.execPath, ["-e", code, file], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    return result.stdout.trim() || result.stderr;
+  };
+  assert.equal(state(`${versions}\\hook.py`), "true");
+  assert.equal(state(`${home}\\hook.py`), "false");
+});
+
+test("a profile leaves out what could not be read, and setup then keeps the choice of that computer", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const hooks = box.file(".cursor", "hooks.json"), saved = box.file("profile.json");
+  box.ok(["--yes", "--recall"]);
+  const before = read(hooks);
+  fs.writeFileSync(hooks, "{broken");
+  assert.match(box.ok(["profile", "--output", saved]), /Cursor: recall and capture could not be read/);
+  assert.deepEqual(json(saved), { profile: 1, clients: ["cursor"] });
+  fs.writeFileSync(hooks, before);
+  assert.match(box.ok(["--yes", "--profile", saved]), /recall as it is and capture as it is/);
+  assert.equal(read(hooks), before);
+});
+
+test("a broken link of Cursor stops only somebody who uses Cursor", (t) => {
+  const box = sandbox(t, { clients: ["claude"] });
+  const cursor = box.file(".cursor"), message = `${cursor} is a link to a folder that does not exist`;
+  fs.symlinkSync(box.file("gone"), cursor);
+  for (const args of [["--dry-run"], ["--yes"], ["doctor"]]) assert(box.ok(args).includes(message), args[0]);
+  const kept = box.file(".second-brain-github", "hooks");
+  fs.mkdirSync(kept, { recursive: true });
+  fs.writeFileSync(path.join(kept, "a.unsent"), "{}");
+  const notes = box.ok(["doctor"]);
+  assert(notes.includes(message) && /1 captured session waits/.test(notes), notes);
+  const named = box.run(["--yes", "--clients", "cursor"]);
+  assert.equal(named.code, 1);
+  assert(named.text.includes(message), named.text);
+  fs.writeFileSync(path.join(box.bin, "cursor"), "#!/bin/sh\n", { mode: 0o755 });
+  for (const args of [["--yes"], ["doctor"]]) assert.equal(box.run(args).code, 1, args[0]);
+  const saved = box.file("profile.json");
+  assert(box.ok(["profile", "--output", saved]).includes(message));
+  assert.deepEqual(json(saved).clients, ["claude"]);
+});
+
+test("doctor fails for broken hook settings only when they hold our hook", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const hooks = box.file(".cursor", "hooks.json");
+  box.ok(["--yes", "--recall"]);
+  const ours = read(hooks);
+  fs.writeFileSync(hooks, "{broken");
+  assert.match(box.ok(["doctor"]), /ok +Cursor: connected\. Note: .*not valid JSON/);
+  fs.writeFileSync(hooks, `// mine\n${ours}`);
+  assert.equal(box.run(["doctor"]).code, 1);
+  fs.rmSync(hooks);
+  fs.symlinkSync(box.file("gone.json"), hooks);
+  assert.match(box.ok(["doctor"]), /ok +Cursor: connected\. Note: .*is a link to a file that does not exist/);
+});

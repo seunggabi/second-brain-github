@@ -21,6 +21,8 @@ if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
     for _name in ("BRAIN_REPO", "BRAIN_GH_USER"):
         os.environ.pop(_name, None)
     os.environ["BRAIN_PROFILE"] = sys.argv[sys.argv.index("--profile") + 1]
+    if "--cache" in sys.argv[1:-1]:
+        os.environ["BRAIN_CACHE_DIR"] = sys.argv[sys.argv.index("--cache") + 1]
 
 import brain
 import digest
@@ -32,6 +34,7 @@ import store
 import weekly
 
 TITLE = "Second brain"
+TASK_LENGTH = 261
 SIGN_IN = ("Scheduled runs do not get GH_TOKEN. Sign in with: gh auth login. With several accounts, set "
            "BRAIN_GH_USER to the one that reads your notes and run setup again.")
 # The text arrives in environment variables, so no note is ever part of the PowerShell source.
@@ -244,16 +247,31 @@ def schedule(show_text=False, weekly=False, maintain=False, index=False):
     flags = ["--show-text"] * show_text + ["--weekly"] * weekly + ["--maintain"] * maintain + ["--index"] * index
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
+        cache, usual = "", Path.home() / ".cache" / "second-brain-github" / "profiles" / profile
         if profile:
-            flags += ["--profile", profile]
+            # Also the usual folder: the schedule without a profile can set another BRAIN_CACHE_DIR for every task.
+            cache = env.get("BRAIN_CACHE_DIR", str(usual))
+            flags += ["--profile", profile, "--cache", cache]
             env = {k: v for k, v in env.items() if k == "GH_CONFIG_DIR"}
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
-        for value in (*env.values(), python, script):
+        for value in (*env.values(), python, script, *flags):
             if set(value) & set('&|<>^%"\r\n'):
                 raise ValueError(f"Setup cannot print a safe command for {value!r}. "
                                  'Use paths and values without & | < > ^ % or ".')
         quiet = Path(python).with_name("pythonw.exe")
-        action = subprocess.list2cmdline([str(quiet) if quiet.exists() else python, script, *flags])
+        program = [str(quiet) if quiet.exists() else python, script]
+        action = subprocess.list2cmdline([*program, *flags])
+        # Microsoft limits the path in /TR to 262 characters and does not say whether arguments count. Not tried on Windows.
+        if len(action) > TASK_LENGTH and cache and Path(cache) == usual:
+            # The task finds the usual folder without its name.
+            note += ("This task leaves out the cache folder, because its command would be too long. "
+                     "It uses the usual folder unless BRAIN_CACHE_DIR is set.\n\n")
+            cache, action = "", subprocess.list2cmdline([*program, *flags[:-2]])
+        if len(action) > TASK_LENGTH:
+            raise ValueError(f"The command of this task has {len(action)} characters, and Windows may take only {TASK_LENGTH}. "
+                             f"Python and the script take {len(subprocess.list2cmdline(program))}. "
+                             + (f"The cache folder takes {len(cache)}. Choose fewer options or a shorter BRAIN_CACHE_DIR."
+                                if cache else "Choose fewer options."))
         lines = [f"setx {name} {subprocess.list2cmdline([value])}" for name, value in env.items()]
         task = subprocess.list2cmdline(["schtasks", "/Create", "/SC", "HOURLY", "/TN", f"SecondBrainReminders{own}",
                                         "/TR", action])
@@ -302,8 +320,11 @@ def main(argv=None):
     mode.add_argument("--status", action="store_true", help="show times and counts of every job")
     mode.add_argument("--retry", choices=list(jobs.EVERY), help="run this job now, also when it is done or waits")
     parser.add_argument("--profile", default="", help="use this profile, as setup writes it for Windows")
+    parser.add_argument("--cache", default="", help="use this folder for the local copies of --profile, as setup writes it for Windows")
     args = parser.parse_args(argv)
     try:
+        if args.cache and os.path.abspath(args.cache) != os.path.abspath(os.environ.get("BRAIN_CACHE_DIR", "")):
+            raise ValueError("Write the folder as: --profile NAME --cache FOLDER, or set BRAIN_CACHE_DIR.")
         if args.profile and args.profile != profiles.chosen():
             raise ValueError("Write the profile as: --profile NAME, or set BRAIN_PROFILE.")
         names = ["reminders"] + ["weekly"] * args.weekly + ["maintain"] * args.maintain + ["index"] * args.index

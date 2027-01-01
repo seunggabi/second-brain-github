@@ -4,9 +4,12 @@ import os
 import plistlib
 import shlex
 import subprocess
+import sys
+import tempfile
 import time
 import unittest
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -260,11 +263,79 @@ class ReminderTest(RepositoryTest):
             with patch.dict(os.environ, {name: "relative-dir"}):
                 self.assertIn(os.path.abspath("relative-dir"), reminders.schedule())
 
+    def test_a_windows_task_of_a_profile_names_its_cache_folder(self):
+        # The folder of this clone may be long.
+        with patch.object(reminders.sys, "platform", "win32"), patch.dict(os.environ, BRAIN_PROFILE="work"), \
+                patch.object(reminders, "TASK_LENGTH", 9999):
+            with patch.dict(os.environ, BRAIN_CACHE_DIR="/my notes/profiles/work"):
+                text = reminders.schedule()
+                self.assertIn(f'--profile work --cache \\"{os.path.abspath("/my notes/profiles/work")}\\"', text)
+                self.assertNotIn("setx BRAIN_CACHE_DIR", text)
+            for folder in ("/a&calc", "/50%", '/my "notes"'):
+                with self.subTest(folder), patch.dict(os.environ, BRAIN_CACHE_DIR=f"{folder}/profiles/work"), \
+                        self.assertRaisesRegex(ValueError, "safe command"):
+                    reminders.schedule()
+            usual = Path.home() / ".cache" / "second-brain-github" / "profiles" / "work"
+            with patch.dict(os.environ, BRAIN_CACHE_DIR=str(usual)):
+                # Another schedule can change BRAIN_CACHE_DIR for every task, so the usual folder is named too.
+                self.assertIn(f"--profile work --cache {usual}", reminders.schedule())
+
+    def test_a_windows_task_that_is_too_long_is_refused(self):
+        script = str(Path("/app/reminders.py").resolve())
+        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders.sys, "executable", "C:/python.exe"), \
+                patch.object(reminders, "__file__", script):
+            self.assertIn(f"C:/python.exe {script}", reminders.schedule())
+            for length, fits in ((261, True), (262, False)):
+                folder = "C:/" + "a" * (length - len(f"C:/python.exe {script} --profile work --cache C:/"))
+                with self.subTest(length), patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_CACHE_DIR=folder), \
+                        patch.object(reminders.os.path, "abspath", lambda path: path):
+                    if fits:
+                        self.assertIn(folder, reminders.schedule())
+                    else:
+                        self.assertRaisesRegex(ValueError, "262 characters", reminders.schedule)
+
+    def test_a_long_windows_task_leaves_out_only_the_usual_cache_folder(self):
+        home = "/Users/firstname.lastname"
+        runtime = f"{home}/.second-brain-github/versions/0.1.0"
+        usual = f"{home}/.cache/second-brain-github/profiles/work"
+        every = dict(show_text=True, weekly=True, maintain=True, index=True)
+        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders, "__file__", f"{runtime}/reminders.py"), \
+                patch.object(reminders.sys, "executable", f"{runtime}/.venv/Scripts/pythonw.exe"), \
+                patch.dict(os.environ, HOME=home, BRAIN_PROFILE="work", BRAIN_CACHE_DIR=usual):
+            self.assertIn(f"--profile work --cache {usual}", reminders.schedule())
+            text = reminders.schedule(**every)
+            self.assertIn("--index --profile work", text)
+            self.assertNotIn("--cache", text)
+            self.assertIn("leaves out the cache folder", text)
+            self.assertNotIn("leaves out the cache folder", reminders.schedule())
+            own = f"/Volumes/{'a' * 60}/profiles/work"
+            with patch.dict(os.environ, BRAIN_CACHE_DIR=own), \
+                    self.assertRaisesRegex(ValueError, rf"The cache folder takes {len(own)}\. .*fewer options or a shorter BRAIN_CACHE_DIR"):
+                reminders.schedule(**every)
+            with patch.object(reminders, "TASK_LENGTH", 200), self.assertRaisesRegex(ValueError, "Python and the script take .*Choose fewer options\\.$"):
+                reminders.schedule(**every)
+
+    def test_a_task_uses_the_cache_folder_that_it_names(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home, ".second-brain-github", "profiles", "work")
+            folder.mkdir(parents=True)
+            (folder / "profile.json").write_text('{"repo": "user/notes", "account": "user"}', "utf-8")
+            cache = str(Path(home, "my notes", "profiles", "work"))
+            code = ("import os, runpy, sys\nsys.argv = sys.argv[1:]\nsys.path.insert(0, os.path.dirname(sys.argv[0]))\n"
+                    "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\nfinally:\n    print(os.environ['BRAIN_CACHE_DIR'])")
+            env = dict(os.environ, HOME=home, USERPROFILE=home, BRAIN_CACHE_DIR=str(Path(home, "other")))
+            # setUp replaces subprocess.run.
+            with subprocess.Popen([sys.executable, "-c", code, reminders.__file__, "--status", "--profile", "work", "--cache", cache],
+                                  env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                out, problem = child.communicate(timeout=50)
+            self.assertEqual((child.returncode, out.splitlines()[-1]), (0, cache), problem)
+
     def test_two_profiles_have_two_schedules(self):
         for system in ("darwin", "linux", "win32"):
             texts = []
             for name in ("", "work", "home"):
-                with patch.object(reminders.sys, "platform", system), patch.dict(os.environ, BRAIN_PROFILE=name):
+                with patch.object(reminders.sys, "platform", system), patch.dict(os.environ, BRAIN_PROFILE=name), \
+                        patch.object(reminders, "TASK_LENGTH", 9999):
                     texts.append(reminders.schedule())
             with self.subTest(system):
                 if system == "darwin":
