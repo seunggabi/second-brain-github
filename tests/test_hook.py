@@ -3508,6 +3508,69 @@ class UnsentTest(HookTest):
                         self.assertEqual([a + b for a, b in zip(saved, asked)], [1] * 3)
                         self.assertTrue(any(e[0] == "unread" for e in events) or not any(asked))
 
+    def test_a_cursor_session_goes_on(self):
+        """After a question, an answer or a save only the new turns are captured, once, and nothing of them whose folder is not known."""
+        app, other = self.repository("app"), self.repository("b")
+        # How often each of two old messages is saved and asked about, and then each of two new ones.
+        before = dict(open="??", accepted="SS", discarded="--", saved="SS")
+        for state, old in before.items():
+            new = "SS" if state == "saved" else "??"
+            for way, wanted in (("plain", new), ("repeated", new), ("repeated end", new), ("no event", "--"), ("late event", "--"), ("no stop", "-"), ("excluded", "--"),
+                                ("unknown, then excluded", "--"), ("unknown, then allowed", new), ("count gone", "--"), ("marks gone", None)):
+                with self.subTest(state=state, way=way):
+                    name, typed = f"{state} {way}", []
+                    self.config(json.dumps(dict(exclude=[other], review=state != "saved")))
+
+                    def event(kind, number=1, folder=app, turn=None):
+                        typed.extend(f"{name} message {len(typed) + n} " + "x" * 120 for n in range(number))
+                        given = dict(conversation_id=name, workspace_roots=[folder], generation_id=turn or f"t{len(typed)}",
+                                     transcript_path=self.transcript("cursor", *map(cursor, typed), name=f"{name}.jsonl"))
+                        with patch.object(hook, "capture_on", return_value=True):
+                            if kind == "end":
+                                self.finish("cursor", **given)
+                                hook.send_unsent()
+                            elif kind == "unknown":
+                                with patch.object(hook.excluded, "leaves_out", side_effect=hook.Deadline):
+                                    self.call("cursor", "stop", self.payload("cursor", **given))
+                            elif kind == "stop":
+                                self.call("cursor", "stop", self.payload("cursor", **given))
+                    event("stop")
+                    event("stop")
+                    event("end", 0)
+                    for item in hook.waiting() if state in ("accepted", "discarded") else ():
+                        hook.settle(item["key"], item["text"] if state == "accepted" else None)
+                    if way in ("count gone", "marks gone"):
+                        # An earlier version removed the count after a save, and kept no marks.
+                        for file in self.folder.glob("*.path" if way == "count gone" else "*.had"):
+                            file.unlink()
+                    if way in ("no event", "late event", "no stop"):
+                        event("silent")
+                    if way == "late event":
+                        event("stop", 0, turn="t2")
+                    elif way.startswith("unknown"):
+                        event("unknown", 1, other if way.endswith("excluded") else app)
+                    elif way == "excluded":
+                        event("stop", 1, other)
+                    elif way not in ("no event", "no stop"):
+                        event("stop")
+                        event("stop" if way == "repeated" else "nothing", 0)
+                    if way == "repeated end":
+                        event("end", 0)
+                    if way not in ("late event", "no stop"):
+                        event("stop")
+                    for _ in range(2):
+                        event("end", 0)
+                    saved, asked = ("".join(i["text"] for i in found) for found in (self.saved(), hook.waiting()))
+                    found = "".join("S" * saved.count(m) + "?" * asked.count(m) or "-" for m in typed)
+                    if wanted is None:
+                        # Without the marks nothing that was decided on comes back or is saved twice.
+                        self.assertEqual(found[:2], old)
+                    else:
+                        self.assertEqual(found, old + ("-" if way == "late event" else wanted))
+                    self.assertLessEqual(len(hook.waiting()), 1)
+                    for file in self.folder.glob("*.*"):
+                        file.unlink()
+
 
 class FailureTest(HookTest):
     def test_bad_input(self):
