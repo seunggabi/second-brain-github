@@ -438,9 +438,30 @@ def facts(folder):
     """Return (places, names) by which an entry can leave out a folder: its own, and those of its repositories and links."""
     given, folder, (root, project) = Path(folder), resolved(folder), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
-    # A folder opened through a symbolic link also goes by the name of the link.
-    links = [p for p in (given, *given.parents) if p.is_symlink()]
-    return [[str(same_case(p)) for p in (folder, *roots)], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})]
+    # A folder opened through symbolic links also goes by the name and the place of each.
+    ways, links = spellings(given)
+    return [[str(same_case(p)) for p in dict.fromkeys((folder, *roots, *ways))], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})]
+
+
+def spellings(path):
+    """Return (the path as it is given and the places on its way, the links among these), or fail when the way ends elsewhere."""
+    # Part by part as the system does, because ".." in a target goes up from where the links ahead of it lead.
+    at, rest, ways, links = Path(path.anchor), [*path.parts[1:]], [path], []
+    while rest:
+        part = rest.pop(0)
+        here = at.parent if part == ".." else at / part
+        # The system stops at 40 links or earlier.
+        if part != ".." and len(links) < 40 and here.is_symlink():
+            links.append(here)
+            target = Path(os.readlink(here))
+            rest[:0] = target.parts[bool(target.anchor):]
+            here = Path(at, target.anchor)
+            ways.append(here.joinpath(*rest))
+        at = here
+    # Windows can write a real path in more than one way.
+    if sys.platform != "win32" and same_case(at) != same_case(resolved(path)):
+        raise RuntimeError("Nobody can tell through which folders this path leads.")
+    return [p for p in (*ways, *links) if ".." not in p.parts], links
 
 
 def matched(places, known, listed):

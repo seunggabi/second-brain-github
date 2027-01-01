@@ -1,5 +1,7 @@
 import base64
+import contextlib
 import errno
+import functools
 import io
 import json
 import os
@@ -42,7 +44,7 @@ GH = f"""#!{sys.executable} -I
 import fcntl, json, os, sys, time
 sys.path.insert(0, {str(ROOT)!r})
 time.sleep(float(os.environ.get("GH_DELAY", 0)))
-from tests.test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub, store
 if sys.argv[1] == "auth":
     print("synthetic"); sys.exit()
 state = os.environ["GH_STATE"]
@@ -53,7 +55,12 @@ with open(state + ".lock", "w") as lock:
     with open(state) as file:
         fake.files, fake.commits = json.load(file)
     path = next(a for a in sys.argv[2:] if a == "graphql" or a.startswith("repos/"))
-    out = fake.api(path, json.load(sys.stdin) if path == "graphql" else None)
+    try:
+        out = fake.api(path, json.load(sys.stdin) if path == "graphql" else None)
+    except store.Conflict:
+        # As GitHub answers the second of two commits that arrive together.
+        print(json.dumps(dict(errors=[dict(type="STALE_DATA")])))
+        sys.exit(1)
     with open(state + ".new", "w") as file:
         json.dump([fake.files, fake.commits], file)
     os.replace(state + ".new", state)
@@ -499,11 +506,12 @@ class RecallTest(HookTest):
         # Another computer made the change, so the list here has only the old name.
         self.config(json.dumps(dict(exclude=["Client"])))
         self.assertEqual(self.context(), "")
-        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        kept = dict(project="acme", folder=str(self.project), was={str(self.project): excluded.facts(self.project)})
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16, kept=kept))
         self.assertEqual(len(store.load().entries), notes)
         self.assertEqual(organize.permitted(store.load()), {})
         self.config(json.dumps(dict(exclude=["other"])))
-        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16))
+        hook.save("claude", dict(text=ONE + TWO, project="acme", key="a" * 16, kept=kept))
         self.assertEqual(len(store.load().entries), notes + 1)
 
     def test_excluded(self):
@@ -2284,11 +2292,12 @@ class UnsentTest(HookTest):
 
     def test_no_message_is_lost_while_nobody_can_judge_a_session_that_goes_on(self):
         for client in ("devin", "opencode", "claude", "codex"):
-            for full in (False, True):
-                with self.subTest(client, full=full), patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(self.project)) if client == "devin" else {}), \
-                        patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent", lambda _: hook.send_unsent()):
+            for full, on in ((False, True), (True, True), (False, False)):
+                # on: whether the settings of the client still hold the hook that captures.
+                with self.subTest(client, full=full, on=on), patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(self.project)) if client == "devin" else {}), \
+                        patch.object(hook, "capture_on", return_value=on), patch.object(hook, "retry_unsent", lambda _: hook.send_unsent()):
                     self.config("{}")
-                    typed, name, replace = [f"{client} {full} {letter} " + letter * 110 for letter in "abcd"], f"{client}-{full}", hook.replace
+                    typed, name, replace = [f"{client} {full} {on} {letter} " + letter * 110 for letter in "abcd"], f"{client}-{full}-{on}", hook.replace
                     turn = dict(type="turn_context", payload=dict(cwd=str(self.project)))
                     for number, text in enumerate(typed):
                         rows, given = [dict(claude(t), cwd=str(self.project)) for t in typed[:number + 1]], self.payload(client, session_id=name)
@@ -2488,9 +2497,369 @@ class UnsentTest(HookTest):
             self.assertEqual([json.loads(f.read_text())["project"] for f in self.kept()], ["side"])
             self.config('{"exclude": ["secret"]}')
             hook.send_unsent()
-            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], int(damaged)))
+            # Without .had nobody can tell which messages are new, so the page asks.
+            self.assertEqual((self.saved(), self.kept(), [(i["part"], i["gone"] != "") for i in hook.waiting()]), ([], [], [(not damaged, damaged)]))
+            hook.settle(hook.waiting()[0]["key"])
             side.rename(self.home / f"old-{number}")
             (self.home / "away").rename(side)
+
+    def test_a_discarded_session_ends_again_in_another_repository_at_the_same_place(self):
+        for client in ("claude", "codex", "opencode"):
+            with self.subTest(client), patch.object(hook, "capture_on", return_value=True):
+                # Folders of its own, so that one client that fails leaves nothing for the next.
+                side, bare = self.home / "trees" / client, self.home / f"secret-{client}.git"
+                self.worktree(side, "side", bare)
+                (bare / "config").write_text("[core]\n\tbare = true\n")
+                row, turn = dict(claude(ONE + TWO), cwd=str(side)), dict(type="turn_context", payload=dict(cwd=str(side)))
+                given = dict(session_id=client, cwd=str(side))
+                if client == "opencode":
+                    given["messages"] = [row]
+                else:
+                    rows = [row] if client == "claude" else [turn, dict(type="event_msg", payload=dict(type="user_message", message=ONE + TWO)), turn]
+                    given["transcript_path"] = self.transcript(client, *rows)
+                with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                    self.finish(client, **given)
+                self.assertEqual(len(self.kept()), 1)
+                side.rename(self.home / f"old-{client}")
+                dashboard.configure(dict(exclude=bare.stem))
+                self.assertEqual(self.kept(), [])
+                (side / ".git").mkdir(parents=True)
+                self.finish(client, **given)
+                hook.send_unsent()
+                self.assertEqual(([r["project"] for r in self.saved() if r["project"] == client], self.kept(), hook.waiting()), ([], [], []))
+
+    def test_what_the_folders_of_a_session_were_counts_at_each_later_end(self):
+        def tree(name):
+            folder, bare = self.home / "trees" / name, self.home / f"secret-{name}.git"
+            self.worktree(folder, "side", bare)
+            (bare / "config").write_text("[core]\n\tbare = true\n")
+            return folder
+        for case in ("excluded at the first end", "fork", "ends elsewhere", "nothing is excluded"):
+            with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
+                name = case.replace(" ", "-")
+                folder, ends, rows = tree(name), self.home / "trees" / name, [dict(claude(ONE + TWO), cwd=str(self.home / "trees" / name), sessionId=name)]
+                given = dict(session_id=name, cwd=str(folder))
+                exclude = json.dumps(dict(exclude=[] if case.startswith("nothing") else [f"secret-{name}"]))
+                self.config(exclude if case.startswith("excluded") or case == "fork" else "{}")
+                with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                    self.finish("claude", **given, transcript_path=self.transcript("claude", *rows, name=f"{name}.jsonl"))
+                folder.rename(self.home / f"old-{name}")
+                self.config(exclude)
+                hook.discard_excluded()
+                (folder / ".git").mkdir(parents=True)
+                if case == "fork":
+                    given["session_id"] = "forked"
+                if case == "ends elsewhere":
+                    # Another worktree of the repository that took the place.
+                    ends = self.home / "trees" / "elsewhere"
+                    self.worktree(ends, "elsewhere", folder / ".git")
+                    given["cwd"] = str(ends)
+                self.finish("claude", **given, transcript_path=self.transcript("claude", *rows, name=f"{name}-again.jsonl"))
+                hook.send_unsent()
+                sent = [r["project"] for r in self.saved() if r["project"] == name]
+                # No end took these messages, or not in this session, so nobody can tell where they were typed.
+                asked = case.startswith("excluded") or case == "fork"
+                self.assertEqual((sent, self.kept(), [i["part"] for i in hook.waiting()]), ([name] if case.startswith("nothing") else [], [], [True] * asked))
+                for item in hook.waiting():
+                    hook.settle(item["key"])
+
+    def test_a_folder_that_is_excluded_right_before_the_commit(self):
+        folder, mutate = self.home / "work" / "client", store.mutate
+        self.repository("work/client")
+        for way in ("the worker", "the next start", "the page", "a full disk"):
+            with self.subTest(way), patch.object(hook, "capture_on", return_value=True):
+                self.config('{"review": true}' if way == "the page" else "{}")
+                given = dict(session_id=way, cwd=str(folder), transcript_path=self.transcript("claude", dict(claude(f"{ONE} {TWO} {way}"), cwd=str(folder)), name=f"{way}.jsonl"))
+
+                def late(*given, **more):
+                    # By its path, which no name of the project tells.
+                    self.config(json.dumps(dict(exclude=[str(folder.parent)])))
+                    return mutate(*given, **more)
+
+                def full(file, *more, replace=hook.replace, **how):
+                    if str(file).endswith(".unsent"):
+                        raise OSError(errno.ENOSPC, "No space left")
+                    return replace(file, *more, **how)
+                if way == "the next start":
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.finish("claude", **given)
+                with patch.object(store, "mutate", late), patch.object(hook, "replace", full) if way == "a full disk" else contextlib.nullcontext():
+                    if way == "the next start":
+                        hook.send_unsent()
+                    else:
+                        self.finish("claude", **given)
+                    if way == "the page":
+                        [item] = hook.waiting()
+                        with self.assertRaisesRegex(ValueError, "is excluded"):
+                            hook.settle(item["key"], item["text"])
+                        hook.settle(item["key"])
+                self.assertEqual((self.saved(), self.kept()), ([], []))
+
+    def test_what_the_folders_of_a_session_were_goes_180_days_after_its_last_end(self):
+        self.finish("claude", transcript_path=self.transcript("claude", claude(ONE + TWO)))
+        [file] = self.folder.glob("*.was")
+        self.assertNotIn(ONE, file.read_text("utf-8"))
+        for days, left in ((179, 1), (181, 0)):
+            os.utime(file, (1, time.time() - days * 86400))
+            hook.drop_old_files()
+            self.assertEqual(len([*self.folder.glob("*.was")]), left)
+
+    def test_a_session_whose_file_goes_while_it_is_saved(self):
+        folder, load, mutate = self.home / "work" / "client", store.load, store.mutate
+        self.repository("work/client")
+        for way in ("excluded", "excluded and allowed again", "saved by another program", "removed"):
+            for late in (False, True):
+                name = f"{way} {late}"
+                with self.subTest(way, late=late), patch.object(hook, "capture_on", return_value=True):
+                    self.config("{}")
+                    before = len(self.saved())
+                    given = dict(session_id=name, cwd=str(folder), transcript_path=self.transcript("claude", dict(claude(f"{ONE} {TWO} {name}"), cwd=str(folder)), name=f"{name}.jsonl"))
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.finish("claude", **given)
+                    [file], once = self.kept(), [1]
+                    job = json.loads(file.read_text("utf-8"))
+
+                    def meanwhile(real, *given, **more):
+                        if once and once.pop():
+                            if way.startswith("excluded"):
+                                self.config(json.dumps(dict(exclude=[str(folder.parent)])))
+                                hook.discard_excluded()
+                                self.assertEqual(self.kept(), [])
+                            if way.endswith("again"):
+                                self.config("{}")
+                            if way.startswith("saved"):
+                                hook.save("claude", dict(text=job["text"], project=job["project"], key=file.stem, kept=job))
+                            if way == "removed":
+                                file.unlink()
+                        return real(*given, **more)
+                    with patch.object(store, "mutate" if late else "load", functools.partial(meanwhile, mutate if late else load)):
+                        hook.send_unsent()
+                    self.assertEqual((len(self.saved()) - before, self.kept(), hook.waiting()), (int(way.startswith("saved")), [], []))
+
+    def test_messages_of_an_excluded_folder_and_of_the_one_in_its_place(self):
+        """A session in a worktree of an excluded repository, which another repository replaces between two ends."""
+        cases = ("new messages", "two ends before the question", "first end in the repository of the worktree", "fork that ends twice", "no record can be written", "no record could be written once", "new messages elsewhere")
+        for case in cases:
+            with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
+                name = case.replace(" ", "-")
+                side, bare, old, new = self.home / "trees" / name, self.home / f"secret-{name}.git", f"{case} old " + "o" * 110, f"{case} new " + "n" * 110
+                if case.startswith("first end"):
+                    bare = Path(self.repository(f"secret-{name}")) / ".git"
+                self.worktree(side, "side", bare)
+                if bare.name != ".git":
+                    (bare / "config").write_text("[core]\n\tbare = true\n")
+                self.config(json.dumps(dict(exclude=[f"secret-{name}"])))
+
+                def end(session, at, *rows, tries=True):
+                    rows = [dict(claude(text), cwd=str(folder), sessionId=name) for text, folder in rows]
+                    self.finish("claude", session_id=session, cwd=str(at), transcript_path=self.transcript("claude", *rows, name=f"{session}.jsonl"))
+                    if tries:
+                        hook.send_unsent()
+
+                def saved():
+                    return [r for r in self.saved() if case in r["text"]]
+
+                def write(file, *more, replace=hook.replace, **how):
+                    if case.startswith("no record") and not (case.endswith("once") and hook.waiting() == [] and (self.home / f"old-{name}").exists()) and str(file).endswith(".was"):
+                        raise OSError(errno.ENOSPC, "No space left")
+                    return replace(file, *more, **how)
+                with patch.object(hook, "replace", write):
+                    if case.startswith("first end"):
+                        # Saved by nobody: the exclusion comes after this end.
+                        self.config("{}")
+                        with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                            end(name, bare.parent, (old, side))
+                        self.config(json.dumps(dict(exclude=[f"secret-{name}"])))
+                        hook.discard_excluded()
+                        for file in self.folder.glob("*.had"):
+                            # Without it only the record of the folders tells.
+                            file.unlink()
+                    else:
+                        end(name, side, (old, side))
+                    self.assertEqual((saved(), self.kept(), hook.waiting()), ([], [], []))
+                    if case.startswith("fork"):
+                        # The fork ends first in another folder, which the origin never had.
+                        end("twice", self.project, (f"{case} first " + "f" * 110, self.project))
+                        self.assertEqual(len(saved()), 1)
+                    side.rename(self.home / f"old-{name}")
+                    (side / ".git").mkdir(parents=True)
+                    if case.endswith("elsewhere"):
+                        # Surely typed in an allowed folder.
+                        end(name, self.project, (new, self.project))
+                    elif case.startswith("two"):
+                        end(name, side, (old, side), (f"{case} between " + "b" * 110, side), tries=False)
+                        end(name, side, (old, side), (f"{case} between " + "b" * 110, side), (new, side))
+                        self.assertIn("between", hook.waiting()[0]["text"])
+                    else:
+                        end("twice" if case.startswith("fork") else name, side, (old, side), (new, side))
+                found = [(i["part"], i["gone"] != "") for i in hook.waiting()]
+                self.assertEqual(([r["text"].count(" old ") for r in saved()], self.kept(), found),
+                                 ([0] * (case.startswith("fork") or case.endswith("elsewhere")), [], [] if case.endswith("elsewhere") else [(not case.startswith("no record"), case.startswith("no record"))]))
+                if case.startswith("no record"):
+                    lines = [line for line in self.log().split("\n") if "could not be noted, so the dashboard asks" in line]
+                    self.assertEqual((lines != [], name in str(lines)), (True, False))
+                for item in hook.waiting():
+                    self.assertIn(new, item["text"])
+                    # Only the user can save it, with what is left of it.
+                    hook.settle(item["key"], f"{case} approved")
+                    self.assertIn(f"{case} approved", [r["text"] for r in saved()])
+
+    def test_a_message_that_was_discarded_does_not_come_back_with_the_next_ones(self):
+        for case in ("waits", "no answer", "damaged"):
+            with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
+                side, bare = self.home / "trees" / case, self.home / "secret.git"
+                if not bare.exists():
+                    (bare / "worktrees").mkdir(parents=True)
+                self.worktree(side, case, bare)
+                (bare / "config").write_text("[core]\n\tbare = true\n")
+                old, between, new = (f"{case} {word} " + word[0] * 110 for word in ("old", "between", "new"))
+                self.config("{}")
+
+                def end(*texts):
+                    self.finish("claude", session_id=case, cwd=str(side), transcript_path=self.transcript("claude", *(dict(claude(t), cwd=str(side)) for t in texts), name=f"{case}.jsonl"))
+                with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                    end(old)
+                self.config('{"exclude": ["secret"]}')
+                hook.discard_excluded()
+                self.assertEqual(self.kept(), [])
+                side.rename(self.home / f"old-{case}")
+                (side / ".git").mkdir(parents=True)
+                end(old, between)
+                [file] = self.kept()
+                self.assertNotIn(old, file.read_text("utf-8"))
+                if case == "damaged":
+                    file.write_text("{")
+                with patch.object(hook, "left_out", side_effect=RuntimeError("no answer")) if case == "no answer" else contextlib.nullcontext():
+                    end(old, between, new)
+                hook.send_unsent()
+                [item] = hook.waiting()
+                self.assertEqual([t in item["text"] for t in (old, between, new)], [False, case != "damaged", True])
+                self.assertEqual("could not be read" in self.log(), case == "damaged")
+                self.assertTrue(item["part"] or item["gone"])
+                hook.settle(item["key"])
+
+    def test_what_was_typed_in_an_allowed_folder_stays_when_an_earlier_one_is_excluded(self):
+        for client in ("claude", "codex", "opencode"):
+            with self.subTest(client), patch.object(hook, "capture_on", return_value=True):
+                self.config("{}")
+                alpha, beta = self.repository(f"alpha-{client}"), self.repository(f"beta-{client}")
+                typed = [(f"{client} in alpha " + "a" * 110, alpha), (f"{client} in beta " + "b" * 110, beta)]
+                for number, at in enumerate((alpha, beta), 1):
+                    given, rows = dict(session_id=client, cwd=at), [dict(claude(text), cwd=folder) for text, folder in typed[:number]]
+                    if client == "opencode":
+                        given["messages"] = rows
+                    else:
+                        said = rows if client == "claude" else [r for text, folder in typed[:number] for r in (turn(folder), codex(text), turn(folder))]
+                        given["transcript_path"] = self.transcript(client, *said, name=f"{client}.jsonl")
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.finish(client, **given)
+                self.config(json.dumps(dict(exclude=[f"alpha-{client}"])))
+                hook.discard_excluded()
+                hook.send_unsent()
+                text = " ".join(r["text"] for r in self.saved())
+                self.assertEqual([said in text for said, _ in typed] + hook.waiting(), [False, True])
+
+    def test_every_folder_in_which_something_was_typed_is_known_later(self):
+        """Typed in a worktree of an excluded repository, ended in an allowed folder, and another repository takes the place of the worktree."""
+        for client in ("claude", "codex", "opencode"):
+            for order in ("tree first", "beta first", "tree first, long ago", "excluded after the end", "many folders", "gone before the end",
+                          "ends in the excluded one", "ends in a folder that is gone", "the end fails", "settings are damaged", "the session cannot be read", "the time is over"):
+                name = f"{client} {order}".replace(",", "").replace(" ", "-")
+                with self.subTest(client, order=order), patch.object(hook, "capture_on", return_value=True):
+                    main, beta, tree = self.repository(f"main-{name}"), self.repository(f"beta-{name}"), self.home / "trees" / name
+                    self.worktree(tree, name, Path(main) / ".git")
+                    exclude = json.dumps(dict(exclude=[f"main-{name}"]))
+                    self.config("{}" if order.startswith("excluded") else exclude)
+                    secret, allowed = (f"{name} secret " + "s" * 110, str(tree)), [(f"{name} beta {n} " + "b" * 110, beta) for n in range(5 if "long" in order else 1)]
+                    if order.startswith("many"):
+                        for number in range(hook.NAMED + 2):
+                            (Path(beta) / str(number)).mkdir()
+                            allowed.append((f"{name} beta {number} " + "m" * 110, f"{beta}/{number}"))
+                    typed = [*allowed, secret] if order == "beta first" else [secret, *allowed]
+
+                    def end(at, typed):
+                        given, rows = dict(session_id=name, cwd=at), [dict(claude(text), cwd=folder) for text, folder in typed]
+                        if client == "opencode":
+                            given["messages"] = rows
+                        else:
+                            said = rows if client == "claude" else [r for text, folder in typed for r in (turn(folder), codex(text), turn(folder))]
+                            given["transcript_path"] = self.transcript(client, *said, name=f"{name}.jsonl")
+                        self.finish(client, **given)
+                        hook.send_unsent()
+                    if order.startswith("gone"):
+                        tree.rename(self.home / f"old-{name}")
+                    if order.startswith("settings"):
+                        self.config("{")
+                    unread = order.endswith("cannot be read")
+                    with patch.object(hook, "extract", side_effect=RuntimeError("no answer")) if unread or order == "the end fails" else contextlib.nullcontext(), \
+                            patch.object(hook, "records", side_effect=PermissionError) if unread else contextlib.nullcontext(), \
+                            patch.object(hook, "facts_of", side_effect=hook.Deadline) if order.startswith("the time") else contextlib.nullcontext():
+                        end({"ends in the excluded one": main, "ends in a folder that is gone": str(self.home / "nowhere")}.get(order, beta), typed)
+                    self.config(exclude)
+                    if tree.exists():
+                        tree.rename(self.home / f"old-{name}")
+                    (tree / ".git").mkdir(parents=True)
+                    end(str(tree), typed)
+                    self.assertNotIn(secret[0], " ".join(r["text"] for r in self.saved()))
+                    # Of too many folders only the last ones are asked about.
+                    many = order.startswith(("many", "gone", "the time")) or unread
+                    self.assertEqual([(i["part"], i["gone"] != "", secret[0] in i["text"]) for i in hook.waiting()], [(not many, many, True)])
+                    hook.settle(hook.waiting()[0]["key"])
+                    # The allowed folder is not asked about.
+                    new = f"{name} new " + "n" * 110
+                    end(beta, [(new, beta)])
+                    # Without any record nobody knows which folders are missing, and when the time was over nobody asked about this one.
+                    unread = unread or order.startswith("the time")
+                    self.assertEqual((new in " ".join(r["text"] for r in self.saved()), [new in i["text"] for i in hook.waiting()]), (not unread, [True] * unread))
+                    for item in hook.waiting():
+                        hook.settle(item["key"])
+
+    def in_devin(self, folder, text=None):
+        """Type a prompt in this folder, or end the session there without one."""
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
+            self.finish("devin") if text is None else self.call("devin", "prompt", self.payload("devin", prompt=text))
+
+    def test_devin_drops_the_messages_of_a_worktree_that_was_gone_before_the_exclusion(self):
+        side, bare = self.home / "trees" / "side", self.home / "secret.git"
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        with patch.object(hook, "capture_on", return_value=True):
+            for by_page in (True, False):
+                with self.subTest(by_page=by_page):
+                    self.config("{}")
+                    self.in_devin(side, ONE + TWO)
+                    side.rename(self.home / f"old-{by_page}")
+                    self.config('{"exclude": ["secret"]}')
+                    if by_page:
+                        hook.discard_excluded()
+                        self.assertEqual(list(self.folder.glob("*.prompts")), [])
+                    (side / ".git").mkdir(parents=True)
+                    self.in_devin(side)
+                    hook.send_unsent()
+                    # Edited by hand: nothing drops them, and nobody can tell where they were typed.
+                    self.assertEqual((self.saved(), self.kept(), [i["part"] for i in hook.waiting()]), ([], [], [True] * (not by_page)))
+                    for item in hook.waiting():
+                        hook.settle(item["key"])
+                    side.rename(self.home / f"new-{by_page}")
+                    (self.home / f"old-{by_page}").rename(side)
+
+    def test_devin_keeps_the_messages_of_the_project_that_is_not_excluded(self):
+        alpha, beta = self.repository("alpha"), self.repository("beta")
+        for name in ("prompts", "session"):
+            with self.subTest(name), patch.object(hook, "capture_on", return_value=True):
+                self.config("{}")
+                self.in_devin(beta, f"{ONE} {TWO} in beta {name}")
+                self.in_devin(alpha, f"{ONE} {TWO} in alpha {name}")
+                if name == "session":
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.in_devin(alpha)
+                    self.assertEqual(len(self.kept()), 1)
+                self.config('{"exclude": ["alpha"]}')
+                hook.discard_excluded()
+                self.assertEqual(self.kept(), [])
+                [file] = self.folder.glob("*.prompts")
+                self.assertEqual([r["cwd"] for r in json.loads(file.read_text("utf-8"))["rows"]], [str(beta)])
+                file.unlink()
 
     def test_every_client_and_a_session_of_the_version_before(self):
         inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
@@ -2500,7 +2869,11 @@ class UnsentTest(HookTest):
         (bare / "config").write_text("[core]\n\tbare = true\n")
         link, away = self.home / "way", self.home / "away"
         link.symlink_to(inner)
-        cases = [("claude", *case) for case in ((inner, self.project, "acme", False), (link / "docs", self.project, "acme", False), (link / "docs", link, "way", False), (side, side, "secret", True))]
+        # A link that leads to another one.
+        first, second = self.home / "first", self.home / "second"
+        second.symlink_to(inner)
+        first.symlink_to(second)
+        cases = [("claude", *case) for case in ((inner, self.project, "acme", False), (link / "docs", self.project, "acme", False), (link / "docs", link, "way", False), (first / "docs", second, "second", False), (first / "docs", second, str(second), False), (side, side, "secret", True))]
         for number, (client, at, goes, entry, again) in enumerate((*cases, *((c, side, side, "secret", False) for c in hook.CLIENTS if c not in hook.RECALL_ONLY))):
             for kept_facts in (True, False):
                 name, text = f"{number}-{kept_facts}", f"{ONE} {TWO} {number} {kept_facts}"
@@ -2524,8 +2897,8 @@ class UnsentTest(HookTest):
                         goes.mkdir()
                     self.config(json.dumps(dict(exclude=[entry])))
                     hook.send_unsent()
-                    # Without the facts nobody can tell, so the page asks.
-                    self.assertEqual((self.saved(), self.kept(), [(i["gone"] != "", i["excluded"]) for i in hook.waiting()]), ([], [], [] if kept_facts else [(True, False)]))
+                    # Without the facts nobody can tell, so the page asks. What is left of the links still tells the path.
+                    self.assertEqual((self.saved(), self.kept(), [(i["gone"] != "", i["excluded"]) for i in hook.waiting()]), ([], [], [] if kept_facts or entry == str(second) else [(True, False)]))
                     for item in hook.waiting():
                         hook.settle(item["key"])
                     if again:
@@ -2772,7 +3145,7 @@ class UnsentTest(HookTest):
                 hook.note(file, client="opencode")
                 item = json.loads(file.read_text("utf-8"))
                 if not review:
-                    hook.save("opencode", dict(text=item["text"], project="acme", key="first"))
+                    hook.save("opencode", dict(text=item["text"], project="acme", key="first", kept=item))
                 self.config(json.dumps(dict(projects={str(self.project): "acme-new"}, review=review)))
                 with patch.object(hook, "capture_on", return_value=True):
                     hook.send_unsent()

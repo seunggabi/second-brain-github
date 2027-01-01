@@ -141,7 +141,7 @@ class ChangesTest(OverviewTest):
         self.assertEqual([(n["id"], n["kinds"], n["to"]) for n in self.everywhere()[0]["notes"]], [(key, ["move"], 1)])
 
     def test_a_captured_session_is_listed_wherever_it_was_saved(self):
-        job = dict(text="a session", project="a", key="a" * 16)
+        job = dict(text="a session", project="a", key="a" * 16, kept=dict(project="a", folder="/"))
         (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
         self.by("hook", hook.save, "claude", job)
         [made] = [k for k, r in store.load().entries.items() if r["text"] == "a session"]

@@ -1158,6 +1158,7 @@ async function captured(given) {
     text.setAttribute('aria-describedby', about)
     return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
+        c.part && el('p', {}, el('mark', {}, 'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.')),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
           : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
