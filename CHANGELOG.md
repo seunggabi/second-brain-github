@@ -173,6 +173,7 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+- In a profile, setting the source rules back in the settings gives the default, every source, and no longer the rules of the base profile. A mistake in the common `hooks.json` beside a readable list of exclusions no longer stops a profile that has its own. The settings say why a project with an earlier name of another one is left out, name a folder in the place of `choices.json` or `search.json`, and say when a new number is looser than the default while its file cannot be read.
 
 ### Security
 
