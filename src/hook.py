@@ -99,10 +99,27 @@ def home():
 
 
 def discard(file, item):
-    """Remove a session that must not be saved, and what Devin kept of it for the next end."""
-    # First, because without the session nothing tells any more where these messages came from. A later part has a key of its own.
-    (home() / "hooks" / Path(item.get("had") or file).name).with_suffix(".prompts").unlink(missing_ok=True)
+    """Remove a session that must not be saved, and what Devin kept of its folders for the next end."""
+    # A later part has a key of its own.
+    kept = (home() / "hooks" / Path(item.get("had") or file).name).with_suffix(".prompts")
+    # First, because without the session nothing tells any more where these messages came from.
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        rows = {row["cwd"] for row in json.loads(kept.read_text("utf-8"))["rows"]}
+        # The version before named only the first folder of some sessions, so nobody knows the others.
+        if "folders" not in item or any(same_place(cwd, folder) for cwd in rows for folder in places(item)):
+            kept.unlink()
     file.unlink(missing_ok=True)
+
+
+def same_place(cwd, folder):
+    """Tell whether a message was typed in this folder of a session or in this repository, however the path is written."""
+    def spelled(path):
+        return {excluded.same_case(p) for p in (path, excluded.real_path(path))}
+    here, there = spelled(cwd), spelled(folder)
+    with contextlib.suppress(RuntimeError, ValueError, OSError):
+        here |= spelled(excluded.describe(cwd)[0])
+    # Of one that is gone only the path tells the repository.
+    return bool(here & there) or excluded.gone(cwd) and any(a.is_relative_to(b) for a in here for b in there)
 
 
 def discard_excluded():

@@ -2373,6 +2373,38 @@ class UnsentTest(HookTest):
                 for file in hook.home().glob("hooks/*.*"):
                     file.unlink()
 
+    def test_a_discarded_session_leaves_the_messages_of_another_folder(self):
+        alpha, beta, link = self.home / "work" / "alpha", self.home / "work" / "beta", self.home / "way"
+        self.repository("work/alpha/docs")
+        (alpha / "docs" / ".git").rmdir()
+        self.repository("work/alpha")
+        self.repository("work/beta")
+        link.symlink_to(alpha)
+        for number, (place, stays) in enumerate(((beta, True), (alpha, False), (f"{alpha}/", False), (link, False), (alpha / "docs", False), (str(alpha).replace("alpha", "ALPHA"), False), (None, True), ("old", False))):
+            with self.subTest(place=str(place)[-12:]), patch.object(hook.subprocess, "Popen"):
+                self.config('{"review": true}')
+                given = self.payload("devin", session_id=str(number))
+                with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(alpha)):
+                    self.call("devin", "prompt", dict(given, prompt=f"{ONE} {TWO} alpha"))
+                    self.finish("devin", session_id=str(number))
+                [item] = hook.waiting()
+                file = self.folder / f"{item['key']}.prompts"
+                if place == "old":
+                    # The version before did not name the other folders of a session.
+                    review, place = self.folder / f"{item['key']}.review", beta
+                    review.write_text(json.dumps({k: v for k, v in json.loads(review.read_text("utf-8")).items() if k not in ("folders", "was")}))
+                # Only what came since, as after the end of Devin.
+                file.write_text("{" if place is None else json.dumps(dict(rows=[dict(type="user", cwd=str(place), message=dict(content=f"{TWO} {ONE} since"))], secrets=0)))
+                dashboard.configure(dict(exclude="alpha"))
+                self.assertEqual((hook.waiting(), file.exists()), ([], stays))
+                if stays and place == beta:
+                    with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(beta)):
+                        self.finish("devin", session_id=str(number))
+                    [item] = hook.waiting()
+                    self.assertEqual((item["project"], "since" in item["text"], "alpha" in item["text"]), ("beta", True, False))
+                    hook.settle(item["key"])
+                file.unlink(missing_ok=True)
+
     def test_devin_keeps_its_messages_when_nobody_can_judge_them_and_the_disk_is_full(self):
         self.config('{"exclude": ["other"]}')
         given, replace = self.payload("devin"), hook.replace
