@@ -194,7 +194,7 @@ Intended differences from the first four tools:
 - A captured session that waits on this computer follows its project after a rename. If a new project uses the earlier name by then, you decide about sessions from before it. (#212)
 - A captured session whose note you deleted for good is not saved again by itself when it goes on in a fork of OpenCode or without the record on this computer. It waits for your decision, and a fork saves only its new messages. Run setup again for OpenCode. `docs/hooks.md` names the cases that are not noticed. (#244)
 - A saved session that goes on where its local record is missing no longer loses what is new. The new messages wait for your decision in the dashboard. (#268)
-- A session of Claude Code, Codex or Devin that goes on after it was saved keeps what is new as a note of its own, as one of OpenCode does. (#271)
+- A session of Claude Code, Codex or Devin that goes on after it was saved keeps what is new as a note of its own, as one of OpenCode does. (#271, #276)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 
 ### Security

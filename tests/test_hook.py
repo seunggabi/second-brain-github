@@ -2705,6 +2705,35 @@ class CaptureWithoutTranscriptTest(HookTest):
                 self.assertNotIn(KEY, "".join(f.read_text() for f in hooks.glob("*.*")))
                 self.assertNotIn(short, self.log())
 
+    def test_a_session_that_a_rule_left_out_before_is_not_called_deleted(self):
+        self.go_on("claude", ONE, TWO)
+        [row] = self.saved()
+        # The version before kept "saved" for it as well.
+        del self.github.files[store.entry_path(row["id"])]
+        self.github.commits += 1
+        self.github.written.clear()
+        self.records("*.had")
+        self.go_on("claude", ONE, TWO)
+        self.assertEqual([i["why"] for i in hook.waiting()], ["missing"])
+
+    def test_a_long_text_of_a_session_is_compared_quickly(self):
+        self.go_on("claude", ONE, TWO)
+        key = hook.session_files("claude", self.payload("claude"))[0]
+        lines = [f"Line {i} of a long text that the user approved" for i in range(600)]
+        with patch.object(hook, "later_key", wraps=hook.later_key) as made:
+            self.assertEqual(hook.saved_parts(store.load(), "claude", key, [ONE, *lines]), {ONE, TWO})
+        self.assertLess(made.call_count, 600 * 2 * hook.MESSAGES + 100)
+
+    def test_a_cut_message_of_devin_leaves_no_file(self):
+        self.go_on("devin", "x" * (hook.MESSAGE_LIMIT - 1) + " and more")
+        self.assertEqual((len(self.saved()), [*(self.home / ".second-brain-github" / "hooks").glob("*.prompts")]), (1, []))
+
+    def test_a_session_in_the_result_of_a_tool_is_no_origin(self):
+        self.finish("claude", session_id="other", transcript_path=self.transcript("claude", claude(ONE), claude(TWO), name="other.jsonl"))
+        tool = dict(claude([dict(type="tool_result", content="read")]), sessionId="mine", toolUseResult=dict(sessionId="other"))
+        self.finish("claude", session_id="mine", transcript_path=self.transcript("claude", tool, claude(ONE), claude(TWO), claude(THREE)))
+        self.assertEqual(sorted(r["text"].count("\n") for r in self.saved()), [2, 3])
+
     def test_a_message_while_devin_is_being_saved_is_not_lost(self):
         new = "Typed while it was saved: " + THREE + THREE
         real = store.mutate
@@ -2775,7 +2804,7 @@ class CaptureWithoutTranscriptTest(HookTest):
         trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=2)], apply=True)
         self.records("*.had")
         self.go_on("opencode", ONE, TWO, THREE)
-        self.assertEqual((self.saved(), [i["why"] for i in hook.waiting()]), ([], ["purged"]))
+        self.assertEqual((self.saved(), [i["why"] for i in hook.waiting()]), ([], ["missing"]))
 
     def test_the_first_part_alone_is_given_up(self):
         first, later = f"First: {ONE} {ONE}", f"Later: {TWO} {TWO}"
