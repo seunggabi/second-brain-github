@@ -294,14 +294,20 @@ def timely(before, after):
     return bool(at and at <= datetime.now(timezone.utc) + CLOCK and (not last or at >= last - CLOCK))
 
 
+def since_made(value, row):
+    """Tell whether this is a right time with a zone, not before the note was made and not in the future."""
+    at, made = moment(value), moment(row["created_at"])
+    return bool(at and at <= datetime.now(timezone.utc) + CLOCK and (not made or at >= made - CLOCK))
+
+
 def dated(entry, before, after):
     """Tell whether an entry of the history has the time of its change. undo_bulk and a move that stopped halfway rely on it."""
-    at, made, last = moment(entry["at"]), moment(before["created_at"]), before.get("updated_at") or before["created_at"]
-    if not at or made and at < made - CLOCK:
+    at, last = moment(entry["at"]), before.get("updated_at") or before["created_at"]
+    if not since_made(entry["at"], before):
         return False
     if entry["action"] == "move":
         # It is no edit, so the note keeps its own time.
-        return at <= datetime.now(timezone.utc) + CLOCK
+        return True
     if after.get("updated_at") == before.get("updated_at"):
         return False
     # again() keeps the first time of a change when the note got another one since then.
@@ -323,6 +329,7 @@ def recorded(entry, before):
 def fits(action, before, after):
     """Tell whether this action changes just these fields. A tool that changes several notes with another one needs its line here."""
     import brain
+    import portability
 
     if digest.is_held(after) and not digest.is_held(before):
         # store.admit holds a note with orders in it, whatever the action was.
@@ -338,7 +345,9 @@ def fits(action, before, after):
         return changed <= {"status"} and (action == "restored" or after["status"] == "deprecated")
     if action in ("link", "unlink"):
         more, fewer = (after, before) if action == "link" else (before, after)
-        return changed == {"links"} and all(e in more["links"] for e in fewer["links"])
+        # No preview shows another key of a link. One that was there already stops nothing.
+        return changed == {"links"} and all(e in more["links"] for e in fewer["links"]) and portability.is_links(
+            [e for e in after["links"] if e not in before["links"]])
     if action == "move":
         tags = {store.composed(t) for t in before["tags"]} ^ {store.composed(t) for t in after["tags"]}
         return bool(changed) and changed <= {"project", "tags", *(["source"] if digest.is_digest(after) else [])} and all(
@@ -356,7 +365,7 @@ def returned(key, value, past):
         # again() joins the lists of two versions.
         return all(any(e in row.get(key, ()) for row in past) for e in value)
     # overview.undo_changes takes back a new note in this way.
-    return key == "deleted_at" and bool(value) or any(row.get(key) == value for row in past)
+    return key == "deleted_at" and since_made(value, past[0]) or any(row.get(key) == value for row in past)
 
 
 def follow(new, before):
@@ -380,12 +389,13 @@ def acceptable(before, after):
     import portability
 
     new = added(before, after)
-    if new is None or not portability.is_history(new) or any(
+    # problem() quotes nothing, because the words of the branch must not look like ours.
+    if new is None or portability.problem(dict(history=new), dict(history=portability.is_history)) or any(
             h.get("by") not in (None, "http_api", "brain") or store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new):
         return False
     if not before:
         made = moment(after["created_at"])
-        return bool(not new and after["revision"] == 1 and "kept_as" not in after and made and made <= datetime.now(timezone.utc) + CLOCK
+        return bool(not portability.note_problem(after) and not new and after["revision"] == 1 and "kept_as" not in after and made and made <= datetime.now(timezone.utc) + CLOCK
                     and ("updated_at" not in after or (at := moment(after["updated_at"])) and made <= at <= datetime.now(timezone.utc) + CLOCK))
     before = store.compose_projects({before["id"]: before})[before["id"]]
     if after["created_at"] != before["created_at"] or after["revision"] != before["revision"] + (len(new) or 1):
@@ -396,9 +406,6 @@ def acceptable(before, after):
                     and long_enough(before["history"], after))
     # Of a note in the trash a client can only undo something.
     if before.get("deleted_at") and new[0]["action"] != "undo" or len(new) > 1 and not follow(new, before):
-        return False
-    if [h["action"] for h in new] == ["undo"] and not {k for k in {*before, *after} - {*DERIVED} if before.get(k) != after.get(k)}:
-        # An undo of a group can find a note as it was already, but only after another entry.
         return False
     # With the history that each state had, because an undo takes its fields from there.
     states = [before, *(dict(h["before"], history=[*before["history"], *new[:n]]) for n, h in enumerate(new) if n), after]
@@ -450,7 +457,7 @@ def rows(repo, item, seen=""):
             raise ValueError("This proposal holds a note file that cannot be read. Look at it on GitHub.")
         if not acceptable(before, after):
             raise ValueError(f"The history of note {after['id']} in proposal {item['number']} cannot be accepted: it names somebody "
-                             "other than an AI client, or was changed on the branch. Nothing was changed. Look at it on GitHub, or "
+                             "other than an AI client, does not fit the change, or was changed on the branch. Nothing was changed. Look at it on GitHub, or "
                              f"close it: cli.py proposals close {item['number']}")
         if not still_approved(before, after):
             raise ValueError(f"Note {after['id']} in proposal {item['number']} says that you approved it as a standing instruction, and you "
