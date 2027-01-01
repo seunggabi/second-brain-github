@@ -309,6 +309,17 @@ def dated(entry, before, after):
     return entry["at"] == after["updated_at"] or bool(since) and at <= max(since) + CLOCK
 
 
+def kept_mark(row):
+    """Return the mark that store.revise adds to a note that the user kept as it is, or None. An older version left it only in the history."""
+    return hashlib.sha256(row["text"].encode("utf-8", "replace")).hexdigest()[:24] if digest.kept_as_it_is({"history": [], **row}) else None
+
+
+def recorded(entry, before):
+    """Tell whether an entry holds the note as it was."""
+    was = {k: v for k, v in before.items() if k not in ("history", "id", "approved")}
+    return entry["before"] == was or bool(entry["action"] != "undo" and (mark := kept_mark(before)) and entry["before"] == dict(was, kept_as=mark))
+
+
 def fits(action, before, after):
     """Tell whether this action changes just these fields. A tool that changes several notes with another one needs its line here."""
     import brain
@@ -317,6 +328,9 @@ def fits(action, before, after):
         # store.admit holds a note with orders in it, whatever the action was.
         before, after = dict(before, tags=[t for t in before["tags"] if not digest.queue_tag(t)]), digest.unheld(after)
     changed = {k for k in {*before, *after} - {*DERIVED} if before.get(k) != after.get(k)}
+    if action != "undo" and "kept_as" in after and after["kept_as"] == kept_mark(before):
+        # Only the user sets this mark. Here it is no new one.
+        changed.discard("kept_as")
     if "due_time" not in after and not after.get("due"):
         # store.revise removes one that was left without its day.
         changed.discard("due_time")
@@ -371,7 +385,7 @@ def acceptable(before, after):
         return False
     if not before:
         made = moment(after["created_at"])
-        return bool(not new and after["revision"] == 1 and made and made <= datetime.now(timezone.utc) + CLOCK
+        return bool(not new and after["revision"] == 1 and "kept_as" not in after and made and made <= datetime.now(timezone.utc) + CLOCK
                     and ("updated_at" not in after or (at := moment(after["updated_at"])) and made <= at <= datetime.now(timezone.utc) + CLOCK))
     before = store.compose_projects({before["id"]: before})[before["id"]]
     if after["created_at"] != before["created_at"] or after["revision"] != before["revision"] + (len(new) or 1):
@@ -392,8 +406,7 @@ def acceptable(before, after):
         return False
     # The entries of one undo of a group share their time, but no entry has the time of an earlier change.
     return long_enough([*before["history"], *new], after) and not {h["at"] for h in new} & {h["at"] for h in before["history"]} and all(
-        entry["before"] == {k: v for k, v in old.items() if k not in ("history", "id", "approved")}
-        and timely(old, now) and dated(entry, old, now) and fits(entry["action"], old, now) for entry, old, now in zip(new, states, states[1:]))
+        recorded(entry, old) and timely(old, now) and dated(entry, old, now) and fits(entry["action"], old, now) for entry, old, now in zip(new, states, states[1:]))
 
 
 def long_enough(history, after):
@@ -801,7 +814,8 @@ def replay(before, proposed, now):
     fields = {}
     for key in (set(before) | set(proposed)) - set(DERIVED):
         old, new, current = (row.get(key) for row in (before, proposed, now))
-        if old == new or current == new:
+        if old == new or current == new or key == "kept_as" and proposed["history"][-1]["action"] != "undo":
+            # store.revise adds the mark of a kept note again, if its text is still the one that the user kept.
             continue
         if key in ("tags", "links"):
             both = [v for v in current if v in new or v not in old] + [v for v in new if v not in old and v not in current]

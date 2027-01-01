@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import io
+import hashlib
 import json
 import os
 import re
@@ -1125,6 +1126,36 @@ class MergeTest(ProposalTest):
                 self.refused("history .* cannot be accepted", self.put(key, store.revise(row, action, **fields)))
         self.put(key, moved(project="b"))
         self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_only_the_user_marks_a_note_as_kept(self):
+        words, mark = "history .* cannot be accepted", lambda text: hashlib.sha256(text.encode()).hexdigest()[:24]
+        self.alone(lambda tree, keys: None)
+        [key] = self.notes("first")
+        with_mark = lambda row, value, was=None: dict(row, **({"kept_as": value} if value else {}), history=[
+            *row["history"][:-1], dict(row["history"][-1], before={**row["history"][-1]["before"], **({"kept_as": was} if was else {})})])
+        change = lambda: store.revise({k: v for k, v in self.row(key).items() if k != "kept_as"}, "bulk", tags=["nice"])
+        merged = lambda: self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+        def stored(**fields):
+            self.github.pulls[0]["state"], self.github.refs[proposals.PREFIX + "a" * 20] = "OPEN", ALONE
+            self.github.files[store.entry_path(key)] = store.dump({**{k: v for k, v in self.row(key).items() if k != "kept_as"}, "tags": [], **fields})
+            self.github.commits += 1
+        self.refused(words, self.put(key, with_mark(change(), mark("first"))))
+        self.refused(words, self.put(key, with_mark(change(), mark("first"), mark("first"))))
+        new = store.new_entry("new", "a", kept_as=mark("new"))
+        self.refused(words, self.put(new["id"], new))
+        # The mark of the user stays as it is.
+        stored(kept_as=mark("first"))
+        self.refused(words, self.put(key, with_mark(change(), None, mark("first"))))
+        self.refused(words, self.put(key, with_mark(change(), mark("other"), mark("first"))))
+        self.put(key, with_mark(change(), mark("first"), mark("first")))
+        merged()
+        # An older version recorded it only in the history, and the next change writes it down.
+        stored(history=store.revise(dict(self.row(key), tags=[]), "keep")["history"])
+        self.refused(words, self.put(key, with_mark(change(), mark("other"), mark("other"))))
+        self.put(key, with_mark(change(), mark("first"), mark("first")))
+        merged()
+        self.assertEqual(self.row(key)["kept_as"], mark("first"))
 
     def test_an_undo_can_follow_the_status_that_a_link_gave_back(self):
         self.alone(lambda tree, keys: None)
