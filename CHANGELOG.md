@@ -134,6 +134,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - **Kind** in the Library has two more choices, **All but tasks** and **All but done tasks**.
 - **Statistics** shows how often `recall` returned your notes on this computer, how many notes a newer one replaced, and the tags with 10 notes or more in one project and no digest. `GET /stats` has them too, and `GET /stats/recalled` and `cli.py recalled` have the first two.
 - **All settings** and **Capture of sessions** say why they are empty when the first load failed, and are read again when you open the view.
+- A session that capture could not save, for example without a connection, stays on this computer and is saved at the next start, after the same checks. At most 20 wait. See [session hooks](docs/hooks.md#when-saving-fails).
+- `set_status` and `forget` name in `still_deprecated` the older note that the retired one had replaced, and say how to bring it back.
+- `save_digest` refuses unknown keys in `sources` by name, and `recall` no longer says `hybrid` when the search model failed and only words were compared.
 
 ### Changed
 
