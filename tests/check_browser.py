@@ -879,6 +879,68 @@ def first_of_each(page):
     expect(page.locator("#needs")).to_contain_text("Perhaps prune them")
     page.click("nav a[href='#tasks']")
     expect(page.locator(".card").filter(has_text="Water the roses")).to_be_visible()
+    # What was unfolded stays so after a refresh.
+    for n in range(40):
+        brain.remember(f"Seed number {n}", "garden")
+    page.click("nav a[href='#library']")
+    refresh.click()
+    expect(page.locator("#list article")).to_have_count(30)
+    page.locator("#list").get_by_role("button", name="Show more").click()
+    expect(page.locator("#list article")).to_have_count(42)
+    brain.remember("One more seed", "garden")
+    refresh.click()
+    expect(page.locator("#status")).to_have_text("43 memories")
+    expect(page.locator("#list article")).to_have_count(43)
+
+
+def ask_project(page):
+    """Ask has the only project chosen. Among several it does not guess, and says itself what is missing."""
+    chosen, told, words = page.locator("#ask-project"), page.locator("#ask-state"), page.locator("#ask-words")
+    refresh = page.get_by_role("button", name="Refresh", exact=True)
+    world.github = FakeGitHub()
+    page.reload()
+    page.click("nav a[href='#ask']")
+    expect(page.locator("#status")).to_have_text("0 memories")
+    words.fill("Who is the dentist?")
+    page.keyboard.press("Enter")
+    expect(told).to_have_text("Your library is empty")
+    brain.remember("The dentist is on Mill Street", "home")
+    refresh.click()
+    expect(chosen).to_have_value("home")
+    expect(page.locator("#try-project")).to_have_value("home")
+    words.fill("dentist")
+    page.keyboard.press("Enter")
+    expect(page.locator("#evidence")).to_contain_text("Mill Street")
+    # The page chose it, not the reader.
+    brain.remember("Water the roses", "garden")
+    refresh.click()
+    expect(chosen).to_have_value("")
+    expect(page.locator("#try-project")).to_have_value("")
+    words.press("Enter")
+    expect(told).to_contain_text("Choose a project first.")
+    expect(chosen).to_be_focused()
+    expect(words).to_have_value("dentist")
+    expect(page.locator("#evidence li")).to_have_count(0)
+    # A choice of the reader stays, and an empty question is told in the same place.
+    page.select_option("#ask-project", "garden")
+    refresh.click()
+    expect(page.locator("#status")).to_have_text("2 memories")
+    expect(chosen).to_have_value("garden")
+    words.fill("")
+    words.press("Enter")
+    expect(told).to_have_text("Enter a question.")
+    expect(words).to_be_focused()
+    page.set_viewport_size(dict(width=320, height=256))
+    for language, text in ("ko", "먼저 프로젝트를 골라 주세요."), ("es", "Elige primero un proyecto."), ("en", "Choose a project first."):
+        page.evaluate("l => { document.cookie = `brain_lang=${l}; Path=/` }", language)
+        page.reload()
+        expect(page.locator("#ask-project option")).to_have_count(3)
+        page.evaluate("() => { const s = new CSSStyleSheet(); s.replaceSync('* { font-family: Verdana !important }'); document.adoptedStyleSheets = [s] }")
+        words.fill("dentist")
+        words.press("Enter")
+        expect(told).to_contain_text(text)
+        expect(chosen).to_be_in_viewport(ratio=1)
+        fits(page)
 
 
 def theme(page):
@@ -1218,6 +1280,11 @@ def accept_captured(page):
     assert not store.load().entries[note["id"]].get("deleted_at")
     page.locator("#captured li[data-key=three] button.save").nth(1).click()
     expect(toast).to_contain_text("Saved and accepted.")
+    # A failed Undo can be tried again.
+    world.offline = True
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("GitHub could not be reached")
+    world.offline = False
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("Moved to trash.")
     assert note_with("gutter of three").get("deleted_at")
@@ -5526,6 +5593,10 @@ def board_filters(page):
     page.keyboard.press("Enter")
     expect(page.locator("[data-state=blocked] .error")).to_contain_text("looks like it contains")
     field.fill("")
+    world.offline = True
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_contain_text("GitHub could not be reached")
+    world.offline = False
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(page.locator("[data-state=blocked]")).to_contain_text("No task here matches.")
     page.check("#task-done")
@@ -6783,7 +6854,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
               results_in_view=results_in_view, outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
-              first_use=first_use, first_of_each=first_of_each, theme=theme, layout=layout)
+              first_use=first_use, first_of_each=first_of_each, ask_project=ask_project, theme=theme, layout=layout)
 
 
 # Only Chromium has a CDP session.

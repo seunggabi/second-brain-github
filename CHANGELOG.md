@@ -239,6 +239,7 @@ Intended differences from the first four tools:
 - The review of a captured session has a second button, "Save and accept", so that what was read there is not reviewed again. "Save as a draft" stays the first one. The window of a draft offers "Accept" too. After a save the notice names the project and offers "Open it" and "Undo". The box below the form comes when it has more to say or to ask, and stays with the library. The question about a date in a note quotes whole words.
 - The first note in an empty library shows in the list right away, not only after the page is opened again.
 - Undo right after a save says that the note went to the trash. An Undo that failed can be tried again from the same message.
+- Ask has the project chosen when there is only one. Without a project it says itself what is missing, and why.
 
 ### Security
 
