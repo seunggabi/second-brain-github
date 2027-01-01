@@ -3515,7 +3515,7 @@ class UnsentTest(HookTest):
         before = dict(open="??", accepted="SS", discarded="--", saved="SS")
         for state, old in before.items():
             new = "SS" if state == "saved" else "??"
-            for way, wanted in (("plain", new), ("repeated", new), ("repeated end", new), ("no event", "--"), ("late event", "--"), ("no stop", "-"), ("excluded", "--"),
+            for way, wanted in (("plain", new), ("repeated", new), ("repeated end", new), ("late message", new), ("no event", "--"), ("late event", "--"), ("no stop", "-"), ("excluded", "--"),
                                 ("unknown, then excluded", "--"), ("unknown, then allowed", new), ("count gone", "--"), ("marks gone", None)):
                 with self.subTest(state=state, way=way):
                     name, typed = f"{state} {way}", []
@@ -3545,6 +3545,8 @@ class UnsentTest(HookTest):
                             file.unlink()
                     if way in ("no event", "late event", "no stop"):
                         event("silent")
+                    if way == "late message":
+                        event("stop", 0, turn="t3")
                     if way == "late event":
                         event("stop", 0, turn="t2")
                     elif way.startswith("unknown"):
