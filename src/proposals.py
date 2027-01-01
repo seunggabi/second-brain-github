@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime, timedelta, timezone
 
 import activity
 import digest
@@ -26,6 +27,8 @@ TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "
 SHOWN, TEXT_CHARS, BODY_CHARS = 50, 1500, 50_000
 # Opening one takes a few seconds, and an AI client does not wait for ever either.
 LOCK_SECONDS = 30
+# How far the clocks of two computers can be apart.
+CLOCK = timedelta(minutes=5)
 FORCED, BASE, MORE = "was replaced by a force push", "was pointed at another branch", "got more commits"
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
@@ -271,13 +274,51 @@ def added(before, after):
             return new[len(kept):]
 
 
+def timely(before, after):
+    """Tell whether a note can have been changed at this time: a right one with a zone, not before the last change and not in the future."""
+    import portability
+
+    old, new = ((row or {}).get("updated_at") for row in (before, after))
+    if old == new:
+        return True
+    try:
+        time_of = datetime.fromisoformat(new) if portability.is_stamp(new) else None
+        # Another computer made the proposal, and its clock can differ.
+        if not time_of or not time_of.tzinfo or time_of > datetime.now(timezone.utc) + CLOCK:
+            return False
+    except (ValueError, OverflowError):
+        return False
+    try:
+        return time_of >= datetime.fromisoformat(old or before["created_at"]) - CLOCK
+    except (ValueError, TypeError, OverflowError):
+        # The note had no time that can be compared.
+        return True
+
+
 def acceptable(before, after):
-    """Tell whether the history of a proposed note is one that an AI client can have made. Others may have pushed to its branch."""
+    """Tell whether the history of a proposed note is one that an AI client can have made. Others may have pushed to its branch.
+
+    The preview shows neither the history nor the revision, and undo and the search for conflicts rely on them.
+    """
     import portability
 
     new = added(before, after)
-    return new is not None and bool(new or not before or before.get("deleted_at")) and portability.is_history(new) and all(
-        h.get("by") in (None, "http_api", "brain") and not store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new)
+    if new is None or not portability.is_history(new) or not timely(before, after) or any(
+            h.get("by") not in (None, "http_api", "brain") or store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new):
+        return False
+    if not before:
+        return not new and after["revision"] == 1
+    before = store.compose_projects({before["id"]: before})[before["id"]]
+    # Every change is one step. Only a move of a note in the trash adds no entry.
+    if after["revision"] != before["revision"] + 1 or len(new) != 1 and (new or not before.get("deleted_at")):
+        return False
+    if new and new[0]["before"] != {k: v for k, v in before.items() if k not in ("history", "id", "approved")}:
+        return False
+    history = [*before["history"], *new]
+    gone = len(history) - len(after["history"])
+    # Another computer can keep fewer versions, and store.trim drops those that do not fit.
+    return gone <= 0 or len(after["history"]) >= store.FEWEST_VERSIONS or len(
+        store.dump(dict(after, history=[history[gone - 1], *after["history"]])).encode()) > store.NOTE_LIMIT * 5
 
 
 def still_approved(before, after):
@@ -294,7 +335,9 @@ def still_approved(before, after):
     # As in store.revise and store.keep_reach: what comes into use again, or into the project that reaches everything, loses it.
     kept = all(before.get(k) == after.get(k) for k in ("status", "deleted_at", "valid_from", "valid_until")) or store.in_force(before)
     reaches = after["project"] == decisions.EVERYWHERE != before["project"]
-    return kept and not reaches and after["approved"] == store.approval(after)
+    # Another text or trigger needs a new approval, and the hash alone says nothing about who made it.
+    approved = lambda row: (row["text"], sorted(t for t in row["tags"] if t.startswith("trigger:")))
+    return kept and not reaches and approved(before) == approved(after) and after["approved"] == store.approval(after)
 
 
 def rows(repo, item, seen=""):
@@ -546,11 +589,13 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
                 discard_branch(ref)
             raise
         number = pull_request["number"]
-        if pull_request["headRefOid"] != mine and holds(pull_request):
-            # Another computer asked for the same.
-            return answer(number, True)
-    # Before the pull request exists GitHub keeps no record of a push to its branch.
-    if pull_request["headRefOid"] != mine:
+    # Before the pull request exists GitHub keeps no record of a push to its branch. Its answer can also be late, so it is asked again.
+    if pull_request.get("headRefOid") != mine:
+        pull_request = {}
+        with contextlib.suppress(RuntimeError):
+            pull_request = existing() or {}
+    # Another computer can have asked for the same. At the commit before this one the branch holds no change.
+    if pull_request.get("headRefOid") not in (None, mine, snapshot.head) and not holds(pull_request):
         closed = False
         with contextlib.suppress(RuntimeError):
             send(CLOSE, repo, pullRequestId=pull_request["id"])
@@ -624,7 +669,8 @@ def merge(number, seen=""):
     if other := [key for key, row in saved.items() if row != found[key][1]]:
         raise ValueError(f"Proposal {number} holds text that reads like orders to an AI, or that must be marked first: {', '.join(other[:5])}. "
                          f"Nothing was merged. Take its notes like this, and they wait for you: "
-                         f"{typed('pick', number, item['headRefOid'], *(w for k in found for w in ('--ids', k)))}")
+                         f"{typed('pick', number, item['headRefOid'], *(w for k in found for w in ('--ids', k)))}\n"
+                         f"Then close it: cli.py proposals close {number}")
     if twins := doubled(snapshot, found):
         raise ValueError(f"After this merge two notes would have the same text: {', '.join(f'{k} and {other}' for k, other in twins[:5])}. "
                          f"Nothing was merged. Make it again without them: {typed('again', number, item['headRefOid'])}")
