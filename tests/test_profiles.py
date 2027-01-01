@@ -203,7 +203,7 @@ print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
         run("hook.configure(include='both')")
         self.assertEqual(run_text(told), "")
         own.write_text('{"exclude": ["mine", "more"]}')
-        self.assertIn(f"The shared file {shared} excludes what you had taken out of the profile work", run_text(told))
+        self.assertIn(f"The shared file {shared} has excluded what you had taken out of the profile work", run_text(told))
         run("hook.configure(include='both'); hook.configure(include='more')")
         self.assertEqual(run_text(told), "")
         # The record of the version before names no file, so it takes nothing out, and that is said.
@@ -408,6 +408,29 @@ print('a' in hook.sure_settings()[0])"""), "False")
                 run("hook.py", "--client", client, "--event", "end", input=payload)
                 self.assertTrue(file.exists())
                 self.assertTrue(list(file.parent.glob("*.blocked")))
+
+    def test_a_doubt_is_previewed_and_survives_a_shared_file_that_is_away(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared = self.base / "hooks.json"
+        shared.write_text('{"exclude": ["a"]}')
+
+        def run(code):
+            done = self.run_python("-c", "import hook; " + code, BRAIN_PROFILE="work")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+        run("hook.configure(include='a')")
+        (self.base / "profiles/work/hooks.json").write_text("{}")
+        shared.rename(self.base / "away")
+        run("hook.configure(review=True)")
+        (self.base / "away").rename(shared)
+        self.assertEqual(run("print(sorted(hook.doubted()))"), "['a']")
+        run("hook.configure(review=False)")
+        # Without --apply nothing is settled, and the answer says so.
+        code, said = self.cli("settings", "excluded", "--add", "a", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertEqual((code, said["applied"], run("print(sorted(hook.doubted()))")), (0, False, "['a']"))
+        # The notice holds also when the shared file lets go of the entry: it does not say that the file still has it.
+        shared.write_text('{"exclude": []}')
+        self.assertIn("has excluded what you had taken out", run("print(hook.shared_note())"))
 
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):

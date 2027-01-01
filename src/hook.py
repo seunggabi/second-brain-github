@@ -285,7 +285,7 @@ def shared_note():
         return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
                 "in it. Correct that file.")
     if doubted():
-        return (f"The shared file {file} excludes what you had taken out of the profile {profiles.chosen()}. It counts "
+        return (f"The shared file {file} has excluded what you had taken out of the profile {profiles.chosen()}. It counts "
                 "again, because nothing shows that the hooks.json of the profile still leaves it out. Take it out once more to allow it, or add it again to keep it out.")
     return ""
 
@@ -472,11 +472,15 @@ def write_settings(exclude, include, review, others, excluded, named=()):
     if shared is not None:
         # Without a list of its own, nothing of an earlier record holds.
         first = not present(home() / "hooks.json")
+        written = stamp(text)
         # A shared file that is away for a moment must not make the program forget what was taken out.
         if not first and not present(profiles.base() / "hooks.json"):
-            shared = taken_over(content(home() / "hooks.json"))
+            before, shared, _ = copied_record()
+            # A list that did not hold for the file stays without a stamp: it then counts as in doubt, not as taken out.
+            if before != stamp(content(home() / "hooks.json")):
+                written = None
         # First, because hooks.json then does not match it until it is written too, and all shared entries count.
-        replace(copied_file(), json.dumps(dict(hooks=stamp(text), shared=shared,
+        replace(copied_file(), json.dumps(dict(hooks=written, shared=shared,
                                               doubt=sorted(doubt & set(data.get("exclude", [])))), ensure_ascii=False) + "\n")
     replace(home() / "hooks.json", text)
 

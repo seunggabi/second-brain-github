@@ -269,6 +269,9 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
                          removed=[e for e in old or () if e not in (wanted or ())])
         # None is also what a file that cannot be read looks like, and setting it back can open what that file closes.
         done = apply or wanted == old and not unread or not setting.asks(old, wanted)
+        # Adding an entry that counts only in doubt settles it, also when the list stays as it is. That needs --apply.
+        if name == "excluded" and not apply and set(add) & hook.doubted():
+            done = False
         if done:
             # An entry that the user adds again is decided, also when the list had it already.
             written = setting.write(wanted, add) if name == "excluded" and apply else setting.write(wanted)
