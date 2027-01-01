@@ -43,7 +43,7 @@ GH = f"""#!{sys.executable} -I
 import fcntl, json, os, sys, time
 sys.path.insert(0, {str(ROOT)!r})
 time.sleep(float(os.environ.get("GH_DELAY", 0)))
-from tests.test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub, store
 if sys.argv[1] == "auth":
     print("synthetic"); sys.exit()
 state = os.environ["GH_STATE"]
@@ -54,7 +54,12 @@ with open(state + ".lock", "w") as lock:
     with open(state) as file:
         fake.files, fake.commits = json.load(file)
     path = next(a for a in sys.argv[2:] if a == "graphql" or a.startswith("repos/"))
-    out = fake.api(path, json.load(sys.stdin) if path == "graphql" else None)
+    try:
+        out = fake.api(path, json.load(sys.stdin) if path == "graphql" else None)
+    except store.Conflict:
+        # As GitHub answers the second of two commits that arrive together.
+        print(json.dumps(dict(errors=[dict(type="STALE_DATA")])))
+        sys.exit(1)
     with open(state + ".new", "w") as file:
         json.dump([fake.files, fake.commits], file)
     os.replace(state + ".new", state)
