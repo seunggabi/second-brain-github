@@ -2204,6 +2204,26 @@ class UnsentTest(HookTest):
                         (self.home / f"away-{folder.name}").rename(folder)
                 self.assertEqual((len(self.saved()) - count, file.exists(), hook.waiting()), (saved, False, []))
 
+    @unittest.skipIf(os.geteuid() == 0, "root can read every folder")
+    def test_what_waits_stays_while_the_transcript_cannot_be_read(self):
+        base = self.home / ".cursor" / "projects"
+        (base / "real").mkdir(parents=True)
+        (base / "real" / "t.jsonl").write_text("{}\n")
+        (base / "way").symlink_to(base / "real")
+        self.addCleanup((base / "real").chmod, 0o700)
+        for transcript, project, stays in (("way/t.jsonl", "acme", True), ("real/t.jsonl", "acme", True), ("way/t.jsonl", "client", False), ("none/t.jsonl", "acme", False)):
+            with self.subTest(transcript, project=project):
+                self.config('{"exclude": ["client"]}')
+                both = self.payload("cursor", transcript_path=str(base / transcript))
+                file = hook.session_files("cursor", both)[2].with_suffix(".unsent")
+                file.write_text(json.dumps(dict(text="x", project=project, client="cursor", folder=str(self.project), folders=[str(self.project)], secrets=0,
+                                                at="2026-01-01T00:00:00+00:00", **hook.destination())))
+                (base / "real").chmod(0)
+                self.call("cursor", "stop", both)
+                (base / "real").chmod(0o700)
+                self.assertEqual((file.exists(), file.with_suffix(".blocked").exists()), (stays, True))
+                file.with_suffix(".blocked").unlink()
+
     def test_sessions_that_nobody_can_judge_are_counted_apart(self):
         broken = self.home / "broken"
         broken.mkdir()

@@ -262,12 +262,16 @@ def start(client, payload, folders):
 # ---- stop and end ----
 
 def transcript(client, path):
-    """Return the real path, or fail when it is outside the client's own transcript folder."""
+    """Return the real path, or fail when it is outside the client's own transcript folder. OSError: it cannot be read now."""
     root = dict(claude=Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects",
                 codex=Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions",
                 cursor=Path.home() / ".cursor" / "projects")[client]
-    real = Path(path).resolve()
-    if not real.is_relative_to(root.resolve()) or not real.is_file():
+    real = excluded.resolved(path)
+    found = False
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        # Not is_file(), which says no in Python 3.14 when it may not look.
+        found = real.is_relative_to(root.resolve()) and stat.S_ISREG(os.stat(real).st_mode)
+    if not found:
         raise RuntimeError("The transcript is missing or outside the client's transcript folder.")
     return real
 
@@ -382,9 +386,9 @@ def blocked(client, payload):
     return session_files(client, payload)[1].with_suffix(".blocked")
 
 
-def held(file, folders):
+def held(file, folders, unsure=False):
     """Tell whether what waits of this session stays: the folders leave it out only in doubt, as in may_send, or the
-    settings or a folder cannot be read, or a folder is gone. Nothing is sent while they cannot, and may_send asks them again.
+    settings or a folder cannot be read, or a folder is gone. unsure: something else of the session cannot be read. Nothing is sent while they cannot, and may_send asks them again.
     """
     def ask(question, *given):
         try:
@@ -398,18 +402,18 @@ def held(file, folders):
         return True
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         found, own = ask(excluded.session, folders), ask(left_out, json.loads(file.read_text("utf-8")))
-        return "out" not in (found, own) and bool(found or excluded.unreadable(folders) or excluded.lost(folders, ()))
+        return "out" not in (found, own) and bool(unsure or found or excluded.unreadable(folders) or excluded.lost(folders, ()))
     return False
 
 
-def block(client, payload, folders=()):
+def block(client, payload, folders=(), unsure=False):
     """Never save this conversation: Cursor's transcript does not show which text came from which folder, and Devin has none."""
     if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
         file = session_files(client, payload)[2].with_suffix(".unsent")
         file.with_suffix(".prompts").unlink(missing_ok=True)
-        if not held(file, folders):
+        if not held(file, folders, unsure):
             file.unlink(missing_ok=True)
         elif file.exists():
             # may_send then asks about these folders too, so that it goes or stays for what they turn out to be.
@@ -1489,9 +1493,9 @@ def run(client, event, stream):
                 return block(client, payload, folders or named(client, payload))
             if event == "stop":
                 return stop(client, payload, folders)
-        except BaseException:
+        except BaseException as error:
             # The conversation can continue in another folder, where a later event would save all of it.
-            block(client, payload, folders)
+            block(client, payload, folders, isinstance(error, OSError))
             raise
         missing = excluded.settings()[3]
         if missing and event in ("start", "end"):
