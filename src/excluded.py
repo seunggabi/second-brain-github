@@ -444,14 +444,24 @@ def facts(folder):
 
 
 def spellings(path):
-    """Return (the path as it is given and after each link in it, these links)."""
-    ways, links = [path], []
-    # A real path has fewer: the system stops at 40 links or earlier.
-    while len(links) < 40 and (link := next((p for p in (*reversed(path.parents), path) if p.is_symlink()), None)):
-        links.append(link)
-        path = Path(os.path.normpath(link.parent / os.readlink(link))) / path.relative_to(link)
-        ways.append(path)
-    return ways, links
+    """Return (the path as it is given and the places on its way, the links among these), or fail when the way ends elsewhere."""
+    # Part by part as the system does, because ".." in a target goes up from where the links ahead of it lead.
+    at, rest, ways, links = Path(path.anchor), [*path.parts[1:]], [path], []
+    while rest:
+        part = rest.pop(0)
+        here = at.parent if part == ".." else at / part
+        # The system stops at 40 links or earlier.
+        if part != ".." and len(links) < 40 and here.is_symlink():
+            links.append(here)
+            target = Path(os.readlink(here))
+            rest[:0] = target.parts[bool(target.anchor):]
+            here = Path(at, target.anchor)
+            ways.append(here.joinpath(*rest))
+        at = here
+    # Windows can write a real path in more than one way.
+    if sys.platform != "win32" and same_case(at) != same_case(resolved(path)):
+        raise RuntimeError("Nobody can tell through which folders this path leads.")
+    return [p for p in (*ways, *links) if ".." not in p.parts], links
 
 
 def matched(places, known, listed):
