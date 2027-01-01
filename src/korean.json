@@ -1200,6 +1200,8 @@
   "A note without the words of the query is found from this closeness in meaning, so a higher number gives fewer and closer results.": "검색어가 없는 기억은 뜻이 이만큼 가까워야 나오므로, 높이면 더 가까운 결과만 적게 나옵니다.",
   "When the text of a new note names one clear later day, that day becomes its due date. Undo takes only the date back.": "새 노트의 글에 분명한 뒷날이 하나 있으면 그날이 기한이 됩니다. 되돌리면 날짜만 없어집니다.",
   "A note is also found when it shares this part of the letters of the query, so a higher number forgives fewer other spellings.": "기억은 검색어의 글자를 이만큼 함께 가질 때도 나오므로, 높이면 다르게 적은 말을 덜 찾습니다.",
+  "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults.": "이 값이 든 파일을 읽을 수 없습니다. 저장하면 파일을 새로 만들고, 그 파일에 정해 둔 다른 값은 기본값으로 돌아갑니다.",
+  "{} cannot be read, so the defaults count for all numbers in it. Correct the file, or save a number here to start a new one.": "{1} 을(를) 읽을 수 없어 이 파일의 모든 값에 기본값을 씁니다. 파일을 고치거나, 여기에서 값을 저장해 새로 만들어 주세요.",
   "A result of recall and Ask quotes at most this many characters of its note.": "회상과 질문의 결과는 기억에서 이 글자 수까지만 인용합니다.",
   "A note that nobody changed for this many days counts as old, unless it says itself how long it holds.": "이 날수 동안 아무도 바꾸지 않은 기억은 오래된 것으로 봅니다. 얼마나 유효한지 정해 둔 기억은 예외입니다.",
   "The first review of an open decision suggests to look again after this many days. Each later one suggests half of the time before.": "열린 결정을 처음 다시 볼 때 이 날수 뒤를 제안합니다. 그다음부터는 앞 간격의 절반을 제안합니다.",

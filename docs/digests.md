@@ -67,7 +67,7 @@ Say how long a note holds with `volatility` in `remember`, `append` or `update`,
 | --- | --- | --- |
 | "costs $40", `가격은 3만원` | `volatile` | `likely_to_change` after 30 days |
 | "phone plan", "works at", `요금제`, a version that is in use | `state` | `likely_to_change` after 180 days |
-| "birthday is", "allergic to", `생일은` | `durable` | No `unchanged_for_a_year` |
+| "birthday is", "allergic to", `생일은` | `durable` | No `unchanged_for_a_year` or `unchanged_for_long` |
 
 These are hints, not findings. For each note the user can `keep` it, `update` it or retire it with `set_status` and `deprecated`. Overdue tasks are in `brief`.
 

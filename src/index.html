@@ -2391,8 +2391,8 @@ const SETTING_NAMES = {auto_link_confidence:'Link notes without asking from this
 const entriesOf = done => [done.removed.length ? `Removed: ${done.removed.join(' | ')}.` : '', done.added.length ? `Added: ${done.added.join(' | ')}.` : ''].filter(Boolean).join(' ')
 const SETTING_WARNINGS = {
   auto_link_confidence:from => `Link notes that are at least ${from}% close in meaning without asking? This happens when the dashboard starts, with at most 50 links each time. Each link says so and can be removed.`,
-  trigger_least_meaning:least => `Bring up standing instructions from ${least}% closeness in meaning? More of them then come up for questions that they do not fit.`,
-  burst_notes:most => `Let ${most} notes within 10 minutes through before the next ones of AI clients wait for you?`,
+  trigger_least_meaning:(least, now) => now === null ? '' : `Bring up standing instructions from ${least}% closeness in meaning? More of them then come up for questions that they do not fit.`,
+  burst_notes:(most, now) => now === null ? '' : `Let ${most} notes within 10 minutes through before the next ones of AI clients wait for you?`,
   review_large_changes:() => 'Let AI clients save large changes right away, without your review?',
   review_captures:() => 'Save captured sessions from now on without asking you first?',
   include_others:() => 'Recall notes that others wrote? Text written by other people then reaches AI clients at the start of a session.',
@@ -2431,7 +2431,7 @@ async function preferred(given) {
     // A comma separates the entries here, so a list with one inside would come back cut apart.
     const whole = Array.isArray(value) && value.some(entry => entry.includes(','))
     input.readOnly = whole
-    const told = el('p', {className:'error', role:'alert'}, problem || '')
+    const told = el('p', {className:'error', role:'alert'}, problem ? worded(problem) : '')
     const save = async (fields, event) => {
       event.target.disabled = true
       told.textContent = ''
@@ -2440,7 +2440,7 @@ async function preferred(given) {
         if (name === 'auto_link_confidence') await write('dismiss_links', {keys:dismissed()})
         let done = await write('set_setting', {name, seen:value, ...fields})
         if (!done.applied) {
-          const warning = SETTING_WARNINGS[name]?.(done.new, value, done)
+          const warning = SETTING_WARNINGS[name]?.(done.new, value, done) || done.note && worded(done.note)
           if (warning && !confirm(warning)) return
           done = await write('set_setting', {name, seen:value, ...fields, apply:true})
         }

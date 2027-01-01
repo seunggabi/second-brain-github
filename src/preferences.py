@@ -45,6 +45,7 @@ TURNED_OFF = lambda old, new: new is False
 FALLS_BACK = "This profile has no rules of its own after this, so the rules of the base profile apply again."
 CHANGED = "This setting changed since it was read. Load the page again. Nothing was written."
 UNREADABLE = "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings."
+LOST = "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults."
 UNSEEN = object()
 
 
@@ -100,16 +101,26 @@ def counted(found):
     return dict(count=found["count"], left=found["left"])
 
 
+def number(name, default, about, looser=lambda old, new: False, file=choices.path, ranges=choices.RANGES):
+    low, high = ranges[name]
+
+    def read():
+        choices.load(file)
+        return choices.read(file, ranges).get(name, default)
+
+    def check(value):
+        try:
+            choices.load(file)
+        except ValueError:
+            return dict(note=LOST)
+        return {}
+    # Without the stored value nobody knows whether the new one is looser.
+    return Setting(default, f"{low} to {high}", read, lambda value: choices.write(file, ranges, name, value),
+                   lambda old, new: old is None or looser(old, new), check, about=about)
+
+
 def search_setting(name, about):
-    low, high = search_text.RANGES[name]
-    return Setting(search_text.NEEDED[name], f"{low} to {high}", lambda: search_text.needed()[name],
-                   lambda value: search_text.set_needed(name, value), lambda old, new: False, about=about)
-
-
-def number(name, default, about, asks=lambda old, new: False):
-    low, high = choices.RANGES[name]
-    return Setting(default, f"{low} to {high}", lambda: choices.chosen(name, default),
-                   lambda value: choices.write(choices.path, choices.RANGES, name, value), asks, about=about)
+    return number(name, search_text.NEEDED[name], about, file=search_text.needed_file, ranges=search_text.RANGES)
 
 
 def ranking():
@@ -249,4 +260,7 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
             # Only the trash says what it did.
             if name == "trash_days":
                 found = written
+            # The question whether to lose the other numbers is answered.
+            elif name in NUMBERS:
+                found = {}
     return dict(shown(name), applied=done, **({} if done else dict(new=wanted)), **found)
