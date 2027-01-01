@@ -534,12 +534,19 @@ def prompts(client, payload):
     return session_files(client, payload)[1].with_suffix(".prompts")
 
 
+def decided(file):
+    """Tell whether a session was saved, discarded or put to the user. Before that its count can name a folder that nobody could judge yet."""
+    with contextlib.suppress(OSError):
+        return file.with_suffix(".saved").stat().st_size > 0
+    return False
+
+
 def drop_old_files():
     # A .blocked file stays for good: a conversation can go on at any time, and nothing else says where its text came from.
     with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
         for old in files:
             # The names that tempfile gives. Every other name here is a hash or ends in .lock.
-            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith((".had", ".was")) else None
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith((".had", ".was")) or old.name.endswith(".path") and decided(Path(old)) else None
             # Also a folder with such a name. What cannot be removed must not cost the recall.
             with contextlib.suppress(OSError):
                 if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
@@ -929,7 +936,7 @@ def take(client, payload, folders, before, unknown):
                     had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was, earlier=earlier,
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         if excluded.raw_settings().get("review"):
-            replace(unsent, json.dumps(dict(kept, folders=folders, why="review")), follow=False)
+            replace(unsent, json.dumps(dict(kept, folders=folders, why="goes_on" if known else "review")), follow=False)
             to_review(unsent)
             keep_told(had, taken_now)
             return
@@ -1363,7 +1370,8 @@ def add_to_question(file):
     for review in file.parent.glob("*.review") if item.get("had") and not item.get("sent") else ():
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
             shown = json.loads(review.read_text("utf-8"))
-            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client", "why")):
+            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client")) \
+                    or item.get("why") not in (shown.get("why"), "review" if shown.get("why") == "goes_on" else shown.get("why")):
                 continue
             # A program that stopped in the middle adds the same part again.
             new = [m for m in split(item["text"])[1] if m not in split(shown["text"])[1]]
@@ -1496,15 +1504,19 @@ def give_up(file, why):
         file.with_suffix(".saved").unlink(missing_ok=True)
 
 
-def capture_on(client):
-    """Tell whether the settings of the client still hold the hook that captures. The same files as in lib/clients.js."""
+def capture_file(client):
+    """Return the settings file that holds the hook that captures. The same files as in lib/clients.js."""
     user, found = Path.home(), os.environ.get
-    file = dict(claude=Path(found("CLAUDE_CONFIG_DIR") or user / ".claude") / "settings.json",
+    return dict(claude=Path(found("CLAUDE_CONFIG_DIR") or user / ".claude") / "settings.json",
                 codex=Path(found("CODEX_HOME") or user / ".codex") / "hooks.json",
                 cursor=user / ".cursor" / "hooks.json",
                 devin=user / ".config" / "devin" / "config.json",
                 opencode=Path(found("XDG_CONFIG_HOME") or user / ".config") / "opencode" / "plugins" / "second-brain.js")[client]
-    text = excluded.content(file)
+
+
+def capture_on(client):
+    """Tell whether the settings of the client still hold the hook that captures."""
+    text = excluded.content(capture_file(client))
     if client == "opencode":
         return bool(re.search(r'^const EVENTS = .*"end"', text, re.MULTILINE))
     return f"--client {client} --event end" in text

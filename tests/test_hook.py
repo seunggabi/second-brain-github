@@ -1322,6 +1322,51 @@ class UnsentTest(HookTest):
     def kept(self):
         return sorted(self.folder.glob("*.unsent"))
 
+    def test_the_state_of_capture_in_each_client(self):
+        file = self.home / ".claude" / "settings.json"
+        shutil.rmtree(file.parent)
+        files = dict(claude=(".claude/settings.json", "CLAUDE_CONFIG_DIR"), codex=(".codex/hooks.json", "CODEX_HOME"), cursor=(".cursor/hooks.json", None),
+                     devin=(".config/devin/config.json", None), opencode=(".config/opencode/plugins/second-brain.js", "XDG_CONFIG_HOME"))
+        held = lambda client, event: f'const EVENTS = ["{event}"]\n// sk-private' if client == "opencode" else json.dumps(
+            dict(env=dict(KEY="sk-private"), hooks=f"python hook.py --client {client} --event {event}"))
+        def look(client):
+            states = dashboard.capturing()
+            # No other client is used here.
+            self.assertLessEqual(set(states), {hook.CLIENTS[client]})
+            shown = json.dumps(dashboard.captures())
+            self.assertFalse([part for part in ("sk-private", str(self.home), files[client][0]) if part in shown])
+            return hook.capture_on(client), states.get(hook.CLIENTS[client])
+        for client, (name, variable) in files.items():
+            with self.subTest(client):
+                file = self.home / name
+                self.assertEqual(look(client), (False, None))
+                file.parent.mkdir(parents=True, exist_ok=True)
+                self.assertEqual(look(client), (False, "off"))
+                file.write_text(held(client, "start"))
+                self.assertEqual(look(client), (False, "off"))
+                file.write_text(held(client, "end"))
+                self.assertEqual(look(client), (True, "on"))
+                if client != "opencode":
+                    # The client cannot use such a file either.
+                    file.write_text(held(client, "end")[:-1])
+                    self.assertEqual(look(client), (True, "unknown"))
+                    file.write_text("")
+                    self.assertEqual(look(client), (False, "off"))
+                file.write_bytes(b"\xff\xfe sk-private")
+                self.assertEqual(look(client), (False, "unknown"))
+                file.unlink()
+                file.mkdir()
+                self.assertEqual(look(client), (False, "unknown"))
+                file.rmdir()
+                if variable:
+                    other = self.home / "elsewhere" / Path(name).relative_to(".config" if client == "opencode" else Path(name).parts[0])
+                    other.parent.mkdir(parents=True, exist_ok=True)
+                    other.write_text(held(client, "end"))
+                    with patch.dict(os.environ, {variable: str(self.home / "elsewhere")}):
+                        self.assertEqual(look(client), (True, "on"))
+                    shutil.rmtree(self.home / "elsewhere")
+                shutil.rmtree(file.parents[client == "opencode"])
+
     def saved(self):
         return [r for r in store.load().entries.values() if "auto-capture" in r["tags"]]
 
@@ -3646,6 +3691,52 @@ class UnsentTest(HookTest):
                     self.assertLessEqual(len(hook.waiting()), 1)
                     for file in self.folder.glob("*.*"):
                         file.unlink()
+
+    def test_an_accepted_cursor_session_without_its_marks(self):
+        """The question says that some of it may be saved already, and a click saves only what no note holds."""
+        app = self.repository("app")
+        self.config('{"review": true}')
+        for name in (1, 2):
+            turns = name
+            with self.subTest(turns=turns):
+                typed = [f"session {name} message {n} " + "x" * 120 for n in range(turns)]
+
+                def end(count):
+                    path = self.transcript("cursor", *map(cursor, typed[:count]), name=f"{name}.jsonl")
+                    given = dict(conversation_id=f"c{name}", workspace_roots=[app], transcript_path=path)
+                    self.call("cursor", "stop", self.payload("cursor", **given))
+                    self.finish("cursor", **given)
+                    return hook.waiting()
+                [first] = end(1)
+                self.assertEqual(first["why"], "review")
+                hook.settle(first["key"], first["text"])
+                [marks] = self.folder.glob("*.had")
+                marks.unlink()
+                before = len(self.saved())
+                [again] = end(turns)
+                self.assertEqual(again["why"], "goes_on")
+                # It goes on while that question is open, which stays one and keeps its warning.
+                typed.append(f"session {name} message {turns} " + "x" * 120)
+                turns += 1
+                [again] = end(turns)
+                self.assertEqual((again["why"], [m in again["text"] for m in typed]), ("goes_on", [True] * turns))
+                hook.settle(again["key"], again["text"])
+                self.assertEqual((len(self.saved()) - before, [sum(m in r["text"] for r in self.saved()) for m in typed]), (1, [1] * turns))
+                for file in self.folder.glob("*.*"):
+                    file.unlink()
+
+    def test_the_count_of_a_cursor_session_goes_after_its_time(self):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        # Without a decision the count can name a folder that nobody could judge yet.
+        for name, claim in (("decided", "saved"), ("asked", "waiting"), ("taken", ""), ("open", None)):
+            (self.folder / f"{name}.path").write_text("{}")
+            if claim is not None:
+                (self.folder / f"{name}.saved").write_text(claim)
+        left = lambda: sorted(f.stem for f in self.folder.glob("*.path"))
+        for days, names in ((hook.UNSENT_DAYS - 1, ["asked", "decided", "open", "taken"]), (hook.UNSENT_DAYS + 1, ["open", "taken"])):
+            with patch.object(hook.time, "time", return_value=time.time() + days * 86400):
+                hook.drop_old_files()
+            self.assertEqual(left(), names)
 
 
 class FailureTest(HookTest):

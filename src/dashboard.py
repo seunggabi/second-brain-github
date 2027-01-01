@@ -609,6 +609,29 @@ def refused_names(waiting):
     return found
 
 
+def capturing():
+    """Return for each client that is used here whether its settings hold the hook that captures: on, off or unknown.
+
+    Nothing else of these files leaves here, because they can hold keys.
+    """
+    def state(client):
+        file = hook.capture_file(client)
+        try:
+            # Without its folder nobody uses this client here. OpenCode gets a file one folder deeper.
+            if not file.parents[client == "opencode"].is_dir():
+                return None
+            text = file.read_text("utf-8")
+            # The file of OpenCode is a program.
+            if client != "opencode" and text.strip() and not isinstance(json.loads(text), dict):
+                return "unknown"
+        except FileNotFoundError:
+            return "off"
+        except (OSError, ValueError, RecursionError):
+            return "unknown"
+        return "on" if hook.capture_on(client) else "off"
+    return {name: found for client, name in hook.CLIENTS.items() if client not in hook.RECALL_ONLY and (found := state(client))}
+
+
 def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used.
 
@@ -616,7 +639,7 @@ def captures(data=None):
     """
     try:
         settings, waiting, names = excluded.raw_settings(), hook.waiting(), (data or {}).get("names")
-        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=excluded.search_limit(),
+        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=excluded.search_limit(), capturing=capturing(),
                     notice=excluded.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if names else [],
                     refused=refused_names(waiting) if names and waiting and settings.get("exclude") else {})
     except RuntimeError as error:

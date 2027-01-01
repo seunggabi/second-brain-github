@@ -214,6 +214,7 @@ Intended differences from the first four tools:
 - An OpenCode session with very long messages, such as a pasted log, no longer loses the other messages too. (#313)
 - When Cursor sends the event of one turn twice, the second one no longer counts a message from a turn that had no event, which could be in an excluded folder. (#352)
 - A Cursor session that goes on after it was saved, discarded or put to you as a question is captured further, as with the other clients: only its new turns, and only once. (#351)
+- When the record of a Cursor, Claude Code, Codex or Devin session is gone and captures are reviewed first, the question says that some of the text may be saved already. The count of messages of a decided Cursor session is removed after 180 days. (#362)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 - An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. The same holds when any folder of a Cursor session is excluded, not only the first one. What a Devin session has kept on this computer goes at once when you exclude its project or folder. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
 - A digest whose source changed, was marked wrong or is gone can no longer be confirmed, also not in the project summary or with `set_status`. The project summary says so. A confirmed one stays, and the summary says that recall leaves it out. (#287)
@@ -238,6 +239,10 @@ Intended differences from the first four tools:
 - The review of a captured session has a second button, "Save and accept", so that what was read there is not reviewed again. "Save as a draft" stays the first one. The window of a draft offers "Accept" too. After a save the notice names the project and offers "Open it" and "Undo". The box below the form comes when it has more to say or to ask, and stays with the library. The question about a date in a note quotes whole words.
 - The first note in an empty library shows in the list right away, not only after the page is opened again.
 - Undo right after a save says that the note went to the trash. An Undo that failed can be tried again from the same message.
+- Ask has the project chosen when there is only one. Without a project it says itself what is missing, and why.
+- Settings say whether an AI client has the hook that captures sessions, and how to turn capture on. They name Library as the place where the sessions wait.
+- A switch in Settings keeps its place and the focus when it is changed. Undo says that a note is in the trash also when the answer to an earlier Undo was lost.
+- What you type in the review of captured sessions, or in the list of projects to leave out, stays when an answer comes meanwhile, with the cursor and with Korean that is being composed.
 
 ### Security
 
