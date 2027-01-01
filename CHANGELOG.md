@@ -188,6 +188,7 @@ Intended differences from the first four tools:
 - Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. They need `--commit` with the commit that the list or the preview named, and take no other one.
 - While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 - A project rename that stopped halfway keeps its archived notes hidden when the new name was renamed again. A page that lost the answer to a commit asks for a new preview, and the message that refuses a name says to which name the rename was going.
+- In Korean and Spanish, the dashboard and the page that saves a web page now translate the errors with a fixed text too, and the reasons why an import stopped or notes are refused.
 - In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once.
 - A proposal whose branch was changed is also refused for a trash time that no tool writes, a field that is set to null and a link that is there twice. **Changed by AI tools** reads every entry of a note, not only behind a recent last one.
 
