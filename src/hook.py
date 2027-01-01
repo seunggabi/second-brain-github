@@ -64,6 +64,8 @@ UNSENT_DAYS = 180
 REFUSALS = 3
 # No write takes a day, so a temporary file of that age is from a program that was stopped.
 TEMPORARY_DAYS = 1
+# How the key starts for what came in a session after its first note.
+LATER = "later"
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
@@ -1082,6 +1084,19 @@ def keep_told(file, told):
         replace(file, json.dumps(sorted(told)), follow=False)
 
 
+def untell(item):
+    """Take the messages of a session that was not saved out of .had, so that a later end or a fork can save them."""
+    # One that was sent may have arrived and been deleted for good since.
+    if item.get("client") == "opencode" and item.get("had") and not item.get("sent"):
+        file = home() / "hooks" / item["had"]
+        left = (told_in(file) or set()) - set(item["marks"])
+        if not item["first"]:
+            keep_told(file, left)
+        elif not left:
+            # Without the file the next end counts as the first again, and looks for a note that was deleted for good.
+            file.unlink(missing_ok=True)
+
+
 def end(client, payload, folders):
     # Two ends of one session at the same moment would both take the same messages.
     with store.locked(home() / "hooks" / "had") if client == "opencode" else contextlib.nullcontext():
@@ -1121,7 +1136,7 @@ def take(client, payload, folders):
     else:
         real = transcript(client, path)
     messages = extract(client, real, project, secrets)
-    told = set()
+    told, forked, size = set(), [], 0
     if client == "opencode":
         told = told_in(had)
         if told is None and later and messages:
@@ -1129,18 +1144,27 @@ def take(client, payload, folders):
             # deleted since, so this end only notes them.
             return keep_told(had, map(digest_of, messages))
         told = told or set()
+        if not later:
+            # A fork starts with the messages of the session that it came from.
+            for origin in payload.get("forks") or ():
+                file = session_files(client, dict(session_id=origin))[2].with_suffix(".had")
+                if (marks := told_in(file)) is None:
+                    forked.append(file.stem)
+                told |= marks or set()
+            # A short message in a fork counts together with what it came after.
+            size = sum(map(len, messages))
         messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
         return block(client, payload)
-    if sum(map(len, messages)) < SESSION_MINIMUM:
+    if not messages or max(size, sum(map(len, messages))) < SESSION_MINIMUM:
         return
     project = project_for(folders[0])
     if not sources.allowed(client, project, sources.rules()):
         return
     if later:
         # Under a key of its own, so that the first note, a review or a file that waits stays as it is.
-        key = digest_of("\n".join([key, *messages]))
+        key = LATER + digest_of("\n".join([key, *messages]))
         claim = claim.with_name(f"{key}.saved")
         if taken(claim):
             return
@@ -1154,10 +1178,12 @@ def take(client, payload, folders):
         return
     try:
         # Only the checked extract is written, never the transcript or a message with a secret.
-        kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
+        marks = {*map(digest_of, messages)}
+        taken_now = told | marks
+        kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets), forked=forked,
+                    had=had.name, first=not later, marks=sorted(marks if later else taken_now),
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
-        taken_now = told | {*map(digest_of, messages)}
         if raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(dict(kept, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
@@ -1169,18 +1195,22 @@ def take(client, payload, folders):
         try:
             # An earlier text of this session may have arrived, so the mark stays.
             replace(unsent, json.dumps(dict(kept, folders=folders, sent=was_sent(unsent), **destination())), follow=False)
-            drop_unsent()
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
         if client == "opencode":
             keep_told(had, taken_now)
+        # After that, because it can take marks of this session out again.
+        try:
+            drop_unsent()
+        except OSError as error:
+            try_record(client, "end", error)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                   cwd=HERE, start_new_session=True)
         with worker.stdin as pipe:
-            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0])).encode())
+            pipe.write(json.dumps(dict(text=text, project=project, key=key, folder=folders[0], forked=forked, kept=dict(kept, folders=folders))).encode())
     except BaseException:
         claim.unlink(missing_ok=True)
         raise
@@ -1194,12 +1224,26 @@ def end_devin(client, payload, folders):
         prompts(client, payload).unlink(missing_ok=True)
 
 
+def note_id(client, key):
+    """Name the note of a session by the session, never by its text, so that the ID tells nothing of a deleted note."""
+    return hashlib.sha256(f"{client}-session:{key}".encode()).hexdigest()[:32]
+
+
+def deleted_for_good(snapshot, client, key):
+    """Tell whether the note of this session was in the repository and is gone. Git still lists the commits of its file."""
+    own = note_id(client, key)
+    return own not in snapshot.entries and bool(
+        store.api(f"repos/{snapshot.repo}/commits?sha={snapshot.head}&path={store.entry_path(own)}&per_page=1"))
+
+
 def save(client, job):
-    """Save one capture. Return what left it out, "excluded" or "rules", else None."""
+    """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None."""
     source = f"{client}-session:{job['key']}"
     if guard.find(source):
         # The digits of a hash can pass for a card number, and then the session would never be saved.
         source = f"{client}-session:{job['key'].translate(str.maketrans('0123456789', 'ghijklmnop'))}"
+    # The key of a later note comes from its messages, so its ID may not.
+    own = None if job["key"].startswith(LATER) else note_id(client, job["key"])
     claim = home() / "hooks" / f"{job['key']}.saved"
     unsent = claim.with_suffix(".unsent")
     # Read once: a commit that is refused and tried again in this run did not arrive.
@@ -1222,7 +1266,7 @@ def save(client, job):
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
-        if any(r.get("source") == source for r in snapshot.entries.values()):
+        if own in snapshot.entries or any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
         # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
@@ -1236,9 +1280,17 @@ def save(client, job):
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return "rules", {}
+        # The original format has no file for each note and no trash.
+        keys = [] if job.get("approved") or snapshot.format == 1 else [k for k in (job["key"], *job.get("forked", ())) if not k.startswith(LATER)]
+        if any(store.entry_path(note_id(client, k)) in snapshot.skipped for k in keys):
+            return "damaged", {}
         if sent:
             return "ask", {}
-        row = {**store.new_entry(job["text"], job["project"], source=source),
+        # Last, because it asks GitHub.
+        if any(deleted_for_good(snapshot, client, k) for k in keys):
+            return "purged", {}
+        new = store.new_entry(job["text"], job["project"], source=source)
+        row = {**new, "id": own or new["id"],
                "tags": ["auto-capture"],
                "status": "draft"}
         return None, {row["id"]: row}
@@ -1247,7 +1299,24 @@ def save(client, job):
         guard.check(job["text"], job["project"])
         with store.checked(sending):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
-        if result == "ask":
+        if result in ("ask", "purged", "damaged") and not unsent.exists():
+            # The disk was full when the session ended, or an exclusion removed the file since then.
+            if not (kept := job.get("kept")) or kept_out(kept):
+                result = "excluded"
+            else:
+                try:
+                    replace(unsent, json.dumps(dict(kept, **destination())), follow=False)
+                except OSError:
+                    untell(kept)
+                    raise RuntimeError("A session has to wait, but it could not be written to this computer, so it is not kept. "
+                                       "Free some space on the disk. The session is tried again when it ends another time.") from None
+        if result == "damaged":
+            hold_back(unsent, json.loads(unsent.read_text("utf-8")), "the file of its note, or of the session it was forked from, is damaged")
+            claim.unlink(missing_ok=True)
+            return "damaged"
+        if result == "purged":
+            note(unsent, why="purged")
+        if result in ("ask", "purged"):
             return to_review(unsent)
         if result == "wait":
             claim.unlink(missing_ok=True)
@@ -1490,6 +1559,7 @@ def give_up(file, why):
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         item = json.loads(file.read_text("utf-8"))
         client, day = item["client"], kept_since(item)
+        untell(item)
     # First, so that no session goes without a word.
     write_log(client, "save", f"A session of {day} that could not be saved was removed, because {why}.")
     file.unlink(missing_ok=True)
@@ -1533,7 +1603,9 @@ def send_unsent():
                     continue
                 if may:
                     saving = True
-                    save(client, dict(text=item["text"], project=item["project"], key=file.stem))
+                    if save(client, dict(text=item["text"], project=item["project"], key=file.stem, forked=item.get("forked", []))) == "damaged":
+                        # It waits for the user, however old it is.
+                        continue
                     refusals = 0
             except Exception as error:
                 # Once for all sessions, because the log starts again when it is full, and then what was removed is forgotten.
@@ -1704,7 +1776,7 @@ def settle(key, text=None):
     if text is not None:
         try:
             # An exclusion or a rule can arrive after the checks above, and the text must stay.
-            if left := save(item["client"], dict(text=text.strip(), project=project, key=key)):
+            if left := save(item["client"], dict(text=text.strip(), project=project, key=key, approved=True)):
                 raise ValueError(refusal[left])
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.

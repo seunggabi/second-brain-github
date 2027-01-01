@@ -1132,7 +1132,8 @@ test("the OpenCode plugin hands over the typed messages of a finished session on
     let messages = [], asked;
     const stop = plugin.setup({ location: { directory: "/work" },
       session: { context: async () => messages, synthetic: async () => assert.fail("capture alone recalls nothing"),
-        get: async ({ sessionID }) => ({ location: { directory: sessionID === "else" ? "/else" : "/work" }, ...(sessionID === "child" ? { parentID: "one" } : {}) }) },
+        get: async ({ sessionID }) => sessionID === "deleted" ? assert.fail("not found") : ({ location: { directory: sessionID === "else" ? "/else" : "/work" }, ...(sessionID === "child" ? { parentID: "one" } : {}),
+          ...(forks[sessionID] ? { fork: { sessionID: forks[sessionID], boundary: { type: "through", messageID: "b" } } } : {}) }) },
       event: { subscribe: async function* (options) {
         asked = options.types;
         for (const [type, sessionID, now] of steps) {
@@ -1151,10 +1152,14 @@ test("the OpenCode plugin hands over the typed messages of a finished session on
   const texts = ({ ends }) => ends.map(({ session_id, cwd, messages }) => [session_id, cwd, messages.map(({ message }) => message.content)]);
   const one = [user("a", "first"), other("synthetic"), other("assistant"), user("b", "second")];
   const done = "execution.succeeded";
+  const forks = { third: "second", second: "one", gone: "deleted" };
   const unloaded = await run([[done, "one", one], [done, "child"], [done, "else"]]);
   assert.equal(unloaded.early, false);
   assert.deepEqual(texts(unloaded), [["one", "/work", ["first", "second"]]]);
   assert.deepEqual(unloaded.ends[0].messages[0], { type: "user", cwd: "/work", message: { content: "first" } });
+  // hook.py leaves out what the sessions that a fork came from have saved.
+  const forked = await run([[done, "one", one], [done, "third"], [done, "gone"]]);
+  assert.deepEqual(forked.ends.map((end) => [end.session_id, end.forks]).sort(), [["gone", ["deleted"]], ["one", []], ["third", ["second", "one"]]]);
   const quiet = await run([[done, "one", one]], 900);
   assert.equal(quiet.early, true);
   assert.equal(quiet.ends.length, 1);

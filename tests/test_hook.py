@@ -1276,6 +1276,138 @@ class UnsentTest(HookTest):
                     hook.settle(item["key"], item["text"])
                     self.purge()
 
+    def forget_the_session(self):
+        """Lose what this computer knows, as on another computer or after the folder was cleaned up."""
+        for file in self.folder.glob("*.*"):
+            file.unlink()
+
+    def end_again(self, *texts):
+        path = self.transcript("claude", *map(claude, texts))
+        self.finish("claude", transcript_path=path)
+
+    def test_a_purged_session_without_its_record_asks_before_it_is_saved_again(self):
+        new = "A decision of after the purge. " * 5
+        self.end_again(ONE, TWO)
+        self.purge()
+        for approve in (True, False):
+            self.forget_the_session()
+            commits = self.github.commits
+            self.end_again(ONE, TWO, new)
+            self.assertEqual((self.saved(), self.github.commits, self.kept()), ([], commits, []))
+            [item] = hook.waiting()
+            # The new text is not lost, and the page tells why it waits.
+            self.assertIn(new.strip(), item["text"])
+            self.assertEqual((item["why"], item["sent"]), ("purged", False))
+            # The record is there again, so it does not ask twice.
+            self.end_again(ONE, TWO, new)
+            self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+            hook.settle(item["key"], item["text"] if approve else None)
+            self.assertEqual(len(self.saved()), approve)
+            if approve:
+                self.purge()
+
+    def test_a_session_without_its_record_is_not_asked_about_while_its_note_is_there(self):
+        self.end_again(ONE, TWO)
+        for trashed in (False, True):
+            if trashed:
+                brain.forget(self.saved()[0]["id"])
+            self.forget_the_session()
+            self.end_again(ONE, TWO)
+            self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_a_note_that_was_moved_to_another_project_was_not_deleted(self):
+        self.end_again(ONE, TWO)
+        brain.move_project("acme", "acme-new", apply=True)
+        self.forget_the_session()
+        with patch.object(hook, "deleted_for_good", side_effect=AssertionError):
+            self.end_again(ONE, TWO)
+        self.assertEqual(([r["project"] for r in self.saved()], hook.waiting(), self.kept()), (["acme-new"], [], []))
+
+    def test_a_session_whose_note_file_is_damaged_waits_until_it_is_mended(self):
+        self.end_again(ONE, TWO)
+        [row] = self.saved()
+        path = store.entry_path(row["id"])
+        whole = self.github.files[path]
+        self.github.files[path] = "{broken"
+        self.github.commits += 1
+        self.forget_the_session()
+        self.end_again(ONE, TWO, THREE)
+        [file] = self.kept()
+        # It is no deleted note, and it does not go for its age.
+        hook.note(file, at=f"{date.today() - timedelta(hook.UNSENT_DAYS + 1)}T10:00:00+09:00")
+        for _ in range(2):
+            hook.send_unsent()
+        self.assertEqual((hook.waiting(), self.kept(), self.github.files[path]), ([], [file], "{broken"))
+        self.assertEqual(self.log().count("A session waits, because the file of its note"), 1)
+        self.github.files[path] = whole
+        self.github.commits += 1
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (1, [], []))
+
+    def full(self, *names):
+        real = hook.replace
+
+        def replace(file, *given, **way):
+            if str(file).endswith(names):
+                raise OSError(28, "No space left on device")
+            return real(file, *given, **way)
+        return patch.object(hook, "replace", replace)
+
+    def test_a_purged_session_that_ended_with_a_full_disk_still_waits(self):
+        self.end_again(ONE, TWO)
+        self.purge()
+        self.forget_the_session()
+        real, tries = hook.replace, []
+
+        def replace(file, *given, **way):
+            if str(file).endswith(".unsent") and not tries:
+                tries.append(file)
+                raise OSError(28, "No space left on device")
+            return real(file, *given, **way)
+        with patch.object(hook, "replace", replace):
+            self.end_again(ONE, TWO, THREE)
+        [item] = hook.waiting()
+        self.assertIn(THREE, item["text"])
+        self.assertEqual((item["why"], self.saved()), ("purged", []))
+
+    def test_a_disk_that_stays_full_is_told_and_the_session_is_tried_again(self):
+        self.end_again(ONE, TWO)
+        self.purge()
+        self.forget_the_session()
+        with self.full(".unsent"):
+            self.end_again(ONE, TWO, THREE)
+        self.assertEqual((self.saved(), hook.waiting()), ([], []))
+        self.assertIn("could not be written to this computer", self.log())
+        self.end_again(ONE, TWO, THREE)
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_the_id_of_a_captured_note_tells_nothing_of_its_text(self):
+        ids = []
+        for text in (ONE, TWO):
+            self.end_again(text + text)
+            ids += [r["id"] for r in self.saved()]
+            self.purge()
+            self.forget_the_session()
+            self.github.written.clear()
+        self.assertEqual(ids[0], ids[1])
+
+    def test_a_session_stays_when_github_does_not_answer_whether_its_note_was_deleted(self):
+        self.offline()
+        # Old enough to go after a try, but this is none.
+        hook.note(*self.kept(), at=f"{date.today() - timedelta(hook.UNSENT_DAYS + 1)}T10:00:00+09:00")
+        real = self.github.api
+        for error in (RuntimeError("GitHub request failed."), store.Offline("away")):
+            def api(path, payload=None):
+                if "/commits?" in path:
+                    raise error
+                return real(path, payload)
+            with self.subTest(type(error).__name__), patch.object(store, "api", api):
+                hook.send_unsent()
+                [file] = self.kept()
+                self.assertEqual((self.saved(), hook.waiting(), hook.was_sent(file), hook.refused_at(file)), ([], [], False, 0))
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+
     def test_a_sent_session_that_did_not_arrive_is_shown_to_the_user(self):
         self.offline()
         self.lose(arrives=False)
@@ -1496,7 +1628,7 @@ class UnsentTest(HookTest):
         with patch.object(store, "repository_info", side_effect=ValueError("Only private repositories are supported.")):
             hook.send_unsent()
         # Nor is a fault of the repository that is found only while the commit is made, such as the original format.
-        with patch.object(store, "entry_path", side_effect=ValueError("The original format is full (950 KB).")):
+        with patch.object(store, "trim", side_effect=ValueError("The original format is full (950 KB).")):
             hook.send_unsent()
         self.assertEqual((len(self.kept()), [hook.refused_at(f) for f in self.kept()]), (1, [0]))
         with patch.dict(os.environ, BRAIN_REPO=""):
@@ -2285,6 +2417,116 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.assertNotIn(first["id"], store.load().entries)
         self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later, "Third " + TWO))
         self.assertEqual(sum(TWO + "\n" in r["text"] for r in self.saved() if not r.get("deleted_at")), 0)
+
+    def opencode_purge(self):
+        for row in self.saved():
+            brain.forget(row["id"])
+        gone = [r for r in store.load().entries.values() if r.get("deleted_at")]
+        trash.purge([brain.Source(id=r["id"], revision=r["revision"]) for r in gone], apply=True)
+
+    def test_a_fork_of_a_purged_opencode_session_saves_only_what_is_new(self):
+        later, new = "What came later: " + TWO + TWO, "Typed in the fork: " + THREE + THREE
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, later))
+        self.assertEqual(len(self.saved()), 2)
+        self.opencode_purge()
+        self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, later))
+        self.assertEqual(self.saved(), [])
+        self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, later, new))
+        [row] = self.saved()
+        self.assertEqual(row["text"].split("\n")[1:], [f"- {new.strip()}"])
+        # A fork of the fork knows the messages of both.
+        self.finish("opencode", session_id="third", forks=["fork", "s1"], messages=self.rows(TWO, later, new))
+        self.assertEqual(len(self.saved()), 1)
+
+    def test_a_fork_asks_when_only_the_repository_tells_of_the_purge(self):
+        new = "Typed in the fork: " + THREE + THREE
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        hooks = self.home / ".second-brain-github" / "hooks"
+        def elsewhere():
+            for file in hooks.glob("*.*"):
+                file.unlink()
+        elsewhere()
+        # The note is there, so nothing was deleted and nobody is asked.
+        self.finish("opencode", session_id="other", forks=["s1"], messages=self.rows(ONE, TWO, new))
+        self.assertEqual((len(self.saved()), hook.waiting()), (2, []))
+        self.opencode_purge()
+        elsewhere()
+        commits = self.github.commits
+        self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, new))
+        self.assertEqual((self.saved(), self.github.commits), ([], commits))
+        [item] = hook.waiting()
+        self.assertIn(new.strip(), item["text"])
+        hook.settle(item["key"], new)
+        self.assertEqual([r["text"] for r in self.saved()], [new.strip()])
+
+    def test_a_fork_that_waited_for_github_still_asks(self):
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.opencode_purge()
+        hooks = self.home / ".second-brain-github" / "hooks"
+        for file in hooks.glob("*.*"):
+            file.unlink()
+        with patch.object(store, "mutate", side_effect=store.Offline("away")):
+            self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, THREE))
+        with patch.object(hook, "capture_on", return_value=True):
+            hook.send_unsent()
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_a_short_message_in_a_fork_is_saved(self):
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        for _ in range(2):
+            self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, "Use Postgres, not MySQL."))
+        self.assertEqual(sorted(r["text"].split("\n", 1)[1] for r in self.saved()), [f"- {ONE}\n- {TWO}", "- Use Postgres, not MySQL."])
+
+    def test_what_was_given_up_unsaved_is_saved_by_a_fork_or_a_later_end(self):
+        hooks = self.home / ".second-brain-github" / "hooks"
+        for first in (True, False):
+            for fork in (True, False):
+                with self.subTest(first=first, fork=fork):
+                    origin, lost = f"origin-{first}-{fork}", f"{first} {fork}: {ONE} {ONE}"
+                    before = [] if first else [f"{fork}: {TWO} {TWO}"]
+                    if before:
+                        self.finish("opencode", session_id=origin, messages=self.rows(*before))
+                    with patch.object(store, "mutate", side_effect=store.Offline("away")):
+                        self.finish("opencode", session_id=origin, messages=self.rows(*before, lost))
+                    [file] = hooks.glob("*.unsent")
+                    hook.give_up(file, "it is old")
+                    self.finish("opencode", session_id=f"{origin}-fork" if fork else origin, forks=[origin] * fork,
+                                messages=self.rows(*before, lost))
+                    texts = [r["text"] for r in self.saved()]
+                    self.assertEqual([sum(m in t for t in texts) for m in (*before, lost)], [1] * (len(before) + 1))
+
+    def test_an_opencode_session_is_tried_again_after_a_full_disk(self):
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.opencode_purge()
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.*"):
+            file.unlink()
+        real = hook.replace
+
+        def replace(file, *given, **way):
+            if str(file).endswith(".unsent"):
+                raise OSError(28, "No space left on device")
+            return real(file, *given, **way)
+        with patch.object(hook, "replace", replace):
+            self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_a_fork_from_a_plugin_of_before_is_saved_whole(self):
+        # The limit in docs/hooks.md: this plugin names no origin.
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.opencode_purge()
+        self.finish("opencode", session_id="fork", messages=self.rows(ONE, TWO, THREE))
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_the_id_of_a_later_note_does_not_come_from_its_text(self):
+        later = "What came later: " + TWO + TWO
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, later))
+        [row] = [r for r in self.saved() if r["text"].startswith("Later")]
+        key = row["source"].split(":")[1]
+        self.assertTrue(key.startswith(hook.LATER))
+        self.assertNotIn(row["id"], [hook.note_id("opencode", k) for k in (key, key.removeprefix(hook.LATER))])
 
     def test_an_opencode_session_saved_before_this_version_saves_nothing_old_again(self):
         hooks = self.home / ".second-brain-github" / "hooks"
