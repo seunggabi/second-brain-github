@@ -47,7 +47,8 @@ ALL_HERE = "The rules of the base profile do not apply in this profile after thi
 CHANGED = "This setting changed since it was read. Load the page again. Nothing was written."
 UNREADABLE = "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings."
 LOST = "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults."
-LOOSER = LOST + " The number you give is also looser than the default."
+LOOSER = ("The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their "
+          "defaults. The number you give is also looser than the default.")
 UNSEEN = object()
 
 
