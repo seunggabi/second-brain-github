@@ -669,7 +669,7 @@
   "'Show formatted'": "'서식 적용해 보기'",
   "'Undo last edit'": "'마지막 수정 되돌리기'",
   "'Move to trash'": "'휴지통으로 옮기기'",
-  "'Saved in the project '": "'저장한 프로젝트: '",
+  "'In the project '": "'프로젝트: '",
   "`as a task (${STATES[note.task].toLowerCase()})`": "`할 일 (${STATES[note.task]})`",
   "'It names a date, but has no due date. Set one?'": "'날짜가 적혀 있지만 기한이 없습니다. 기한을 정할까요?'",
   "'You have a similar note:'": "'비슷한 기억이 있습니다:'",

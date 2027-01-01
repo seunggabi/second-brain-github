@@ -14,6 +14,13 @@ class DatesTest(unittest.TestCase):
         # 2026-12-30 is a Wednesday.
         return [(p["words"], p["days"]) for p in dates.proposed(text, written, on)]
 
+    def test_the_words_around_a_date_are_whole(self):
+        around = lambda text: dates.proposed(text, "2026-12-30", "2026-12-31")[0]["around"]
+        self.assertEqual(around("The library books are due every second week, next on 2027-03-05, and nobody may forget that again"),
+                         "every second week, next on 2027-03-05, and nobody may forget that")
+        self.assertEqual(around("Pay by 2027-01-05."), "Pay by 2027-01-05.")
+        self.assertIn("2027-01-05", around("x" * 50 + " by 2027-01-05"))
+
     def test_clear_dates(self):
         for text, day in {
                 "pay by 2027-01-05.": "2027-01-05", "due 2027.1.5": "2027-01-05", "Send it on March 5th": "2027-03-05",

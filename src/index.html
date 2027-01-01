@@ -85,6 +85,8 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #trash>p{max-width:68ch;margin-bottom:20px}
 #bin .note>button{align-self:start;justify-self:start}
 
+/* It belongs to the note that was saved in the library. */
+html:has(#library[hidden]) #receipt{display:none}
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
@@ -3432,6 +3434,8 @@ function sheet() {
   $('sheet').replaceChildren(
     el('div', {className:'row top'}, el('h2', {id:'detail-title', tabIndex:-1}, 'Memory'), button('Close', close)),
     body, labels(note), el('small', {}, facts),
+    ...v2 && note.status === 'draft' && !note.deleted_at ? [el('div', {className:'row upkeep'}, button('Accept', event => settled()
+      && act(note, 'accept', {expected:{revision:note.revision, text:note.text, project:note.project}}, 'Accepted.', event.target)))] : [],
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
@@ -3451,12 +3455,14 @@ async function receipt() {
   try { found = await request('receipt', {id}) } catch { found = null }
   if (stored !== id) return
   if (!found) return forgetReceipt()
+  // The message says that it was saved. This box only adds what the message does not say, or asks.
+  if (!found.note.task && !found.note.due && !found.note.tags?.length && !found.dates.length && !found.similar) return forgetReceipt()
   const key = JSON.stringify(found)
   if (!box.hidden && box.key === key) return
   const {note, dates, similar, date_set, time_not_set:clock} = found, inside = box.contains(document.activeElement)
   box.key = key
   box.hidden = false
-  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
+  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'In the project ', el('strong', {}, note.project),
       [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
       date_set && el('p', {}, 'The due date comes from the text.', clock ? ' ' + `The time ${clock} was not set.` : ''),

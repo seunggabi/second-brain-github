@@ -669,7 +669,7 @@
   "'Show formatted'": "'Mostrar con formato'",
   "'Undo last edit'": "'Deshacer la última edición'",
   "'Move to trash'": "'Enviar a la papelera'",
-  "'Saved in the project '": "'Guardado en el proyecto '",
+  "'In the project '": "'En el proyecto '",
   "`as a task (${STATES[note.task].toLowerCase()})`": "`como tarea (${STATES[note.task].toLowerCase()})`",
   "'It names a date, but has no due date. Set one?'": "'Nombra una fecha, pero no tiene fecha límite. ¿Ponerla?'",
   "'You have a similar note:'": "'Tienes una nota parecida:'",

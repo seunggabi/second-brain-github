@@ -104,6 +104,11 @@ class World:
 world = World()
 
 
+def asks_receipt(response):
+    """True for the answer that says what was saved. Nothing may be shown for it."""
+    return '"receipt"' in (response.request.post_data or "")
+
+
 def save(page, text):
     page.fill("#text", text)
     page.click("#capture .primary")
@@ -1131,6 +1136,45 @@ def results_in_view(page):
     page.wait_for_timeout(200)
     top, left = first.evaluate(sight)
     assert top >= 0 and left >= 100, (top, left)
+
+
+def one_review(page):
+    """The window of a draft accepts it, and a save is told once."""
+    toast, box = page.locator("#toast"), page.locator("#receipt")
+    key = brain.remember("The roofer comes at nine", "home")["id"]
+    brain.set_status(key, "draft")
+    page.reload()
+    open_note(page, "The roofer comes at nine")
+    accept = page.locator("#sheet").get_by_role("button", name="Accept")
+    # Another version than the one shown is not accepted.
+    brain.append(key, "or at ten")
+    accept.click()
+    expect(toast).to_contain_text("changed somewhere else")
+    assert store.load().entries[key]["status"] == "draft"
+    expect(page.locator("#sheet .text")).to_contain_text("or at ten")
+    accept.click()
+    expect(toast).to_contain_text("Accepted.")
+    expect(accept).to_have_count(0)
+    assert store.load().entries[key]["status"] == "active"
+    toast.get_by_role("button", name="Undo").click()
+    expect(accept).to_have_count(1)
+    assert store.load().entries[key]["status"] == "draft"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    # The box only comes when it adds something to the message, and stays with the library.
+    with page.expect_response(asks_receipt):
+        save(page, "Zinc gutters last long")
+    expect(toast).to_contain_text("Saved.")
+    page.wait_for_timeout(200)
+    expect(box).to_be_hidden()
+    save(page, "Meet the painter on 2099-03-04")
+    expect(box).to_contain_text("It names a date, but has no due date.")
+    expect(box).not_to_contain_text("Saved")
+    page.click("nav a[href='#tasks']")
+    expect(box).to_be_hidden()
+    page.click("nav a[href='#library']")
+    expect(box).to_be_visible()
 
 
 def large_screen(page):
@@ -5412,7 +5456,7 @@ def saved_receipt(page):
     page.fill("#project", "home")
     page.click("#capture .primary")
     box = page.locator("#receipt")
-    expect(box).to_contain_text("Saved in the project home, with #Garage.")
+    expect(box).to_contain_text("In the project home, with #Garage.")
     page.set_viewport_size(dict(width=375, height=900))
     fits(page)
     page.set_viewport_size(dict(width=1280, height=900))
@@ -5433,14 +5477,13 @@ def saved_receipt(page):
     page.get_by_role("button", name="Move to trash").click()
     later = (day + timedelta(days=3)).isoformat()
     for text in (f"The birthday of Mina is {day.isoformat()}", f"Trip {day.isoformat()} to {later}", f"Python {day.year}.{day.month}.{day.day}"):
-        # The answer for the note before must not count for this one.
-        if box.is_visible():
-            box.get_by_role("button", name="Close").click()
-        save(page, text)
-        expect(box).to_contain_text("Saved in the project")
+        with page.expect_response(asks_receipt):
+            save(page, text)
+        page.wait_for_timeout(200)
         expect(box.locator(".dates")).to_have_count(0)
-    save(page, SCRIPT + " #<b>x</b>")
-    expect(box).to_contain_text("Saved in the project")
+    with page.expect_response(asks_receipt):
+        save(page, SCRIPT + " #<b>x</b>")
+    page.wait_for_timeout(200)
     page.evaluate("load()")
     assert not page.evaluate("window.hacked")
 
@@ -6576,7 +6619,7 @@ def first_language(page):
         context.close()
 
 
-CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
