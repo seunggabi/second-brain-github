@@ -307,9 +307,10 @@ def start_of(note, snapshot):
     return brain.digests.WITHHELD if brain.digests.text_withheld(snapshot, note) else " ".join(note["text"].split())[:80]
 
 
-def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run=""):
+def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider="import", wrote=None, run="", keep=()):
     """Compare an export with the repository. Write the missing notes only when apply is set.
 
+    keep: IDs of notes deleted for good. A link to one stays, as it does after a purge.
     progress(written, total) is called after each commit. Each commit also records what it added for rollback_import.
     Without copy_conflicts, an existing ID or the same project and text is left alone, even if another computer added
     it during this import. wrote: a set that gets the ID of each note after its commit, also when the import stops.
@@ -337,7 +338,7 @@ def import_notes(path, apply=False, progress=None, copy_conflicts=True, provider
         found = dict(new=[], identical=[], conflicting=[], refused=[
             dict(id=k, reason=r) for k, r in refusals.items() if k not in notes])
         lost = dict.fromkeys([*refusals, *missing])
-        targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries}, **{k: r["id"] for k, r in written.items()}}, []
+        targets, pending = {**{k: None for k in lost if k in refusals or k not in snapshot.entries and k not in keep}, **{k: r["id"] for k, r in written.items()}}, []
         # Read again on every retry. Earlier versions count, so an edited note does not come back.
         texts = set() if copy_conflicts else {
             (s["project"], s["text"]) for r in snapshot.entries.values() for s in states(r)}

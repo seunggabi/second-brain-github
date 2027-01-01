@@ -17,6 +17,7 @@ import cli
 import mail
 import notion
 import obsidian
+import portability
 import store
 import trash
 from tests.test_brain import REAL_API, RepositoryTest
@@ -189,6 +190,64 @@ class PurgedImportTest(RepositoryTest):
             self.assertEqual((sorted(report["deleted_before"]), report["skipped"]), (sorted(["0.md", name]), []), name)
             self.assertEqual(store.load().entries, {})
             (vault / name).unlink()
+
+    def test_a_link_to_a_left_out_page_comes_back_with_the_page(self):
+        other, export = "Roof " + "0" * 31 + "b.md", self.folder / "export.zip"
+        pages = {PAGE: f"# Plan\n\n[Roof]({other.replace(' ', '%20')})\n", other: "# Roof\n\nSlates\n"}
+
+        def run(*names, **options):
+            with zipfile.ZipFile(export, "w") as archive:
+                for name in names:
+                    archive.writestr(name, pages[name])
+            return notion.import_export(str(export), apply=True, **options)
+
+        run(other)
+        self.purge_everything()
+        self.assertEqual(run(PAGE, other)["deleted_before"], [other])
+        run(PAGE, other, include_deleted=True)
+        rows = {r["text"].split()[1]: r for r in store.load().entries.values()}
+        self.assertEqual([e["target"] for e in rows["Plan"]["links"]], [rows["Roof"]["id"]])
+
+    def test_an_import_that_stops_halfway_is_finished_without_doubles(self):
+        vault = self.vault(3)
+        obsidian.import_vault(vault, apply=True)
+        brain.forget(next(k for k, r in store.load().entries.items() if r["text"].startswith("note 0")))
+        trash.purge([brain.Source(id=k, revision=r["revision"]) for k, r in store.load().entries.items() if r.get("deleted_at")], True)
+        for number in (3, 4):
+            (Path(vault) / f"{number}.md").write_text(f"note {number}\n")
+        real, writes = self.github.api, []
+
+        def fail_on_second_commit(path, payload=None):
+            if payload and payload["query"].startswith("mutation"):
+                writes.append(path)
+                if len(writes) == 2:
+                    raise RuntimeError("connection lost")
+            return real(path, payload)
+
+        with patch.object(portability, "BATCH_NOTES", 1):
+            with patch.object(store, "api", fail_on_second_commit), contextlib.suppress(RuntimeError):
+                obsidian.import_vault(vault, apply=True)
+            obsidian.import_vault(vault, apply=True)
+        self.assertEqual(sorted(r["text"].strip() for r in store.load().entries.values()), [f"note {n}" for n in (1, 2, 3, 4)])
+
+    def test_a_retry_of_the_calendar_import_sees_a_purge_that_came_in_between(self):
+        file = self.folder / "events.ics"
+        file.write_bytes(ics(event("a@x.com", day("20270105"), "Dentist"), event("b@x.com", day("20270106"), "Vet")).encode())
+        run = lambda: calendar_import.import_calendar(str(file), today="2027-01-01", local=ZoneInfo("Asia/Seoul"), apply=True)
+        real, done = self.github.api, []
+
+        def another_computer_first(path, payload=None):
+            if payload and payload["query"].startswith("mutation") and not done:
+                done.append(True)
+                with patch.object(store, "api", real):
+                    run()
+                    self.purge_everything()
+                raise store.Conflict("changed")
+            return real(path, payload)
+
+        with patch.object(store, "api", another_computer_first):
+            report = run()
+        self.assertEqual((len(report["deleted_before"]), store.load().entries, done), (2, {}, [True]))
 
     def test_a_broken_note_file_is_not_called_deleted_or_overwritten(self):
         vault = self.vault()

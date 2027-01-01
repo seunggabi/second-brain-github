@@ -412,7 +412,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
         # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.
-        note["links"] = [e for e in links[note["id"]] if e["target"] in names
+        # A link to a page that was left out stays, as one does after a purge, and works when the page is saved again.
+        note["links"] = [e for e in links[note["id"]] if e["target"] in names or notion and e["target"] in lost
                          or notion and (row := entries.get(e["target"])) and not row.get("deleted_at") and brain.in_project(row, note["project"])]
     # Only listed: a deleted file never removes its note. The ID shows that the note came from this vault.
     missing = sorted(
@@ -434,7 +435,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
                            sha256=hashlib.sha256(portability.canonical(notes)).hexdigest(), notes=notes), file)
         try:
             # An existing ID, or the same text in this project, was imported from here or elsewhere.
-            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="import" if notion else "obsidian")
+            result = portability.import_notes(export, apply, progress, copy_conflicts=False, provider="import" if notion else "obsidian",
+                                              keep=lost if notion else ())
         except Exception as error:
             # An unconfirmed write may still arrive, so its rollback file has to stay.
             if undo and not isinstance(error, store.Unconfirmed) and not recorded(record):
