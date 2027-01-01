@@ -3328,6 +3328,18 @@ def captured_sessions(page):
         expect(one).to_contain_text("It was put here because the name acme was an earlier name of acme-new")
         expect(one).to_contain_text("Folder: ")
         expect(one).to_contain_text(places["one"].name)
+        # The session goes on while its question is open and already shortened.
+        item = json.loads((folder / "four.review").read_text())
+        four.locator("textarea").fill("Said in four, shorter")
+        hook.note(folder / "four.review", text=item["text"] + "\n- Said later")
+        four.get_by_role("button", name="Save as a draft").click()
+        expect(four.locator("textarea")).to_have_value("Said in four, shorter\n- Said later")
+        expect(box).to_contain_text("This session went on, and its new part was added here.")
+        expect(box.locator("h2").first).to_contain_text("(4)")
+        four.locator("textarea").fill(item["text"] + "\n- Said later")
+        hook.note(folder / "four.review", text=item["text"])
+        page.evaluate("captured()")
+        expect(four.locator("textarea")).to_have_value(item["text"])
         # A file of an older version names no cause.
         expect(four).to_contain_text("It waits for your decision.")
         three.locator("textarea").fill("Trimmed, not saved yet")

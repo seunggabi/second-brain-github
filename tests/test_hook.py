@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import unittest
@@ -3287,6 +3288,71 @@ class UnsentTest(HookTest):
                     self.assertEqual([[m in i["text"] for m in wanted] for i in hook.waiting() if typed[0] in i["text"]], [[True] * len(wanted)])
                     self.assertFalse([m for m in typed if m in "".join(r["text"] for r in self.saved())])
 
+    def test_one_open_question_for_each_session(self):
+        """A session that goes on adds to its question while the user has not answered it. An answer counts only for what was shown."""
+        self.config('{"exclude": ["other"]}')
+        typed = [f"message {number} " + "x" * 120 for number in range(7)]
+
+        def end(number):
+            self.finish("claude", transcript_path=self.transcript("claude", *map(claude, typed[:number + 1])))
+            hook.send_unsent()
+            return hook.waiting()
+        end(0)
+        for file in self.folder.glob("*.*"):
+            file.unlink()
+        # Nobody knows the folders, so each end asks.
+        hook.session_files("claude", self.payload("claude"))[1].with_suffix(".was").write_text("")
+        for number in range(3):
+            shown = end(number)
+            self.assertEqual([[m in i["text"] for m in typed[:number + 1]] for i in shown], [[True] * (number + 1)])
+        # Read up to here, and the session goes on.
+        end(3)
+        for text in (shown[0]["text"], None):
+            with self.assertRaisesRegex(ValueError, "This session went on"):
+                hook.settle(shown[0]["key"], text, shown[0]["seen"])
+        before = len(self.saved())
+        [grown] = hook.waiting()
+        self.assertEqual(grown["text"], "\n".join([grown["text"].split("\n")[0], *(f"- {m}" for m in typed[:4])]))
+        hook.settle(grown["key"], grown["text"], grown["seen"])
+        self.assertEqual((hook.waiting(), len(self.saved())), ([], before + 1))
+        # An answered question stays answered, and the next one is about the new part only.
+        for number in (4, 5):
+            [asked] = end(number)
+        self.assertEqual([m in asked["text"] for m in typed], [False] * 4 + [True] * 2 + [False])
+        hook.settle(asked["key"], None, asked["seen"])
+        self.assertEqual([m in i["text"] for i in end(6) for m in typed], [False] * 6 + [True])
+
+    def test_two_parts_at_the_same_moment_make_one_question(self):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        folders = [str(self.project), str(self.home / "gone")]
+        base = dict(project="acme", client="claude", folder=folders[0], had="s.had", first=False, secrets=1, at="2026-01-01T00:00:00+00:00")
+        facts = hook.excluded.facts(folders[0])
+        parts = [dict(base, text=f"Later messages from a session:\n- part {n}", folders=folders[:1 + n % 2], marks=[str(n)],
+                      was={folders[0]: facts, **({folders[1]: None} if n % 2 else {})}) for n in range(6)]
+        files = [self.folder / f"part{n}.unsent" for n in range(6)]
+        for file, part in zip(files, parts):
+            file.write_text(json.dumps(part))
+        threads = [threading.Thread(target=hook.to_review, args=[file]) for file in files]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        # A program that stopped after it had added a part adds it again.
+        for file, part in zip(files, parts):
+            file.write_text(json.dumps(part))
+            hook.to_review(file)
+        [review] = [json.loads(f.read_text("utf-8")) for f in self.folder.glob("*.review")]
+        self.assertEqual(sorted(hook.split(review["text"])[1]), [f"part {n}" for n in range(6)])
+        self.assertEqual((sorted(review["marks"]), review["secrets"], sorted(hook.places(review))), ([*"012345"], 6, sorted([folders[0], *folders])))
+        self.assertEqual(review["was"], {folders[0]: facts, folders[1]: None})
+        self.assertEqual(self.kept(), [])
+        # Another project, a save that may have arrived and a question for another reason stay on their own.
+        for number, other in enumerate((dict(project="beta"), dict(sent=True), dict(why="rules"), dict(had="t.had"))):
+            files[1].write_text(json.dumps(dict(parts[1], text=f"- other {number}", **other)))
+            os.replace(files[1], own := self.folder / f"own{number}.unsent")
+            hook.to_review(own)
+        self.assertEqual(len([*self.folder.glob("*.review")]), 5)
+
 
 class FailureTest(HookTest):
     def test_bad_input(self):
@@ -4164,12 +4230,16 @@ class CaptureWithoutTranscriptTest(HookTest):
 
     def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):
         self.config('{"review": true}')
+        more = ["The decision that came after it was saved: " + ONE, "The decision that came after the answer: " + ONE + TWO]
         self.finish("opencode", messages=self.rows(ONE, TWO))
-        self.finish("opencode", messages=self.rows(ONE, TWO, "The decision that came after it was saved: " + ONE))
-        first, second = sorted(hook.waiting(), key=lambda i: i["text"].startswith("Later"))
-        self.assertNotIn("Later", first["text"])
-        self.assertNotIn(TWO, second["text"])
+        self.finish("opencode", messages=self.rows(ONE, TWO, more[0]))
+        # Nobody has answered yet, so it is still one question.
+        [first] = hook.waiting()
+        self.assertEqual([m in first["text"] for m in (ONE, TWO, more[0])], [True] * 3)
         hook.settle(first["key"], first["text"])
+        self.finish("opencode", messages=self.rows(ONE, TWO, *more))
+        [second] = hook.waiting()
+        self.assertEqual((second["text"].startswith("Later"), more[0] in second["text"], more[1] in second["text"]), (True, False, True))
         hook.settle(second["key"], second["text"])
         self.assertEqual(len([r for r in store.load().entries.values() if "auto-capture" in r["tags"]]), 2)
 

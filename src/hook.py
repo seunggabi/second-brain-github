@@ -475,16 +475,15 @@ def goes_or_stays(client, payload, folders, unsure=False):
 
 def doubt(client, payload, folders, event):
     """Note folders that nobody can judge now in the file that holds the text or its count. unsure() asks again at each later event."""
-    if client not in ("cursor", "devin"):
-        return
+    if client not in ("cursor", "devin") or not folders:
+        # Without a folder no later event could ask.
+        return block(client, payload)
     file = prompts(client, payload) if client == "devin" else session_files(client, payload)[1]
     try:
         # Something of it can wait since before it was blocked.
         goes_or_stays(client, payload, folders, unsure=True)
         if blocked(client, payload).exists():
             return
-        if not folders:
-            raise ValueError("No later event could ask about this session.")
         kept = json.loads(file.read_text("utf-8")) if file.exists() else dict(rows=[], secrets=0) if client == "devin" \
             else dict(path=payload.get("transcript_path"), project=None, count=0, digest="")
         if event == "stop":
@@ -898,11 +897,10 @@ def take(client, payload, folders, before, unknown):
                     had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was, earlier=earlier,
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         if excluded.raw_settings().get("review"):
-            replace(claim.with_suffix(".review"), json.dumps(dict(kept, folders=folders, why="review")), follow=False)
-            claim.write_text("waiting", "utf-8")
+            replace(unsent, json.dumps(dict(kept, folders=folders, why="review")), follow=False)
+            to_review(unsent)
             if client != "cursor":
                 keep_told(had, taken_now)
-            unsent.unlink(missing_ok=True)
             return
         # What the folders were can leave it out, or nobody can tell. Then may_send() decides, not save().
         asks = True
@@ -1317,9 +1315,34 @@ def followed(name, snapshot, at):
 
 
 def to_review(file):
-    """Let the user decide on a session that is not saved yet."""
-    os.replace(file, file.with_suffix(".review"))
-    file.with_suffix(".saved").write_text("waiting", "utf-8")
+    """Let the user decide on a session that is not saved yet. A later part goes into the question about it that is still open."""
+    with store.locked(file.parent / "review"):
+        review = add_to_question(file)
+        if not review:
+            os.replace(file, file.with_suffix(".review"))
+        file.with_suffix(".saved").write_text("waiting", "utf-8")
+        if review:
+            file.unlink()
+
+
+def add_to_question(file):
+    """Add what waits to an open question about the same session. Return whether there was one that takes it."""
+    item = json.loads(file.read_text("utf-8"))
+    for review in file.parent.glob("*.review") if item.get("had") and not item.get("sent") else ():
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+            shown = json.loads(review.read_text("utf-8"))
+            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client", "why")):
+                continue
+            # A program that stopped in the middle adds the same part again.
+            new = [m for m in split(item["text"])[1] if m not in split(shown["text"])[1]]
+            text = "\n".join([shown["text"], *(f"- {m}" for m in new)])
+            if len(text.encode()) > store.NOTE_LIMIT // 2:
+                continue
+            note(review, text=text, folders=list(dict.fromkeys([*places(shown), *places(item)])), marks=sorted({*shown["marks"], *item["marks"]}),
+                 secrets=shown["secrets"] + (item["secrets"] if new else 0), was={**known(shown), **joined(known(item), review)},
+                 earlier={**(shown.get("earlier") or {}), **{f: facts for f, facts in (item.get("earlier") or {}).items() if facts}})
+            return True
+    return False
 
 
 def with_user(file):
@@ -1663,7 +1686,7 @@ def waiting():
                     raise
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
-                              excluded=bool(left), unread=short(unread), gone=short(gone), part=not left and excluded_part(item)))
+                              seen=digest_of(str(item["text"])), excluded=bool(left), unread=short(unread), gone=short(gone), part=not left and excluded_part(item)))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
@@ -1683,8 +1706,8 @@ def other_name_out(item, snapshot):
                      "the session hooks leave out. Otherwise discard it.")
 
 
-def settle(key, text=None):
-    """Save the text that the user approved, or discard the capture when there is none. Later end events do nothing."""
+def settle(key, text=None, seen=None):
+    """Save the text that the user approved, or discard the capture when there is none. seen: the one that waiting() gave with the text."""
     item = next((i for i in waiting() if i["key"] == key), None)
     if not item:
         raise ValueError("This capture was already saved or discarded.")
@@ -1707,9 +1730,13 @@ def settle(key, text=None):
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
     try:
-        # Only one window can take the file. Its new time starts the 10 minutes of waiting().
-        os.utime(review)
-        os.replace(review, saving)
+        with store.locked(claim.with_name("review")):
+            # The answer counts only for what the user saw.
+            if digest_of(json.loads(review.read_text("utf-8"))["text"]) != (seen or digest_of(item["text"])):
+                raise ValueError("This session went on, and its new part was added here. Read it again, then save or discard it.")
+            # Only one window can take the file. Its new time starts the 10 minutes of waiting().
+            os.utime(review)
+            os.replace(review, saving)
     except FileNotFoundError:
         raise ValueError("This capture is being saved or discarded in another window.") from None
     # The user decides now, so a copy that a stopped program left has no say.
