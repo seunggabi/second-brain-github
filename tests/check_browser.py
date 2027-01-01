@@ -3162,7 +3162,7 @@ def captured_sessions(page):
         (folder / f"{name}.saved").write_text("waiting")
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
             folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00",
-            **(dict(why="reused", then="acme", later=["acme-new"]) if name == "one" else dict(why="rules") if name == "three" else {}))))
+            **(dict(why="reused", then="acme", later=["acme-new"]) if name == "one" else dict(why="rules") if name == "three" else dict(why="purged") if name == "two" else {}))))
     try:
         page.reload()
         box = page.locator("#captured")
@@ -3171,6 +3171,7 @@ def captured_sessions(page):
         expect(one).to_contain_text("[A message with a possible secret left out]")
         expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
         expect(two).to_contain_text("Save it only if you still want it.")
+        expect(two).to_contain_text("had been deleted for good")
         expect(one).to_contain_text("It was put here because the name acme was an earlier name of acme-new")
         expect(one).to_contain_text("Folder: ")
         expect(one).to_contain_text(places["one"].name)

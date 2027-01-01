@@ -43,6 +43,8 @@ class FakeGitHub:
         self.modes = {}
         self.before_commit = None
         self.blob_reads = 0
+        # Every path that a commit wrote, which Git still knows after the file is gone.
+        self.written = set()
         # Pull requests. lose names mutations that are done but whose answer is lost, refuse those that are denied.
         self.refs, self.trees, self.pulls, self.sent = {}, {}, [], []
         self.lose, self.refuse, self.permission = set(), set(), "ADMIN"
@@ -61,6 +63,8 @@ class FakeGitHub:
             return dict(truncated=False, tree=[dict(path=p, sha=self.sha(t), type="blob", mode=self.modes.get(t, "100644")) for p, t in files.items()])
         if path == "rate_limit":
             return dict(resources=dict(core=dict(reset=int(time.time()))))
+        if "/commits?sha=" in path:
+            return [dict(sha=self.head)] if path.split("&path=")[1].split("&")[0] in self.written else []
         assert path == "graphql", path
         query, values = payload["query"], payload["variables"]
         if "pullRequests(" in query or query.startswith("mutation") and values["input"].get("branch", {}).get("branchName") != "main":
@@ -76,6 +80,7 @@ class FakeGitHub:
                 del self.files[item["path"]]
             for item in data["fileChanges"]["additions"]:
                 self.files[item["path"]] = base64.b64decode(item["contents"]).decode()
+                self.written.add(item["path"])
             self.commits += 1
             return dict(data=dict(createCommitOnBranch=dict(commit=dict(oid=self.head))))
         if "visibility" in query:

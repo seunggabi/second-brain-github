@@ -1121,6 +1121,8 @@ async function captured(given) {
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
+          : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
+          : c.why === 'goes_on' ? el('p', {}, 'It was put here because this session was saved before and then went on, and this computer could not tell whether this part was new or had been deleted for good. Save it only if you still want it.')
           : c.why === 'review' ? el('p', {}, 'It was put here because captured sessions were set to be reviewed first.')
           : !c.sent && el('p', {}, 'It waits for your decision.')),
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
