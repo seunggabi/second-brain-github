@@ -189,7 +189,6 @@ Intended differences from the first four tools:
 - While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 - A project rename that stopped halfway keeps its archived notes hidden when the new name was renamed again. A page that lost the answer to a commit asks for a new preview, and the message that refuses a name says to which name the rename was going.
 - In Korean and Spanish, the dashboard and the page that saves a web page now translate the errors with a fixed text too, and the reasons why an import stopped or notes are refused.
-- In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once.
 - A proposal whose branch was changed is also refused for a trash time that no tool writes, a field that is set to null and a link that is there twice. **Changed by AI tools** reads every entry of a note, not only behind a recent last one.
 - In a profile, a `hooks.json` that you changed by hand takes no exclusion of the common file out, so one that you had taken out before counts again once. It also counts again once after the update, and what waits from such a project is neither sent nor deleted until you decide.
 - A captured session that waits on this computer follows its project after a rename. If a new project uses the earlier name by then, you decide about sessions from before it. (#212)
