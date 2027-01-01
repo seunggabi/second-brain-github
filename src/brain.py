@@ -2081,6 +2081,7 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
 
     likely_to_change is a guess from the words, such as a price, a job, a meeting whose day has passed or one named
     without a date.
+    unchanged_for_long: as unchanged_for_a_year, after the number of days that the user set, in old_after_days.
 
     Still true: keep. Changed: update. No longer true: set_status with deprecated.
     """

@@ -5529,6 +5529,23 @@ def all_settings(page):
         assert words in asked.pop(), asked
     assert choices.numbers() == dict(burst_notes=40), choices.numbers()
     agree[0] = True
+    # A file that cannot be read is named, and a stricter number asks too, because the others in it are lost.
+    for broken in ("half", "closed"):
+        choices.path().write_text('{"burst_notes": 10, "snip' if broken == "half" else '{"burst_notes": 10}')
+        if broken == "closed":
+            choices.path().chmod(0)
+        page.reload()
+        expect(burst.get_by_role("alert")).to_contain_text("choices.json cannot be read")
+        for yes in (False, True):
+            agree[0] = yes
+            burst.get_by_role("textbox").fill("20")
+            with page.expect_event("dialog"):
+                burst.get_by_role("button", name="Save").click()
+            expect(burst.get_by_role("button", name="Save")).to_be_enabled()
+            assert "go back to their defaults" in asked.pop(), asked
+            assert choices.numbers() == (dict(burst_notes=20) if yes else {}), choices.numbers()
+        expect(burst.get_by_role("textbox")).to_have_value("20")
+        expect(burst.get_by_role("alert")).to_have_count(0)
     # The other checks save many notes at once.
     choices.path().unlink()
     page.reload()
