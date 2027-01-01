@@ -354,7 +354,7 @@ def fits(action, before, after):
     if action == "undo":
         past = [before, *(h["before"] for h in before.get("history", []))]
         return all(returned(key, after.get(key), past) for key in changed)
-    # The preview does not show the time of the trash.
+    # No tool lets a client choose this time.
     if action == "forget" and not since_made(after.get("deleted_at"), before):
         return False
     fields = dict(bulk={"project", "tags"}, update={"text", "tags"}, forget={"deleted_at"})
@@ -372,7 +372,7 @@ def returned(key, value, past):
 
 def repeated(links, past):
     """Tell whether a link is there twice, and more often than in any of these versions."""
-    return any(links.count(e) > max(1, *(row.get("links", []).count(e) for row in past)) for e in links)
+    return any(links.count(e) > max([1, *(row.get("links", []).count(e) for row in past)]) for e in links)
 
 
 def follow(new, before):
@@ -402,7 +402,7 @@ def acceptable(before, after):
         return False
     if not before:
         made = moment(after["created_at"])
-        return bool(not portability.note_problem(after) and not new and after["revision"] == 1 and "kept_as" not in after and made and made <= datetime.now(timezone.utc) + CLOCK
+        return bool(not portability.note_problem(after) and not repeated(after["links"], []) and not new and after["revision"] == 1 and "kept_as" not in after and made and made <= datetime.now(timezone.utc) + CLOCK
                     and ("updated_at" not in after or (at := moment(after["updated_at"])) and made <= at <= datetime.now(timezone.utc) + CLOCK))
     before = store.compose_projects({before["id"]: before})[before["id"]]
     if after["created_at"] != before["created_at"] or after["revision"] != before["revision"] + (len(new) or 1):
@@ -447,6 +447,20 @@ def still_approved(before, after):
     return kept and not reaches and approved(before) == approved(after) and after["approved"] == store.approval(after)
 
 
+def waits(before, after, made):
+    """Tell whether the wait in the trash does not start more than a day before the pull request was made, or before it did already."""
+    import trash
+
+    if not after.get("deleted_at"):
+        return True
+    # A time that cannot be compared never counts for deletion.
+    with contextlib.suppress(ValueError, TypeError):
+        if not (at := trash.since(after)) or at >= made - timedelta(days=1):
+            return True
+        return bool(before and before.get("deleted_at") and (was := trash.since(before)) and at >= was)
+    return True
+
+
 def rows(repo, item, seen=""):
     """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
     unaltered(repo, item, seen)
@@ -462,7 +476,7 @@ def rows(repo, item, seen=""):
         before, after = (f and store.note_in(path, texts[f["sha"]]) for f in (before, after))
         if not after:
             raise ValueError("This proposal holds a note file that cannot be read. Look at it on GitHub.")
-        if not acceptable(before, after):
+        if not acceptable(before, after) or not waits(before, after, datetime.fromisoformat(item["createdAt"])):
             raise ValueError(f"The history of note {after['id']} in proposal {item['number']} cannot be accepted: it names somebody "
                              "other than an AI client, does not fit the change, or was changed on the branch. Nothing was changed. Look at it on GitHub, or "
                              f"close it: cli.py proposals close {item['number']}")
@@ -878,6 +892,24 @@ def replayed(snapshot, found):
     return changed, left
 
 
+def restamp(snapshot, found, changed):
+    """Give a move to the trash that is proposed again the time of now, or rows would refuse one that waited.
+
+    The other notes of the same change get it too, because undo finds them by one time.
+    """
+    at = {key: added(*found[key])[-1]["at"] for key in changed if added(*found[key])}
+    trashed = {key for key, row in changed.items() if row.get("deleted_at") and not (snapshot.entries.get(key) or {"deleted_at": 1}).get("deleted_at")}
+    old, stamp = {at[key] for key in trashed}, store.now()
+    for key, row in changed.items():
+        if at.get(key) in old and (now := snapshot.entries.get(key)):
+            first, *others = row["history"][now["revision"] - row["revision"]:]
+            # The state between two entries of one change has its time too.
+            history = [dict(first, at=stamp), *(dict(h, at=stamp, before=dict(h["before"], updated_at=stamp)) for h in others)]
+            changed[key] = dict(row, updated_at=stamp, history=[*row["history"][:now["revision"] - row["revision"]], *history],
+                                **(dict(deleted_at=stamp) if key in trashed else {}))
+    return changed
+
+
 def again(number, seen=""):
     """Make a proposal again from the notes as they are now, and close the old one. seen: see merge."""
     import brain
@@ -891,6 +923,7 @@ def again(number, seen=""):
                          f"proposals close {number}.")
     if left and (any(r["history"] and r["history"][-1]["action"] in brain.DERIVED for r in changed.values()) or TWICE in [i["reason"] for i in left]):
         raise ValueError("A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.")
+    changed = restamp(snapshot, found, changed)
     asked = [h for k in changed for h in added(*found[k])[-1:]]
     names, reasons = (list(dict.fromkeys(filter(None, map(said, asked)))) for said in (store.signer, store.why))
     who = f"You made proposal #{number} again." + (f" It was asked for by {', '.join(f'`{n}`' for n in names)}." if names else "")
