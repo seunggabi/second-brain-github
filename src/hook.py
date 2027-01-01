@@ -534,12 +534,19 @@ def prompts(client, payload):
     return session_files(client, payload)[1].with_suffix(".prompts")
 
 
+def decided(file):
+    """Tell whether a session was saved, discarded or put to the user. Before that its count can name a folder that nobody could judge yet."""
+    with contextlib.suppress(OSError):
+        return file.with_suffix(".saved").stat().st_size > 0
+    return False
+
+
 def drop_old_files():
     # A .blocked file stays for good: a conversation can go on at any time, and nothing else says where its text came from.
     with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
         for old in files:
             # The names that tempfile gives. Every other name here is a hash or ends in .lock.
-            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith((".had", ".was")) else None
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith((".had", ".was")) or old.name.endswith(".path") and decided(Path(old)) else None
             # Also a folder with such a name. What cannot be removed must not cost the recall.
             with contextlib.suppress(OSError):
                 if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
@@ -929,7 +936,7 @@ def take(client, payload, folders, before, unknown):
                     had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was, earlier=earlier,
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         if excluded.raw_settings().get("review"):
-            replace(unsent, json.dumps(dict(kept, folders=folders, why="review")), follow=False)
+            replace(unsent, json.dumps(dict(kept, folders=folders, why="goes_on" if known else "review")), follow=False)
             to_review(unsent)
             keep_told(had, taken_now)
             return
@@ -1363,7 +1370,8 @@ def add_to_question(file):
     for review in file.parent.glob("*.review") if item.get("had") and not item.get("sent") else ():
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
             shown = json.loads(review.read_text("utf-8"))
-            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client", "why")):
+            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client")) \
+                    or item.get("why") not in (shown.get("why"), "review" if shown.get("why") == "goes_on" else shown.get("why")):
                 continue
             # A program that stopped in the middle adds the same part again.
             new = [m for m in split(item["text"])[1] if m not in split(shown["text"])[1]]
