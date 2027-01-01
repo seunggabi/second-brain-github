@@ -340,7 +340,7 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
 
     # Matching earlier versions too keeps a renamed file from coming back after its note was edited.
     texts = {(s["project"], s["text"]) for row in entries.values() for s in portability.states(row)}
-    notes, names, links, known_notes, unchanged, changed, queued, waiting = [], {}, {}, {}, [], [], set(), set()
+    notes, names, links, known_notes, unchanged, changed, queued, waiting, twins = [], {}, {}, {}, [], [], {}, set(), []
 
     def listed(name):
         # Others chose the names of the pages, and an AI can read the report.
@@ -384,9 +384,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         elif (target, note["text"]) in texts:
             unchanged.append(name)
         elif (target, note["text"]) in queued:
-            skipped.append(dict(path=shown(name), reason="same text as another file"))
+            twins.append((name, key, (target, note["text"])))
         else:
-            queued.add((target, note["text"]))
+            queued[target, note["text"]] = key
             names[key] = name
             notes.append(note)
     for key, note in known_notes.items():
@@ -399,9 +399,16 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         same = given <= pairs(row["links"]) and kept <= given and all(
             (row.get(k) or None) == (note.get(k) or None) for k in ("text", *vaults.FIELDS) if k != "created_at")
         (unchanged if same else changed).append(names[key])
-    lost = set() if include_deleted else store.gone(snapshot, [note["id"] for note in notes])
-    deleted = [names.pop(note["id"]) for note in notes if note["id"] in lost]
-    notes = [note for note in notes if note["id"] not in lost]
+    lost = set() if include_deleted else store.gone(snapshot, [*(note["id"] for note in notes), *(key for _, key, _ in twins)])
+    # Files with one text are one note here. A purge of any of their IDs is a purge of that text.
+    erased = {pair for pair, key in queued.items() if key in lost} | {pair for _, key, pair in twins if key in lost}
+    deleted = [names.pop(note["id"]) for note in notes if (note["project"], note["text"]) in erased]
+    notes = [note for note in notes if (note["project"], note["text"]) not in erased]
+    for name, _, pair in twins:
+        if pair in erased:
+            deleted.append(name)
+        else:
+            skipped.append(dict(path=shown(name), reason="same text as another file"))
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
         # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.

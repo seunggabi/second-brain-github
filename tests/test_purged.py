@@ -178,6 +178,18 @@ class PurgedImportTest(RepositoryTest):
             self.assertNotIn("--include-deleted", str(raised.exception))
         self.assertEqual(len(asked), len(answers))
 
+    def test_a_second_file_with_the_text_of_a_deleted_note(self):
+        vault = Path(self.vault())
+        obsidian.import_vault(str(vault), apply=True)
+        self.purge_everything()
+        # One name sorts before the file of the deleted note, and one after it.
+        for name in ("!.md", "z.md"):
+            (vault / name).write_text("note 0\n")
+            report = obsidian.import_vault(str(vault), apply=True)
+            self.assertEqual((sorted(report["deleted_before"]), report["skipped"]), (sorted(["0.md", name]), []), name)
+            self.assertEqual(store.load().entries, {})
+            (vault / name).unlink()
+
     def test_a_broken_note_file_is_not_called_deleted_or_overwritten(self):
         vault = self.vault()
         obsidian.import_vault(vault, apply=True)
