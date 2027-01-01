@@ -65,7 +65,13 @@ The closed half has 125, 125 and 60. With 125 questions a difference of 0.15 is 
 - A note or question that is there twice, or nearly: half of all groups of three letters the same. The same for every line of `other_words.txt`, `other_words_2.txt`, `probe.txt`, `sentences.txt` and `standing.txt`.
 - A question in the wrong language, and a topic without a note that only looks right.
 
-Each question stands on the line of its note, so it has exactly one right note. **A script cannot see whether a second note answers it too.** The writer read each topic again for that.
+Each question stands on the line of its note, so it has exactly one right note. **A script cannot see whether a second note answers it too.** The writer looked for that by reading, also between the languages: some English notes said the same as a Korean one of the same half and were replaced before any search. Nobody else has read them.
+
+The script also cannot see words that one language took from the other, such as 모터 and motor. Such pairs exist across languages and are left in, because people write like that.
+
+## The run
+
+`python benchmarks/untuned.py run COPY` needs a clean checkout of this project and a copy of upstream's checkout, prepared as in [docs/benchmark.md](../../docs/benchmark.md), with its model weights. It writes `benchmarks/untuned.json` with the time, the computer, its load, both commits, the SHA-256 of the closed files and the rank of every question. A later version of this project is scored alone and compared with the kept scores of upstream.
 
 ## Format
 

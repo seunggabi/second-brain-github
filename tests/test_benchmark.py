@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / "benchmarks"))
 import compare_upstream  # noqa: E402
+import untuned  # noqa: E402
 
 
 class BenchmarkTest(unittest.TestCase):
@@ -45,6 +46,26 @@ class BenchmarkTest(unittest.TestCase):
         questions = [dict(id=i, category="ab"[i % 4 == 0]) for i in range(40)] + [dict(id=99, category="rare")]
         chosen = compare_upstream.stratified(questions, 8)
         self.assertEqual([q["id"] for q in chosen], [0, 4, 1, 2, 3, 5, 6, 7, 99])
+
+    def test_the_untuned_questions_follow_their_plan(self):
+        self.assertEqual(untuned.check(), [])
+        both = [untuned.load(half) for half in ("closed", "open")]
+        for notes, questions in both:
+            self.assertEqual([sum(q["kind"] == k for q in questions) for k in untuned.NAMES], [125, 125, 60])
+            self.assertEqual([q["id"] for q in questions if q["gold"][0] not in q["haystack"]], [])
+        self.assertFalse({n["text"] for n in both[0][0]} & {n["text"] for n in both[1][0]})
+
+    def test_a_shared_word_is_seen_behind_its_ending(self):
+        self.assertTrue(untuned.shared("도서관에서 빌린 책", "도서관은 언제 닫나"))
+        self.assertTrue(untuned.shared("The bakeries close early", "a bakery in town"))
+        self.assertTrue(untuned.shared("방 번호는 512", "room 512"))
+        self.assertFalse(untuned.shared("The dog sleeps in the hall", "where is the puppy at night"))
+        self.assertFalse(untuned.shared("고양이는 상자에서 잔다", "집에서 기르는 동물"))
+
+    def test_the_number_of_untuned_questions_is_enough_for_the_difference_in_the_plan(self):
+        for n, share, gap in ((112, 0.30, 0.15), (125, 0.30, 0.15), (52, 0.40, 0.25), (60, 0.40, 0.25)):
+            self.assertGreaterEqual(untuned.power(n, share, gap), 0.8)
+        self.assertLess(untuned.power(50, 0.30, 0.15), 0.8)
 
 
 if __name__ == "__main__":
