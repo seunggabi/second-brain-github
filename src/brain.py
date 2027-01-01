@@ -1219,8 +1219,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     then says. With hops, linked memories too.
     dates: words such as "yesterday", "last week", "June 5" or 지난주 in the query put memories made, last changed or due then first,
     unless after, before or as_of is given. It names the days. Results with outside_dates are from other days.
-    may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a
-    plan or a version. standing_instruction: one of the project, or
+    may_be_outdated: why a result may no longer be true, as in review_stale. likely_to_change is a guess: it names a price, a job,
+    a plan, a version or a meeting without a date. standing_instruction: one of the project, or
     without a project one of the project "default", whose trigger is in the query, or close to it in meaning, as matched then says.
     more_instructions: a second one of the same project that fits too.
     general_instructions: with another project, up to two of the project "default", whose trigger is in the query, or close to
@@ -2069,7 +2069,8 @@ def save_digest(project: str, text: str, start: str, end: str,
 def review_stale(project: str = "", limit: int = 20) -> dict:
     """List memories that may be out of date, with the reasons. Let the user decide on each one.
 
-    likely_to_change is a guess from the words, such as a price or a meeting whose day has passed.
+    likely_to_change is a guess from the words, such as a price, a job, a meeting whose day has passed or one named
+    without a date.
 
     Still true: keep. Changed: update. No longer true: set_status with deprecated.
     """

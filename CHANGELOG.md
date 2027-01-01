@@ -138,6 +138,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - `set_status` and `forget` name in `still_deprecated` the older note that the retired one had replaced, and say how to bring it back.
 - `save_digest` refuses unknown keys in `sources` by name, and `recall` no longer says `hybrid` when the search model failed and only words were compared.
 - A **Move** menu or a list of tasks to wait for that is open on a task card stays open, with the focus, when the board reads the list again.
+- **Needs a look** and `review_stale` notice more notes that went out of date, in English who is employed at what, a job or role at a company and a plan, and in English and Korean an appointment, meeting or deadline that is ahead without a day. Write a person as I, he, she or a relative without the name: a name looks the same as a program.
 
 ### Changed
 
