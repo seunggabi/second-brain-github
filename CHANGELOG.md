@@ -199,6 +199,8 @@ Intended differences from the first four tools:
 - A saved session that goes on where its local record is missing no longer loses what is new. The new messages wait for your decision in the dashboard. (#268)
 - A session of Claude Code, Codex or Devin that goes on after it was saved keeps what is new as a note of its own, as one of OpenCode does. (#271, #276)
 - A session that waits is no longer deleted when one of its folders cannot be read. It waits until the folder can be read again, and `hooks.log` and the dashboard name the folder. Before, one such session could also hide the whole list of captured sessions. (#285)
+- A session could be sent although you had excluded its project: when saving it failed, its folder, repository or link was removed while it waited, and you excluded the project only after that. A short excerpt then went to your own memory repository as a draft. This was so since sessions wait on this computer (commit `a66ede2`, 1 January 2027). Now the paths and names of a folder are noted when the session ends. Sessions that wait from before the update have none, so while anything is excluded, the dashboard asks you about each of them. (#296)
+- A Cursor or Devin session that waits is no longer deleted when it goes on in a folder that is gone. If nobody can tell whether a session is excluded, the dashboard names the folder and asks you. Such sessions have a limit of 20 of their own, and the list says why one cannot be saved now. What waits of a Cursor session also stays while its transcript cannot be read. (#296)
 - With Python 3.13 or later, an excluded folder that is a link which cannot be read is refused, as before with 3.11 and 3.12, and the message names it. Until now it excluded nothing, without a word. A session in a folder behind such a link waits. (#282)
 - With Python 3.11 or 3.12, a link that cannot be read inside an excluded folder, such as `/proc/1/cwd` when `/` is excluded, no longer stops the hooks and the settings with an error. (#280)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
@@ -211,6 +213,7 @@ Intended differences from the first four tools:
 - The same search on the same notes gives the same order in every run. Until now two notes that matched the query almost equally could swap places from one run to the next. (#297)
 - Before you choose a language under **Settings**, the dashboard follows the language of your browser: Korean, Spanish or English.
 - The dashboard no longer loses a click because an answer draws the page while you press. **Change projects** shows a project that arrives while it is open, and saving or discarding one captured session keeps what you shortened in the others.
+- Lists outside the search come in the same order in every run: what stays after an import is taken back, the projects that a move names, and the reason why a proposal is refused. A list that is cut names the same notes each time. (#307)
 
 ### Security
 
