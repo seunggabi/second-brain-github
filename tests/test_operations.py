@@ -20,6 +20,19 @@ import store
 from tests.test_brain import RepositoryTest
 
 
+@contextlib.contextmanager
+def unreadable(*files):
+    """Make a read of these files fail. A patch, because root and Windows read a file without any permission."""
+    real = Path.read_text
+
+    def failing(file, *args, **kwargs):
+        if file in files:
+            raise PermissionError(13, "Permission denied", str(file))
+        return real(file, *args, **kwargs)
+    with patch.object(Path, "read_text", failing):
+        yield
+
+
 class OperationTest(RepositoryTest):
     def call(self, key, name, **arguments):
         """Call a tool the way a client of the MCP server does, with the ID beside the arguments."""
@@ -248,15 +261,8 @@ class OperationTest(RepositoryTest):
         spare.parent.mkdir(parents=True)
         self.call("a", "save_memory", text="The zebra", project="p")
         spare.write_text(operations.path().read_text())
-        real = Path.read_text
-
-        def failing(file, *args, **kwargs):
-            if file == spare:
-                raise OSError("for a moment")
-            return real(file, *args, **kwargs)
-        with patch.object(Path, "read_text", failing):
+        with unreadable(spare):
             operations.drop_spare()
-            self.assertEqual(operations.records(spare), {})
         self.assertTrue(spare.exists())
         for broken in (b"{", b"\xff", b"[]"):
             spare.write_bytes(broken)
@@ -264,6 +270,26 @@ class OperationTest(RepositoryTest):
             self.assertFalse(spare.exists(), broken)
         # The lock stays behind, and is private like the records.
         self.assertEqual(spare.with_suffix(".lock").stat().st_mode & 0o777, 0o600)
+
+    def test_a_request_with_an_id_stops_while_the_records_cannot_be_read(self):
+        key = brain.remember("walk", "p")["id"]
+        first = self.call("a", "append", id=key, addition="once")
+        with unreadable(operations.path()):
+            # The same request again, and another one, which must not write the file anew.
+            for name, addition in (("a", "once"), ("b", "other")):
+                failed, text, _ = self.call(name, "append", id=key, addition=addition)
+                self.assertTrue(failed and str(operations.path()) in text, text)
+            with self.web() as web:
+                answer = web.post("/append", json=dict(id=key, addition="web"), headers={"Idempotency-Key": "k"})
+                self.assertEqual(answer.status_code, 400)
+                self.assertIn("cannot be read", answer.text)
+            # Without an ID nobody asked for the record.
+            self.assertFalse(self.call(None, "append", id=key, addition="plain")[0])
+        self.assertEqual(self.call("a", "append", id=key, addition="once"), first)
+        # Requests with an ID write in the cache only, so the other place does not stop them.
+        with unreadable(operations.spare()):
+            self.assertFalse(self.call("c", "append", id=key, addition="more")[0])
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("once", "other", "web", "plain", "more")], [1, 0, 0, 1, 1])
 
     def test_no_caller_chooses_the_account(self):
         given = dict(text="new", project="p")

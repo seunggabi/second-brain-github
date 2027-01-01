@@ -27,6 +27,7 @@ import operations
 import store
 import tasks
 from tests.test_brain import RepositoryTest
+from tests.test_operations import unreadable
 
 
 # How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
@@ -270,6 +271,23 @@ class ActionTest(RepositoryTest):
         refused = self.call("append", 502, id=key, text="full", operation="b", again=True)["error"]
         self.assertIn("Read the note. If the text is missing, close the note, open it again and add it there.", refused)
         self.assertEqual(brain.get(key)["text"].count("full"), 1)
+
+    def test_the_page_goes_on_and_keeps_the_records_while_they_cannot_be_read(self):
+        key = brain.remember("walk", "p")["id"]
+        self.call("append", id=key, text="ok", operation="a")
+        kept = operations.path().read_text()
+        with unreadable(operations.path()):
+            self.call("append", id=key, text="next", operation="b")
+            self.assertEqual(self.said(key, "a"), (None, False))
+            self.assertEqual(self.said(key, "b", "next"), (True, True))
+            self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+        self.assertEqual(operations.path().read_text(), kept)
+        # Neither place can be read: a first try is still saved.
+        with unreadable(operations.path(), operations.spare()):
+            self.addCleanup(operations.UNRECORDED.clear)
+            self.call("append", id=key, text="last", operation="c")
+        self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("ok", "next", "last")], [1, 1, 1])
 
     @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
     def test_the_second_place_for_a_record_is_private_and_still_counts_when_the_cache_can_be_written_again(self):
