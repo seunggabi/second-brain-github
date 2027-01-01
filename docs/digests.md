@@ -54,9 +54,9 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
 | `unchanged_for_a_year` | Untouched for 365 days |
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
-| `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home or a job (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
+| `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home, a job or something you plan to do (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. One that you call ahead of you without a day, as in "I have a dentist appointment", counts as over a month after the note was written. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
 
-`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit, a rule, a fine or a licence is left out, and so is a note about a novel, a film, a game or an exercise. A note that you `keep` is not listed for this reason again until its text changes.
+`likely_to_change` would rather miss a note than list one that is still right, so a line with a past form, a condition, a limit, a rule, a fine or a licence is left out, and so is a note about a novel, a film, a game or an exercise. A name alone is not read as a person: "Redis lives in Docker" looks the same as "Jonas lives in Porto". Write "my friend Jonas lives in Porto", or give the note `--volatility state`. A note that you `keep` is not listed for this reason again until its text changes.
 
 Say how long a note holds with `volatility` in `remember`, `append` or `update`, for example `--volatility state`. It is stored as the tag `volatility:state`.
 
