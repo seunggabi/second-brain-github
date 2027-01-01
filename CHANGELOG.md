@@ -170,6 +170,7 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+- Setup recognizes its own hook when it is written with other quotes, and a comment with the same words no longer stops setup or uninstall. A settings file on one line stays on one line, and a Cursor hooks file that was `{}` is `{}` again after uninstall. A folder that is a link to a missing folder is named for each client, also in `doctor` and the dry run.
 
 ### Security
 

@@ -1216,3 +1216,106 @@ test("setup asks every question as a line of text that the keyboard answers", (t
   // Setup itself adds no colour, cursor movement or redrawn line. In a terminal, readline draws the typed line.
   assert.doesNotMatch(text, /[\x1b\r]/);
 });
+
+test("our hook written with other quotes is replaced and removed, and the hooks of the user stay", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const cursor = box.file(".cursor", "hooks.json"), gemini = box.file(".gemini", "settings.json");
+  const setup = ["--yes", "--recall", "--recall-in", "gemini"];
+  box.ok(setup);
+  const versions = box.file(".second-brain-github", "versions");
+  const mine = [`/usr/bin/env BRAIN_REPO=a/b my-tool --log ${versions}/x`, `echo "${versions}/x"`];
+  const change = (file, event, rewrite) => {
+    const data = json(file), item = data.hooks[event][0], hook = item.hooks ? item.hooks[0] : item;
+    hook.command = rewrite(hook.command);
+    data.hooks[event].push(...mine.map((command) => (item.hooks ? { hooks: [{ type: "command", command }] } : { command })));
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  };
+  const commands = (file, event) => json(file).hooks[event].map((item) => (item.hooks ? item.hooks[0] : item).command);
+  const wanted = commands(cursor, "sessionStart")[0];
+  change(cursor, "sessionStart", (command) => command.replaceAll("'", '"'));
+  change(gemini, "SessionStart", (command) => command.replaceAll("'", '"').replace("--client gemini", '"--client" "gemini"'));
+  box.ok(setup);
+  assert.deepEqual(commands(cursor, "sessionStart"), [...mine, wanted]);
+  assert.equal(commands(gemini, "SessionStart").length, 3);
+  const quoted = JSON.stringify(json(gemini)).replaceAll("--client gemini", "'--client' 'gemini'");
+  fs.writeFileSync(gemini, quoted);
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(commands(cursor, "sessionStart"), mine);
+  assert.deepEqual(commands(gemini, "SessionStart"), mine);
+});
+
+test("a comment with the words of our hook stops nothing, and a real hook beside a comment does", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const gemini = box.file(".gemini", "settings.json"), cursor = box.file(".cursor", "hooks.json");
+  fs.mkdirSync(path.dirname(gemini));
+  const folder = box.file(".second-brain-github", "versions");
+  const comment = (name) => `{\n  // '${folder}/x' --client ${name} --event start\n  /* --client ${name} --event end */\n  "url": "http://x"\n}\n`;
+  fs.writeFileSync(gemini, comment("gemini"));
+  for (const command of ["setup", "repair"]) box.ok([command, "--yes"]);
+  fs.writeFileSync(cursor, comment("cursor"));
+  const real = `{\n  // mine\n  "x": "'${folder}/x' --client gemini --event start"\n}\n`;
+  fs.writeFileSync(gemini, real);
+  const result = box.run(["uninstall", "--yes"]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /Gemini CLI: .*not valid JSON/);
+  assert.doesNotMatch(result.text, /Cursor: .*not valid JSON/);
+  assert.equal(read(gemini), real);
+  fs.writeFileSync(gemini, comment("gemini"));
+  box.ok(["uninstall", "--yes"]);
+  assert.equal(read(gemini), comment("gemini"));
+  assert.equal(read(cursor), comment("cursor"));
+});
+
+test("a settings file on one line stays on one line, and {} is {} again", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const servers = box.file(".cursor", "mcp.json"), hooks = box.file(".cursor", "hooks.json"), gemini = box.file(".gemini", "settings.json");
+  fs.mkdirSync(path.dirname(gemini));
+  const mine = '{"mcpServers":{"other":{"command":"x"}}}', theme = '{"theme":"dark"}\n';
+  fs.writeFileSync(servers, mine);
+  fs.writeFileSync(hooks, "{}");
+  fs.writeFileSync(gemini, theme);
+  box.ok(["--yes", "--recall", "--capture", "--recall-in", "gemini"]);
+  assert(!read(servers).includes("\n"));
+  assert.equal(read(gemini).trimEnd().split("\n").length, 1);
+  // A second change makes a copy that holds our hook.
+  box.ok(["--yes", "--no-capture"]);
+  box.ok(["uninstall", "--yes"]);
+  assert.equal(read(servers), mine);
+  assert.equal(read(hooks), "{}");
+  assert.equal(read(gemini), theme);
+
+  fs.writeFileSync(hooks, '{"version": 1}\n');
+  box.ok(["--yes", "--recall"]);
+  box.ok(["uninstall", "--yes"]);
+  assert.deepEqual(json(hooks), { version: 1 }, "a version of the user stays");
+});
+
+test("a folder that is a link to a missing folder is named for each client", (t) => {
+  const box = sandbox(t, { hook: true });
+  box.env.CLAUDE_CONFIG_DIR = box.file("claude");
+  box.ok(["--yes"]);
+  const gone = box.file("gone"), folders = [box.file("claude"), box.file(".codex"), box.file(".cursor")];
+  for (const folder of folders) {
+    fs.renameSync(folder, `${folder}.old`);
+    fs.symlinkSync(gone, folder);
+  }
+  for (const args of [["--yes"], ["--dry-run"], ["doctor"]]) {
+    const { code, text } = box.run(args);
+    assert.equal(code, 1, text);
+    for (const folder of folders) assert(text.includes(`${folder} is a link to a folder that does not exist`), `${args}: ${text}`);
+  }
+  for (const folder of folders) assert.equal(fs.readlinkSync(folder), gone);
+  assert(!fs.existsSync(gone));
+});
+
+test("a hook folder that is a link to a missing folder is named before the first write too", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["claude"] });
+  const claude = box.file(".claude"), gemini = box.file(".gemini");
+  for (const folder of [claude, gemini]) fs.symlinkSync(box.file("gone"), folder);
+  const asked = ["--yes", "--recall", "--recall-in", "gemini"];
+  for (const args of [[...asked, "--dry-run"], asked]) {
+    const { code, text } = box.run(args);
+    assert.equal(code, 1, text);
+    for (const folder of [claude, gemini]) assert(text.includes(`${folder} is a link to a folder that does not exist`), `${args}: ${text}`);
+  }
+});
