@@ -364,9 +364,7 @@ class DueTimeTest(TaskCase):
             self.assertEqual(portability.export_notes(path)["refused"], [])
             self.assertEqual(vault.export_vault(notes)["with_losses"], 0)
             for back in (lambda: portability.import_notes(path, True), lambda: obsidian.import_vault(notes, apply=True)):
-                for name in [p for p in self.github.files if p.startswith("entries/")]:
-                    del self.github.files[name]
-                self.github.commits += 1
+                self.github.forget_entries()
                 back()
                 self.assertEqual({k: {f: r.get(f) for f in ("due", "due_time")} for k, r in store.load().entries.items()}, before)
         self.store(key, due_time="soon")
