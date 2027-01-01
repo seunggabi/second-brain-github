@@ -42,6 +42,11 @@ PATTERNS = {
     "curl password": r"\bcurl\b[^\n]{0,200}?(?<=\s)(?:-u|--user)(?:\s{1,9}|=)?(?![가-힣])(?P<q>[\"']?)[^\s:\"']+:(?P<v>[^\s\"']+)",
     "database command password": r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n]{0,200}?(?<=\s)-p(?![가-힣])"
                                  r"(?P<v>\"[^\"\n]+\"|'[^'\n]+'|[^\s\"'-]\S*)",
+    # A value without a digit is not found here either, as in "password". docs/hooks.md says so.
+    "option password": r"(?<!\S)--?(?i:[a-z0-9]{1,20}[_-]){0,4}(?i:password|passwd|secret|token|api[_-]?key|access[_-]?key)(?:[ \t]|\\\n){1,9}"
+                       r"(?P<v>\"(?=[^\"\n]*\d)[^\"\n]+\"|'(?=[^'\n]*\d)[^'\n]+'|(?=\S{0,200}\d)[^\s\"'-]\S{3,})",
+    "password element": r"<(?P<tag>(?i:password|passwd|secret|token|api[._-]?key|access[._-]?key))(?:\s[^<>\n]{0,200})?>"
+                        r"\s{0,9}(?P<v>(?=[^<\n]{0,200}\d)[^<\s][^<\n]{3,200})(?=</(?P=tag))",
     "AWS secret key": r"(?<![\w/+-])(?=[\w/+]*\d)(?=[\w/+]*[a-z])(?=[\w/+]*[A-Z])(?=[\w/+]*[/+])[A-Za-z0-9/+]{40}(?![\w/+=-])",
     "random token": r"(?<![\w/+-])(?=[\w+-]*\d)(?=[\w+-]*[a-z])(?=[\w+-]*[A-Z])[\w+-]{32,}(?![\w/+-])",
     "resident number": # A dot also follows decimals, so only that form is skipped after "digit.", which a list number looks like.
@@ -54,7 +59,7 @@ COMPILED = {name: re.compile(p, re.ASCII | (re.DOTALL if name == "private key" e
 # Kinds whose value may be a reference to a secret instead of the secret.
 WITH_VALUE = {"URL password", "secret assignment", "password", "Korean password", "short password assignment",
               "curl password", "database command password"}
-WITH_VALUE |= {"computed password"}
+WITH_VALUE |= {"computed password", "option password", "password element"}
 
 # A value is exempt only when all of it is a reference or a placeholder. Anything unsure stays refused.
 _NAME = r"(?:[A-Z]+(?:_[A-Z0-9]+)*|[a-z]+(?:_[a-z]+)*)"
@@ -78,7 +83,7 @@ ASSIGNED = re.compile(
     r"[\"'.,;:)\]}]*(?: ?(?:로|를|을|은|는|이|가|에|의|입니다)\.?)?[ \t]*(?=\n|$)")
 # A shell word or URL part ends at a space, a closing quote or the @ before the host.
 WORD = re.compile(rf"{_QUOTABLE}(?=[\"']?(?:\s|$)|@)")
-WORD_KINDS = {"URL password", "curl password", "database command password"}
+WORD_KINDS = {"URL password", "curl password", "database command password", "option password"}
 # A refused value that starts like code is hidden to the end of its line, so no argument is left behind.
 CODE = re.compile(r"\s{0,9}[\"']?(?:[$<*=\[]|\{\{|[A-Za-z_][\w.]*[\(\[]|(?:None|null|nil|undefined|[Tt]rue|[Ff]alse|xxx)\b)")
 COMPARED = re.compile(r"={1,2}\s{0,9}(?:\"[^\"\n]*\"|'[^'\n]*')")
