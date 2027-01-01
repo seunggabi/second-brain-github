@@ -4512,7 +4512,8 @@ def project_summary(page):
 
     confirmed_elsewhere(made["digest"]["id"], "Reject")
     reopen()
-    # Only with its source back can the one left out be confirmed.
+    # Only with its source back can the one left out be confirmed. The page has to read first that it is left out.
+    expect(box.get_by_role("button", name="Reject the one left out")).to_be_visible()
     brain.undo(source)
     confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
     brain.forget(source)
