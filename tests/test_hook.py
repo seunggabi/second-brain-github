@@ -1342,7 +1342,10 @@ class UnsentTest(HookTest):
         self.github.files[path] = whole
         self.github.commits += 1
         hook.send_unsent()
-        self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (1, [], []))
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+        # What was added while the file was damaged is not lost.
+        [item] = hook.waiting()
+        self.assertEqual((item["why"], item["text"].split("\n")[1:]), ("goes_on", [f"- {THREE}"]))
 
     def full(self, *names):
         real = hook.replace
@@ -1956,6 +1959,13 @@ class UnsentTest(HookTest):
         hook.record_rename("x", "y")
         self.assertEqual(len(hook.all_renames()), 2)
 
+    def test_a_rename_is_recorded_when_hooks_json_breaks_meanwhile(self):
+        self.offline()
+        self.config("{")
+        hook.record_rename("acme", "acme-new")
+        self.config("{}")
+        self.assertEqual(hook.renames()["acme"]["to"], ["acme-new"])
+
     def test_a_damaged_file_of_renames_counts_as_none(self):
         brain.remember("A note.", "acme")
         self.offline()
@@ -2477,6 +2487,163 @@ class CaptureWithoutTranscriptTest(HookTest):
         for _ in range(2):
             self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, "Use Postgres, not MySQL."))
         self.assertEqual(sorted(r["text"].split("\n", 1)[1] for r in self.saved()), [f"- {ONE}\n- {TWO}", "- Use Postgres, not MySQL."])
+
+    def records(self, pattern="*.*"):
+        """Remove what this computer knows of its sessions, as on another computer or after a cleanup."""
+        for file in (self.home / ".second-brain-github" / "hooks").glob(pattern):
+            file.unlink()
+
+    def go_on(self, client, *texts):
+        """End the same session with these messages, each client in its own form."""
+        if client == "opencode":
+            return self.finish(client, messages=self.rows(*texts))
+        if client == "devin":
+            for text in texts:
+                self.devin("prompt", prompt=text)
+            return self.devin("end")
+        row = dict(claude=claude, codex=codex)[client]
+        self.finish(client, transcript_path=self.transcript(client, *map(row, texts)))
+
+    def test_a_saved_session_that_goes_on_without_its_record_keeps_what_is_new(self):
+        new, more = "What is new elsewhere: " + THREE, "And more of it: " + THREE
+        for client in ("opencode", "claude", "codex", "devin"):
+            with self.subTest(client):
+                self.records()
+                before = len(self.saved())
+                self.go_on(client, ONE + client, TWO)
+                self.records()
+                self.go_on(client, ONE + client, TWO)
+                self.assertEqual((len(self.saved()), hook.waiting()), (before + 1, []), "nothing is new")
+                self.records()
+                # A message that is said again after a new one is new as well.
+                self.go_on(client, new, TWO)
+                [item] = hook.waiting()
+                self.assertEqual((item["why"], item["text"].split("\n")[1:]), ("goes_on", [f"- {new}", f"- {TWO}"]))
+                self.assertTrue(item["text"].startswith("Later messages from a"))
+                hook.settle(item["key"], item["text"])
+                self.assertEqual(len(self.saved()), before + 2)
+                self.records()
+                self.go_on(client, TWO, new)
+                self.assertEqual((len(self.saved()), hook.waiting()), (before + 2, []), "both parts are known")
+                self.records()
+                self.go_on(client, TWO, new, more)
+                [item] = hook.waiting()
+                self.assertEqual(item["text"].split("\n")[1:], [f"- {more}"])
+                hook.settle(item["key"])
+                self.go_on(client, TWO, new, more)
+                self.assertEqual((len(self.saved()), hook.waiting()), (before + 2, []), "discarded once")
+        for text in (ONE, TWO, THREE):
+            self.assertNotIn(text, self.log())
+
+    def test_a_later_part_that_was_deleted_for_good_does_not_come_back_by_itself(self):
+        gone = "Deleted for good: " + THREE + THREE
+        self.go_on("opencode", ONE, TWO)
+        self.go_on("opencode", ONE, TWO, gone)
+        [row] = [r for r in self.saved() if gone in r["text"]]
+        brain.forget(row["id"])
+        trash.purge([brain.Source(id=row["id"], revision=2)], apply=True)
+        self.records()
+        self.go_on("opencode", ONE, TWO, gone)
+        self.assertEqual((len(self.saved()), [i["why"] for i in hook.waiting()]), (1, ["goes_on"]))
+
+    def test_a_corrected_note_still_tells_what_was_saved(self):
+        self.go_on("opencode", ONE, TWO)
+        brain.update(self.saved()[0]["id"], content="Corrected by hand")
+        self.records()
+        self.go_on("opencode", ONE, TWO)
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_what_was_discarded_is_not_asked_about_at_the_next_end(self):
+        # As after many changes: no version holds the words of the session.
+        self.go_on("opencode", ONE, TWO)
+        [row] = self.saved()
+        path = store.entry_path(row["id"])
+        self.github.files[path] = store.dump(dict(row, text="Written anew"))
+        self.github.commits += 1
+        self.records()
+        self.go_on("opencode", ONE, TWO)
+        [item] = hook.waiting()
+        hook.settle(item["key"])
+        more = "More after that: " + THREE + THREE
+        for texts in ((ONE, TWO), (ONE, TWO, more), (ONE, TWO, more)):
+            self.go_on("opencode", *texts)
+            self.assertEqual(hook.waiting(), [])
+        self.assertEqual([r["text"].split("\n")[1:] for r in self.saved() if r["id"] != row["id"]], [[f"- {more}"]])
+
+    def test_a_session_with_its_record_goes_on_as_before(self):
+        more, asked, real = "More after that: " + THREE + THREE, [], self.github.api
+
+        def api(path, payload=None):
+            asked.append("/commits?" in path)
+            return real(path, payload)
+        for client in ("opencode", "claude", "codex", "devin", "cursor"):
+            with self.subTest(client), patch.object(store, "api", api):
+                def go_on(*texts):
+                    asked.clear()
+                    if client == "cursor":
+                        self.finish(client, transcript_path=self.cursor_session(*texts))
+                    else:
+                        self.go_on(client, *texts)
+                    return sum(asked), len(self.saved()) - before, hook.waiting(), self.log()
+                self.records()
+                before = len(self.saved())
+                one, two = client + ONE, client + TWO
+                self.assertEqual(go_on(one, two), (1, 1, [], ""))
+                self.assertEqual(go_on(one, two), (0, 1, [], ""))
+                # Only OpenCode keeps a later part, and it asks nothing more of GitHub for it.
+                self.assertEqual(go_on(one, two, client + more), (0, 1 + (client == "opencode"), [], ""))
+
+    def test_an_approved_text_of_a_session_that_was_saved_elsewhere_is_saved(self):
+        new = "What is new elsewhere: " + THREE
+        self.go_on("opencode", ONE, TWO)
+        self.records()
+        self.config('{"review": true}')
+        self.go_on("opencode", ONE, TWO, new)
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual(sorted(r["text"].split("\n", 1)[1] for r in self.saved()), [f"- {ONE}\n- {TWO}", f"- {new}"])
+
+    def test_new_messages_are_not_lost_when_only_the_marks_are_gone(self):
+        new = "What is new: " + THREE
+        for number, damaged in enumerate((None, "{")):
+            with self.subTest(damaged):
+                self.records()
+                session = f"marks-{number}"
+                self.finish("opencode", session_id=session, messages=self.rows(f"{number}: {ONE}", TWO))
+                [had] = (self.home / ".second-brain-github" / "hooks").glob("*.had")
+                had.unlink() if damaged is None else had.write_text(damaged)
+                self.finish("opencode", session_id=session, messages=self.rows(f"{number}: {ONE}", TWO, new + str(number)))
+                [item] = hook.waiting()
+                self.assertEqual((item["why"], item["text"].split("\n")[1:]), ("goes_on", [f"- {new}{number}"]))
+
+    def test_a_note_of_before_that_was_purged_asks_when_the_marks_are_gone(self):
+        # Such a note had an ID of its own, so only the record here tells that it was saved.
+        with patch.object(hook, "note_id", lambda *_: "f" * 32):
+            [row] = self.finish("opencode", messages=self.rows(ONE, TWO))
+        trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=2)], apply=True)
+        self.records("*.had")
+        self.go_on("opencode", ONE, TWO, THREE)
+        self.assertEqual((self.saved(), [i["why"] for i in hook.waiting()]), ([], ["purged"]))
+
+    def test_the_first_part_alone_is_given_up(self):
+        first, later = f"First: {ONE} {ONE}", f"Later: {TWO} {TWO}"
+        with patch.object(store, "mutate", side_effect=store.Offline("away")):
+            self.go_on("opencode", first)
+            self.go_on("opencode", first, later)
+        [file] = [f for f in (self.home / ".second-brain-github" / "hooks").glob("*.unsent") if not f.stem.startswith(hook.LATER)]
+        hook.give_up(file, "it is old")
+        with patch.object(hook, "capture_on", return_value=True):
+            hook.send_unsent()
+        self.go_on("opencode", first, later)
+        self.assertEqual([sum(m in r["text"] for r in self.saved()) for m in (first, later)], [1, 1])
+
+    def test_a_cursor_session_without_its_record_is_not_saved(self):
+        # The limit in docs/hooks.md: nothing shows in which folder its messages were typed.
+        self.finish("cursor", transcript_path=self.cursor_session(ONE, TWO))
+        self.assertEqual(len(self.saved()), 1)
+        self.records()
+        self.finish("cursor", transcript_path=self.cursor_session(ONE, TWO, THREE, stop=False))
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
 
     def test_what_was_given_up_unsaved_is_saved_by_a_fork_or_a_later_end(self):
         hooks = self.home / ".second-brain-github" / "hooks"
