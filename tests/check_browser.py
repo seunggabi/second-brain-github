@@ -3161,7 +3161,8 @@ def captured_sessions(page):
         places[name] = Path(tempfile.mkdtemp(dir=hook.home())).resolve()
         (folder / f"{name}.saved").write_text("waiting")
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
-            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00")))
+            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00",
+            **(dict(why="reused", later=["acme-new"]) if name == "one" else dict(why="rules") if name == "three" else {}))))
     try:
         page.reload()
         box = page.locator("#captured")
@@ -3170,6 +3171,24 @@ def captured_sessions(page):
         expect(one).to_contain_text("[A message with a possible secret left out]")
         expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
         expect(two).to_contain_text("Save it only if you still want it.")
+        expect(one).to_contain_text(f"Folder: {hook.short(str(places['one']))}")
+        expect(one).to_contain_text("the name one was an earlier name of acme-new")
+        expect(three).to_contain_text("only under its new name")
+        # Sent before says its own reason.
+        expect(two).not_to_contain_text("It waits because")
+        expect(one.locator("textarea")).to_have_accessible_description(re.compile("Folder: .*earlier name of acme-new", re.S))
+        size = page.viewport_size
+        page.set_viewport_size(dict(width=320, height=800))
+        assert page.evaluate("document.documentElement.scrollWidth") <= 320
+        page.set_viewport_size(size)
+        shown = page.url
+        for language, words in (("ko", "예전 이름"), ("es", "nombre anterior"), ("en", "earlier name")):
+            page.click("nav a[href='#settings']")
+            # The page is translated by the server, so it is loaded again.
+            with page.expect_navigation():
+                page.locator("#language").select_option(language)
+            page.goto(shown)
+            expect(box).to_contain_text(words)
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")
