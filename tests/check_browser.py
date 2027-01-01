@@ -5139,7 +5139,8 @@ def overview_after_window(page):
     page.keyboard.press("Escape")
     expect(item).to_be_focused()
     page.wait_for_function("!document.getElementById('detail').open")
-    assert held, "the changes are not read again"
+    # The message comes before the page is read again, and only that answer asks for the changes.
+    happens(page, lambda: held)
     for route in held:
         route.continue_()
     page.unroute("**/api")
