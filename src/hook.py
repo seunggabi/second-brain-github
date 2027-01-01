@@ -113,8 +113,12 @@ def discard_excluded():
     for item in waiting():
         if not item["excluded"]:
             continue
-        stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
-        if excluded.session(places(stored), (stored["project"], item["project"])) == "out":
+        found = ""
+        # One that nobody can judge stays, and the others go on.
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+            stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
+            found = excluded.session(places(stored), (stored["project"], item["project"]))
+        if found == "out":
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])

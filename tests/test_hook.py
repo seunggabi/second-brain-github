@@ -334,6 +334,18 @@ class RecallTest(HookTest):
                     (self.home / "closed").chmod(0o700)
 
     @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "needs a folder that cannot be read")
+    def test_each_folder_is_looked_up_once_for_many_projects(self):
+        places = [self.repository(f"clients/c{i}") for i in range(5)]
+        self.config(json.dumps(dict(exclude=places)))
+        snapshot, real = store.load(), excluded.shared
+
+        def reads(count):
+            with patch.object(excluded, "shared", side_effect=real) as shared:
+                excluded.hidden_projects(snapshot, {f"p{i}" for i in range(count)})
+            return shared.call_count
+        # And nothing is kept for the next question.
+        self.assertEqual((reads(1), reads(30), reads(1)), (5, 5, 5))
+
     def test_a_link_that_cannot_be_read_does_not_end_the_search(self):
         # As /proc/1/cwd on Linux. Not every version of Python raises for it, so the test does.
         closed, link = self.home / "closed", self.home / "big" / "inner" / "cwd"
@@ -1831,6 +1843,26 @@ class UnsentTest(HookTest):
                 (self.project / ".git").unlink()
                 (self.project / "git").rename(self.project / ".git")
                 self.config("{}")
+
+    def test_a_session_that_nobody_can_judge_does_not_keep_an_excluded_one(self):
+        folder, closed = self.home / ".second-brain-github", self.home / "closed"
+        closed.mkdir()
+        (closed / ".git").write_text("gitdir: ../nowhere")
+        work = folder / "profiles" / "work"
+        (work / "hooks").mkdir(parents=True)
+        self.config('{"exclude": ["tools"]}')
+        for change in (lambda: dashboard.configure(dict(exclude="acme")), lambda: preferences.change("excluded", add=["acme"], apply=True)):
+            # The record of the version before, so tools is excluded only in doubt.
+            (work / "hooks.json").write_text("{}")
+            (work / "hooks.shared.json").write_text('["tools"]')
+            for name, place, at in (("tools", closed, "2026-01-01"), ("acme", self.project, "2026-01-02")):
+                (work / "hooks" / f"{name}.review").write_text(json.dumps(dict(text="x", project=name, client="claude", folder=str(place), folders=[str(place)], secrets=0, at=at)))
+            with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"):
+                change()
+                self.assertEqual([i["key"] for i in hook.waiting()], ["tools"])
+                # One that cannot be judged hides no reason of another.
+                with patch.object(hook, "other_name_out", side_effect=[RuntimeError("damaged"), "another name"]):
+                    self.assertEqual(dashboard.refused_names([dict(key=k, excluded=False) for k in "ab"]), dict(b="another name"))
 
     def test_a_server_from_before_the_move_still_recalls(self):
         # Its count_recalls() looks for this name in hook.py, which it reads at the first recall.

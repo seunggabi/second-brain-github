@@ -576,7 +576,7 @@ def refused_names(waiting):
         snapshot = store.load()
         for item in waiting:
             # A folder that cannot be read says nothing about the other sessions.
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(RuntimeError, ValueError, OSError):
                 if not item["excluded"] and (why := hook.other_name_out(item, snapshot)):
                     found[item["key"]] = why
     return found

@@ -108,6 +108,7 @@ def resolved(path):
     return path
 
 
+@once
 def locate(folder):
     """Return (repository root or folder, project name). A linked worktree counts as its main repository."""
     folder, user_home = resolved(folder), Path.home().resolve()
