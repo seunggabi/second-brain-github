@@ -1013,7 +1013,8 @@ def save(client, job):
     claim = home() / "hooks" / f"{job['key']}.saved"
     unsent = claim.with_suffix(".unsent")
     # Read once: a commit that is refused and tried again in this run did not arrive.
-    sent = was_sent(unsent)
+    sent, saving = was_sent(unsent), claim.with_suffix(".saving")
+    lost = was_sent(saving)
     # The name that the project had at the end of the session. Another session can be saved under it.
     names = {job["project"]}
     for file in map(claim.with_suffix, (".unsent", ".saving")):
@@ -1024,6 +1025,9 @@ def save(client, job):
         # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
         # When it cannot be written, nothing is sent, and the file waits for the next start.
         note(unsent, sent=True)
+        # Of one that the user saves from the review it only tells the reason, so a full disk does not stop the save.
+        with contextlib.suppress(OSError):
+            note(saving, sent=True)
 
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
@@ -1061,6 +1065,7 @@ def save(client, job):
             if type(error) in REFUSED and not sent:
                 with contextlib.suppress(OSError, ValueError):
                     note(unsent, sent=False)
+                    note(saving, sent=lost)
         finally:
             claim.unlink(missing_ok=True)
         raise

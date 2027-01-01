@@ -1613,6 +1613,19 @@ class UnsentTest(HookTest):
                 self.config("{}")
                 file.with_suffix(".saved").unlink()
 
+    def test_an_answer_that_is_lost_while_the_user_saves_is_told(self):
+        self.offline()
+        self.config('{"review": true}')
+        hook.send_unsent()
+        [item] = hook.waiting()
+        # A refusal later does not take the reason away.
+        for error, sent in ((RuntimeError("refused"), False), (store.Unconfirmed("lost"), True), (RuntimeError("refused"), True)):
+            with patch.object(store, "commit", side_effect=error), self.assertRaises(RuntimeError):
+                hook.settle(item["key"], item["text"])
+            self.assertEqual([i["sent"] for i in hook.waiting()], [sent])
+        hook.settle(item["key"], item["text"])
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()
