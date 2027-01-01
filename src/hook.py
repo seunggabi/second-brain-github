@@ -1265,6 +1265,24 @@ def name_now(item):
     return settings()[2].get(project_key(item["folder"])) or item["project"]
 
 
+def followed(name, snapshot):
+    """Return (the project that a rename took the name to, what is in doubt): "reused", "unfinished", "unreadable" or ""."""
+    import brain
+
+    about = brain.about_projects(snapshot)
+    if "earlier" in about.get(name, {}):
+        return name, "unfinished"
+    if (target := brain.named_project(snapshot, name)) != name:
+        return target, ""
+    # A new project took the name after a rename. Nobody can tell which of the two a session belongs to.
+    if any(p != name and name.casefold() in map(str.casefold, item["aliases"]) for p, item in about.items()):
+        return name, "reused"
+    # A file that cannot be read may be the one that says where the project went.
+    if snapshot.skipped and not any(name in brain.projects_of(r) for r in snapshot.entries.values()):
+        return name, "unreadable"
+    return name, ""
+
+
 def to_review(file):
     """Let the user decide on a session that is not saved yet."""
     os.replace(file, file.with_suffix(".review"))
@@ -1366,7 +1384,8 @@ def send_unsent():
                 if (line := (client, described(error))) not in told:
                     told.add(line)
                     write_log(client, "save", line[1])
-                if saving and not own_fault(error):
+                # A read that failed would fail for the others too.
+                if (saving or getattr(error, "reading", False)) and not own_fault(error):
                     return
                 if not saving:
                     # Settings that cannot be read are no try, so it stays, however old it is.
@@ -1407,11 +1426,43 @@ def may_send(file, item):
         if time.time() - claim.stat().st_mtime < ABANDONED:
             return False
         claim.unlink(missing_ok=True)
+    asks = (review or not before) and not item.get("sent")
+    # Not for one that the user decides on anyway, which must show without GitHub. settle() follows the name then.
+    if not asks:
+        import brain
+
+        try:
+            snapshot = store.load()
+        except Exception as error:
+            error.reading = True
+            raise
+        project, doubt = followed(item["project"], snapshot)
+        if doubt == "reused" and not item.get("sent"):
+            to_review(file)
+            write_log(item["client"], "save", "A session waits for your decision in the dashboard, because its project was "
+                      "renamed and the earlier name is in use again.")
+            return False
+        # Of one that was sent, save() first finds out whether it arrived, and then asks.
+        if doubt and doubt != "reused":
+            return False
+        if project != item["project"]:
+            about = brain.about_projects(snapshot)
+            if any(map(name_excluded, (project, *other_names(project, about)))):
+                file.unlink(missing_ok=True)
+                return False
+            # A folder elsewhere that has one of the names can be another project, so the session stays.
+            if left_out(project, about) or about.get(project, {}).get("archived"):
+                return False
+            item["project"] = project
+            if not allowed():
+                file.unlink(missing_ok=True)
+                return False
+            asks = (review or not before) and not item.get("sent")
     try:
         claim.touch(exist_ok=False)
     except FileExistsError:
         return False
-    if (review or not before) and not item.get("sent"):
+    if asks:
         # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
         to_review(file)
         if not before:
@@ -1449,10 +1500,14 @@ def settle(key, text=None):
     claim = home() / "hooks" / f"{key}.saved"
     review, saving = claim.with_suffix(".review"), claim.with_suffix(".saving")
     if text is not None:
+        import brain
+
+        snapshot = store.load()
+        project = followed(item["project"], snapshot)[0]
         # save() leaves these out without a word, and the text would be gone.
-        if item["excluded"] or renamed_here(store.load(), item["project"]):
+        if item["excluded"] or renamed_here(snapshot, project) or project != item["project"] and left_out(project, brain.about_projects(snapshot)):
             raise ValueError("This project is excluded, so the capture can only be discarded.")
-        if not sources.allowed(item["client"], item["project"], sources.rules()):
+        if not sources.allowed(item["client"], project, sources.rules()):
             raise ValueError("Your rules in sources.json leave out this program or project. Change them first, or discard the capture.")
         if not text.strip():
             raise ValueError("Enter the text to save, or discard the capture.")
@@ -1466,7 +1521,7 @@ def settle(key, text=None):
     claim.with_suffix(".unsent").unlink(missing_ok=True)
     if text is not None:
         try:
-            save(item["client"], dict(text=text.strip(), project=item["project"], key=key))
+            save(item["client"], dict(text=text.strip(), project=project, key=key))
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.
             claim.write_text("waiting", "utf-8")

@@ -10,6 +10,7 @@ import time
 import unicodedata
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -1601,6 +1602,82 @@ class UnsentTest(HookTest):
             self.assertEqual(self.log().count("only under the new name"), left)
             self.config("{}")
             rules.unlink()
+
+    def renamed(self, source="acme", target="acme-new"):
+        if not brain.about_projects(store.load()).get(source):
+            organize.set_project(source, "The work.", apply=True)
+        brain.move_project(source, target, apply=True)
+
+    def captures(self):
+        return [(r["project"], r["text"].count(ONE)) for r in self.saved()]
+
+    def test_a_session_follows_a_project_that_was_renamed(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        self.renamed("acme-new", "acme-last")
+        hook.send_unsent()
+        self.assertEqual((self.captures(), self.kept()), ([("acme-last", 1)], []))
+        # Also one that waits for the user.
+        self.config('{"review": true}')
+        self.offline("s2", TWO + ONE)
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual([p for p, _ in self.captures()], ["acme-last"] * 2)
+
+    def test_a_session_waits_when_its_new_name_is_left_out_or_archived(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        other = self.home / "elsewhere" / "acme-new"
+        other.mkdir(parents=True)
+        # A folder elsewhere with the new name: in doubt it is neither saved nor removed.
+        self.config(json.dumps(dict(exclude=[str(other)])))
+        hook.send_unsent()
+        self.assertEqual((self.saved(), len(self.kept())), ([], 1))
+        self.config("{}")
+        organize.set_project("acme-new", archived=True, apply=True)
+        hook.send_unsent()
+        self.assertEqual((self.saved(), len(self.kept())), ([], 1))
+        # By name it is removed, as under its earlier name.
+        self.config('{"exclude": ["acme-new"]}')
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept()), ([], []))
+
+    def test_a_name_that_is_in_use_again_is_for_the_user(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
+        self.assertIn("in use again", self.log())
+
+    def test_a_session_waits_while_a_rename_is_half_done_or_files_are_broken(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        with patch.object(brain, "half_moved", return_value={"acme": dict(archived=False, aliases=set())}):
+            hook.send_unsent()
+        load = store.load
+        with patch.object(store, "load", lambda: replace(load(), skipped=["memories/x.json"], entries={})):
+            hook.send_unsent()
+        self.assertEqual((self.saved(), len(self.kept()), hook.waiting()), ([], 1, []))
+        hook.send_unsent()
+        self.assertEqual([p for p, _ in self.captures()], ["acme-new"])
+
+    def test_a_session_that_arrived_before_the_rename_is_not_saved_again(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        [file] = self.kept()
+        # The commit arrived, and its answer was lost.
+        item = json.loads(file.read_text("utf-8"))
+        hook.save("claude", dict(text=item["text"], project="acme", key=file.stem))
+        file.write_text(json.dumps(dict(item, sent=True)), "utf-8")
+        file.with_suffix(".saved").unlink()
+        self.renamed()
+        hook.send_unsent()
+        self.assertEqual((self.captures(), self.kept()), ([("acme-new", 1)], []))
 
     def test_a_fork_of_a_session_from_before_a_rename_is_not_saved_twice(self):
         for review in (False, True):
