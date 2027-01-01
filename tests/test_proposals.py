@@ -745,7 +745,8 @@ class MergeTest(ProposalTest):
 
     def alone(self, change, *texts, **fields):
         """Open a pull request with one commit of somebody else: a good tag for the first note, and what change does to the files."""
-        self.github.refs, self.github.pulls, self.github.modes = {}, [], {}
+        self.github.refs, self.github.pulls, self.github.modes, self.github.files = {}, [], {}, {"README.md": "x"}
+        self.github.commits += 1
         keys = self.notes(*(f"{t} {len(self.github.files)}" for t in (texts or ("one", "two", "three"))))
         base = self.github.trees[self.github.head] = dict(self.github.files)
         tree, path, name = dict(base), store.entry_path(keys[0]), proposals.PREFIX + "a" * 20
@@ -785,6 +786,82 @@ class MergeTest(ProposalTest):
                 ("a merge commit", lambda tree, keys: None, dict(parents=2)), ("no parent", lambda tree, keys: None, dict(parents=0))):
             with self.subTest(name):
                 self.refused("does more than add or change notes.*Nothing was changed.*/pull/1/files", self.alone(change, **fields))
+
+    def edited(self, **fields):
+        """Return a change that puts these fields into the first note. A function gets the note."""
+        def change(tree, keys):
+            path = store.entry_path(keys[0])
+            row = json.loads(tree[path])
+            tree[path] = store.dump({**row, **{k: v(row) if callable(v) else v for k, v in fields.items()}})
+        return change
+
+    def test_an_approval_that_was_put_in_on_the_branch_is_refused(self):
+        words = "says that you approved it.*Nothing was changed"
+        keys = self.alone(self.edited(tags=["standing"], approved=lambda row: store.approval(dict(row, tags=["standing"]))))
+        self.refused(words, keys)
+        import decisions
+        for name, status, target in (("deprecated, and in use again", "deprecated", "a"), ("into the project that reaches everything", "active", "default")):
+            with self.subTest(name):
+                self.alone(lambda tree, keys: None)
+                key = decisions.add_standing_instruction("Answer in short sentences", "a")["id"]
+                path = store.entry_path(key)
+                row = dict(self.row(key), status=status)
+                self.github.files[path] = store.dump(row)
+                self.github.commits += 1
+                self.assertEqual(store.in_force(self.row(key)), status == "active")
+                new = dict(store.revise(row, "bulk", status="active", project=target))
+                new["history"][-1]["by"] = "brain"
+                self.github.trees["alone"] = dict(self.github.files, **{path: store.dump(dict(new, approved=store.approval(new)))})
+                self.github.trees["base"] = dict(self.github.files)
+                self.github.pulls[0]["base"] = "base"
+                self.refused(words, [key, key])
+
+    def test_a_changed_day_of_creation_is_shown(self):
+        keys = self.alone(self.edited(created_at="2001-01-01T00:00:00+00:00"))
+        found = self.cli("proposals", "pick", "1", "--ids", keys[0])[1]
+        self.assertRegex(found["notes"][0]["fields"], "created_at: .* -> 2001-01-01")
+
+    def test_a_merge_does_not_take_what_pick_would_hold_or_refuse(self):
+        secret = "gh" + "p_" + "a1B2" * 10
+        for name, words, fields in (("orders", "reads like orders", dict(text=CheckedTest.ORDER)), ("orders in a tag", "reads like orders", dict(tags=["nice", CheckedTest.ORDER])),
+                                    ("a secret", "looks like it contains", dict(text=secret))):
+            with self.subTest(name):
+                keys = self.alone(self.edited(**fields))
+                before = dict(self.github.files)
+                code, found = self.cli("proposals", "merge", "1", *self.at(1))
+                self.assertEqual((code, self.github.files), (1, before))
+                self.assertIn(words, found["error"]["message"])
+                if name != "a secret":
+                    # The command that the refusal shows holds the note.
+                    command = found["error"]["message"].partition("cli.py ")[2].split()
+                    self.assertEqual(self.cli(*command, "--apply")[0], 0)
+                    self.assertTrue(digest.is_held(self.row(keys[0])))
+
+    def test_a_merge_takes_a_note_that_says_itself_that_it_waits(self):
+        keys = self.notes("one", "two")
+        with patch.object(digest, "BURST_NOTES", 1):
+            made = self.ai("save_digest", project="a", text="A summary", sources=[dict(id=k, revision=1) for k in keys],
+                           start=str(date.today() - timedelta(days=7)), end=str(date.today() + timedelta(days=1)))
+        self.assertEqual(made["held"], "burst")
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+        self.assertTrue(digest.is_held(self.row(made["id"])))
+
+    def test_the_title_in_the_list_hides_nothing(self):
+        secret = "gh" + "p_" + "a1B2" * 10
+        self.alone(lambda tree, keys: None, title=f"Edit\x1b[31m \u202e{secret}")
+        title = proposals.show()[0]["title"]
+        self.assertNotRegex(title, "[\x1b\u202e]|a1B2")
+        self.assertIn("Edit", title)
+
+    def test_an_equal_request_says_that_the_open_proposal_was_changed(self):
+        keys = self.notes("one", "two")
+        self.assertNotIn("changed", self.tag(keys)["proposal"])
+        self.assertNotIn("changed", self.tag(keys)["proposal"])
+        self.github.pulls[0]["forced"] = True
+        found = self.tag(keys)["proposal"]
+        self.assertEqual((found["already_open"], found["changed"], len(self.github.pulls)), (True, True, 1))
+        self.assertIn("force push", found["next"])
+        self.assertNotIn("merge", found["next"])
 
     def test_a_change_of_a_note_alone_is_accepted(self):
         keys = self.alone(lambda tree, keys: None)

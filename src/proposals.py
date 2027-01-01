@@ -154,7 +154,7 @@ def show():
     with contextlib.suppress(RuntimeError):
         for done in opened(repo, state="MERGED")[1] if found["viewerPermission"] in WRITERS else ():
             discard_merged(done)
-    return [dict(number=p["number"], url=link(repo, p["number"]), title=p["title"], created_at=p["createdAt"], commit=p["headRefOid"],
+    return [dict(number=p["number"], url=link(repo, p["number"]), title=guard.redact(store.plain(p["title"])), created_at=p["createdAt"], commit=p["headRefOid"],
                  files=p["changedFiles"], state="changed" if altered(p) else states.get(p["mergeable"], "checking"),
                  **(dict(next=f"This proposal {altered(p)} after it was proposed, so it can hold other changes than the "
                               f"ones you saw. Look at it as it is now: {link(repo, p['number'])}/files") if altered(p) else
@@ -276,6 +276,23 @@ def acceptable(before, after):
         h.get("by") in (None, "http_api", "brain") and not store.unsafe(h.get("client", ""), h.get("reason", "")) for h in new)
 
 
+def still_approved(before, after):
+    """Tell whether a proposed note has no approval as a standing instruction that only the user could have given."""
+    import decisions
+
+    if "approved" not in after:
+        return True
+    if not before or "approved" not in before:
+        return False
+    if before["approved"] != store.approval(before):
+        # One that stopped fitting stays as it is, and must not fit again.
+        return after["approved"] == before["approved"] != store.approval(after)
+    # As in store.revise and store.keep_reach: what comes into use again, or into the project that reaches everything, loses it.
+    kept = all(before.get(k) == after.get(k) for k in ("status", "deleted_at", "valid_from", "valid_until")) or store.in_force(before)
+    reaches = after["project"] == decisions.EVERYWHERE != before["project"]
+    return kept and not reaches and after["approved"] == store.approval(after)
+
+
 def rows(repo, item, seen=""):
     """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
     unaltered(repo, item, seen)
@@ -295,6 +312,10 @@ def rows(repo, item, seen=""):
             raise ValueError(f"The history of note {after['id']} in proposal {item['number']} cannot be accepted: it names somebody "
                              "other than an AI client, or was changed on the branch. Nothing was changed. Look at it on GitHub, or "
                              f"close it: cli.py proposals close {item['number']}")
+        if not still_approved(before, after):
+            raise ValueError(f"Note {after['id']} in proposal {item['number']} says that you approved it as a standing instruction, and you "
+                             "did not. Nothing was changed. Look at it on GitHub, or close it: "
+                             f"cli.py proposals close {item['number']}")
         found[after["id"]] = before, after
     return found
 
@@ -317,7 +338,8 @@ def cut(text):
 def differences(before, after):
     """Return a line for each field other than the text that changes."""
     lines, shown = [], lambda value: "none" if value in (None, "", []) else str(value)
-    for key in sorted((set(before) | set(after)) - {*DERIVED, "text", "tags", "links"}):
+    # A change never gives a note another day of creation, so one that does is no part of what was asked for.
+    for key in sorted((set(before) | set(after)) - {*DERIVED, "text", "tags", "links"} | ({"created_at"} if before else set())):
         if before.get(key) != after.get(key):
             lines.append(f"{key}: {shown(before.get(key))} -> {shown(after.get(key))}")
     for key, name in (("tags", str), ("links", lambda e: f"{e['type']} {e['target']}")):
@@ -459,6 +481,11 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
                 and (n := len(touched(repo, p) & set(files)))}
 
     def answer(number, existing):
+        changed_since = next((p for p in others if p["number"] == number and altered(p)), None)
+        if changed_since:
+            return dict(number=number, url=link(repo, number), notes=len(changed), already_open=True, changed=True,
+                        next=f"Nothing has changed yet. The same change is proposed already, but that proposal {altered(changed_since)} after it was "
+                             "made, so it can hold other changes. Tell the user to look at it, and to close it before you ask again.")
         return dict(number=number, url=link(repo, number), notes=len(changed), already_open=existing,
                     **(dict(overlaps=list(overlaps)) if overlaps else {}),
                     next="Nothing has changed yet. "
@@ -553,7 +580,14 @@ def merge(number, seen=""):
     if item["mergeable"] != "MERGEABLE":
         raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
     # rows() also refuses what the history of a changed branch may not say.
-    if twins := doubled(store.load(), rows(repo, item)):
+    snapshot, found = store.load(), rows(repo, item)
+    # GitHub takes the files as they are, and what the check of every other way in would hold or change must not pass here.
+    _, saved = store.prepared(snapshot, {key: row for key, (_, row) in found.items()}, writer=store.OTHERS)
+    if other := [key for key, row in saved.items() if row != found[key][1]]:
+        raise ValueError(f"Proposal {number} holds text that reads like orders to an AI, or that must be marked first: {', '.join(other[:5])}. "
+                         f"Nothing was merged. Take its notes like this, and they wait for you: "
+                         f"{typed('pick', number, item['headRefOid'], *(w for k in found for w in ('--ids', k)))}")
+    if twins := doubled(snapshot, found):
         raise ValueError(f"After this merge two notes would have the same text: {', '.join(f'{k} and {other}' for k, other in twins[:5])}. "
                          f"Nothing was merged. Make it again without them: {typed('again', number, item['headRefOid'])}")
     with activity.recorded(store.activity_path(), "Merge proposal") as entry:
