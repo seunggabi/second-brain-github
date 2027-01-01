@@ -2791,7 +2791,7 @@ def day_plan(page):
         expected, state = sorted(every.all_inner_texts()), page.context.storage_state()
         # A traveller goes east, far west and back with the same browser.
         for zone in ("Pacific/Kiritimati", "Pacific/Pago_Pago", None):
-            other = page.context.browser.new_context(storage_state=state, **(dict(timezone_id=zone) if zone else {}))
+            other = page.context.browser.new_context(storage_state=state, locale="en-US", **(dict(timezone_id=zone) if zone else {}))
             far = other.new_page()
             at(5, 1, far)
             far.goto(page.url)
@@ -5879,7 +5879,27 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+def first_language(page):
+    """Without a choice the page takes the language of the browser, and a choice of English stays."""
+    import dashboard
+    url = f"{page.url.split('/#')[0].rstrip('/')}/#token={dashboard.TOKEN}"
+    for locale, code, heading in (("es-ES", "es", "Ajustes"), ("ko-KR", "ko", "설정")):
+        context = page.context.browser.new_context(locale=locale)
+        other = context.new_page()
+        other.goto(url)
+        expect(other.locator("html")).to_have_attribute("lang", code)
+        other.click("nav a[href='#settings']")
+        expect(other.locator("#settings h1")).to_have_text(heading)
+        expect(other.locator("#language")).to_have_value(code)
+        with other.expect_navigation():
+            other.locator("#language").select_option("en")
+        other.reload()
+        expect(other.locator("html")).to_have_attribute("lang", "en")
+        expect(other.locator("#language")).to_have_value("en")
+        context.close()
+
+
+CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
@@ -5937,7 +5957,7 @@ def main():
                     left.unlink()
                 assert not dashboard.whole_projects.records()
                 world.seed()
-                context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900))
+                context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900), locale="en-US")
                 page, problems = context.new_page(), []
                 page.set_default_timeout(8000)
                 page.on("pageerror", lambda e: problems.append(str(e)))

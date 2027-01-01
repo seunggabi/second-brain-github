@@ -95,10 +95,32 @@ def translated(page, language):
         return page
 
 
+def asked(header):
+    """Return the language of the page that an Accept-Language header wants most, or "en"."""
+    # Browsers send far less, so a longer header is not read at all.
+    if len(header) > 1000:
+        return "en"
+    best, most = "en", 0
+    for part in header.split(","):
+        tag, _, weight = part.partition(";")
+        language = tag.strip().lower().split("-")[0]
+        name, _, value = weight.partition("=")
+        try:
+            weight = float(value) if name.strip().lower() == "q" else 1
+        except ValueError:
+            continue
+        # Of two with the same weight the first wins.
+        if language in ("en", *LANGUAGES) and most < weight <= 1:
+            best, most = language, weight
+    return best
+
+
 async def index(request):
     # /clip is the small page that the bookmark opens.
     page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
-    page = translated(page, request.cookies.get("brain_lang"))
+    # A chosen language stays. Without one the browser says which to use.
+    chosen = request.cookies.get("brain_lang")
+    page = translated(page, chosen if chosen in ("en", *LANGUAGES) else asked(request.headers.get("accept-language", "")))
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 

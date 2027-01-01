@@ -209,6 +209,7 @@ Intended differences from the first four tools:
 - An import that asks about deleted notes stops at once when GitHub refuses the sign-in, and never reads an empty answer as "not deleted". It ends with exit code 3 when it left a deleted note out. A second Obsidian file with the text of a deleted note stays out too, and a link to a left-out Notion page works again when the page is saved. (#298)
 - The project summary says when a digest is left out because its source is in the trash or missing. It was silent before.
 - The same search on the same notes gives the same order in every run. Until now two notes that matched the query almost equally could swap places from one run to the next. (#297)
+- Before you choose a language under **Settings**, the dashboard follows the language of your browser: Korean, Spanish or English.
 
 ### Security
 
