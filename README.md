@@ -16,7 +16,7 @@ cd second-brain-github
 node bin/second-brain-github.js
 ```
 
-To look around first, without a GitHub account, run `uv run --locked --no-dev python demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
+To look around first, without a GitHub account, run `uv run --locked --no-dev python src/demo.py` and open the address it prints. It shows made-up notes that you can search, edit and undo. Nothing leaves your computer, and the notes are removed when you stop it.
 
 <!-- Before the npm release: remove this note and replace the commands in this file. -->
 > **This package is not on npm yet.** Do not install a package with this name from npm. It would not be ours.
@@ -227,7 +227,7 @@ The browser test uses an in-memory repository and made-up notes. It needs no Git
 
 ```sh
 uv run playwright install chromium
-uv run python check_browser.py
+uv run python -m tests.check_browser
 ```
 
 Inspired by [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare). Independently implemented under the [MIT license](LICENSE).

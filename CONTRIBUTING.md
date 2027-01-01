@@ -7,6 +7,18 @@ uv sync --locked
 uv run --locked python -m unittest -v
 ```
 
+Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`.
+
+| Folder | What it holds |
+| --- | --- |
+| `src/` | The Python program and its pages. Setup copies these files next to each other, without `src/` |
+| `bin/`, `lib/` | The setup command, in JavaScript |
+| `tests/` | All tests and their recorded data |
+| `benchmarks/`, `scripts/` | Measurements and the check against a real GitHub repository |
+| `docs/` | The guides |
+
+A new file in `src/` also goes into `files` in `package.json`. A test fails without it.
+
 Tests use an in-memory GitHub and synthetic notes. Never use real notes or credentials in tests, issues or screenshots.
 
 Keep pull requests small, add a test for changed behavior and write product text in simple English. For larger changes, open an issue first.

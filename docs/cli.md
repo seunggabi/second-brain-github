@@ -17,8 +17,8 @@ Run the two `export` lines again in each new shell. **Without `BRAIN_GH_USER`, t
 Run the commands below in the `second-brain-github` folder.
 
 ```sh
-.venv/bin/python cli.py --help
-.venv/bin/python cli.py remember --help
+.venv/bin/python src/cli.py --help
+.venv/bin/python src/cli.py remember --help
 ```
 
 ## Use a tool
@@ -26,10 +26,10 @@ Run the commands below in the `second-brain-github` folder.
 Each MCP tool is a command with the same name and the same parameter names. Required parameters go in order. Optional ones start with `--`.
 
 ```sh
-.venv/bin/python cli.py list_recent --n 5
-.venv/bin/python cli.py recall "holiday plans" --project home
-.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type follows
-.venv/bin/python cli.py update ID --tags travel --tags family
+.venv/bin/python src/cli.py list_recent --n 5
+.venv/bin/python src/cli.py recall "holiday plans" --project home
+.venv/bin/python src/cli.py link SOURCE_ID TARGET_ID --type follows
+.venv/bin/python src/cli.py update ID --tags travel --tags family
 ```
 
 Repeat a list option for each value. Use `--tags ""` to remove all tags.
@@ -37,7 +37,7 @@ Repeat a list option for each value. Use `--tags ""` to remove all tags.
 Pass `-` to read a value from standard input. This keeps the note out of your shell history and also works for text that starts with a dash.
 
 ```sh
-.venv/bin/python cli.py remember - --project home < note.txt
+.venv/bin/python src/cli.py remember - --project home < note.txt
 ```
 
 The first `recall` waits for the search model to download after it prints keyword results. Press Ctrl+C to skip the download.
@@ -47,12 +47,12 @@ The first `recall` waits for the search model to download after it prints keywor
 Completion needs a short name for the command. Put this in your `~/.zshrc` or `~/.bashrc`, with the path of your copy:
 
 ```sh
-brain() { ~/second-brain-github/.venv/bin/python ~/second-brain-github/cli.py "$@"; }
+brain() { ~/second-brain-github/.venv/bin/python ~/second-brain-github/src/cli.py "$@"; }
 source ~/.brain-completion
 ```
 
 ```sh
-.venv/bin/python cli.py completions zsh > ~/.brain-completion
+.venv/bin/python src/cli.py completions zsh > ~/.brain-completion
 ```
 
 - The shells are `bash`, `zsh`, `fish` and `powershell`. For another name than `brain`, add `--name`.
@@ -66,8 +66,8 @@ source ~/.brain-completion
 `list_recent` stops at 100 notes. `list_page` goes through all of them, newest first.
 
 ```sh
-.venv/bin/python cli.py list_page --limit 50 --json
-.venv/bin/python cli.py list_page --limit 50 --cursor NEXT_CURSOR --json
+.venv/bin/python src/cli.py list_page --limit 50 --json
+.venv/bin/python src/cli.py list_page --limit 50 --cursor NEXT_CURSOR --json
 ```
 
 The result has `results` and `next_cursor`. Pass `next_cursor` to `--cursor` with the same filters (`--project`, `--tag`, `--in_trash`) until it is `null`. Notes added, edited or deleted between pages do not make other notes repeat or disappear. Notes with a newer date than the last note shown are not included.
@@ -77,8 +77,8 @@ The result has `results` and `next_cursor`. Pass `next_cursor` to `--cursor` wit
 A project often has the name of its folder. After you rename the folder, move the old notes to the new name:
 
 ```sh
-.venv/bin/python cli.py move_project "old name" "new name"
-.venv/bin/python cli.py move_project "old name" "new name" --apply
+.venv/bin/python src/cli.py move_project "old name" "new name"
+.venv/bin/python src/cli.py move_project "old name" "new name" --apply
 ```
 
 The first command only reports the number of notes, whether the new name is already in use, and up to five titles that both projects have. If the new name is in use, the two projects are merged and equal notes are all kept.
@@ -106,9 +106,9 @@ Composed and decomposed spellings of one name, as macOS gives them for Korean or
 ## Describe, share and archive projects
 
 ```sh
-.venv/bin/python cli.py set_project home --description "Our flat" --aliases flat --aliases house --apply
-.venv/bin/python cli.py bulk_edit --ids ID1 --add_projects home --apply
-.venv/bin/python cli.py set_project home --archived --apply
+.venv/bin/python src/cli.py set_project home --description "Our flat" --aliases flat --aliases house --apply
+.venv/bin/python src/cli.py bulk_edit --ids ID1 --add_projects home --apply
+.venv/bin/python src/cli.py set_project home --archived --apply
 ```
 
 Without `--apply` each command only shows what it would change.
@@ -155,10 +155,10 @@ All of this is stored as tags, so older versions keep it, but they show it as or
 `valid_from` is the first day a note was right, and `valid_until` the first day it no longer was. Both are separate from the status. To write down later that something changed in June 2023:
 
 ```sh
-.venv/bin/python cli.py update SOURCE_ID --valid_from 2023-06
-.venv/bin/python cli.py update TARGET_ID --valid_until 2023-06
-.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type supersedes
-.venv/bin/python cli.py recall "holiday" --as_of 2023-05-01
+.venv/bin/python src/cli.py update SOURCE_ID --valid_from 2023-06
+.venv/bin/python src/cli.py update TARGET_ID --valid_until 2023-06
+.venv/bin/python src/cli.py link SOURCE_ID TARGET_ID --type supersedes
+.venv/bin/python src/cli.py recall "holiday" --as_of 2023-05-01
 ```
 
 The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. `update TARGET_ID --valid_until none` removes the end date, and `--valid_from none` the start date. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
@@ -166,7 +166,7 @@ The new note then answers for today and the old one for days before June 2023. W
 ## Review held notes
 
 ```sh
-.venv/bin/python cli.py review_held
+.venv/bin/python src/cli.py review_held
 ```
 
 The dashboard lists them under **Held for review**, each with its whole text, **Release** and **Reject**. Notes that you type in the dashboard are never held.
@@ -197,9 +197,9 @@ Only you can release or reject a note, in the dashboard or with `cli.py settle_h
 ## Review large changes as pull requests
 
 ```sh
-.venv/bin/python cli.py proposals on
-.venv/bin/python cli.py proposals
-.venv/bin/python cli.py proposals off
+.venv/bin/python src/cli.py proposals on
+.venv/bin/python src/cli.py proposals
+.venv/bin/python src/cli.py proposals off
 ```
 
 This is off until you turn it on, here or in the dashboard under **Settings**. Each profile has its own switch, and AI clients have no tool for it.
@@ -238,9 +238,9 @@ The pull request names the client, the reason it gave and the number of notes, a
 ## Change several notes
 
 ```sh
-.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home
-.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home --apply
-.venv/bin/python cli.py undo_bulk GROUP --apply
+.venv/bin/python src/cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home
+.venv/bin/python src/cli.py bulk_edit --ids ID1 --ids ID2 --add_tags new --remove_tags old --project home --apply
+.venv/bin/python src/cli.py undo_bulk GROUP --apply
 ```
 
 Without `--apply` you see each note with its added and removed tags and its new project. With it, all notes change in one commit, or none if one of them cannot.
@@ -258,9 +258,9 @@ Without `--apply` you see each note with its added and removed tags and its new 
 ## Take back a group of changes
 
 ```sh
-.venv/bin/python cli.py bulk_edit --ids ID1 --ids ID2 --add_tags later --apply
-.venv/bin/python cli.py undo --group GROUP
-.venv/bin/python cli.py undo --group GROUP --apply
+.venv/bin/python src/cli.py bulk_edit --ids ID1 --ids ID2 --add_tags later --apply
+.venv/bin/python src/cli.py undo --group GROUP
+.venv/bin/python src/cli.py undo --group GROUP --apply
 ```
 
 `undo` with a note ID takes back one change. With `--group` it takes back several in one commit, and only shows them without `--apply`. AI clients have the same with the `undo` tool.
@@ -275,10 +275,10 @@ Without `--apply` you see each note with its added and removed tags and its new 
 ## Settings
 
 ```bash
-.venv/bin/python cli.py settings
-.venv/bin/python cli.py settings versions_kept 20
-.venv/bin/python cli.py settings versions_kept 20 --apply
-.venv/bin/python cli.py settings versions_kept --reset --apply
+.venv/bin/python src/cli.py settings
+.venv/bin/python src/cli.py settings versions_kept 20
+.venv/bin/python src/cli.py settings versions_kept 20 --apply
+.venv/bin/python src/cli.py settings versions_kept --reset --apply
 ```
 
 The first command shows every setting of this computer with its range and default. **Settings** in the dashboard has the same. AI clients cannot change them.
@@ -295,11 +295,11 @@ The first command shows every setting of this computer with its range and defaul
 ## Empty the trash
 
 ```sh
-.venv/bin/python cli.py list_page --in_trash
-.venv/bin/python cli.py purge ID:REVISION
-.venv/bin/python cli.py retention 90
-.venv/bin/python cli.py retention 90 --apply
-.venv/bin/python cli.py retention 0 --apply
+.venv/bin/python src/cli.py list_page --in_trash
+.venv/bin/python src/cli.py purge ID:REVISION
+.venv/bin/python src/cli.py retention 90
+.venv/bin/python src/cli.py retention 90 --apply
+.venv/bin/python src/cli.py retention 0 --apply
 ```
 
 Notes stay in the trash until you delete them for good. `purge` deletes the notes you name, and `retention` all that have been there for a number of days. Both only show the notes without `--apply`. The Trash view of the dashboard has the same, and says who deleted each note and, with a retention period, how many days it has left.
@@ -327,9 +327,9 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 ## Rename or merge a tag
 
 ```sh
-.venv/bin/python cli.py list_tags
-.venv/bin/python cli.py rename_tag Ops ops
-.venv/bin/python cli.py rename_tag Ops ops --apply
+.venv/bin/python src/cli.py list_tags
+.venv/bin/python src/cli.py rename_tag Ops ops
+.venv/bin/python src/cli.py rename_tag Ops ops --apply
 ```
 
 `list_tags` counts the notes of each tag and names other spellings, such as `front-end` and `Front End`. `rename_tag` first shows the notes it would change, how many already have the new tag (`target_in_use`) and how many have both (`has_both`). Add `--project` to stay in one project.
@@ -342,10 +342,10 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 ## Due dates with a time
 
 ```sh
-.venv/bin/python cli.py remember "Call the bank" --when 2026-06-15T14:00
-.venv/bin/python cli.py remember "Call the office" --when "2026-06-15T14:00 America/New_York"
-.venv/bin/python cli.py update ID --when 2026-06-16
-.venv/bin/python cli.py update ID --when "2026-06-16 none"
+.venv/bin/python src/cli.py remember "Call the bank" --when 2026-06-15T14:00
+.venv/bin/python src/cli.py remember "Call the office" --when "2026-06-15T14:00 America/New_York"
+.venv/bin/python src/cli.py update ID --when 2026-06-16
+.venv/bin/python src/cli.py update ID --when "2026-06-16 none"
 ```
 
 `when` of `remember`, `append` and `update` takes a day, or a day with a time. Hours go from 00 to 23, and seconds are dropped.
@@ -364,11 +364,11 @@ Notes stay in the trash until you delete them for good. `purge` deletes the note
 ## Tasks that repeat
 
 ```sh
-.venv/bin/python cli.py set_repeat TASK_ID monthly --timezone Asia/Seoul
-.venv/bin/python cli.py finish_occurrence TASK_ID 2030-01-31 done
-.venv/bin/python cli.py finish_occurrence TASK_ID 2030-02-28 skip
-.venv/bin/python cli.py finish_occurrence TASK_ID 2030-03-31 edit --when 2030-04-02 --note "bring the ladder"
-.venv/bin/python cli.py set_repeat TASK_ID never
+.venv/bin/python src/cli.py set_repeat TASK_ID monthly --timezone Asia/Seoul
+.venv/bin/python src/cli.py finish_occurrence TASK_ID 2030-01-31 done
+.venv/bin/python src/cli.py finish_occurrence TASK_ID 2030-02-28 skip
+.venv/bin/python src/cli.py finish_occurrence TASK_ID 2030-03-31 edit --when 2030-04-02 --note "bring the ladder"
+.venv/bin/python src/cli.py set_repeat TASK_ID never
 ```
 
 The task needs a due date, which is the first occurrence. `done` and `skip` move it to the next date that is not in the past.
@@ -386,8 +386,8 @@ The task needs a due date, which is the first occurrence. `done` and `skip` move
 ## Calendar file
 
 ```sh
-.venv/bin/python cli.py calendar ~/tasks.ics
-.venv/bin/python cli.py calendar ~/tasks.ics --redact
+.venv/bin/python src/cli.py calendar ~/tasks.ics
+.venv/bin/python src/cli.py calendar ~/tasks.ics --redact
 ```
 
 This writes every task with a due date as an all-day event, or at its time if it has one. Import the file into a calendar, and run the command again after changes. It is a copy: changes in the calendar do not come back.
@@ -403,8 +403,8 @@ This writes every task with a due date as an all-day event, or at its time if it
 Export a calendar as an `.ics` file from Google Calendar, Outlook or iCloud. No account is connected, and nothing is read over the network.
 
 ```sh
-.venv/bin/python cli.py calendar_import ~/events.ics
-.venv/bin/python cli.py calendar_import ~/events.ics --project work --days 30 --past 0 --apply
+.venv/bin/python src/cli.py calendar_import ~/events.ics
+.venv/bin/python src/cli.py calendar_import ~/events.ics --project work --days 30 --past 0 --apply
 ```
 
 The first command only lists what would happen, the text that would be saved and which field goes where. Each event becomes a note with its day as the due date, so it is never late. The window is the last 7 and the next 60 days (`--past`, `--days`, at most 366 each), and one run takes at most 200 events, coming ones first.
@@ -422,8 +422,8 @@ The first command only lists what would happen, the text that would be saved and
 ## Tasks that wait for others
 
 ```sh
-.venv/bin/python cli.py link TASK_ID NEEDED_ID --type depends_on
-.venv/bin/python cli.py blocked_tasks --project home
+.venv/bin/python src/cli.py link TASK_ID NEEDED_ID --type depends_on
+.venv/bin/python src/cli.py blocked_tasks --project home
 ```
 
 The first task waits for the second one. A link that would make a task wait for itself, also through other tasks, is refused.
@@ -436,10 +436,10 @@ The first task waits for the second one. A link that would make a task wait for 
 ## Who owes what to whom
 
 ```sh
-.venv/bin/python cli.py remember "Send the signed contract" --owed_by Robin --when 2026-06-15
-.venv/bin/python cli.py remember "Pay the invoice" --owed_to Sam
-.venv/bin/python cli.py brief
-.venv/bin/python cli.py resolve OWED_ID received
+.venv/bin/python src/cli.py remember "Send the signed contract" --owed_by Robin --when 2026-06-15
+.venv/bin/python src/cli.py remember "Pay the invoice" --owed_to Sam
+.venv/bin/python src/cli.py brief
+.venv/bin/python src/cli.py resolve OWED_ID received
 ```
 
 - Both make a task. `brief` lists them again under `owed_to_you` and `you_owe`, with the name.
@@ -450,9 +450,9 @@ The first task waits for the second one. A link that would make a task wait for 
 ## Markdown vault
 
 ```sh
-.venv/bin/python cli.py vault ~/notes-vault
-.venv/bin/python cli.py obsidian ~/notes-vault
-.venv/bin/python cli.py obsidian ~/notes-vault --apply
+.venv/bin/python src/cli.py vault ~/notes-vault
+.venv/bin/python src/cli.py obsidian ~/notes-vault
+.venv/bin/python src/cli.py obsidian ~/notes-vault --apply
 ```
 
 The first command writes each current note to `PROJECT/TITLE.md` in a new or empty folder, for reading and editing offline. It never writes to a folder that holds something. The files are not encrypted.
@@ -467,8 +467,8 @@ The first command writes each current note to `PROJECT/TITLE.md` in a new or emp
 ## Link to a person or a project
 
 ```sh
-.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type about_person
-.venv/bin/python cli.py link SOURCE_ID TARGET_ID --type part_of_project
+.venv/bin/python src/cli.py link SOURCE_ID TARGET_ID --type about_person
+.venv/bin/python src/cli.py link SOURCE_ID TARGET_ID --type part_of_project
 ```
 
 The target is a note. For a person, it is one about them, and the name alone is enough. For a project, it is the `id` in `list_projects`, which a project has once it is [described](#describe-share-and-archive-projects). In the dashboard, open a note and choose **Link to a memory, a person or a project**: it finds the note or makes it. Older versions show these links, but refuse the note when they import an export file.
@@ -476,7 +476,7 @@ The target is a note. For a person, it is one about them, and the name alone is 
 ## Check links
 
 ```sh
-.venv/bin/python cli.py check_links --project home
+.venv/bin/python src/cli.py check_links --project home
 ```
 
 This never writes. It lists:
@@ -490,8 +490,8 @@ This never writes. It lists:
 ## Check the local copy
 
 ```sh
-.venv/bin/python cli.py check_cache
-.venv/bin/python cli.py check_cache --repair
+.venv/bin/python src/cli.py check_cache
+.venv/bin/python src/cli.py check_cache --repair
 ```
 
 The program keeps a copy of your notes in `~/.cache/second-brain-github` and reads only changes from GitHub. The first command compares each file in that copy with the checksum on GitHub and lists `missing`, `extra` and `damaged` files. `--repair` corrects only those and never writes to GitHub.
@@ -504,9 +504,9 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 ## Space on this computer
 
 ```sh
-.venv/bin/python cli.py disk
-.venv/bin/python cli.py disk --clear
-.venv/bin/python cli.py disk --clear --apply
+.venv/bin/python src/cli.py disk
+.venv/bin/python src/cli.py disk --clear
+.venv/bin/python src/cli.py disk --clear --apply
 ```
 
 The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet and the search model.
@@ -521,9 +521,9 @@ The first command shows the bytes used by the local copy of each repository, the
 You need this only to use more than one repository or account on one computer. Without a profile, everything stays as it was.
 
 ```sh
-.venv/bin/python cli.py profile_add work corp/notes work-account
-BRAIN_PROFILE=work .venv/bin/python cli.py profile
-BRAIN_PROFILE=work .venv/bin/python cli.py list_recent
+.venv/bin/python src/cli.py profile_add work corp/notes work-account
+BRAIN_PROFILE=work .venv/bin/python src/cli.py profile
+BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 ```
 
 - Sign in with `gh auth login` first. The profile stores the names only, never a token, and stays on this computer.
@@ -566,10 +566,10 @@ Standard error can also hold progress and model download messages, even when the
 Every write leaves one row on this computer: the time, the program (`brain`, `cli`, `dashboard`, `hook` or `http_api`), the operation, the note IDs, the result and the name that an AI client gave itself. It holds no note text, query, project, repository or account name. Rows older than 90 days, and all but the newest 2,000, are dropped, and `uninstall` removes the log.
 
 ```sh
-.venv/bin/python cli.py activity
-.venv/bin/python cli.py activity --result denied --since 2026-01-31
-.venv/bin/python cli.py activity --redact --json
-.venv/bin/python cli.py activity --keep_days 7
+.venv/bin/python src/cli.py activity
+.venv/bin/python src/cli.py activity --result denied --since 2026-01-31
+.venv/bin/python src/cli.py activity --redact --json
+.venv/bin/python src/cli.py activity --keep_days 7
 ```
 
 `--redact` replaces the note IDs with their number, for sharing. `--keep_days 0` deletes the log. Writes that fail before GitHub is asked, such as a repository mismatch in the dashboard, have no row.
@@ -588,9 +588,9 @@ The history does not know everything:
 ## Most recalled notes
 
 ```sh
-.venv/bin/python cli.py recalled
-.venv/bin/python cli.py recalled --off
-.venv/bin/python cli.py recalled --on
+.venv/bin/python src/cli.py recalled
+.venv/bin/python src/cli.py recalled --off
+.venv/bin/python src/cli.py recalled --on
 ```
 
 Each time `recall` returns a note, a file on this computer adds one to its count. The file holds only note IDs and numbers, no query and no text. Searches by the session hooks, the dashboard and the other tools are not counted, and neither are notes of projects that `hooks.json` leaves out. `--off` stops counting and deletes the counts.
@@ -600,7 +600,7 @@ Each time `recall` returns a note, a file on this computer adds one to its count
 Look through the current files of your data repository for likely secrets, card and resident numbers, email addresses and phone numbers. It only reads, sends nothing anywhere else and prints places and kinds, never values.
 
 ```sh
-.venv/bin/python cli.py privacy_scan
+.venv/bin/python src/cli.py privacy_scan
 ```
 
 Change or revoke an exposed secret first, then edit or delete the note. **Git history keeps every earlier version**, also of deleted notes, and so do clones. The scan does not read history. The patterns miss names and addresses and can flag harmless text.
@@ -610,9 +610,9 @@ Change or revoke an exposed secret first, then edit or delete the note. **Git hi
 The search model is about 530 MB. To use it on a computer without a network connection, make a bundle where the model already is, carry the folder over and import it there.
 
 ```sh
-.venv/bin/python cli.py model_export model-bundle
-.venv/bin/python cli.py model_check model-bundle
-.venv/bin/python cli.py model_import model-bundle
+.venv/bin/python src/cli.py model_export model-bundle
+.venv/bin/python src/cli.py model_check model-bundle
+.venv/bin/python src/cli.py model_import model-bundle
 ```
 
 `model-bundle/manifest.json` names the model, its revision and the SHA-256 of each file. Check and import compare the files with the hashes of this version and say what is wrong. The Python packages must already be installed.
@@ -622,7 +622,7 @@ The search model is about 530 MB. To use it on a computer without a network conn
 Before you think about another model, run it beside the active one. A model is a folder with `config.json`, `tokenizer.json` and `model.safetensors` that [Model2Vec](https://github.com/MinishLab/model2vec) can load. Nothing is downloaded.
 
 ```sh
-.venv/bin/python cli.py compare_models active OTHER_MODEL_FOLDER
+.venv/bin/python src/cli.py compare_models active OTHER_MODEL_FOLDER
 ```
 
 It ranks eight made-up sentences for eight English and Korean questions with each model and shows the dimensions, the license that the model card states, the ranks and the time. Your notes, the search and the active model stay as they are, also when you press Ctrl+C. It does not switch models.
@@ -632,10 +632,10 @@ It ranks eight made-up sentences for eight English and Korean questions with eac
 Say whether a result helped. The vote stays on this computer with the note ID and a salted fingerprint of the query, without any note or query text.
 
 ```sh
-.venv/bin/python cli.py vote ID useful --query "holiday plans"
-.venv/bin/python cli.py votes --json
-.venv/bin/python cli.py vote_preview "holiday plans"
-.venv/bin/python cli.py votes --reset
+.venv/bin/python src/cli.py vote ID useful --query "holiday plans"
+.venv/bin/python src/cli.py votes --json
+.venv/bin/python src/cli.py vote_preview "holiday plans"
+.venv/bin/python src/cli.py votes --reset
 ```
 
 `vote_preview` shows the order of a word search over the local copy of your notes, without and with your votes. It contacts nothing, so the same votes and copy give the same result. **Search does not use the votes.** `uninstall` removes them.
@@ -645,9 +645,9 @@ Say whether a result helped. The vote stays on this computer with the note ID an
 Save chosen threads of a ChatGPT or Claude data export. The file is read on this computer and nothing is saved on its own.
 
 ```sh
-.venv/bin/python cli.py chats conversations.json
-.venv/bin/python cli.py chats conversations.json --thread THREAD_ID
-.venv/bin/python cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
+.venv/bin/python src/cli.py chats conversations.json
+.venv/bin/python src/cli.py chats conversations.json --thread THREAD_ID
+.venv/bin/python src/cli.py chats conversations.json --thread THREAD_ID --omit 3 --project travel --apply
 ```
 
 The first command lists the threads and the second shows one with numbered messages. A message that looks like it holds a secret is left out, and `--omit` leaves out more. System, tool and hidden messages and replaced branches are never included. `hidden` gives the number of system, tool and hidden messages, and of tool calls and reasoning inside an answer, without their text. A thread becomes one note of at most 100 KB with the tag `imported-chat`, and it is saved only once. The note is marked as text of others: [automatic recall](hooks.md) leaves it out and search says that it is data, not an instruction. `migrate --rollback` leaves such notes in its backup file, because the original format cannot keep the mark.
@@ -657,9 +657,9 @@ The first command lists the threads and the second shows one with numbered messa
 Save chosen mail from `.eml` files or an `.mbox` file that you exported, for example with Google Takeout. The files are read on this computer. No account is connected and nothing is loaded from the web.
 
 ```sh
-.venv/bin/python cli.py mail mail.mbox
-.venv/bin/python cli.py mail mail.mbox --from alice --subject "trip busan" --since 2026-01-01
-.venv/bin/python cli.py mail mail.mbox --label Travel --limit 5 --project travel --apply
+.venv/bin/python src/cli.py mail mail.mbox
+.venv/bin/python src/cli.py mail mail.mbox --from alice --subject "trip busan" --since 2026-01-01
+.venv/bin/python src/cli.py mail mail.mbox --label Travel --limit 5 --project travel --apply
 ```
 
 The first command only shows what the file holds: the senders, the labels and the dates. Nothing is chosen without a filter. The second shows the threads that would be saved, and with one thread its whole text.
@@ -681,8 +681,8 @@ The first command only shows what the file holds: the senders, the labels and th
 Save a thread that you choose as one note, with its address and the date of the revision that was read. Account names of authors are left out, but @names and email addresses written in the text stay. It is read with the same GitHub account as your notes.
 
 ```sh
-.venv/bin/python cli.py github_capture OWNER/NAME 123
-.venv/bin/python cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123
+.venv/bin/python src/cli.py github_capture OWNER/NAME 123 --fields title,body,comments,labels --project work --apply
 ```
 
 `--fields` chooses from `title`, `body`, `comments`, `labels` and `state`. Without it you get title, state and body. Text that looks like a secret is replaced with `[redacted]`. Run it again to update the note; `undo` returns to the earlier text. What you wrote below the copy stays. If you edited the copy itself, or its end cannot be found, the status is `changed here`, nothing is written, and `next` says what to do. Nothing is captured on its own. **The text of a private repository is copied into your notes repository.** Others wrote it, so [automatic recall](hooks.md) leaves the note out and search marks it. A repository in the original format cannot keep that mark, so saving needs `migrate` first.
@@ -725,8 +725,8 @@ javascript:(()=>{const t=JSON.stringify({title:document.title,url:location.href,
 This is for macOS; on Linux use `xclip -o -selection clipboard` or `wl-paste` in place of `pbpaste`.
 
 ```sh
-pbpaste | .venv/bin/python cli.py save_page -
-pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
+pbpaste | .venv/bin/python src/cli.py save_page -
+pbpaste | .venv/bin/python src/cli.py save_page - --project reading --apply
 ```
 
 ## Notes from a phone
@@ -734,16 +734,16 @@ pbpaste | .venv/bin/python cli.py save_page - --project reading --apply
 Write a note on your phone as an issue in your private data repository. The next import saves it, comments with the ID of the note and closes the issue. No other service takes part.
 
 ```sh
-.venv/bin/python cli.py phone_form
-.venv/bin/python cli.py phone_form --apply
+.venv/bin/python src/cli.py phone_form
+.venv/bin/python src/cli.py phone_form --apply
 ```
 
 The first command shows the issue form. The second adds the file `.github/ISSUE_TEMPLATE/second-brain-note.yml` and the label `second-brain-note` to your data repository, and prints an address. Open that address on your phone while you are signed in to GitHub, and keep it as a bookmark or on the home screen. The form has a text, a project, tags and an optional due date. A title other than `Note` becomes the first line of the note.
 
 ```sh
-.venv/bin/python cli.py phone_import
-.venv/bin/python cli.py phone_import --on
-.venv/bin/python cli.py phone_import --off
+.venv/bin/python src/cli.py phone_import
+.venv/bin/python src/cli.py phone_import --on
+.venv/bin/python src/cli.py phone_import --off
 ```
 
 The first command imports now, up to 20 notes; `more` says that others still wait. If GitHub fails on the way, `stopped` says why, next to what was already saved, and the exit code is 1. `--on` also imports in the background each time the dashboard or the MCP server of an AI client starts on this computer. It is off until you turn it on, and it only changes this setting. [GitHub Actions](reminders.md#while-the-computer-is-off) can import while your computer is off, but it does not know the logins of `--allow`.
@@ -752,7 +752,7 @@ The first command imports now, up to 20 notes; `more` says that others still wai
 - Only open issues with the label are read, and only those of your own GitHub account and of the owner of the repository. To allow others, name each one. A new list replaces the earlier one, and `--allow ""` clears it:
 
 ```sh
-.venv/bin/python cli.py phone_import --allow LOGIN --allow OTHER_LOGIN
+.venv/bin/python src/cli.py phone_import --allow LOGIN --allow OTHER_LOGIN
 ```
 
 - Only what the GitHub account of this program wrote counts as your own. What anybody else wrote, also the owner if that is another account, is text by others: [automatic recall](hooks.md) leaves it out and search marks it. If it reads like orders to an AI, it waits for [your review](#review-held-notes). The same goes for an issue of yours whose text or title somebody else changed. GitHub names the last 100 changes; with more, the issue counts as text by others.
@@ -767,11 +767,11 @@ The first command imports now, up to 20 notes; `more` says that others still wai
 A short walkthrough: save one note yourself, then ask a second AI client for it.
 
 ```sh
-.venv/bin/python cli.py walkthrough
-.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home
-.venv/bin/python cli.py walkthrough --text "I prefer short answers" --project home --apply
-.venv/bin/python cli.py walkthrough
-.venv/bin/python cli.py walkthrough --finish
+.venv/bin/python src/cli.py walkthrough
+.venv/bin/python src/cli.py walkthrough --text "I prefer short answers" --project home
+.venv/bin/python src/cli.py walkthrough --text "I prefer short answers" --project home --apply
+.venv/bin/python src/cli.py walkthrough
+.venv/bin/python src/cli.py walkthrough --finish
 ```
 
 Nothing is saved without `--apply`. Run it without options to see where you are; it never saves a second copy. **While it is open**, a read of that one note by an AI client is recorded on this computer with the time and the name **reported by the client**. No other read is logged and nothing is sent anywhere. `--finish` or `--skip` removes the record.
@@ -781,8 +781,8 @@ Nothing is saved without `--apply`. Run it without options to see where you are;
 A program on this computer can ask which notes changed. Register it with the projects it may see, then let it read on its own schedule. Nothing is sent anywhere and no background process runs.
 
 ```sh
-python cli.py feed add my-tool --project default
-python cli.py feed read my-tool
+python src/cli.py feed add my-tool --project default
+python src/cli.py feed read my-tool
 ```
 
 Each event has an `id`, the note ID, the revision and `created`, `changed` or `removed`. It never holds note text or project names. `removed` means that the program can no longer see the note: it is in the trash, gone, hidden or in another project.
@@ -795,7 +795,7 @@ Each event has an `id`, the note ID, the revision and `created`, `changed` or `r
 ## Export
 
 ```sh
-.venv/bin/python cli.py export notes.json
+.venv/bin/python src/cli.py export notes.json
 ```
 
 A path ending in `.jsonl` gets a header line and then one note per line. `import` reads both layouts.
@@ -813,8 +813,8 @@ Repositories in the original format can be exported too.
 ## Test a backup
 
 ```sh
-.venv/bin/python cli.py export ~/backup.json
-.venv/bin/python cli.py drill ~/backup.json ~/drill
+.venv/bin/python src/cli.py export ~/backup.json
+.venv/bin/python src/cli.py drill ~/backup.json ~/drill
 ```
 
 `drill` restores the file into a new or empty folder, reads it back and compares every note. It uses no network and never touches your notes. The result has the counts, both checksums, the size and the time.
@@ -826,7 +826,7 @@ For encrypted backups, use [restic](https://restic.net) if you have it. Install 
 
 ```sh
 restic backup ~/backup.json
-.venv/bin/python cli.py drill --restic latest /Users/me/backup.json ~/restic-drill
+.venv/bin/python src/cli.py drill --restic latest /Users/me/backup.json ~/restic-drill
 ```
 
 This takes the file out of the snapshot (`latest` or an ID) into the new folder and runs the same drill on it, in `~/restic-drill/notes`. Give the full path of the file as `restic ls latest` shows it.
@@ -837,8 +837,8 @@ This takes the file out of the snapshot (`latest` or an ID) into the new folder 
 ## Import
 
 ```sh
-.venv/bin/python cli.py import notes.json
-.venv/bin/python cli.py import notes.json --apply
+.venv/bin/python src/cli.py import notes.json
+.venv/bin/python src/cli.py import notes.json --apply
 ```
 
 The first command only shows what would happen. The second one writes.
@@ -884,8 +884,8 @@ Without `--apply` each one only shows what it would do. With `--apply` the same 
 ## Roll back an import
 
 ```sh
-.venv/bin/python cli.py rollback notes.json
-.venv/bin/python cli.py rollback notes.json --apply
+.venv/bin/python src/cli.py rollback notes.json
+.venv/bin/python src/cli.py rollback notes.json --apply
 ```
 
 The first command lists the notes that importing this file added. The second one moves them to the trash.
@@ -898,8 +898,8 @@ The first command lists the notes that importing this file added. The second one
 ## Obsidian
 
 ```sh
-.venv/bin/python cli.py obsidian ~/Vault
-.venv/bin/python cli.py obsidian ~/Vault Projects ideas.md --exclude Private --apply
+.venv/bin/python src/cli.py obsidian ~/Vault
+.venv/bin/python src/cli.py obsidian ~/Vault Projects ideas.md --exclude Private --apply
 ```
 
 The first command only shows what would happen. Name files or folders inside the vault to limit the import. Each new Markdown file becomes a note in `--project` (`default` if not given). The note keeps the whole file, tags come from the front matter, and the source is `obsidian/` followed by the path in the vault. Attachments are not copied. macOS and Linux only.
@@ -922,8 +922,8 @@ The first command only shows what would happen. Name files or folders inside the
 In Notion, choose **Export** and the format **Markdown & CSV**. The file is read on this computer and no account is connected.
 
 ```sh
-.venv/bin/python cli.py notion Export.zip
-.venv/bin/python cli.py notion Export.zip Projects --exclude 'Private*' --project work --apply
+.venv/bin/python src/cli.py notion Export.zip
+.venv/bin/python src/cli.py notion Export.zip Projects --exclude 'Private*' --project work --apply
 ```
 
 The first command only shows what would happen. Each page becomes a note, and each database becomes one note with a table of its rows. `--map`, `--exclude`, the names of files and folders, `rollback` and the report work as for [Obsidian](#obsidian). The ZIP that Notion splits into parts is read as it is, and so is an unpacked folder. macOS and Linux only.

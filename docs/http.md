@@ -3,7 +3,7 @@
 `http_api.py` serves the memory tools over Streamable HTTP MCP and a small REST API. It is for programs on this computer that cannot start the stdio server. It is off until you start it:
 
 ```sh
-BRAIN_REPO=owner/repo uv run --no-dev python http_api.py
+BRAIN_REPO=owner/repo uv run --no-dev python src/http_api.py
 ```
 
 Without `BRAIN_GH_USER`, the active GitHub CLI account is used. Set it to the login that owns your notes if you have several accounts.

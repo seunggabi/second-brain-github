@@ -82,7 +82,7 @@ def inventory(root, license_of=installed_license):
              for name, versions in locked_packages(lock, project).items() for version in versions]
     found += [component("library", name, version, None, purl=f"pkg:npm/{name}@{version}")
               for name, version in package.get("dependencies", {}).items()]
-    pin = model_pin((root / "brain.py").read_text("utf-8"))
+    pin = model_pin((root / "src/brain.py").read_text("utf-8"))
     checked, license = MODEL_LICENSE
     found.append(component(
         "machine-learning-model", pin["MODEL"], pin["MODEL_REVISION"],

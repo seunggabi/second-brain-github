@@ -134,5 +134,5 @@ Needed after a change of the calls or of the upstream commit. Uses no account, n
 git clone https://github.com/rahilp/second-brain-cloudflare.git upstream
 git -C upstream checkout 51af78bee3e3f7c275b86684a6ae0a095857bb01
 (cd upstream && npm ci --ignore-scripts)
-RECORD_UPSTREAM=upstream uv run --locked python -m unittest test_behaviour
+RECORD_UPSTREAM=upstream uv run --locked python -m unittest tests.test_behaviour
 ```

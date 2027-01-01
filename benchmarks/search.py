@@ -13,7 +13,9 @@ from pathlib import Path
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 arguments = [a for a in sys.argv[1:] if not a.startswith("-")]
-sys.path.insert(0, arguments[0] if arguments else str(Path(__file__).resolve().parents[1]))
+CHECKOUT = Path(arguments[0] if arguments else Path(__file__).resolve().parents[1])
+# Older checkouts hold the program in their root.
+sys.path.insert(0, str(CHECKOUT / "src" if (CHECKOUT / "src").is_dir() else CHECKOUT))
 import brain  # noqa: E402
 
 TOP = 5
@@ -265,5 +267,5 @@ if __name__ == "__main__":
             quality(mode)
         other_words()
         # Older checkouts match triggers by words only.
-        if (Path(brain.__file__).parent / "benchmarks/standing.txt").exists():
+        if (CHECKOUT / "benchmarks/standing.txt").exists():
             triggers()

@@ -81,7 +81,7 @@ jobs:
             uv --version
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Installed folder, stdio start and core operations
-        run: uv run --locked python -m unittest -v test_compat
+        run: uv run --locked python -m unittest -v tests.test_compat
   accessibility:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -94,6 +94,6 @@ jobs:
       - run: uv run --locked playwright install --with-deps chromium webkit
       - name: Keyboard flows and accessibility scan
         shell: bash
-        run: uv run --locked python check_browser.py keyboard scan focus names 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: uv run --locked python -m tests.check_browser keyboard scan focus names 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The page in WebKit, the engine of Safari
-        run: uv run --locked python check_browser.py --browser webkit
+        run: uv run --locked python -m tests.check_browser --browser webkit

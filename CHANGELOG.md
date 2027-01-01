@@ -8,6 +8,8 @@ Nothing has been released yet. This is what the first version holds so far.
 
 **Update all computers that use the same repository together.** An older version cannot import its own export of notes that a newer version changed: it refuses each note whose history names the program, the AI client or a reason. The notes in the repository are not affected, and the newer version imports such a file.
 
+**The program files moved to `src/`.** If you typed the path of a file in your clone somewhere yourself, such as a hook, a schedule for reminders or the `brain` shell function, change `second-brain-github/hook.py` to `second-brain-github/src/hook.py`, and the same for the other files. Copies that setup installed keep their paths.
+
 ### Added
 
 - `recall` brings a second standing instruction of the same project that fits, as `more_instructions`. `standing_instruction` stays the best one.

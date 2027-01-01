@@ -51,4 +51,4 @@ jobs:
           tar -xzf "$tarball"
           cd package
           uv sync --locked --no-dev
-          uv run --locked --no-dev python -c "import brain, cli, dashboard"
+          PYTHONPATH=src uv run --locked --no-dev python -c "import brain, cli, dashboard"
