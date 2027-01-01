@@ -326,6 +326,9 @@ def fits(action, before, after):
     import brain
     import portability
 
+    # A field that is new and null counts as no change below, and an export with it cannot be imported.
+    if any(after[k] is None for k in after.keys() - before.keys()):
+        return False
     if digest.is_held(after) and not digest.is_held(before):
         # store.admit holds a note with orders in it, whatever the action was.
         before, after = dict(before, tags=[t for t in before["tags"] if not digest.queue_tag(t)]), digest.unheld(after)
@@ -341,9 +344,9 @@ def fits(action, before, after):
         return changed <= {"status"} and (action == "restored" or after["status"] == "deprecated")
     if action in ("link", "unlink"):
         more, fewer = (after, before) if action == "link" else (before, after)
-        # No preview shows another key of a link. One that was there already stops nothing.
+        # No preview shows another key of a link, or a link that is there twice. One that was there already stops nothing.
         return changed == {"links"} and all(e in more["links"] for e in fewer["links"]) and portability.is_links(
-            [e for e in after["links"] if e not in before["links"]])
+            [e for e in after["links"] if e not in before["links"]]) and not repeated(after["links"], [before])
     if action == "move":
         tags = {store.composed(t) for t in before["tags"]} ^ {store.composed(t) for t in after["tags"]}
         return bool(changed) and changed <= {"project", "tags", *(["source"] if digest.is_digest(after) else [])} and all(
@@ -351,6 +354,9 @@ def fits(action, before, after):
     if action == "undo":
         past = [before, *(h["before"] for h in before.get("history", []))]
         return all(returned(key, after.get(key), past) for key in changed)
+    # The preview does not show the time of the trash.
+    if action == "forget" and not since_made(after.get("deleted_at"), before):
+        return False
     fields = dict(bulk={"project", "tags"}, update={"text", "tags"}, forget={"deleted_at"})
     return bool(changed) and changed <= fields.get(action, set())
 
@@ -359,9 +365,14 @@ def returned(key, value, past):
     """Tell whether an undo can have given this value to a field: one that the note had before."""
     if key in ("tags", "links"):
         # again() joins the lists of two versions.
-        return all(any(e in row.get(key, ()) for row in past) for e in value)
+        return all(any(e in row.get(key, ()) for row in past) for e in value) and (key == "tags" or not repeated(value, past))
     # overview.undo_changes takes back a new note in this way.
     return key == "deleted_at" and since_made(value, past[0]) or any(row.get(key) == value for row in past)
+
+
+def repeated(links, past):
+    """Tell whether a link is there twice, and more often than in any of these versions."""
+    return any(links.count(e) > max(1, *(row.get("links", []).count(e) for row in past)) for e in links)
 
 
 def follow(new, before):

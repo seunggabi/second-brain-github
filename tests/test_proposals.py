@@ -970,6 +970,26 @@ class MergeTest(ProposalTest):
             tree[path] = store.dump({**row, **{k: v(row) if callable(v) else v for k, v in fields.items()}})
         return change
 
+    def written(self, action, **fields):
+        """Return a change that puts into the first note an entry of a client that no tool writes."""
+        def change(tree, keys):
+            row = store.revise(self.row(keys[0]), action, **{k: v for k, v in fields.items() if v is not None})
+            row["history"][-1]["by"] = "brain"
+            tree[store.entry_path(keys[0])] = store.dump(dict(row, **{k: v for k, v in fields.items() if v is None}))
+        return change
+
+    def test_what_no_preview_shows_is_refused(self):
+        twice = dict(target="f" * 32, type="relates_to")
+        for name, change in (
+                ("a trash long before the note", self.written("forget", deleted_at="1990-01-01T00:00:00+00:00")),
+                ("a trash in the future", self.written("forget", deleted_at="2999-01-01T00:00:00+00:00")),
+                ("a trash at no time", self.written("forget", deleted_at="soon")),
+                ("a new field that is null", self.written("bulk", tags=["nice"], **{"some text": None})),
+                ("a trash that is null", self.written("bulk", tags=["nice"], deleted_at=None)),
+                ("the same link twice", self.written("link", links=[twice, twice]))):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+
     def test_an_approval_that_was_put_in_on_the_branch_is_refused(self):
         words = "says that you approved it.*Nothing was changed"
         keys = self.alone(self.edited(tags=["standing"], approved=lambda row: store.approval(dict(row, tags=["standing"]))))
