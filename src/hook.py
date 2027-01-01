@@ -1098,8 +1098,11 @@ def waits_in_doubt(file):
         item = json.loads(file.read_text("utf-8"))
         try:
             found = left_out(item)
-            return found == "doubt" or not found and excluded.name_in_doubt()
         except (RuntimeError, OSError):
+            return None
+        try:
+            return found == "doubt" or not found and excluded.name_in_doubt()
+        except (RuntimeError, OSError, ValueError, AttributeError, TypeError):
             return None
     return False
 
@@ -1130,6 +1133,12 @@ def drop_unsent():
         judged = [(f, waits_in_doubt(f)) for f in files if not is_held(f)]
         files = [f for f, doubt in judged if doubt is False]
         unknown += [f for f, doubt in judged if doubt is None]
+    if len(unknown) > UNSENT:
+        # As for the others: only the notes know the earlier names, and one of them can be in doubt.
+        doubt = True
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError, RuntimeError):
+            doubt = excluded.name_in_doubt()
+        unknown = [] if doubt else unknown
     unknown.sort(key=lambda f: f.stat().st_mtime_ns)
     for some, which in (files, ""), (unknown, " of which nobody can tell whether they are excluded"):
         for file in some[:-UNSENT]:

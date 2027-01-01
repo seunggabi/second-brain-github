@@ -2400,6 +2400,34 @@ class UnsentTest(HookTest):
             self.offline("last", f"{ONE} {TWO} last")
             self.assertEqual(waiting(), 3)
 
+    def test_a_doubt_keeps_the_sessions_of_the_version_before(self):
+        brain.remember("A note.", "acme")
+        work = self.home / ".second-brain-github" / "profiles" / "work"
+        (work / "hooks").mkdir(parents=True)
+        gone = self.home / "gone"
+        # The name of the session is in doubt beside a sure exclusion, another name is, and none is.
+        for doubt, sure, folder, stays, asked in (("acme", ["zeta"], self.project, 5, False), ("acme", ["zeta"], gone, 5, False), ("other", [], self.project, 5, True),
+                                                  ("other", ["zeta"], gone, 5, True), (None, ["zeta"], gone, 2, True)):
+            with self.subTest(doubt=doubt, sure=sure, folder=folder.name), patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"), \
+                    patch.object(hook, "UNSENT", 2), patch.object(hook, "capture_on", return_value=True):
+                self.config(json.dumps(dict(exclude=[doubt] if doubt else [])))
+                (work / "hooks.json").write_text(json.dumps(dict(exclude=sure)))
+                # The record of the version before, so the shared exclusion counts only in doubt.
+                (work / "hooks.shared.json").write_text(json.dumps([doubt] if doubt else []))
+                for number in range(5):
+                    file = work / "hooks" / f"{number}.unsent"
+                    file.write_text(json.dumps(dict(text=f"{ONE} {number}", project="acme", client="claude", folder=str(folder), folders=[str(folder)], secrets=0,
+                                                    at=f"{date.today()}T10:00:00+09:00", **hook.destination())))
+                    os.utime(file, (number, number))
+                left = lambda: [len(list((work / "hooks").glob(f"*{ending}"))) for ending in (".unsent", ".review")]
+                hook.drop_unsent()
+                self.assertEqual(left(), [stays, 0])
+                hook.send_unsent()
+                hook.drop_unsent()
+                self.assertEqual((left(), self.saved()), ([0, stays] if asked else [stays, 0], []))
+                for file in (work / "hooks").iterdir():
+                    file.unlink()
+
     def test_a_session_follows_a_project_without_a_description(self):
         brain.remember("A note.", "acme")
         self.offline()

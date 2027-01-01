@@ -516,11 +516,15 @@ def session(folders=(), names=(), was=()):
     """Return how the user leaves out a session, by its folders or the names of its project: "out", only in "doubt", or "".
 
     "out" allows to delete what waits, "doubt" neither to send nor to delete it. Settings or a folder that cannot be read
-    raise an error, because nobody knows the answer then. That is never "out". So does a folder that is gone and not in was.
+    raise an error, because nobody knows the answer then, unless a name already leaves it out in doubt. That is never "out". So does a folder that is gone and not in was.
     """
     if not leaves_out(folders, names, was=was):
         return ""
-    return "out" if leaves_out(folders, names, sure_settings(), was) else "doubt"
+    with contextlib.suppress(RuntimeError, ValueError, OSError):
+        if leaves_out(folders, names, sure_settings(), was):
+            return "out"
+    # Also when nobody can tell whether it is out for sure: neither allows to send or to delete.
+    return "doubt"
 
 
 def name_in_doubt():
