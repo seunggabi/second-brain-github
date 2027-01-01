@@ -1279,7 +1279,8 @@ class UnsentTest(HookTest):
         self.lose(arrives=False)
         self.assertEqual((len(self.kept()), hook.waiting()), (1, []))
         hook.send_unsent()
-        self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+        # The page tells why this one waits.
+        self.assertEqual((self.saved(), self.kept(), [i["sent"] for i in hook.waiting()]), ([], [], [True]))
 
     def test_a_sent_session_that_arrived_is_not_asked_about_with_review_on(self):
         self.offline()

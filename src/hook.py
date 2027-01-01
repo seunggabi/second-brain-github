@@ -1235,7 +1235,7 @@ def waiting():
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
-            found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item),
+            found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
