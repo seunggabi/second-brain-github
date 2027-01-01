@@ -880,8 +880,10 @@ function keep(redraw) {
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
     : old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
     : id ? `[data-id="${CSS.escape(id)}"]` : 'button'
+  const own = old.closest('[data-card]')?.dataset.card
   redraw()
-  if (!old.isConnected) (box.querySelector(same) || heading()).focus()
+  // A choice of a card that is gone, such as the column where the card is now, gives its place to the Move button.
+  if (!old.isConnected) (box.querySelector(same) || own && box.querySelector(`[data-card="${own}"] summary`) || heading()).focus()
 }
 
 // ---- what this browser keeps ----
@@ -2178,11 +2180,14 @@ function board() {
   const shown = filteredTasks(), filtered = $('task-words').value.trim() || $('task-project').value || $('task-tag').value
   $('task-clear').hidden = !filtered
   $('task-count').textContent = filtered ? `${shown.length} of ${data.tasks.length} tasks` : data.tasks.length === 1 ? '1 task' : data.tasks.length + ' tasks'
+  // The cards are drawn again, so what the user opened or chose on one is read first. It can be in any column.
+  const was = new Map([...box.querySelectorAll('.card')].map(c => [c.dataset.card, {menu:c.querySelector(':scope>details').open, pick:c.querySelector('select')?.value}]))
+  const draw = note => card(note, was.get(note.id))
   for (const state in STATES) {
     const own = shown.filter(t => t.task === state), place = box.querySelector(`[data-state="${state}"]`), cards = place.querySelector('.cards')
     place.hidden = state === 'done' && $('task-done').checked
     place.querySelector('h2 span').textContent = own.length
-    if (own.length) grow(cards, own, card, 20, Math.max(20, +cards.dataset.shown || 0))
+    if (own.length) grow(cards, own, draw, 20, Math.max(20, +cards.dataset.shown || 0))
     else {
       cards.dataset.shown = 0
       cards.replaceChildren(el('small', {}, filtered ? 'No task here matches.' : 'No tasks here.'))
@@ -2227,17 +2232,18 @@ $('task-clear').onclick = () => {
   $('task-words').focus()
 }
 
-function card(note) {
+function card(note, was = {}) {
   const targets = Object.keys(STATES).filter(s => s !== note.task)
-  return el('article', {className:'card', draggable:true, data:{card:note.id},
+  const menu = el('details', {open:!!was.menu}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
+    targets.map(s => el('button', {type:'button', data:{press:'move-' + s}, onclick:() => { menu.open = false; move(note, s, true) }},
+      s === 'done' ? finishing(note).label : STATES[s])))
+  return el('article', {className:'card', draggable:true, data:{card:note.id, row:note.id},
     ondragstart:event => event.dataTransfer.setData('text/plain', note.id)},
-    item(note), labels({...note, task:null}), waiting_for(note),
-    el('details', {}, el('summary', {aria:{label:'Move: ' + shorten(note.text, 60)}}, 'Move'),
-      targets.map(s => button(s === 'done' ? finishing(note).label : STATES[s], () => move(note, s, true)))), upkeep(note, 'board'))
+    item(note), labels({...note, task:null}), waiting_for(note, was.pick), menu, upkeep(note, 'board'))
 }
 
 /* What a task waits for. The list of other tasks is made on demand, because it can be long. */
-function waiting_for(note) {
+function waiting_for(note, picked) {
   const change = (action, target, message) => async event => {
     event.target.disabled = true
     try {
@@ -2252,17 +2258,26 @@ function waiting_for(note) {
     }
   }
   const short = shorten(note.text, 60), box = el('div', {className:'waits'})
-  const choose = () => {
-    const others = data.tasks.filter(t => t.id !== note.id && t.task !== 'done' && t.status !== 'deprecated' && !note.waits.some(w => w.id === t.id))
-    if (!others.length) return say('There is no other open task.')
-    const pick = el('select', {aria:{label:'Task that comes first'}}, others.map(t => new Option(shorten(t.text, 60), t.id)))
-    ask.replaceWith(pick, button('Wait for it', event => change('link', pick.value, 'Added.')(event)))
-    pick.focus()
+  const others = () => data.tasks.filter(t => t.id !== note.id && t.task !== 'done' && t.status !== 'deprecated' && !note.waits.some(w => w.id === t.id))
+  const choose = (list, value) => {
+    const pick = el('select', {data:{press:'first'}, aria:{label:'Task that comes first'}}, list.map(t => new Option(shorten(t.text, 60), t.id)))
+    if (value) pick.value = value
+    ask.replaceWith(pick, el('button', {type:'button', data:{press:'wait-for'}, onclick:event => change('link', pick.value, 'Added.')(event)}, 'Wait for it'))
+    return pick
   }
-  const ask = el('button', {type:'button', className:'link', onclick:choose, aria:{label:'Wait for another task: ' + short}}, 'Wait for another task')
+  const ask = el('button', {type:'button', className:'link', data:{press:'wait'}, aria:{label:'Wait for another task: ' + short}, onclick:() => {
+    const list = others()
+    if (!list.length) return say('There is no other open task.')
+    choose(list).focus()
+  }}, 'Wait for another task')
   box.append(...note.waits.map(w => el('div', {}, el('small', {}, w.open ? 'Waits for' : 'Waited for, no longer open'), item(w),
     el('button', {type:'button', className:'link', onclick:change('unlink', w.id, 'It no longer waits for that task.'), aria:{label:`Stop waiting for: ${shorten(w.text, 60)}`}}, 'Stop waiting'))),
     note.task !== 'done' ? ask : '')
+  // A choice that is no longer offered closes the list, so that no other task takes its place unseen.
+  if (picked && note.task !== 'done') {
+    const list = others()
+    if (list.some(t => t.id === picked)) choose(list, picked)
+  }
   return box
 }
 

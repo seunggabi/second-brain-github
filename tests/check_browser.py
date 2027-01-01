@@ -417,6 +417,97 @@ def own_edit(page):
     assert row["task"] == "done", row["task"]
 
 
+def card_menu(page):
+    """What the user opened or chose on a task card, and the focus, stay when the list arrives, and no old choice is shown."""
+    page.click("nav a[href='#tasks']")
+    key, renew = note_with("회의록")["id"], note_with("Renew the library")["id"]
+    card = page.locator(f"[data-card='{key}']")
+    paint = page.locator("[data-card='%s']" % note_with("Pick a paint")["id"])
+    menu, summary = card.locator(":scope > details"), card.locator("summary", has_text="Move")
+    choices = lambda: expect(menu.locator("button"))
+    choice = lambda name: menu.get_by_role("button", name=name, exact=True)
+    held = []
+
+    # Every action goes to one address, so only the reading of the list is held.
+    def keep_back(route):
+        held.append(route) if route.request.post_data_json["action"] == "load" else route.continue_()
+
+    def hold():
+        page.route("**/api", keep_back)
+
+    def arrive():
+        answered(page)
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        assert held, "the list was not read"
+        while held:
+            held.pop(0).continue_()
+        page.unroute("**/api")
+        expect(page.locator("#list")).to_have_attribute("aria-busy", "false")
+
+    def refresh():
+        hold()
+        page.evaluate("void load()")
+
+    # The list is read again after a move. The menu of the moved card is closed, and can be opened meanwhile.
+    hold()
+    summary.click()
+    choice("Blocked").click()
+    expect(page.locator("#toast")).to_contain_text("Moved to Blocked")
+    expect(menu).not_to_have_attribute("open", "")
+    summary.click()
+    choice("Done").focus()
+    arrive()
+    expect(menu).to_have_attribute("open", "")
+    choices().to_have_text(["To do", "In progress", "In review", "Done"])
+    expect(choice("Done")).to_be_focused()
+    # Another device changed the text and moved the task to the column of the focused choice.
+    choice("In review").focus()
+    brain.append(key, "from the phone")
+    brain.move_task(key, "in_review")
+    refresh()
+    arrive()
+    expect(page.locator("[data-state=in_review]")).to_contain_text("회의록")
+    expect(card).to_contain_text("from the phone")
+    choices().to_have_text(["To do", "In progress", "Blocked", "Done"])
+    expect(summary).to_be_focused()
+    summary.click()
+    # The choice of a task to wait for.
+    paint.get_by_role("button", name="Wait for another task").click()
+    pick = paint.get_by_label("Task that comes first")
+    pick.select_option(renew)
+    for control in (pick, paint.get_by_role("button", name="Wait for it")):
+        control.focus()
+        refresh()
+        arrive()
+        expect(pick).to_have_value(renew)
+        expect(control).to_be_focused()
+    # The choices for later.
+    card.locator("summary", has_text="Snooze").click()
+    until, later = card.get_by_label("Snooze until"), (date.today() + timedelta(days=20)).isoformat()
+    until.fill(later)
+    for control in (card.get_by_role("button", name="Next week"), until):
+        control.focus()
+        refresh()
+        arrive()
+        expect(until).to_have_value(later)
+        expect(control).to_be_focused()
+    # The chosen task is done elsewhere, so no other one takes its place.
+    brain.move_task(renew, "done")
+    refresh()
+    arrive()
+    expect(pick).to_have_count(0)
+    # Once the link is made, the list of tasks is not offered again.
+    paint.get_by_role("button", name="Wait for another task").click()
+    pick.select_option(key)
+    paint.get_by_role("button", name="Wait for it").click()
+    expect(page.locator("#toast")).to_contain_text("Added.")
+    expect(paint.locator(".waits .item")).to_have_count(1)
+    expect(pick).to_have_count(0)
+
+
 def snoozed_card(page):
     """A card is put off in the same three ways as elsewhere, and no write goes over a change by another device."""
     page.click("nav a[href='#tasks']")
@@ -5409,7 +5500,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
