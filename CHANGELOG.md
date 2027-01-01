@@ -200,6 +200,7 @@ Intended differences from the first four tools:
 - An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. The same holds when any folder of a Cursor session is excluded, not only the first one. What a Devin session has kept on this computer goes at once when you exclude its project or folder. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
 - A digest whose source changed, was marked wrong or is gone can no longer be confirmed, also not in the project summary or with `set_status`. The project summary says so. A confirmed one stays, and the summary says that recall leaves it out. (#287)
 - The [comparison with the upstream project](docs/upstream-parity.md) also covers its release 4.2.8, and counts what is covered anew.
+- `calendar_import`, `mail`, `obsidian` and `notion` no longer save again by themselves what you deleted for good. They name it, and `--include-deleted` saves it. (#288)
 
 ### Security
 

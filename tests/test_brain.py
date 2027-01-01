@@ -86,6 +86,10 @@ class FakeGitHub:
         if "visibility" in query:
             return dict(data=dict(repository=dict(visibility=self.visibility, defaultBranchRef=dict(
                 name="main", target=dict(oid=self.head)))))
+        if "history(first:1" in query:
+            paths = [part.split('"')[0] for part in query.split('path:"')[1:]]
+            return dict(data=dict(repository=dict(object={f"h{i}": dict(nodes=[dict(oid=self.head)] if p in self.written else [])
+                                                          for i, p in enumerate(paths)})))
         blobs = {self.sha(t): t for files in (self.files, *self.trees.values()) for t in files.values()}
         shas = [part.split('"')[0] for part in query.split('oid:"')[1:]]
         self.blob_reads += len(shas)

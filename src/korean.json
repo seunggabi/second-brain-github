@@ -1378,6 +1378,7 @@
   "The repository changed during this request. Refresh and retry.": "요청하는 동안 저장소가 바뀌었습니다. 새로고침한 뒤 다시 시도하세요.",
   "Repository not found, or this account cannot read it.": "저장소를 찾을 수 없거나, 이 계정으로는 읽을 수 없습니다.",
   "GitHub request failed. Check gh authentication, permissions and your connection.": "GitHub 요청에 실패했습니다. gh 인증, 권한, 연결을 확인하세요.",
+  "GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.": "GitHub 가 기억의 이력을 보내지 않아 아무것도 가져오지 않았습니다. 연결을 확인하고 다시 시도하세요.",
   "GitHub sent an answer that could not be read. Check your connection and retry.": "GitHub 가 보낸 응답을 읽을 수 없습니다. 연결을 확인하고 다시 시도하세요.",
   "memories.json contains duplicate IDs. Fix them before saving.": "memories.json 에 중복된 ID 가 있습니다. 저장하기 전에 고쳐 주세요.",
   "A tag, a source and a project name must be on one line, without control characters.": "태그, 출처, 프로젝트 이름은 제어 문자 없이 한 줄이어야 합니다.",

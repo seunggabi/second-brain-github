@@ -1378,6 +1378,7 @@
   "The repository changed during this request. Refresh and retry.": "El repositorio cambió durante esta solicitud. Actualiza e inténtalo de nuevo.",
   "Repository not found, or this account cannot read it.": "No se encontró el repositorio, o esta cuenta no puede leerlo.",
   "GitHub request failed. Check gh authentication, permissions and your connection.": "La solicitud a GitHub falló. Comprueba la autenticación de gh, los permisos y tu conexión.",
+  "GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.": "GitHub no envió el historial de las notas, así que no se importó nada. Comprueba tu conexión e inténtalo de nuevo.",
   "GitHub sent an answer that could not be read. Check your connection and retry.": "GitHub envió una respuesta que no se pudo leer. Comprueba tu conexión e inténtalo de nuevo.",
   "memories.json contains duplicate IDs. Fix them before saving.": "memories.json contiene IDs duplicados. Corrígelos antes de guardar.",
   "A tag, a source and a project name must be on one line, without control characters.": "Una etiqueta, una fuente y un nombre de proyecto deben ir en una sola línea, sin caracteres de control.",

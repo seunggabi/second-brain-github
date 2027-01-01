@@ -153,6 +153,7 @@ def build_parser(tools):
     sub.add_argument("--limit", type=int, default=20, help=f"threads at most, the newest first, 1 to {mail.MOST}")
     sub.add_argument("--project", default="default")
     sub.add_argument("--apply", action="store_true", help="save the shown threads")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub = command("github_capture", "Preview a GitHub issue or pull request and save it. Writes only with --apply.")
     sub.add_argument("repo", help="OWNER/NAME")
     sub.add_argument("number", type=int)
@@ -197,6 +198,7 @@ def build_parser(tools):
     sub.add_argument("--days", type=int, default=60, help="how many coming days")
     sub.add_argument("--past", type=int, default=7, help="how many past days")
     sub.add_argument("--include-private", action="store_true", help="also events marked private or confidential")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("check_cache", "Compare the local copy of your notes with GitHub.")
     sub.add_argument("--repair", action="store_true", help="read missing and damaged files again")
@@ -255,6 +257,7 @@ def build_parser(tools):
     sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
                      help="put the notes of this folder in another project")
     sub.add_argument("--exclude", action="append", help="skip matching names or vault paths, for example 'Private*'")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("notion", "Import the pages of an export from Notion (Markdown & CSV). Writes only with --apply.")
     sub.add_argument("export", help="the ZIP file, or the folder it was unpacked to")
@@ -263,6 +266,7 @@ def build_parser(tools):
     sub.add_argument("--map", action="append", dest="folders", metavar="FOLDER=PROJECT",
                      help="put the pages of this folder in another project")
     sub.add_argument("--exclude", action="append", help="skip matching names or paths, for example 'Private*'")
+    sub.add_argument("--include-deleted", action="store_true", help="also save what you deleted for good before")
     sub.add_argument("--apply", action="store_true", help="write the listed notes")
     sub = command("completions", "Print a completion script for a shell. Reads no notes.")
     sub.add_argument("shell", choices=completions.SHELLS)
