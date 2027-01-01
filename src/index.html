@@ -80,6 +80,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #capture .row:empty{margin:0}
 #capture details{flex:1 1 300px}
 #capture .row button{align-self:end}
+#write{display:none;width:100%;margin-top:8px}
 #templates>div{padding:4px 20px 12px}
 #templates form>*+*,#templates div>*+*{margin-top:12px}
 #trash>p{max-width:68ch;margin-bottom:20px}
@@ -114,6 +115,8 @@ html:has(#library[hidden]) #receipt{display:none}
 #needs{padding:14px 0;border-bottom:1px solid var(--line)}
 #needs .note:first-child{border-top:0}
 #needs .row{margin-top:8px}
+/* A browser scrolls by whole pixels, which can cut the edge of the message. */
+#question .error{scroll-margin:2px}
 #filters{scroll-margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) repeat(5,minmax(0,136px)) auto;gap:8px}
 #chips{display:flex;flex-wrap:wrap;gap:8px}
 #chips:not(:empty){margin-top:8px}
@@ -274,6 +277,12 @@ nav{flex-wrap:wrap}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}#home .none{padding:4px 0}#home .none+.none{border-top:0}
 #filters{grid-template-columns:repeat(6,minmax(0,1fr))}#filters input{grid-column:1/5}#filters button{grid-column:5/7}#filters select{grid-column:span 3}#filters #in-project{grid-column:1/-1}
 }
+/* A phone on its side is wide, but low. */
+@media(max-width:680px),(max-height:480px){
+/* Text in the form, or the focus, keeps it open, however it came there. */
+#capture.folded:not(:focus-within,:has(#text:not(:placeholder-shown))){display:none}
+#capture.folded:not(:focus-within,:has(#text:not(:placeholder-shown)))+#write{display:block}
+}
 /* Scrolling to a focused control stops above the message instead of under it. */
 html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation:none!important;transition:none!important}}
@@ -305,6 +314,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <button class="primary">Save memory</button>
 </div>
 </form>
+<button type="button" id="write" aria-controls="capture" aria-expanded="false">Write a memory</button>
 <section id="receipt" class="notice" aria-label="What was saved" hidden></section>
 <details id="templates" hidden><summary>Start from a template</summary><div></div></details>
 <datalist id="projects"></datalist>
@@ -1031,7 +1041,7 @@ const dropDraft = () => { if ($('sheet').querySelector('[data-editing]')) unkeep
 function offerDrafts() {
   const editing = $('sheet').querySelector('[data-editing]') && open?.note.id
   $('drafts').replaceChildren(...drafts().filter(d => d.id !== editing).map(d => el('div', {className:'notice'},
-    el('p', {}, `This browser kept unsaved changes to a memory from ${moment(d.at)}.`),
+    el('p', {}, `This browser kept unsaved changes to a memory from ${minute(d.at)}.`),
     el('div', {className:'row'}, el('button', {type:'button', data:{id:d.id}, onclick:async event => {
       await view(d.id, event.target)
       if (open?.note.id === d.id) editor()
@@ -1148,7 +1158,7 @@ function queue() {
   box.replaceChildren(el('section', {className:'notice'}, el('h2', {}, `Kept in this browser, not in GitHub (${all.length})`),
     el('p', {}, `For ${profile()} only.`), el('ul', {}, all.map(d => {
       const out = el('div')
-      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · kept ${ago(d.at)}, ${moment(d.at)}`),
+      return el('li', {}, el('p', {}, shorten(d.text, 160)), el('small', {}, `${d.target ? 'Update to a memory' : 'New memory'} · kept ${ago(d.at)}, ${minute(d.at)}`),
         el('div', {className:'row'}, button('Review and send', () => review(d, out)),
           button('Discard', () => confirm('Discard this draft? It is stored nowhere else.') && drop(d.id, 'Discarded.'))), out)
     }))))
@@ -1297,7 +1307,7 @@ async function captured(given) {
     text ||= el('textarea', {rows:6, defaultValue:c.text, data:{seen:c.seen}, aria:{label:`Captured from ${c.project}`}})
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
-    around(row, el('p', {}, `${c.project} · ${moment(c.at)}`),
+    around(row, el('p', {}, `${c.project} · ${minute(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
         c.part && el('p', {}, el('mark', {}, 'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.')),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
@@ -1335,7 +1345,7 @@ async function captured(given) {
   const rows = waiting.map(session)
   // Beside the new question, if there is one.
   for (const [row, c] of aside) {
-    around(row, el('p', {}, c.head || `${c.project} · ${moment(c.at)}`), row.querySelector('textarea'),
+    around(row, el('p', {}, c.head || `${c.project} · ${minute(c.at)}`), row.querySelector('textarea'),
       el('p', {}, 'Nothing here can be saved any more: the session was saved or discarded, or it asks again with another text. Copy what you still need before you close this box.'),
       button('Close', () => { aside.delete(row); row.remove(); box.key = null; refocus(); captured() }))
     const at = rows.findIndex(r => r.dataset.key === c.key)
@@ -2316,7 +2326,7 @@ async function week() {
     el('h3', {tabIndex:-1}, `Changes (${total})`),
     total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
       el('li', {}, Object.entries(found.kinds).map(([k, n]) => `${k === 'created' ? 'New' : CHANGES[k] || k}: ${n}`).join(' · '))) : el('p', {className:'hint'}, 'Nothing changed in the last 7 days.'),
-    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${moment(n.at)}${others(n)}`)))),
+    el('div', {}, found.recent.map(n => el('div', {data:{row:n.id}}, item(n), el('small', {}, `${n.project} · ${n.kind === 'created' ? 'New' : CHANGES[n.kind] || n.kind} · ${minute(n.at)}${others(n)}`)))),
     ...part('Summaries to confirm', found.summaries, 'No summary waits for your yes.', n => el('article', {className:'note', data:{row:n.id}},
       el('time', {dateTime:n.created_at}, show(n.created_at)), el('div', {}, item(n), el('small', {}, n.project + (n.ready ? '' : '. A source changed or is gone, so it cannot be confirmed.')),
         el('div', {className:'row'}, n.ready && button('Confirm', event => act(n, 'accept', {expected:{revision:n.revision, text:n.text, project:n.project}}, 'Confirmed.', event.target)),
@@ -3862,7 +3872,7 @@ function editor() {
     else {
       // The original format has no revisions, so there the saved text is always shown.
       const newer = draft.revision !== note.revision || !v2
-      latest.append(el('p', {role:'status'}, `Your unsaved changes from ${moment(draft.at)} are back. Cancel discards them.`
+      latest.append(el('p', {role:'status'}, `Your unsaved changes from ${minute(draft.at)} are back. Cancel discards them.`
         + (newer ? ' The memory may have changed since. The version saved now is below.' : '')))
       origin = open.history.find(h => h.revision === draft.revision)?.text ?? note.text
       if (newer) latest.append(oldText(note.text, 'Version saved now'), labels(note), ...merge(note) || [])
@@ -4197,7 +4207,6 @@ function mergePanel(field, base, theirs, used) {
   return box
 }
 
-const moment = at => dated(at, {dateStyle:'medium', timeStyle:'long'})
 
 /* Show two versions side by side: words inside changed lines, and long equal parts folded. */
 function compare(a, b) {
@@ -4222,7 +4231,7 @@ function compare(a, b) {
 function comparison(note, history) {
   const versions = [{revision:note.revision, text:note.text, facts:open.facts, saved:note.updated_at || note.created_at}, ...history]
   const pick = (label, at) => el('select', {aria:{label}, onchange:() => draw()}, versions.map((v, i) =>
-    new Option(`Version ${v.revision}${i ? '' : ' (now)'}, ${moment(v.saved)}`, i, false, i === at)))
+    new Option(`${v.revision}${i ? '' : ' (now)'}, ${minute(v.saved)}`, i, false, i === at)))
   const left = pick('First version', 1), right = pick('Second version', 0), out = el('div')
   const draw = () => out.replaceChildren(...compare(versions[left.value], versions[right.value]))
   return el('details', {ontoggle:event => event.target.open && draw()}, el('summary', {}, 'Compare two versions'),
@@ -4310,7 +4319,7 @@ async function capsule() {
     anew.add('tags')
     $('capture').querySelector('details').open = true
     say('The tags are set. Save the note, then open it and set its status to Confirmed.')
-    $('text').focus()
+    unfold()
   }}, 'Write this note')
   const lost = box.contains(document.activeElement)
   box.replaceChildren(...[el('h2', {id:'capsule-title', tabIndex:-1}, 'Core capsule'),
@@ -4325,12 +4334,24 @@ async function capsule() {
 
 // ---- wiring ----
 
+// Something in the form for a new note is not saved yet.
+const begun = () => ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue || $('task').checked
+
+/* On a narrow screen the form would fill every view, so outside the library it is one line until somebody needs it. */
+function unfold() {
+  $('capture').classList.remove('folded')
+  $('text').focus()
+}
+$('write').onclick = unfold
+
 function route() {
   const name = ['ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
   for (const id of ['library', 'ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
+  const form = $('capture')
+  form.classList.toggle('folded', name !== 'library' && !$('capture-error').textContent && !begun())
   overview()
   capsule()
   // The first load asks for these itself. What it could not read is asked for again.
@@ -4343,7 +4364,10 @@ function route() {
 
 // Fields that were set since the last save was sent. The same value again is an answer for the next note too.
 const anew = new Set()
-$('capture').addEventListener('input', event => anew.add(event.target.id))
+$('capture').addEventListener('input', event => {
+  anew.add(event.target.id)
+  $('capture').classList.remove('folded')
+})
 
 /* sent: what the fields held when the form was sent. What was set since belongs to the next note. */
 function emptied(sent) {
@@ -4390,7 +4414,11 @@ $('capture').onsubmit = async event => {
     }
   }, $('text'))
   // The answer may be lost after the note was stored, so the list shows what is there.
-  if (!saved) return load()
+  if (!saved) {
+    // The message stands in the form, which can be one line by now.
+    $('capture').classList.remove('folded')
+    return load()
+  }
   // The project stays in its field for the next note, so it no longer counts as unsaved typing.
   $('project').defaultValue = was.project
   const all = emptied(was)
@@ -4455,9 +4483,9 @@ addEventListener('hashchange', event => {
   if (linked) load()
 })
 addEventListener('online', load)
-addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
+addEventListener('beforeunload', event => { const typed = begun()
   // A change that waits for the one before is not sent yet.
-  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 // The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')

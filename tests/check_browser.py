@@ -2708,8 +2708,8 @@ def compare_versions(page):
     expect(compared.locator("ins")).to_have_text(["A new first line", "산", "new"])
     expect(compared).to_contain_text("2996 equal lines")
     assert compared.locator("b").count() == 0
-    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'long'})", row["created_at"])
-    expect(first.locator("option").nth(2)).to_have_text(f"Version 1, {zone}")
+    zone = page.evaluate("d => new Date(d).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'})", row["created_at"])
+    expect(first.locator("option").nth(2)).to_have_text(f"1, {zone}")
     page.keyboard.press("Escape")
     # A note that came from another workspace without its first versions.
     with patch.object(store, "revise", lambda entry, action, **fields: dict(entry, **fields, history=[], revision=9)):
@@ -3753,6 +3753,124 @@ def same_button(page):
     expect(remove("beta")).to_be_focused()
 
 
+def phone_tabs(page):
+    """On a phone each view but the library starts with its own heading, and the form is one line until somebody needs it."""
+    form, text, line = page.locator("#capture"), page.locator("#text"), page.get_by_role("button", name="Write a memory")
+    tab = lambda name: (page.click(f"nav a[href='#{name}']"), answered(page))
+    views = ("ask", "today", "tasks", "decisions", "overview", "settings", "trash")
+    for width, height in ((390, 844), (360, 640), (320, 568), (844, 390)):
+        page.set_viewport_size(dict(width=width, height=height))
+        for name in views:
+            tab(name)
+            expect(form).to_be_hidden()
+            expect(line).to_be_visible()
+            top = page.locator(f"#{name} h1").bounding_box()["y"]
+            assert top < height * .75, (width, name, top)
+            fits(page)
+        tab("library")
+        expect(form).to_be_visible()
+        expect(line).to_be_hidden()
+    page.set_viewport_size(dict(width=360, height=640))
+    # Opened by the reader, and closed again on the next view when nothing was written.
+    tab("tasks")
+    line.click()
+    expect(text).to_be_focused()
+    expect(line).to_be_hidden()
+    page.locator("#tasks h1").click()
+    expect(form).to_be_visible()
+    tab("today")
+    expect(form).to_be_hidden()
+    # Text stays in sight on every view.
+    line.click()
+    text.fill("Half a thought")
+    tab("tasks")
+    expect(text).to_be_visible()
+    # A save that is on its way, or that failed, keeps the form too.
+    world.offline = True
+    text.fill("Saved on the way")
+    page.click("#capture .primary")
+    expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    text.fill("")
+    tab("decisions")
+    expect(page.locator("#capture-error")).to_be_visible()
+    world.offline = False
+    text.fill("Saved on the way")
+    page.click("#capture .primary")
+    answered(page)
+    expect(form).to_be_visible()
+    tab("tasks")
+    expect(form).to_be_hidden()
+    # A day without text is not hidden either.
+    line.click()
+    page.click("#capture summary")
+    page.fill("#due", "2099-01-02")
+    tab("today")
+    expect(page.locator("#due")).to_be_visible()
+    text.fill("Saved with a day")
+    page.click("#capture .primary")
+    answered(page)
+    # The save is late, and it fails on another view, with the field emptied meanwhile.
+    page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, init) => { const late = JSON.parse(init?.body || '{}').action === 'save'
+      if (late) await new Promise(done => setTimeout(done, 900)); return real(url, init) } }""")
+    world.offline = True
+    text.fill("Late and lost")
+    page.click("#capture .primary")
+    text.fill("")
+    page.click("nav a[href='#decisions']")
+    expect(form).to_be_hidden()
+    expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#capture-error")).to_be_visible()
+    world.offline = False
+    text.fill("Sent after all")
+    page.click("#capture .primary")
+    answered(page)
+    tab("today")
+    # A template leads to the form.
+    page.get_by_text("Start from a template").click()
+    fields = page.locator("#templates [data-field]")
+    for n, value in (0, "Blue"), (1, "It is calm"), (3, "2099-01-02"):
+        fields.nth(n).fill(value)
+    page.get_by_role("button", name="Put it in the box").click()
+    expect(text).to_be_focused()
+    expect(text).to_have_value(re.compile("Blue"))
+    text.fill("")
+    page.locator("#templates summary").first.click()
+    # So does a part of the capsule, which sets only tags.
+    page.fill("#tags", "")
+    brain.remember("Kim", "home", tags=["capsule:core", "capsule-slot:identity"])
+    page.reload()
+    answered(page)
+    tab("decisions")
+    expect(form).to_be_hidden()
+    page.get_by_role("button", name="Write this note: ").first.click()
+    expect(text).to_be_focused()
+    expect(page.locator("#tags")).to_have_value(re.compile("capsule:core"))
+    # A wide screen has room for both.
+    page.set_viewport_size(dict(width=1280, height=900))
+    tab("tasks")
+    expect(form).to_be_visible()
+    expect(line).to_be_hidden()
+
+
+def session_time(page):
+    """The time of a session to review is short in each language: no seconds, no time zone, and one line on a phone."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+    (folder / "timed.review").write_text(json.dumps(dict(text="The sill is wet", project="barn", client="claude", folder=str(hook.home()),
+        secrets=0, sent=False, at="2026-12-30T09:00:07+00:00")))
+    page.set_viewport_size(dict(width=360, height=640))
+    for language, locale in ("en", "en-US"), ("ko", "ko-KR"), ("es", "es"):
+        page.evaluate("l => document.cookie = `brain_lang=${l}; Path=/`", language)
+        page.reload()
+        line = page.locator("#captured li p").first
+        expect(line).to_contain_text("barn · ")
+        short = page.evaluate("l => new Date('2026-12-30T09:00:07+00:00').toLocaleString(l, {dateStyle:'medium', timeStyle:'short'})", locale)
+        expect(line).to_have_text("barn · " + short)
+        assert line.evaluate("n => n.getBoundingClientRect().height < 1.9 * parseFloat(getComputedStyle(n).lineHeight)"), (language, short)
+
+
 def typed_late(page):
     """Nothing that is typed while an answer is on its way is lost, in the same box, in another one and in Leave out."""
     import json
@@ -4512,7 +4630,8 @@ def project_summary(page):
 
     confirmed_elsewhere(made["digest"]["id"], "Reject")
     reopen()
-    # Only with its source back can the one left out be confirmed.
+    # Only with its source back can the one left out be confirmed. The page has to read first that it is left out.
+    expect(box.get_by_role("button", name="Reject the one left out")).to_be_visible()
     brain.undo(source)
     confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
     brain.forget(source)
@@ -5508,12 +5627,11 @@ def spanish(page):
             .map(n => n.outerHTML.slice(0, 120))"""):
             cut[name] = over
         # A select hides what does not fit without getting wider: every choice of a filter, and the chosen one elsewhere.
-        # Not the versions to compare: a date with its time and zone does not fit there in English either.
         if short := page.evaluate("""() => [...document.querySelectorAll('select')].filter(n => n.checkVisibility()).flatMap(n => {
             const c = document.createElement('canvas').getContext('2d'), s = getComputedStyle(n)
             c.font = s.font
             const room = n.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
-            return [...(n.closest('#filters') ? n.options : n.selectedOptions)].filter(o => !/\\d:\\d\\d:\\d\\d/.test(o.text)).filter(o => c.measureText(o.text).width > room).map(o => `${n.id}: ${o.text}`) })"""):
+            return [...(n.closest('#filters') ? n.options : n.selectedOptions)].filter(o => c.measureText(o.text).width > room).map(o => `${n.id}: ${o.text}`) })"""):
             cut[f"{name} select"] = short
     page.reload()
     expect(page.locator("#status")).to_have_text(re.compile(r"\d"))
@@ -6428,7 +6546,7 @@ def damaged_dates(page):
     assert "Invalid" not in page.locator("body").inner_text()
     page.keyboard.press("Escape")
     # The week shows an older note with the same function.
-    assert page.evaluate("[show('x'), minute('x'), moment('x')].every(s => s === 'date unknown')")
+    assert page.evaluate("[show('x'), minute('x')].every(s => s === 'date unknown')")
     page.click("nav a[href='#overview']")
     expect(page.locator("#numbers svg.bars")).to_be_visible()
     assert "Invalid" not in page.locator("body").inner_text()
@@ -7436,7 +7554,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, session_time=session_time, phone_tabs=phone_tabs, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

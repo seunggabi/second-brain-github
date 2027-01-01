@@ -12,3 +12,6 @@ updates:
       # mcp 2.x hides tool error messages from clients unless they are raised as ToolError.
       - dependency-name: mcp
         update-types: ["version-update:semver-major"]
+      # tokenizers 1.x removes Tokenizer.encode, which search calls (issue #377).
+      - dependency-name: tokenizers
+        update-types: ["version-update:semver-major"]
