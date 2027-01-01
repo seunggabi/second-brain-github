@@ -400,6 +400,9 @@ def ended(snapshot, changed, without=""):
     store.mutate asks for every commit, so that a move that an older version brought to its end, or a restored backup, ends too.
     without: a name from which nothing else goes.
     """
+    # A file that cannot be read can hold a note that is still under the old name.
+    if snapshot.skipped:
+        return {}
     rows = [r for r in snapshot.entries.values() if r["tags"] and r["history"] and r["id"] not in changed and names_project(r) and begun(r)]
     if not rows:
         return {}
@@ -427,6 +430,13 @@ def half_moved(snapshot):
                 item["aliases"].update(tagged(h["before"], ALIAS))
     held = {p for r in snapshot.entries.values() for p in projects_of(r)} if found else ()
     return {name: item for name, item in found.items() if name in held}
+
+
+def going(snapshot, name):
+    """Return the project to which the unfinished rename of name took its description."""
+    rows = [r for r in snapshot.entries.values() if r["tags"] and r["history"] and names_project(r) and name in begun(r)]
+    project = min(rows, key=lambda r: PROFILE not in r["tags"])["project"]
+    return guard.redact(project) if guard.find(project) else project
 
 
 def named_project(snapshot, name):
@@ -1724,8 +1734,11 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
         elsewhere = sum(r["project"] != source and tag in map(store.composed, r["tags"]) for r in live(snapshot))
         added = sum(r["project"] != source and in_project(r, source) for r in snapshot.entries.values())
         damaged = len(snapshot.skipped) if snapshot.format == 2 else 0
-        # Without those that an earlier run of this move took there.
-        before = sum(r["project"] == target and not r.get("deleted_at") and not ((how := arrived(r)) and how["before"]["project"] == source) for r in snapshot.entries.values())
+        # Without those that an earlier run of this move took there. A note written after a move shows that the move had ended.
+        # Only this sentence depends on the times.
+        oldest = min((r["created_at"] for r in snapshot.entries.values() if r["project"] == source), default="")
+        before = sum(r["project"] == target and not r.get("deleted_at") and not ((how := arrived(r)) and how["before"]["project"] == source and how["at"] >= oldest)
+                     for r in snapshot.entries.values())
         return dict(source=source, target=guard.redact(target) if guard.find(target) else target, applied=False, notes=names.count(source),
                     target_exists=target in names,
                     same_titles=[digests.excerpt(t, 80)["text"] for t in titles[source] if t in titles[target]][:5],
@@ -1751,10 +1764,14 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""
         changed = carried(snapshot, source, target, joins=target)
-        about = about_projects(snapshot).get(target, {})
-        if "earlier" in about and not any(target in begun(r) for r in snapshot.entries.values() if r["project"] == source and r["tags"]):
+        about, own = (about_projects(snapshot).get(name, {}) for name in (target, source))
+        # Once the user gave the name a description of its own, it is a project again.
+        if "earlier" in about and not about["profile"] and not any(target in begun(r) for r in snapshot.entries.values() if r["project"] == source and r["tags"]):
             # What is left there would get the description of another project, and could show.
-            raise ValueError(f"The rename of {target} to another name is not finished. Finish it first.")
+            raise ValueError(f"The rename of {target} to {going(snapshot, target)} is not finished. Finish it first.")
+        # What is left under source is archived only until it follows its description.
+        if "earlier" in own and own["archived"] and not own["profile"] and not about.get("archived") and target != (now := going(snapshot, source)):
+            raise ValueError(f"The rename of {source} to {now} is not finished. Finish it first.")
         if len(target) > 128 - len(MEMBER) and any(target in tagged(r, MEMBER) for r in changed.values()):
             raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
                              "Use a name of up to 117 characters.")

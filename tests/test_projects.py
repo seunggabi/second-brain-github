@@ -1678,7 +1678,7 @@ class TakeBackTest(ProjectsCase):
         brain.remember("of b", "b")
         organize.set_project("b", description="About b", apply=True)
         self.assertIn("is not finished", projects.rename("b", "a")["refused"])
-        with self.assertRaisesRegex(ValueError, "The rename of a to another name is not finished. Finish it first."):
+        with self.assertRaisesRegex(ValueError, "The rename of a to new is not finished. Finish it first."):
             projects.rename("b", "a", True)
         self.assertEqual(self.shown(), {"of b", "About b"})
         # The same rename the other way round is no other project.
@@ -1785,3 +1785,99 @@ class TakeBackTest(ProjectsCase):
             self.assertTrue(other.exists())
             projects.keep(dict(record, key="e" * 32))
         self.assertTrue(other.exists())
+
+
+class StoppedRenameTest(ProjectsCase):
+    """A rename that stopped between two commits."""
+    def archived(self, name, count=3):
+        for i in range(count):
+            brain.remember(f"{name}{i}", name)
+        organize.set_project(name, description="About " + name, archived=True, apply=True)
+
+    def stopped(self, source="a", target="z"):
+        with patch.object(store, "FILES_PER_COMMIT", 2), self.commits("ok", "lost"), contextlib.suppress(RuntimeError):
+            projects.rename(source, target, True)
+
+    def shown(self):
+        snapshot = store.load()
+        return sorted(r["text"] for r in brain.unarchived(snapshot, brain.live(snapshot)))
+
+    def test_after_the_new_name_moved_on_the_old_rename_does_not_open_what_is_left(self):
+        self.archived("a")
+        self.stopped()
+        projects.rename("z", "w", True)
+        for target in ("z", "q"):
+            self.assertEqual(brain.move_project("a", target)["refused"], "The rename of a to w is not finished. Finish it first.")
+            with self.assertRaisesRegex(ValueError, "of a to w"):
+                projects.rename("a", target, True)
+        self.assertEqual(self.shown(), [])
+        projects.rename("a", "w", True)
+        self.assertEqual(self.shown(), [])
+
+    def test_a_project_can_take_the_name_once_the_user_opened_it(self):
+        self.archived("a")
+        brain.remember("other", "b")
+        self.stopped()
+        self.assertEqual(brain.move_project("b", "a")["refused"], "The rename of a to z is not finished. Finish it first.")
+        organize.set_project("a", archived=False, apply=True)
+        shown = self.shown()
+        projects.rename("b", "a", True)
+        self.assertEqual(self.shown(), shown)
+
+    def test_a_rename_is_not_finished_while_note_files_cannot_be_read(self):
+        self.archived("a")
+        self.stopped()
+        left = [k for k, r in store.load().entries.items() if r["project"] == "a"]
+        files = self.github.files
+        broken = {path: files[path] for path in files if any(k in path for k in left)}
+        files.update(dict.fromkeys(broken, "{broken"))
+        self.github.commits += 1
+        brain.remember("unrelated", "c")
+        files.update(broken)
+        self.github.commits += 1
+        self.assertEqual(self.shown(), ["unrelated"])
+
+    def test_a_record_of_notes_that_never_arrived_does_not_skip_the_preview(self):
+        for how, refused in (("lost", True), ("landed", False)):
+            source, target = "from-" + how, "to-" + how
+            self.archived(source)
+            seen = brain.move_project(source, target)["target_exists"]
+            load, off = store.load, []
+
+            def read():
+                if off:
+                    raise store.Offline("off")
+                return load()
+            real = store.commit
+
+            def commit(*args):
+                if how == "landed":
+                    real(*args)
+                off.append(1)
+                raise store.Unconfirmed("no")
+            with patch.object(store, "load", read), patch.object(store, "commit", commit), self.assertRaises(store.Unconfirmed):
+                projects.rename(source, target, True, seen)
+            brain.remember("of " + target, target)
+            if refused:
+                with self.assertRaisesRegex(ValueError, "Preview the move again"):
+                    projects.rename(source, target, True, seen)
+                self.assertEqual(self.shown(), ["of " + target])
+            else:
+                brain.remember("again " + how, source)
+                self.assertTrue(projects.rename(source, target, True, seen)["applied"])
+
+    def test_the_preview_of_a_delete_made_again_does_not_count_the_description_that_stays(self):
+        self.archived("a", 2)
+        self.archived("b", 1)
+        projects.delete("a", "b", True, projects.delete("a", "b")["seen"])
+        undo = projects.take_back(projects.records()[0]["key"], True)["undo"]
+        brain.remember("of others", "a")
+        preview, done = projects.take_back(undo), projects.take_back(undo, True)
+        self.assertEqual((preview["count"], preview["kept_count"]), (done["count"], done["kept_count"]))
+        self.assertEqual(preview["kept_count"], 1)
+
+    def test_a_merge_says_so_when_the_notes_of_the_target_came_in_an_earlier_move(self):
+        brain.remember("one", "a")
+        brain.move_project("a", "n", apply=True)
+        brain.remember("again", "a")
+        self.assertEqual(brain.move_project("a", "n", apply=True)["merged"], "The two are one project now. The target had 1 notes of its own.")

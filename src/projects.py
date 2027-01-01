@@ -438,6 +438,7 @@ def unsent(undo):
 
 AGAIN, UNKNOWN, GONE = "It moved again since then.", "Its history no longer shows this change.", "It is gone."
 CHANGED = "It changed since then."
+OTHERS = "Other notes are in its project, so its description stays."
 UNSURE = "Nobody knows whether this change moved it or another one did."
 DESCRIBED = "Its old project has another description now."
 
@@ -723,7 +724,8 @@ def rename(source, target, apply=False, seen=None):
         taken = any(r["project"] == into for r in first.entries.values())
         undo = begun("merge" if exists else "rename", name, into, first)
         # One that stopped goes on, and its own notes are under the new name.
-        unmoved = not undo["notes"] and not undo["added"]
+        # The record also names notes of a commit that never arrived, so the notes themselves tell.
+        unmoved = not any(k in first.entries and brain.in_project(first.entries[k], into) for part in ("notes", "added") for k in undo[part])
         if unmoved:
             undo["kind"] = "merge" if exists else "rename"
 
@@ -848,6 +850,10 @@ def take_back(key, apply=False):
         more = dict(opens=permitted(snapshot, record, changed), switched_off=len(switched_off(snapshot.entries, changed, record)))
         about = restored(record["about"], snapshot.entries)
         going = [*changed, *(i["id"] for i in about[0])]
+        # As undelete does: with other notes in the project, its description does not go to the trash.
+        ids = {i["id"] for i in record["about"]}
+        used = any(r["project"] == record["target"] for k, r in snapshot.entries.items() if k not in ids and k not in changed)
+        staying = {i["id"]: OTHERS for i in about[0] if used and not snapshot.entries[i["id"]].get("deleted_at")}
         # All notes can be back while the marks of a digest, which come last, are not.
         if apply and (going or (one(opposite(key)) or {}).get("stopped")):
             judged(record, snapshot.entries)
@@ -857,7 +863,7 @@ def take_back(key, apply=False):
             snapshot = store.load()
             stays = returning(snapshot, record)[1]
             about = about[0], {i["id"]: CHANGED if i["id"] in snapshot.entries else GONE for i in back_already(record["about"])[1]}
-        stays |= about[1]
+        stays |= {**about[1], **staying}
         going = [k for k in going if k not in stays]
     # As in the other lists, a note that the hooks leave out or that waits for the user is only counted.
     may_show = overview.may_show(snapshot)
