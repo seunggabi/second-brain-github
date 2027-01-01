@@ -11,9 +11,9 @@ from unittest.mock import patch
 
 import brain
 import store
-from test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub
 
-SCRIPT = Path(__file__).with_name("scripts") / "live_check.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/live_check.py"
 
 
 class GuardTest(unittest.TestCase):

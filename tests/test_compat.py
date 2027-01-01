@@ -8,22 +8,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_contract import sandbox, serve
+from tests.test_contract import sandbox, serve
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parents[1]
 # Windows allows no double quote in a file name.
 FOLDER = "my brain's home & %PATH% $(x) 기억" if sys.platform == "win32" else "my brain's \"home\" $(x) 기억"
 
 
 def install(folder):
-    """Copy what package.json publishes, without test files."""
+    """Copy what package.json publishes, as setup does."""
     target = Path(folder) / FOLDER
     target.mkdir()
     for name in json.loads((ROOT / "package.json").read_text("utf-8"))["files"]:
-        for path in ROOT.glob(name):
-            if path.is_file():
-                (target / name).parent.mkdir(exist_ok=True)
-                shutil.copy(path, target / path.relative_to(ROOT))
+        if (ROOT / name).is_file():
+            shutil.copy(ROOT / name, target / name.removeprefix("src/"))
     return target
 
 

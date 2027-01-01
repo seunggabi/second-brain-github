@@ -8,7 +8,7 @@ A maintainer publishes by hand. No workflow publishes, signs or holds a publishi
 - [ ] Write one line that sums up the version directly under that heading, and leave an empty line after it. The dashboard shows it once after an update, and a test fails without it.
 - [ ] The version is the same in `package.json`, `server.json` (twice), `pyproject.toml` and `uv.lock`. Run `uv lock` after you change `pyproject.toml`.
 - [ ] `README.md` no longer says that the package is not on npm, and its version numbers are current. npm shows this file.
-- [ ] The commands under **Install and update** in `index.html` are those of `README.md`.
+- [ ] The commands under **Install and update** in `src/index.html` are those of `README.md`.
 - [ ] If the pinned uv version in `lib/cli.js` changes, its installer checksum changes with it. [How to check it](#the-uv-installer).
 - [ ] The changes are merged to `main`.
 - [ ] Two-factor authentication is on for your npm account. npm requires it to publish.

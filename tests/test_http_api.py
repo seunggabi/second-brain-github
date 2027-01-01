@@ -26,7 +26,7 @@ import brain
 import dashboard
 import http_api
 import store
-from test_brain import FakeGitHub, RepositoryTest
+from tests.test_brain import FakeGitHub, RepositoryTest
 
 ADDRESS = "127.0.0.1:8899"
 TOKEN = "test-token"
@@ -499,7 +499,7 @@ class ProcessTest(unittest.TestCase):
                         BRAIN_CACHE_DIR=str(self.folder / "cache"))
 
     def start(self, port=0):
-        process = subprocess.Popen([sys.executable, "http_api.py", "--port", str(port)], env=self.env, text=True,
+        process = subprocess.Popen([sys.executable, "src/http_api.py", "--port", str(port)], env=self.env, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)
@@ -627,7 +627,7 @@ class ProcessTest(unittest.TestCase):
         with socket.create_server(("127.0.0.1", 0)) as used:
             for args in (["--host", "0.0.0.0"], ["--host=::"], ["0.0.0.0"], ["--port", "0.0.0.0:80"],
                          ["--port", str(used.getsockname()[1])], ["--port", "99999"]):
-                result = subprocess.run([sys.executable, "http_api.py", *args], env=self.env, capture_output=True,
+                result = subprocess.run([sys.executable, "src/http_api.py", *args], env=self.env, capture_output=True,
                                         text=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0, args)
                 self.assertEqual(result.stdout, "")
@@ -674,7 +674,7 @@ class ProcessTest(unittest.TestCase):
                 return tools, answers
 
         async def both():
-            async with stdio_client(StdioServerParameters(command=sys.executable, args=["brain.py"],
+            async with stdio_client(StdioServerParameters(command=sys.executable, args=["src/brain.py"],
                                                           env=self.env)) as streams:
                 over_stdio = await session(streams)
             headers = dict(Authorization="Bearer " + path.read_text())

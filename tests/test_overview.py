@@ -11,7 +11,7 @@ import hook
 import organize
 import overview
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 class OverviewTest(RepositoryTest):

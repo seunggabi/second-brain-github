@@ -5,7 +5,7 @@ import unittest
 
 import brain
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 # Add the seed of every failure here. The failure message prints the shortest sequence of steps.
 REGRESSION_SEEDS = ()

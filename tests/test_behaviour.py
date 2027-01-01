@@ -4,7 +4,7 @@ Upstream needs Node.js, 1 GB of packages and a model, so CI compares with its re
 test_behaviour_upstream.json. This server runs for real. Record again after a change of CALLS, with an upstream checkout
 at the pinned commit and its packages (docs/upstream-behaviour.md says how):
 
-    RECORD_UPSTREAM=/path/to/checkout uv run --locked python -m unittest test_behaviour
+    RECORD_UPSTREAM=/path/to/checkout uv run --locked python -m unittest tests.test_behaviour
 
 After an intended change here, edit DIFFERENT and run with UPDATE_BEHAVIOUR=1 to write the table again.
 """
@@ -19,10 +19,10 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from test_contract import ROOT, serve
+from tests.test_contract import ROOT, serve
 
 COMMIT = "51af78bee3e3f7c275b86684a6ae0a095857bb01"
-RECORDED = ROOT / "test_behaviour_upstream.json"
+RECORDED = ROOT / "tests/test_behaviour_upstream.json"
 TABLE = ROOT / "docs" / "upstream-behaviour.md"
 MISSING = "0" * 32
 BIG = "lantern " * 25_000
@@ -340,7 +340,7 @@ def render(same, different, unsure, broken):
         "Needed after a change of the calls or of the upstream commit. Uses no account, no token and an empty home folder.", "",
         "```sh", "git clone https://github.com/rahilp/second-brain-cloudflare.git upstream", f"git -C upstream checkout {COMMIT}",
         "(cd upstream && npm ci --ignore-scripts)",
-        "RECORD_UPSTREAM=upstream uv run --locked python -m unittest test_behaviour", "```", ""])
+        "RECORD_UPSTREAM=upstream uv run --locked python -m unittest tests.test_behaviour", "```", ""])
 
 
 class BehaviourTest(unittest.TestCase):

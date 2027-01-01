@@ -16,7 +16,7 @@ import reminders
 import store
 import tasks
 import weekly
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 class FilterTest(RepositoryTest):

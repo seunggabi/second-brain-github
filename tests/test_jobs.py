@@ -17,7 +17,7 @@ import limits
 import maintenance
 import reminders
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 BERLIN, SEOUL, NEW_YORK = (ZoneInfo(n) for n in ("Europe/Berlin", "Asia/Seoul", "America/New_York"))
 
@@ -70,7 +70,7 @@ class JobTest(RepositoryTest):
         code = ("import sys, time, jobs, store\nstore.graphql = lambda *a, **k: dict(repository=dict(visibility='PRIVATE'))\ndef action():\n    open(sys.argv[1], 'a').write('x')\n    time.sleep(1)\n    return True, 1\n"
                 "print(jobs.attempt('maintain', action))")
         workers = [subprocess.Popen([sys.executable, "-c", code, done], stdout=subprocess.PIPE, text=True,
-                                    cwd=Path(__file__).parent, env=dict(os.environ, BRAIN_REPO="user/notes")) for _ in range(4)]
+                                    cwd=Path(jobs.__file__).parent, env=dict(os.environ, BRAIN_REPO="user/notes")) for _ in range(4)]
         said = sorted(w.communicate(timeout=30)[0].strip() for w in workers)
         self.assertEqual((done.read_text(), said.count("ran")), ("x", 1), said)
         self.assertLessEqual(set(said), {"ran", "running", "done"})

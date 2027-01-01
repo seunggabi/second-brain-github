@@ -14,7 +14,7 @@ import brain
 import limits
 import portability
 import store
-from test_brain import REAL_API, RepositoryTest
+from tests.test_brain import REAL_API, RepositoryTest
 
 NOT_FOUND = json.dumps(dict(data=dict(repository=None), errors=[dict(
     type="NOT_FOUND", path=["repository"], message="Could not resolve to a Repository.")])).encode()

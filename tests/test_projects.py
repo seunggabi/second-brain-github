@@ -16,7 +16,7 @@ import portability
 import projects
 import store
 import trash
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 # Runs with random stops. Each takes about a tenth of a second.

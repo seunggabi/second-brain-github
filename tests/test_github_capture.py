@@ -6,7 +6,7 @@ import brain
 import github_capture
 import store
 import sync
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
 

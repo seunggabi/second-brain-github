@@ -17,7 +17,7 @@ import cli
 import memo
 import portability
 import store
-from test_organize import BulkCase
+from tests.test_organize import BulkCase
 
 REAL = shutil.which("restic")
 

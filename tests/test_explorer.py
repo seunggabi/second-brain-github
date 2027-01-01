@@ -4,7 +4,6 @@ import os
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -12,7 +11,7 @@ from mcp.client.stdio import stdio_client
 import brain
 import explorer
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 XSS = "<img src=x onerror='window.hacked = 1'><script>window.hacked = 1</script>"
 
@@ -81,7 +80,7 @@ class ScriptTest(unittest.TestCase):
         async def run():
             with tempfile.TemporaryDirectory() as folder:
                 server = StdioServerParameters(
-                    command=sys.executable, args=[str(Path(__file__).parent / "brain.py")],
+                    command=sys.executable, args=[brain.__file__],
                     env={"HOME": folder, "PATH": os.environ["PATH"]})
                 async with stdio_client(server) as streams, ClientSession(*streams) as session:
                     await session.initialize()

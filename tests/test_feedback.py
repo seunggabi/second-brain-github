@@ -6,7 +6,7 @@ from unittest.mock import patch
 import brain
 import feedback
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 def waits_for_the_lock(case, path, change):

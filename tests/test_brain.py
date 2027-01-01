@@ -2054,7 +2054,7 @@ class ProjectTest(RepositoryTest):
 
 class TransportTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools(self):
-        params = StdioServerParameters(command=sys.executable, args=["brain.py"])
+        params = StdioServerParameters(command=sys.executable, args=["src/brain.py"])
         async with stdio_client(params) as streams:
             async with ClientSession(*streams) as client:
                 await client.initialize()
@@ -2075,7 +2075,7 @@ class TransportTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_error_texts_reach_the_client(self):
         # The fake has to be installed inside the server process, which patches in this one cannot reach.
-        code = ("import brain, store, test_brain; store.api = test_brain.FakeGitHub().api; "
+        code = ("from tests import test_brain; import brain, store; store.api = test_brain.FakeGitHub().api; "
                 "brain.server.run(transport='stdio')")
         with tempfile.TemporaryDirectory() as folder:
             params = StdioServerParameters(command=sys.executable, args=["-B", "-c", code], env=dict(
@@ -2408,7 +2408,7 @@ class RankingTest(unittest.TestCase):
 
 
 class MigrateCommandTest(unittest.TestCase):
-    ROOT = Path(__file__).parent
+    ROOT = Path(__file__).resolve().parents[1]
 
     def test_migrate_converts_a_repository_through_gh(self):
         note = dict(id="a" * 32, project="p", text="old note", created_at="2026-01-01T00:00:00+00:00")
@@ -2418,7 +2418,7 @@ class MigrateCommandTest(unittest.TestCase):
             gh.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", f"""
 import json, sys
 sys.path.insert(0, {str(self.ROOT)!r})
-from test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub
 github = FakeGitHub()
 github.files, github.commits = json.load(open({str(state)!r}))
 body = json.load(sys.stdin) if "--input" in sys.argv else None
@@ -2428,7 +2428,7 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
             gh.chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k not in ("BRAIN_GH_USER", "GH_TOKEN", "GITHUB_TOKEN")}
             env.update(PATH=os.pathsep.join([folder, env["PATH"]]), BRAIN_REPO="me/notes", BRAIN_CACHE_DIR=folder)
-            result = subprocess.run([sys.executable, "-c", "import store; print(store.migrate(apply=True))"], cwd=self.ROOT, env=env,
+            result = subprocess.run([sys.executable, "-c", "import store; print(store.migrate(apply=True))"], cwd=self.ROOT / "src", env=env,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("'memories': 1", result.stdout)
@@ -2437,7 +2437,7 @@ json.dump([github.files, github.commits], open({str(state)!r}, "w"))
         self.assertEqual(json.loads(files[store.entry_path(note["id"])])["text"], "old note")
 
     def test_no_text_names_the_unregistered_package(self):
-        paths = [p for pattern in ("*.py", "*.html", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)
+        paths = [p for pattern in ("src/*.py", "src/*.html", "tests/*.py", "*.md", "lib/*.js", "docs/*.md") for p in self.ROOT.glob(pattern)
                  if p.name not in ("upstream-parity.md", "release.md")]  # design and maintainer texts
         unsafe = "npx second-brain" + "-github"
         self.assertEqual([p.name for p in paths if unsafe in p.read_text("utf-8")], [])

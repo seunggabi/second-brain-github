@@ -16,8 +16,8 @@ import brain
 import cli
 import completions
 import store
-import test_portability
-from test_brain import RepositoryTest
+from tests import test_portability
+from tests.test_brain import RepositoryTest
 
 
 SECRET = test_portability.SECRET
@@ -77,7 +77,7 @@ cli.wait_for_download()
 """
         # The same as in a background run, also when this test runs in the foreground.
         self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.SIG_IGN))
-        with subprocess.Popen([sys.executable, "-c", script], cwd=Path(__file__).parent, text=True,
+        with subprocess.Popen([sys.executable, "-c", script], cwd=Path(cli.__file__).parent, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
             # Ends the wait for the start, which is slow when many tests start at once, and the one on leaving this block.
             watchdog = threading.Timer(120, process.kill)

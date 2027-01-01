@@ -7,8 +7,8 @@ from mcp.types import Implementation
 
 import brain
 import walkthrough
-from test_feedback import waits_for_the_lock
-from test_brain import RepositoryTest
+from tests.test_feedback import waits_for_the_lock
+from tests.test_brain import RepositoryTest
 
 
 class WalkthroughTest(RepositoryTest):

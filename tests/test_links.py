@@ -17,7 +17,7 @@ import overview
 import portability
 import store
 import weekly
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 # The angle of a text stands for its meaning.
 ANGLES = {"roof": 0, "tiles": 30, "gutter": 34, "flight": 90}

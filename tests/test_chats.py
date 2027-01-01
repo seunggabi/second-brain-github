@@ -8,7 +8,7 @@ from unittest.mock import patch
 import brain
 import chats
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
 

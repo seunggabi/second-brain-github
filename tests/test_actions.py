@@ -20,8 +20,8 @@ import maintenance
 import phone
 import reminders
 import store
-from test_brain import FakeGitHub, RepositoryTest
-from test_phone import SECRET, body
+from tests.test_brain import FakeGitHub, RepositoryTest
+from tests.test_phone import SECRET, body
 
 COMMIT = "a" * 40
 
@@ -352,7 +352,7 @@ class ActionsTest(RepositoryTest):
         steps = job.pop("steps")
         self.assertEqual(job, {"runs-on": "ubuntu-latest", "timeout-minutes": 10, "permissions": dict(contents="write", issues="write")})
         self.assertEqual(re.findall(r"\$\{\{.*?\}\}", text), ["${{ github.repository }}", "${{ github.token }}"])
-        self.assertEqual([s["run"] for s in steps if "run" in s], ["uv sync --locked --no-dev", "uv run --locked --no-dev python actions.py run"])
+        self.assertEqual([s["run"] for s in steps if "run" in s], ["uv sync --locked --no-dev", "uv run --locked --no-dev python src/actions.py run"])
         self.assertEqual([s["uses"].partition("@")[0] for s in steps if "uses" in s], ["actions/checkout", "astral-sh/setup-uv"])
         self.assertEqual(steps[0]["with"], {"repository": actions.SOURCE, "ref": COMMIT, "persist-credentials": False})
         self.assertEqual(steps[-1]["env"], dict(BRAIN_REPO="${{ github.repository }}", GH_TOKEN="${{ github.token }}", TZ="Europe/Berlin", BRAIN_LOGIN="user"))

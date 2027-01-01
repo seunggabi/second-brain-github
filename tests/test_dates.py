@@ -5,7 +5,7 @@ from pathlib import Path
 
 import dates
 
-sys.path.append(str(Path(__file__).resolve().parent / "benchmarks"))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "benchmarks"))
 import sentences  # noqa: E402
 
 

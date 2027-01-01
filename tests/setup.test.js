@@ -44,13 +44,13 @@ function sandbox(t, { accounts = [LOGIN], repos = {}, clients = ["claude", "code
   for (const dir of [home, bin, app, path.join(home, ".codex")]) fs.mkdirSync(dir);
   if (clients.includes("cursor")) fs.mkdirSync(path.join(home, ".cursor"));
 
-  for (const name of fs.readdirSync(REPO).filter((n) => /\.(py|html|toml|lock|json)$/.test(n)).concat("bin", "lib")) {
+  for (const name of fs.readdirSync(REPO).filter((n) => /\.(md|toml|lock|json)$/.test(n)).concat("bin", "lib", "src")) {
     fs.cpSync(path.join(REPO, name), path.join(app, name), { recursive: true });
   }
   // The app on this computer must not decide what the tests see. A test adds its own in the home.
   replace(path.join(app, "lib", "clients.js"), '"/Applications"', JSON.stringify(path.join(base, "Applications")));
-  fs.rmSync(path.join(app, "hook.py"), { force: true });
-  if (hook) fs.writeFileSync(path.join(app, "hook.py"), HOOK_STUB);
+  fs.rmSync(path.join(app, "src", "hook.py"), { force: true });
+  if (hook) fs.writeFileSync(path.join(app, "src", "hook.py"), HOOK_STUB);
 
   const script = (name, text) => fs.writeFileSync(path.join(bin, name), text, { mode: 0o755 });
   script("gh", `#!/bin/sh\nFAKE_GH_DIR='${bin}' exec '${process.execPath}' '${path.join(__dirname, "fake-gh.js")}' "$@"\n`);
@@ -239,7 +239,7 @@ test("invalid settings are refused and kept", (t) => {
 
 test("a failed handshake restores every client", (t) => {
   const box = sandbox(t);
-  fs.writeFileSync(path.join(box.app, "brain.py"), "raise SystemExit('broken server')\n");
+  fs.writeFileSync(path.join(box.app, "src", "brain.py"), "raise SystemExit('broken server')\n");
   fs.writeFileSync(box.file(".codex", "config.toml"), TOML);
   fs.writeFileSync(box.file(".claude.json"), '{"zeta":1}');
   const result = box.run(["--yes"]);
@@ -627,7 +627,7 @@ test("a repository of another owner needs an explicit yes", (t) => {
 test("a failure after a concurrent save restores the entry exactly", (t) => {
   const box = sandbox(t);
   // The server saves a setting as a running client would, and then stops.
-  fs.writeFileSync(path.join(box.app, "brain.py"), `import json, os
+  fs.writeFileSync(path.join(box.app, "src", "brain.py"), `import json, os
 path = os.environ["CHANGE"]
 text = open(path).read()
 if path.endswith(".toml"):
@@ -671,13 +671,12 @@ test("the server uses the gh that setup found, not another one on PATH", (t) => 
 });
 
 test("the package holds every product file and nothing else", () => {
-  const tracked = spawnSync("git", ["ls-files", "*.py", "*.html"], { cwd: REPO, encoding: "utf8" }).stdout.trim().split("\n");
-  const product = tracked.filter((name) => !/^(test_|check_)|\//.test(name));
-  assert(product.includes("brain.py"));
+  const tracked = spawnSync("git", ["ls-files", "src"], { cwd: REPO, encoding: "utf8" }).stdout.trim().split("\n");
+  assert(tracked.includes("src/brain.py"));
   const result = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: REPO, encoding: "utf8" });
   const output = JSON.parse(result.stdout), [{ files }] = Array.isArray(output) ? output : Object.values(output);
   const packed = files.map((file) => file.path).filter((file) => !/^(bin|lib)\//.test(file)).sort();
-  assert.deepEqual(packed, [...product, "CHANGELOG.md", "LICENSE", "README.md", "korean.json", "package.json", "pyproject.toml", "uv.lock"].sort());
+  assert.deepEqual(packed, [...tracked, "CHANGELOG.md", "LICENSE", "README.md", "package.json", "pyproject.toml", "uv.lock"].sort());
 });
 
 test("setup from the unpacked package starts the server", (t) => {
@@ -699,7 +698,7 @@ test("folders that the server writes are not other content", (t) => {
 
 test("Python shows the same command as the launcher", () => {
   const command = /const COMMAND = "(.+)";/.exec(read(path.join(REPO, "lib", "cli.js")))[1];
-  assert(read(path.join(REPO, "store.py")).includes(`MIGRATE = "${command} migrate"`));
+  assert(read(path.join(REPO, "src", "store.py")).includes(`MIGRATE = "${command} migrate"`));
   assert(read(path.join(REPO, "docs", "cli.md")).includes(`${command} migrate --apply`));
   assert(read(path.join(REPO, "README.md")).includes(`\n${command}\n`));
 });
@@ -801,7 +800,7 @@ test("Claude Desktop: connect, keep other settings, doctor and uninstall", { ski
   assert.match(box.ok(["uninstall", "--yes"]), /Claude Desktop: disconnected/);
   assert.equal(read(file), before);
 
-  fs.writeFileSync(path.join(box.app, "brain.py"), "raise SystemExit('broken server')\n");
+  fs.writeFileSync(path.join(box.app, "src", "brain.py"), "raise SystemExit('broken server')\n");
   assert.equal(box.run(["--yes"]).code, 1);
   assert.equal(read(file), before, "a failed handshake puts the settings back");
 });

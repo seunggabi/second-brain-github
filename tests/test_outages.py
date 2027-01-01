@@ -10,8 +10,8 @@ from unittest.mock import patch
 import brain
 import limits
 import store
-from test_brain import REAL_API
-from test_store import StoreTest
+from tests.test_brain import REAL_API
+from tests.test_store import StoreTest
 
 
 class OutageTest(StoreTest):

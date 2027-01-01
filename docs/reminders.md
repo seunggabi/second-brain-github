@@ -3,7 +3,7 @@
 Get one desktop notification when notes are due today or overdue. Nothing runs until you run it or schedule it yourself. Get the code and set `BRAIN_REPO` and `BRAIN_GH_USER` as described in [Command line](cli.md).
 
 ```sh
-.venv/bin/python reminders.py
+.venv/bin/python src/reminders.py
 ```
 
 The notification shows only how many notes are due, because it can appear on a locked screen. To include the first line of up to three notes, add `--show-text`. Other users of a shared computer may be able to read that text while the notification command runs.
@@ -17,7 +17,7 @@ A date can be the day of an event instead of a day to finish something by: `reme
 ## Run it every hour
 
 ```sh
-.venv/bin/python reminders.py setup
+.venv/bin/python src/reminders.py setup
 ```
 
 This prints the launchd, cron or Task Scheduler setup for your system. It installs nothing. Add `--show-text` to schedule that variant.
@@ -43,7 +43,7 @@ A computer that is asleep or switched off shows nothing. The next run announces 
 ## Daily check
 
 ```sh
-.venv/bin/python maintenance.py
+.venv/bin/python src/maintenance.py
 ```
 
 This counts what waits for you: links, patterns and summaries to confirm, notes that may be out of date, notes that name a day, notes [held for review](cli.md#review-held-notes) and projects that need a digest. It also says how many of them are new today. A plus sign after a number means that there can be more, because the lists have a limit. **This week** in the dashboard uses the last run.
@@ -56,9 +56,9 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 ## Missed jobs
 
 ```sh
-.venv/bin/python reminders.py --status
-.venv/bin/python reminders.py --weekly --maintain --index --dry-run
-.venv/bin/python reminders.py --retry maintain
+.venv/bin/python src/reminders.py --status
+.venv/bin/python src/reminders.py --weekly --maintain --index --dry-run
+.venv/bin/python src/reminders.py --retry maintain
 ```
 
 `--status` shows when each job last succeeded, when it can run next, how many items it counted and how often it failed. `--dry-run` shows which jobs would run now. Both only read a file on this computer. `--retry` runs one job now, also when it is done or waits.
@@ -84,8 +84,8 @@ This counts what waits for you: links, patterns and summaries to confirm, notes 
 GitHub Actions can run the same jobs in your private notes repository. It is off until you turn it on.
 
 ```sh
-.venv/bin/python actions.py on
-.venv/bin/python actions.py off
+.venv/bin/python src/actions.py on
+.venv/bin/python src/actions.py off
 ```
 
 `on` shows the workflow file with its permissions and writes it only after you type `yes`. `off` removes the file and the branch with the list of jobs. A public repository is refused at setup and again at each run, but `off` works there too. If GitHub does not accept the file, allow your sign-in to write workflows with `gh auth refresh --hostname github.com --scopes workflow`.

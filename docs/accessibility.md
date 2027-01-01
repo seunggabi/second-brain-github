@@ -4,8 +4,8 @@
 
 ```sh
 uv run playwright install chromium
-uv run python check_browser.py keyboard scan focus names
-node --test --test-name-pattern "every question as a line" test/setup.test.js
+uv run python -m tests.check_browser keyboard scan focus names
+node --test --test-name-pattern "every question as a line" tests/setup.test.js
 ```
 
 CI runs the first command in the `accessibility` job and writes the result to the job summary. The second is part of `npm test` in the `test` jobs.
@@ -18,7 +18,7 @@ CI runs the first command in the `accessibility` job and writes the result to th
 | `scan` | Control names, text contrast in light and dark, duplicate IDs and reduced motion, in the dashboard |
 | the setup test | Setup in the terminal: typed lines answer the five questions of a first run (not those about an existing setup or uninstall), the choices are in the text, and with piped answers the output has no colour or redrawn line |
 
-`scan` is a small scanner in `check_browser.py`, not a full WCAG audit. It does not check roles, heading order, contrast of borders and focus rings, or the explorer page. The setup test does not cover the sign-in of `gh auth login`, which is GitHub CLI's own program.
+`scan` is a small scanner in `tests/check_browser.py`, not a full WCAG audit. It does not check roles, heading order, contrast of borders and focus rings, or the explorer page. The setup test does not cover the sign-in of `gh auth login`, which is GitHub CLI's own program.
 
 ## Manual screen reader checks
 

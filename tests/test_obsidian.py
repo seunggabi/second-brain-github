@@ -14,8 +14,8 @@ import cli
 import obsidian
 import portability
 import store
-from test_brain import RepositoryTest
-from test_cli import Terminal
+from tests.test_brain import RepositoryTest
+from tests.test_cli import Terminal
 
 SECRET = "DB_PASSWORD=hunter"
 

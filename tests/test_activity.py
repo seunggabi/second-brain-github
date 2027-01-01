@@ -12,7 +12,7 @@ import brain
 import cli
 import organize
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 PLANTED = ("PLANTnote text", "PLANTproject", "ghp_" + "PLANT" * 8, "PLANT-query")
 
@@ -89,8 +89,7 @@ class ActivityTest(RepositoryTest):
                 self.rows(since=since)
 
     def test_every_operation_of_the_code_has_a_name_in_the_log(self):
-        source = "".join(p.read_text("utf-8") for p in Path(__file__).parent.glob("*.py")
-                         if not p.name.startswith(("test_", "check_")))
+        source = "".join(p.read_text("utf-8") for p in Path(activity.__file__).parent.glob("*.py"))
         used = re.findall(r'(?:mutate\(\w+, |bulk\(\w+, \w+, |edit\(\w+, [\w"]+, )"([^"]+)"', source)
         self.assertGreater(len(used), 12)
         self.assertEqual(set(used) - set(activity.OPERATIONS), set())

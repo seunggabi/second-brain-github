@@ -17,7 +17,7 @@ import portability
 import sources
 import store
 import vault
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 HOME, CHILD, BASE, ROW = (c * 32 for c in "abce")
 TOP = "Export-11111111-2222-3333-4444-555555555555/"

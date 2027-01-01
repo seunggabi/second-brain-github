@@ -15,7 +15,7 @@ import brain
 import cli
 import portability
 import store
-from test_brain import REAL_API, FakeGitHub, RepositoryTest
+from tests.test_brain import REAL_API, FakeGitHub, RepositoryTest
 
 SECRET = "DB_PASSWORD=hunter"
 # The layout format 1 was released with. It must stay importable, so do not regenerate it with newer code.

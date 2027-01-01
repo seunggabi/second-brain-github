@@ -19,7 +19,7 @@ import operations
 import organize
 import proposals
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "password: abcd1234"
 
@@ -355,8 +355,8 @@ class EveryToolTest(ProposalTest):
         """Tools reach GitHub through store.mutate alone, where the decision is."""
         # These commands of the user write issues, the list of jobs and the workflow file. Notes go through store.mutate there too.
         own = {"phone.py": {"graphql", "commit_if_private"}, "jobs.py": {"graphql", "COMMIT"}, "actions.py": {"graphql", "COMMIT", "commit"}}
-        for path in Path(__file__).parent.glob("*.py"):
-            if not path.name.startswith(("test_", "check_")) and path.name not in ("store.py", "proposals.py"):
+        for path in Path(store.__file__).parent.glob("*.py"):
+            if path.name not in ("store.py", "proposals.py"):
                 source = path.read_text("utf-8")
                 self.assertLessEqual(set(re.findall(r"store\.(commit|commit_if_private|in_batches|COMMIT|graphql)\b", source)), own.get(path.name, set()), path.name)
                 if path.name in own:

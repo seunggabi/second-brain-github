@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 # Reads one command per line, as a server does, and answers with one line.
 SERVER = """import json, shutil, sys
 from pathlib import Path
@@ -56,13 +56,13 @@ class RemovedTest(unittest.TestCase):
         self.version = self.root / "versions/1.0.0"
         self.tests = self.home / "tests"
         self.tests.mkdir()
-        shutil.copy(HERE / "test_brain.py", self.tests)
+        shutil.copy(ROOT / "tests/test_brain.py", self.tests)
 
     def install(self, target):
         target.mkdir(parents=True)
-        for name in json.loads((HERE / "package.json").read_text("utf-8"))["files"]:
+        for name in json.loads((ROOT / "package.json").read_text("utf-8"))["files"]:
             if name.endswith((".py", ".html", ".toml", ".json")):
-                shutil.copy(HERE / name, target)
+                shutil.copy(ROOT / name, target)
 
     def start(self, folder):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_"))}

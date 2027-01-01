@@ -14,7 +14,7 @@ import organize
 import portability
 import store
 import vault
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 class OthersTest(RepositoryTest):

@@ -7,8 +7,8 @@ import organize
 import overview
 import proposals
 import store
-import test_history
-from test_proposals import SECRET
+from tests import test_history
+from tests.test_proposals import SECRET
 
 
 class UndoGroupTest(test_history.HistoryCase):

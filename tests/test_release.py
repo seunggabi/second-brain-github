@@ -4,29 +4,29 @@ import tempfile
 import unittest
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("check_package", Path(__file__).parent / ".github/scripts/check_package.py")
+spec = importlib.util.spec_from_file_location("check_package", Path(__file__).resolve().parents[1] / ".github/scripts/check_package.py")
 check_package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_package)
 
-FILES = {name: b"/Users/YOU/notes" for name in check_package.REQUIRED | {"brain.py", "lib/cli.js", "bin/run.js"}}
+FILES = {name: b"/Users/YOU/notes" for name in check_package.REQUIRED | {"src/brain.py", "lib/cli.js", "bin/run.js"}}
 
 
 class ReleaseCheckTest(unittest.TestCase):
     def test_complete_package_passes(self):
-        self.assertEqual(check_package.check_files(FILES, set(FILES) | {"test_brain.py"}), [])
+        self.assertEqual(check_package.check_files(FILES, set(FILES) | {"tests/test_brain.py"}), [])
 
     def test_the_explorer_page_is_allowed_and_required(self):
-        self.assertIn("missing file: explorer.html",
-                      check_package.check_files({k: v for k, v in FILES.items() if k != "explorer.html"}, set(FILES)))
-        files = {**FILES, "explorer.html": b""}
+        self.assertIn("missing file: src/explorer.html",
+                      check_package.check_files({k: v for k, v in FILES.items() if k != "src/explorer.html"}, set(FILES)))
+        files = {**FILES, "src/explorer.html": b""}
         self.assertEqual(check_package.check_files(files, set(files)), [])
 
     def test_private_extra_and_missing_files_fail(self):
-        files = {**FILES, "memories.json": b"[]", "brain.py": b"/Users/someone/brain"}
+        files = {**FILES, "memories.json": b"[]", "src/brain.py": b"/Users/someone/brain"}
         del files["lib/cli.js"]
-        problems = "\n".join(check_package.check_files(files, set(FILES) | {"store.py"}))
+        problems = "\n".join(check_package.check_files(files, set(FILES) | {"src/store.py"}))
         for expected in ("unexpected file: memories.json", "not tracked by Git: memories.json",
-                         "brain.py contains a home directory path", "missing file: lib/cli.js", "missing file: store.py"):
+                         "src/brain.py contains a home directory path", "missing file: lib/cli.js", "missing file: src/store.py"):
             self.assertIn(expected, problems)
 
     def test_versions_and_names_must_agree(self):

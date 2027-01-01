@@ -12,7 +12,7 @@ from pathlib import Path
 
 import demo
 
-ROOT = Path(__file__).parent
+SRC = Path(__file__).resolve().parents[1] / "src"
 
 
 class DemoTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class DemoTest(unittest.TestCase):
             (fake / "gh").write_text(f"#!/bin/sh\ntouch '{marker}'\n")
             (fake / "gh").chmod(0o755)
             env = dict(PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", HOME=str(home), TMPDIR=str(temporary))
-            process = subprocess.Popen([sys.executable, str(ROOT / "demo.py")], env=env, stdout=subprocess.PIPE,
+            process = subprocess.Popen([sys.executable, str(SRC / "demo.py")], env=env, stdout=subprocess.PIPE,
                                        text=True)
             self.addCleanup(process.stdout.close)
             self.addCleanup(process.kill)
@@ -80,7 +80,7 @@ import demo
 demo.main()
 """
         with tempfile.TemporaryDirectory() as folder:
-            process = subprocess.Popen([sys.executable, "-c", code], cwd=ROOT, env=os.environ | dict(TMPDIR=folder),
+            process = subprocess.Popen([sys.executable, "-c", code], cwd=SRC, env=os.environ | dict(TMPDIR=folder),
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             self.addCleanup(process.stdout.close)
             self.addCleanup(process.kill)
@@ -109,7 +109,7 @@ for blocked in (lambda: socket.create_connection(("192.0.2.1", 443), 1),
     except RuntimeError:
         print("refused")
 """
-        done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        done = subprocess.run([sys.executable, "-c", code], cwd=SRC, capture_output=True, text=True, timeout=30)
         self.assertEqual(done.stdout.split(), ["refused"] * 3, done.stderr)
 
 

@@ -135,7 +135,8 @@ def speed(checkout):
 def first_note(checkout):
     """Install the committed files into an empty home, then save a note and find it again over MCP, with a fake GitHub."""
     code = """if 1:
-        import asyncio, test_contract
+        import asyncio
+        from tests import test_contract
         async def run():
             async with test_contract.serve() as server:
                 key = (await server.call("remember", content="The zephyr charger is in the blue drawer"))["id"]
@@ -294,7 +295,7 @@ def table():
 
 if __name__ == "__main__":
     os.environ["HF_HUB_OFFLINE"] = "1"
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "src"))
     parts = dict(quality=quality, upstream=upstream, speed=speed)
     parts["first-note"] = first_note
     if sys.argv[1:] != ["--table"]:

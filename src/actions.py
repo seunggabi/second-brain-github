@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --no-dev
-      - run: uv run --locked --no-dev python actions.py run
+      - run: uv run --locked --no-dev python src/actions.py run
         env:
           BRAIN_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -183,7 +183,7 @@ def pinned():
     """Return the newest commit of the program on its main branch, which has this file."""
     try:
         commit = store.api(f"repos/{SOURCE}/commits/main")["sha"]
-        store.api(f"repos/{SOURCE}/contents/actions.py?ref={commit}")
+        store.api(f"repos/{SOURCE}/contents/src/actions.py?ref={commit}")
     except store.Offline:
         raise
     except RuntimeError:

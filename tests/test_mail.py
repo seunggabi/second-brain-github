@@ -17,7 +17,7 @@ import mail
 import portability
 import sources
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
 # The form of Gmail, which passes for a random token.

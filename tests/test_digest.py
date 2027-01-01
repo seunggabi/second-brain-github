@@ -24,9 +24,9 @@ import digest
 import portability
 import reminders
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
-sys.path.append(str(Path(__file__).resolve().parent / "benchmarks"))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "benchmarks"))
 import sentences  # noqa: E402
 
 SECRET = "password: abcd1234"
@@ -801,7 +801,7 @@ class SuggestionTest(DigestCase):
 
 class TransportTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools_are_served(self):
-        params = StdioServerParameters(command=sys.executable, args=["brain.py"],
+        params = StdioServerParameters(command=sys.executable, args=["src/brain.py"],
                                        env=dict(PATH=os.environ["PATH"], BRAIN_REPO=""))
         async with stdio_client(params) as streams:
             async with ClientSession(*streams) as client:

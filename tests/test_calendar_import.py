@@ -14,7 +14,7 @@ import digest
 import sources
 import store
 import tasks
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "a1B2" * 9
 SEOUL = ZoneInfo("Asia/Seoul")

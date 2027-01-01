@@ -10,7 +10,7 @@ import digest
 import portability
 import store
 import sync
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "a1B2" * 9
 

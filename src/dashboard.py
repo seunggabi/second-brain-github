@@ -50,6 +50,8 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("BRAIN_PORT") or 8765)
 ADDRESS = f"{HOST}:{PORT}"
 PAGE = Path(__file__).parent / "index.html"
+# Setup copies the files of the root beside the program. In the source they are one folder up.
+ROOT = PAGE.parent if PAGE.with_name("pyproject.toml").exists() else PAGE.parents[1]
 MODES = ("hybrid", "semantic", "keyword")
 STATUSES = brain.digests.STATUSES
 # Any local account can reach the port and forge Host and Origin, so requests also carry this per-run secret.
@@ -58,14 +60,14 @@ TOKEN = secrets.token_urlsafe(32)
 BODY_LIMIT = 2 * 1024 * 1024
 # The keys of changes that are being written now.
 RUNNING, LOCK = set(), threading.Lock()
-VERSION = tomllib.loads(PAGE.with_name("pyproject.toml").read_text("utf-8"))["project"]["version"]
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
 
 
 def whats_new():
     """Return the first line under the heading of this version in CHANGELOG.md, or "" when there is none."""
     try:
-        section = PAGE.with_name("CHANGELOG.md").read_text("utf-8").split(f"\n## [{VERSION}]", 1)[1].split("\n## ", 1)[0]
+        section = (ROOT / "CHANGELOG.md").read_text("utf-8").split(f"\n## [{VERSION}]", 1)[1].split("\n## ", 1)[0]
     except (OSError, ValueError, IndexError):
         return ""
     return next((line.strip().lstrip("- ").replace("**", "") for line in section.splitlines()[1:]

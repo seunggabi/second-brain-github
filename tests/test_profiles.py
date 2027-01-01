@@ -7,13 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HERE = Path(__file__).parent
+ROOT = Path(__file__).resolve().parents[1]
 SHOW = """import json, profiles, store, hook
 print(json.dumps([profiles.PROBLEM, *(str(f()) for f in (store.repository, lambda: store.cache_path(store.repository()),
       hook.home, lambda: sorted(hook.settings()[0])))]))"""
 SAVE = """import contextlib, os, sys, unittest.mock as mock
 import brain, limits, store
-from test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub
 github, sent = FakeGitHub(), []
 def run(args, **options):
     if "token" in args:
@@ -34,7 +34,7 @@ import uvicorn
 config = uvicorn.Config
 uvicorn.Config = lambda *args, **options: config(*args, timeout_keep_alive=600, **options)
 import brain, hook, http_api, store
-from test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub
 github, seen = FakeGitHub(), set()
 def run(args, **options):
     if "token" in args:
@@ -70,8 +70,8 @@ class ProfileTest(unittest.TestCase):
 
     def run_python(self, *arguments, **env):
         kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_"))}
-        return subprocess.run([sys.executable, *arguments], cwd=HERE, capture_output=True, text=True,
-                              env=dict(kept, HOME=str(self.home), USERPROFILE=str(self.home), **env))
+        return subprocess.run([sys.executable, *arguments], cwd=ROOT / "src", capture_output=True, text=True,
+                              env=dict(kept, HOME=str(self.home), USERPROFILE=str(self.home), PYTHONPATH=str(ROOT), **env))
 
     def show(self, **env):
         done = self.run_python("-c", SHOW, **env)
@@ -174,9 +174,9 @@ print(json.dumps(found))""", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
 
     def start(self, name):
         kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_"))}
-        process = subprocess.Popen([sys.executable, "-c", SERVE], cwd=HERE, text=True, stdin=subprocess.PIPE,
+        process = subprocess.Popen([sys.executable, "-c", SERVE], cwd=ROOT / "src", text=True, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                   env=dict(kept, HOME=str(self.home), USERPROFILE=str(self.home), BRAIN_PROFILE=name))
+                                   env=dict(kept, HOME=str(self.home), USERPROFILE=str(self.home), PYTHONPATH=str(ROOT), BRAIN_PROFILE=name))
 
         def stop():
             process.kill()

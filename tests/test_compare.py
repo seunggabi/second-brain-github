@@ -9,8 +9,8 @@ from unittest.mock import patch
 import brain
 import bundle
 import compare
-import test_models
-from test_models import make_model
+from tests import test_models
+from tests.test_models import make_model
 
 SENTENCES = (*compare.NOTES, *(query for query, _ in compare.QUERIES))
 
@@ -59,7 +59,7 @@ compare.evaluate = slow
 sys.exit(cli.main(["compare_models", sys.argv[1], sys.argv[1]]))
 """
         before = state()
-        process = subprocess.Popen([sys.executable, "-c", code, str(self.model)], cwd=Path(__file__).parent,
+        process = subprocess.Popen([sys.executable, "-c", code, str(self.model)], cwd=Path(compare.__file__).parent,
                                    stdout=subprocess.PIPE, text=True)
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.kill)

@@ -12,7 +12,7 @@ import portability
 import store
 import tasks
 import vault
-from test_organize import BulkCase
+from tests.test_organize import BulkCase
 
 
 class VaultTest(BulkCase):

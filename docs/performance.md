@@ -1,7 +1,7 @@
 # Dashboard with many notes
 
 ```sh
-uv run python check_browser.py large_library
+uv run python -m tests.check_browser large_library
 ```
 
 The check makes the same synthetic notes on every run, in libraries of 200, 1000 and 5000 notes, and opens, searches and scrolls each one.

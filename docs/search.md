@@ -92,7 +92,7 @@ The small gain in the second row comes from few questions, so it is no reason to
 `find_memories` and the search box of the dashboard read filters in the query. The dashboard shows each part so that you can change or remove it. The other search tools treat the same text as plain words. Like `recall`, `find_memories` also searches the projects that `hooks.json` excludes: that list only stops the automatic recall and capture of the session hooks.
 
 ```sh
-.venv/bin/python cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'
+.venv/bin/python src/cli.py find_memories 'deploy "release notes" project:"my app" tag:ops -draft after:2026-01'
 ```
 
 | Part | Meaning |
@@ -113,7 +113,7 @@ The result has `filters`: how each part was read, with `text` to edit it and joi
 `recall` and `list_recent` take the same dates as arguments. A note belongs to the day it was saved, `after` includes its day and `before` does not. In the trash, too, this is the day a note was made, not the day it was deleted:
 
 ```sh
-.venv/bin/python cli.py recall rent --after 2026-06-01 --before 2026-07-01
+.venv/bin/python src/cli.py recall rent --after 2026-06-01 --before 2026-07-01
 ```
 
 ## Project dictionaries
@@ -126,9 +126,9 @@ k8s = kubernetes
 ```
 
 ```sh
-.venv/bin/python cli.py remember 'k8s = kubernetes' --project dev --tags search-dictionary
-.venv/bin/python cli.py find_memories k8s
-.venv/bin/python cli.py find_memories k8s --no-expand
+.venv/bin/python src/cli.py remember 'k8s = kubernetes' --project dev --tags search-dictionary
+.venv/bin/python src/cli.py find_memories k8s
+.venv/bin/python src/cli.py find_memories k8s --no-expand
 ```
 
 - Only `find_memories` uses it. `k8s` then also finds notes of `dev` with `kubernetes`. `expansions` lists each word with the meanings that were added.

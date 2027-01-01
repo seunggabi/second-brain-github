@@ -13,7 +13,7 @@ from tokenizers import Tokenizer, models, pre_tokenizers
 
 import brain
 import bundle
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 def make_model(folder, dimensions, license=None, sentences=()):

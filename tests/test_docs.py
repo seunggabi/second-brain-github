@@ -17,9 +17,9 @@ import brain
 import cli
 import hook
 import http_api
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parents[1]
 DOCS = sorted([*ROOT.glob("*.md"), *ROOT.glob("docs/*.md")])
 SETTINGS = {"BRAIN_REPO", "BRAIN_GH_USER", "BRAIN_PORT", "BRAIN_CACHE_DIR"}
 
@@ -103,6 +103,11 @@ class DocumentTest(unittest.TestCase):
         self.assertGreater(len(examples), 10)
         self.assertEqual(refused_examples(examples, cli.build_parser(tools())), [])
 
+    def test_commands_name_files_that_exist(self):
+        found = {name for path in DOCS for name in re.findall(r"\bpython (?:-I )?(\w[\w./-]*\.py)\b", path.read_text("utf-8"))}
+        self.assertIn("src/reminders.py", found)
+        self.assertEqual([name for name in sorted(found) if not (ROOT / name).is_file()], [])
+
     def test_tool_signatures_name_real_arguments(self):
         known = {t.name: set(t.inputSchema["properties"]) for t in tools()}
         self.assertEqual([w for path in DOCS for w in wrong_signatures(path.read_text("utf-8"), known)], [])
@@ -112,7 +117,7 @@ class DocumentTest(unittest.TestCase):
         self.assertTrue(examples)
         for example in examples:
             for server in example["mcpServers"].values():
-                self.assertTrue((ROOT / Path(server["args"][-1]).name).is_file(), server["args"])
+                self.assertTrue((ROOT / "src" / Path(server["args"][-1]).name).is_file(), server["args"])
                 self.assertLessEqual(set(server["env"]), SETTINGS)
 
     def test_hook_command_uses_accepted_values(self):
@@ -261,9 +266,8 @@ def summary_line(changelog, version):
 
 class ReleaseSummaryTest(unittest.TestCase):
     def test_a_released_version_has_one_line_under_its_heading(self):
-        here = Path(__file__).parent
-        version = json.loads((here / "package.json").read_text("utf-8"))["version"]
-        self.assertNotEqual(summary_line((here / "CHANGELOG.md").read_text("utf-8"), version), "")
+        version = json.loads((ROOT / "package.json").read_text("utf-8"))["version"]
+        self.assertNotEqual(summary_line((ROOT / "CHANGELOG.md").read_text("utf-8"), version), "")
         self.assertEqual(summary_line("\n## [1.0.0] - 2027\n\nSettings.\n\n### Added\n", "1.0.0"), "Settings.")
         for bad in ("\n### Added\n\n- One.\n", "\nTwo\nlines.\n"):
             self.assertEqual(summary_line("\n## [1.0.0] - 2027\n" + bad, "1.0.0"), "")

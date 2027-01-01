@@ -23,7 +23,7 @@ import limits
 import operations
 import store
 import tasks
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 # How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
@@ -51,7 +51,7 @@ class DashboardTest(unittest.TestCase):
                 "call = lambda p: own.post('/api', json=dict(action='model'), "
                 "headers={'origin': f'http://127.0.0.1:{p}', 'x-brain-token': d.TOKEN}).status_code\n"
                 "print(own.get('/').status_code, old.get('/').status_code, call(8811), call(8765))")
-        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+        result = subprocess.run([sys.executable, "-c", code], cwd=Path(dashboard.__file__).parent, capture_output=True, text=True,
                                 env={**os.environ, "BRAIN_PORT": "8811"})
         self.assertEqual(result.stdout.split(), ["200", "403", "200", "403"], result.stderr)
 
@@ -676,10 +676,10 @@ class ActionTest(RepositoryTest):
         self.assertEqual([k for k in words["page"] if k not in source + dashboard.PAGE.with_name("clip.html").read_text("utf-8")], [])
         # They take the place of a string in the script, so without its quotes the whole page stops.
         self.assertEqual([k for k, v in words["page"].items() if k[0] in "'`" and (v[0], v[-1]) != (k[0], k[-1])], [])
-        python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py") if not p.name.startswith("test_"))
+        python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py"))
         python = re.sub(r'"\n\s*"', "", python)
         dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
-        with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py") if not path.name.startswith("test_")
+        with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py")
                        for shape in shapes(ast.walk(ast.parse(path.read_text("utf-8"))))}
         self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values], [])
         # Without its words the page is English, so that Settings can still be opened.

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import brain
 import reminders
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 HOSTILE = '-x "quoted" $(id) `id` <b>&\\" & do shell script "id"'
 

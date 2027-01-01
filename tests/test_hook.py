@@ -18,11 +18,12 @@ import feed
 import hook
 import organize
 import store
-from test_feedback import waits_for_the_lock
-from test_brain import RepositoryTest
+from tests.test_feedback import waits_for_the_lock
+from tests.test_brain import RepositoryTest
 
 REAL_API = store.api
-HERE = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
+HERE = ROOT / "src"
 KEY = "sk-" + "a1B2" * 6
 ONE = "Move the nightly digest off the shared cron so that sync stops starving it."
 TWO = "이제 요약 작업은 한 번에 20건까지만 처리하고, 일찍 멈추면 로그를 한 줄 남겨 주세요."
@@ -31,9 +32,9 @@ THREE = "Write the test for the early stop before we ship the change to everyone
 # Stands in for GitHub CLI in tests that start real processes. Keeps the repository in one JSON file.
 GH = f"""#!{sys.executable} -I
 import fcntl, json, os, sys, time
-sys.path.insert(0, {str(HERE)!r})
+sys.path.insert(0, {str(ROOT)!r})
 time.sleep(float(os.environ.get("GH_DELAY", 0)))
-from test_brain import FakeGitHub
+from tests.test_brain import FakeGitHub
 if sys.argv[1] == "auth":
     print("synthetic"); sys.exit()
 state = os.environ["GH_STATE"]
@@ -665,7 +666,7 @@ class CaptureTest(HookTest):
                 self.assertTrue(hook.excluded("/x/app"))
 
     def test_documented_migration(self):
-        self.assertIn(store.MIGRATE, (HERE / "docs" / "hooks.md").read_text("utf-8"))
+        self.assertIn(store.MIGRATE, (ROOT / "docs" / "hooks.md").read_text("utf-8"))
 
     def test_nothing_is_saved_when_a_secret_remains(self):
         path = self.transcript("claude", claude(f"{ONE} {KEY}"), claude(TWO))

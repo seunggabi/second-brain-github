@@ -99,8 +99,8 @@ If any folder of a Cursor workspace is excluded, the hooks do nothing there, and
 Capture and imports can be limited to the sources and projects that you list. Without the file `~/.second-brain-github/sources.json`, every source is allowed.
 
 ```sh
-.venv/bin/python cli.py sources --allow claude:home --allow "import:*"
-.venv/bin/python cli.py sources --allow claude:home --allow "import:*" --apply
+.venv/bin/python src/cli.py sources --allow claude:home --allow "import:*"
+.venv/bin/python src/cli.py sources --allow claude:home --allow "import:*" --apply
 ```
 
 The first command only shows which sources would open or close for your projects. The sources are `claude`, `codex`, `cursor`, `devin`, `opencode`, `import` and `obsidian`. `*` means every project. The list replaces the earlier one, and what is not in it is refused.
@@ -159,7 +159,7 @@ To use such a folder, add it to `projects` in `~/.second-brain-github/hooks.json
 Setup registers the hooks in the files below and puts `BRAIN_REPO` and `BRAIN_GH_USER` in front of the command. To do it by hand, use this command with absolute paths. Keep `-I`: it stops Python from loading files that a project folder planted.
 
 ```sh
-/path/to/second-brain-github/.venv/bin/python -I /path/to/second-brain-github/hook.py --client codex --event start
+/path/to/second-brain-github/.venv/bin/python -I /path/to/second-brain-github/src/hook.py --client codex --event start
 ```
 
 `BRAIN_REPO` and `BRAIN_GH_USER` must be in the hook's environment, and `gh` must be on its `PATH`. Apps started from the desktop often have a shorter `PATH` than your terminal.

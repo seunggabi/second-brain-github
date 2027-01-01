@@ -10,8 +10,8 @@ import obsidian
 import portability
 import sources
 import store
-from test_hook import HookTest
-from test_organize import BulkCase
+from tests.test_hook import HookTest
+from tests.test_organize import BulkCase
 
 
 class SourceTest(BulkCase):

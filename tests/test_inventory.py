@@ -7,7 +7,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("inventory", ROOT / ".github/scripts/inventory.py")
 inventory = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inventory)

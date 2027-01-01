@@ -14,7 +14,7 @@ import brain
 import maintenance
 import memo
 import store
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 class StubModel:

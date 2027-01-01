@@ -13,7 +13,7 @@ import dashboard
 import organize
 import store
 import weekly
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 
 class WeekTest(RepositoryTest):

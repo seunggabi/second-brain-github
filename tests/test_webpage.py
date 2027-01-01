@@ -7,7 +7,7 @@ from unittest.mock import patch
 import brain
 import store
 import webpage
-from test_brain import RepositoryTest
+from tests.test_brain import RepositoryTest
 
 SECRET = "ghp_" + "PLANT" * 8
 
@@ -52,7 +52,7 @@ class PageTest(RepositoryTest):
         self.assertNotIn("PLANT", str(self.github.files))
 
     def test_private_fields_of_the_address_are_left_out(self):
-        guide = Path(__file__).with_name("docs").joinpath("cli.md").read_text("utf-8")
+        guide = Path(__file__).resolve().parents[1].joinpath("docs/cli.md").read_text("utf-8")
         for start, words in (("it is the whole name, also with signs or digits around it, as in `code[]`", webpage.NAMES), ("it is a part of the name, also with an `s`", webpage.PARTS),
                              ("a part ends with it", webpage.ENDINGS), ("the part `key` or `keys` comes right after it", webpage.BEFORE_KEY),
                              ("the part `code` comes right after it", webpage.BEFORE_CODE)):

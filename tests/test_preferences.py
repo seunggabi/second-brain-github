@@ -18,7 +18,7 @@ import sources
 import store
 import trash
 from starlette.testclient import TestClient
-from test_history import HistoryCase
+from tests.test_history import HistoryCase
 
 
 class SettingsTest(HistoryCase):

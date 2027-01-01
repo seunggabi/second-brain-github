@@ -14,7 +14,7 @@ import overview
 import portability
 import store
 import trash
-from test_history import HistoryCase
+from tests.test_history import HistoryCase
 
 
 class TrashTest(HistoryCase):
