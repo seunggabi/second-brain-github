@@ -215,6 +215,21 @@ class ProjectsTest(ProjectsCase):
         with patch.object(digest, "MAX_SOURCES", 1):
             self.assertIn("First lines of the newest 1 of 2 notes in a, ", (lambda made: store.load().entries[made["id"]]["text"])(projects.write_digest("a")))
 
+    def test_a_digest_is_shown_behind_many_that_are_left_out(self):
+        brain.remember("Kept", "a")
+        usable = projects.write_digest("a")["id"]
+        path = store.entry_path(usable)
+        self.github.files[path] = store.dump({**json.loads(self.github.files[path]), "created_at": "2000-01-01T00:00:00+00:00"})
+        self.github.commits += 1
+        extra = brain.remember("Extra", "a")["id"]
+        for n in range(6):
+            brain.append(extra, f"more {n}")
+            projects.write_digest("a")
+        brain.forget(extra)
+        found = projects.shown("a")
+        self.assertEqual(found["digest"]["id"], usable)
+        self.assertNotEqual(found["left_out"]["id"], usable)
+
     def test_the_summary_says_that_a_digest_is_left_out(self):
         keep = brain.remember("Kept", "a")["id"]
         older = projects.write_digest("a")["id"]

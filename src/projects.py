@@ -44,11 +44,11 @@ def shown(project):
     snapshot = store.load()
     name = exact(snapshot, project)
     capsule = brain.get_prompt_capsule("project", name)
-    found = digest.saved(snapshot, name, "")
+    found = digest.saved(snapshot, name, "", limit=None)
     newest = next((d for d in found if "text" in d), None)
     # The newest one has no text only when a source is in the trash or missing. The page says that it is left out.
     # An older one that is left out is not named: nothing shown here stands for it, and it is the newest once this one is gone.
-    left_out = {k: found[0][k] for k in ("id", "confirmed")} if found and "text" not in found[0] else None
+    left_out = {k: found[0][k] for k in ("id", "revision", "start", "end", "confirmed")} if found and "text" not in found[0] else None
     if newest:
         # As it is stored, because the user confirms exactly this text here.
         newest["text"] = snapshot.entries[newest["id"]]["text"]

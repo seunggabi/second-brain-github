@@ -963,6 +963,20 @@ def small_screen(page):
         page.evaluate("say('Saved.')")
         becomes(page, "!covered()")
         page.evaluate("say('')")
+    # A long message stays within the place that is kept free for it. The rest can be read with the keys, and its buttons stay in sight.
+    for text in (texts.first, texts.last):
+        text.focus()
+        page.evaluate("say('Not changed. ' + 'GitHub answered late, so nobody knows yet whether it was saved. '.repeat(5), () => {})")
+        becomes(page, "!covered()")
+        box = toast.bounding_box()
+        assert box["y"] >= 256 - 140, box
+        expect(toast.get_by_role("button", name="Dismiss")).to_be_in_viewport(ratio=1)
+        toast.locator("span").focus()
+        page.keyboard.press("End")
+        becomes(page, "(s => s.scrollTop + s.clientHeight >= s.scrollHeight - 1)(document.querySelector('#toast span'))")
+        page.evaluate("say('Saved.')")
+        expect(toast.locator("span")).not_to_have_attribute("tabindex", "0")
+        page.evaluate("say('')")
     for name in ("one", "two"):
         (folder / f"{name}.review").unlink()
     page.reload()
@@ -3498,13 +3512,28 @@ def project_summary(page):
     brain.undo(source)
     brain.forget(source)
     reopen()
-    expect(box).to_contain_text("A source is in the trash or missing, so recall leaves a digest out.")
+    start, today = (date.fromisoformat(brain.today()) + timedelta(days=n) for n in (-6, 1))
+    expect(box).to_contain_text(f"so recall leaves out the digest {start} to {today}.")
     # What is shown instead is not called the newest one. The one left out can be rejected, and that can be undone.
     expect(box).to_contain_text(f"An older digest, {first} to {last}")
+    # Neither "Reject" takes away what was confirmed elsewhere after the page was opened. The page then shows what it is now.
+    def confirmed_elsewhere(key, reject):
+        brain.set_status(key, "canonical")
+        press(reject)
+        expect(toast).to_contain_text("changed elsewhere")
+        expect(box.get_by_role("button", name=reject, exact=True)).to_have_count(0)
+        expect(box.get_by_role("heading", name="Summary")).to_be_focused()
+        assert not store.load().entries[key].get("deleted_at")
+        brain.undo(key)
+        reopen()
+
+    made = projects.shown("barn")
+    confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
+    confirmed_elsewhere(made["digest"]["id"], "Reject")
     press("Reject the one left out")
     expect(toast).to_contain_text("Moved to trash.")
     expect(box).to_contain_text(f"Newest digest, {first} to {last}")
-    expect(box).not_to_contain_text("recall leaves a digest out")
+    expect(box).not_to_contain_text("recall leaves out")
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("The earlier version is back.")
     brain.undo(source)
@@ -3828,6 +3857,9 @@ def steady_settings(page):
     field("versions_kept").press("Enter")
     expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
     expect(field("versions_kept")).to_have_value("40")
+    # The field of a refused value has the focus, also after a click on the button, which loses it.
+    page.locator("#all-settings form").filter(has=field("versions_kept")).get_by_role("button", name="Save").click()
+    expect(field("versions_kept")).to_be_focused()
     # Pressing again quickly does not get past the refusal. The page has to be loaded again, as it says.
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.accept()))

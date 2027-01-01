@@ -242,6 +242,7 @@ li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 #toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
+@media(max-height:500px){#toast span{max-height:58px;overflow:auto}}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
@@ -845,9 +846,13 @@ function say(text, undo) {
   if (toast.parentNode !== home) home.append(toast)
   toast.querySelectorAll('button').forEach(b => b.remove())
   toast.firstElementChild.textContent = text
+  toast.firstElementChild.removeAttribute('tabindex')
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
+  // Safari gives a box that scrolls no place in the Tab order.
+  const words = toast.firstElementChild
+  if (words.scrollHeight > words.clientHeight) words.tabIndex = 0
   // Only for a field, because a button that moves could be missed by the next press.
   if (document.activeElement.matches('textarea,input:not([type=checkbox])')) uncover()
 }
@@ -1915,7 +1920,15 @@ async function projectSummary(name, box) {
       await load()
       await projectSummary(name, box)
       box.querySelector('h3').focus()
-    } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
+    } catch (error) {
+      event.target.disabled = false
+      say(failed('changed', error))
+      // Show what it is now, or each further press is refused as well.
+      if (error.kind === 'conflict') {
+        await projectSummary(name, box)
+        box.querySelector('h3')?.focus()
+      }
+    }
   }
   const empty = button('Move all notes to the trash', async event => {
     event.target.disabled = true
@@ -1942,11 +1955,11 @@ async function projectSummary(name, box) {
   })
   const outdated = digest?.source_changes.length
   box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), found.left_out && el('p', {}, 'A source is in the trash or missing, so recall leaves a digest out.'),
-    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id}, 'Moved to trash. Git history also keeps it.'))),
+    others(summary), found.left_out && el('p', {}, `A source is in the trash or missing, so recall leaves out the digest ${found.left_out.start} to ${found.left_out.end}.`),
+    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id, seen:found.left_out.revision}, 'Moved to trash. Git history also keeps it.'))),
     digest && el('p', {}, (found.left_out ? `An older digest, ${digest.start} to ${digest.end}` : `Newest digest, ${digest.start} to ${digest.end}`) + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), outdated && el('p', {}, digest.confirmed ? 'A source changed or is gone, so recall leaves this digest out.' : 'A source changed or is gone, so it cannot be confirmed.'),
-    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {seen:digest.revision}, 'Moved to trash. Git history also keeps it.'))),
     el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
     el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
@@ -2587,10 +2600,12 @@ async function preferred(given) {
         if (form.contains(document.activeElement)) document.activeElement.blur()
         await load()
         await preferred()
+        say(done.note ? worded(done.note) : 'Saved.')
+      } catch (error) { told.textContent = sentence(error) } finally {
+        event.target.disabled = false
         // Of two that are saved one after the other, the last one.
         if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
-        say(done.note ? worded(done.note) : 'Saved.')
-      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
+      }
     }
     const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
