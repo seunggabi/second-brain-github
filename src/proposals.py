@@ -461,6 +461,21 @@ def waits(before, after, made):
     return True
 
 
+def due(pairs):
+    """Return the notes that a proposal moves to the trash so long ago that the retention on this computer counts them for deletion at once."""
+    import trash
+
+    chosen = trash.days()
+    return [key for key, (before, after) in pairs.items() if chosen and after.get("deleted_at")
+            and not (before and before.get("deleted_at")) and trash.days_left(after, chosen) == 0]
+
+
+def refuse_due(number, commit, pairs):
+    if late := due(pairs):
+        raise ValueError(f"Note {late[0]} waited in proposal {number} for longer than this computer keeps notes in the trash, so it would be "
+                         f"due for deletion for good at once. Nothing was changed. Make it again, which starts the wait anew: {typed('again', number, commit)}")
+
+
 def rows(repo, item, seen=""):
     """Return {note ID: (the note before the proposal or None, the note as proposed)}."""
     unaltered(repo, item, seen)
@@ -643,7 +658,7 @@ def one_at_a_time(repo):
         time.sleep(0.2)
 
 
-def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
+def propose(snapshot, changed, files, message, reason="", who="", replaces=0, anew=""):
     """Open one pull request with these notes, or return the one that already asks for the same."""
     import portability
 
@@ -655,7 +670,8 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
         raise ValueError("These are too many notes for one pull request. Change fewer at a time, or do this yourself in "
                          "the dashboard. Nothing was changed.")
-    branch = PREFIX + intent({key: (snapshot.entries.get(key), row) for key, row in changed.items()}, message)
+    # anew: times do not count in intent, so a proposal that only starts a wait anew needs it to get its own branch.
+    branch = PREFIX + intent({key: (snapshot.entries.get(key), row) for key, row in changed.items()}, message + anew)
     found, others = opened(repo, branch)
     overlaps = {p["number"]: n for p in others if p["headRefName"] != branch and p["number"] != replaces
                 and (n := len(touched(repo, p) & set(files)))}
@@ -663,7 +679,7 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     def holds(item):
         """Tell whether an open proposal asks for exactly this. Its branch has the right name, and others can have put in something else."""
         try:
-            return PREFIX + intent(rows(repo, item), message) == branch
+            return PREFIX + intent(rows(repo, item), message + anew) == branch
         except ValueError:
             return False
 
@@ -795,6 +811,7 @@ def merge(number, seen=""):
         raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
     # rows() also refuses what the history of a changed branch may not say.
     snapshot, found = store.load(), rows(repo, item)
+    refuse_due(number, item["headRefOid"], found)
     # GitHub takes the files as they are, and what the check of every other way in would hold or change must not pass here.
     _, saved = store.prepared(snapshot, {key: row for key, (_, row) in found.items()}, writer=store.OTHERS)
     if other := [key for key, row in saved.items() if row != found[key][1]]:
@@ -931,7 +948,8 @@ def again(number, seen=""):
     message = next((m for m, t in TITLES.items() if item["title"].startswith(t)), "Edit several memories")
     files, changed = store.prepared(snapshot, changed, writer=store.OTHERS)
     with one_at_a_time(snapshot.repo):
-        made = propose(snapshot, changed, files, message, "\n".join(reasons), who=who, replaces=number)
+        made = propose(snapshot, changed, files, message, "\n".join(reasons), who=who, replaces=number,
+                       anew=f" again {number}" if due(found) else "")
     if made["number"] == number:
         # No note changed, so the proposal still asks for exactly this.
         return dict(proposal=made, closed=None, left_out=left)
@@ -959,6 +977,7 @@ def pick(number, ids, apply=False, seen=""):
         changed, left = replayed(snapshot, {k: found[k] for k in ids})
         if left:
             raise ValueError(f"Note {left[0]['id']} cannot be applied: {left[0]['reason']}. Nothing was changed.")
+        refuse_due(number, item["headRefOid"], {k: (snapshot.entries.get(k), row) for k, row in changed.items()})
         shown = []
         for key, row in changed.items():
             before, last = snapshot.entries.get(key), (added(*found[key]) or [{}])[-1]

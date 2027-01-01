@@ -20,6 +20,7 @@ import operations
 import organize
 import proposals
 import store
+import trash
 from tests.test_brain import RepositoryTest
 
 SECRET = "password: abcd1234"
@@ -1103,6 +1104,31 @@ class MergeTest(ProposalTest):
         for key in keys:
             self.assertTrue(proposals.acceptable(entries[key], made[key]), key)
         self.assertEqual(len({h["at"] for k in keys for h in made[k]["history"][-(made[k]["revision"] - entries[k]["revision"]):]}), 1)
+
+    def keep_for(self, days):
+        trash.path().parent.mkdir(parents=True, exist_ok=True)
+        trash.path().write_text(json.dumps(dict(days=days)))
+
+    def test_a_move_to_the_trash_with_a_day_of_the_retention_left_is_taken(self):
+        keys = self.to_trash()
+        self.keep_for(10)
+        self.age(9)
+        self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0])[0], 0)
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_a_move_to_the_trash_that_the_retention_would_delete_at_once_is_made_again_first(self):
+        keys = self.to_trash()
+        self.keep_for(10)
+        self.age(10)
+        before = dict(self.github.files)
+        for words in (("merge", "1"), ("pick", "1", "--ids", keys[0]), ("pick", "1", "--ids", keys[0], "--apply")):
+            code, found = self.cli("proposals", *words, *self.at(1))
+            self.assertRegex(found["error"]["message"], "due for deletion for good at once.*cli.py proposals again 1 --commit")
+        self.assertEqual((code, self.github.files), (1, before))
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual((code, found["closed"]), (0, 1), found)
+        self.assertEqual(self.cli("proposals", "merge", "2", *self.at(2))[0], 0)
+        self.assertEqual(trash.days_left(self.row(keys[0]), 10), 10)
 
     def test_a_project_move_takes_a_note_that_has_been_in_the_trash_for_weeks(self):
         keys = self.notes("stays", "goes")
