@@ -306,6 +306,8 @@ class ReminderTest(RepositoryTest):
             text = reminders.schedule(**every)
             self.assertIn("--index --profile work", text)
             self.assertNotIn("--cache", text)
+            self.assertIn("leaves out the cache folder", text)
+            self.assertNotIn("leaves out the cache folder", reminders.schedule())
             own = f"/Volumes/{'a' * 60}/profiles/work"
             with patch.dict(os.environ, BRAIN_CACHE_DIR=own), \
                     self.assertRaisesRegex(ValueError, rf"The cache folder takes {len(own)}\. .*fewer options or a shorter BRAIN_CACHE_DIR"):

@@ -264,6 +264,8 @@ def schedule(show_text=False, weekly=False, maintain=False, index=False):
         # Microsoft limits the path in /TR to 262 characters and does not say whether arguments count. Not tried on Windows.
         if len(action) > TASK_LENGTH and cache and Path(cache) == usual:
             # The task finds the usual folder without its name.
+            note += ("This task leaves out the cache folder, because its command would be too long. "
+                     "It uses the usual folder unless BRAIN_CACHE_DIR is set.\n\n")
             cache, action = "", subprocess.list2cmdline([*program, *flags[:-2]])
         if len(action) > TASK_LENGTH:
             raise ValueError(f"The command of this task has {len(action)} characters, and Windows may take only {TASK_LENGTH}. "

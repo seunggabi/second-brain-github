@@ -1235,7 +1235,8 @@ test("our hook written with other quotes is replaced and removed, and the hooks 
   box.ok(setup);
   const versions = box.file(".second-brain-github", "versions");
   const mine = [`/usr/bin/env BRAIN_REPO=a/b my-tool --log ${versions}/x`, `echo "${versions}/x"`,
-    `'${versions}/0.1.0/.venv/bin/python' '${box.file("hook.py")}' --client cursor --event start`];
+    `'${versions}/0.1.0/.venv/bin/python' '${box.file("hook.py")}' --client cursor --event start`,
+    `python3 '${box.file("lint.py")}' '${versions}/0.1.0/hook.py'`];
   const change = (file, event, rewrite) => {
     const data = json(file), item = data.hooks[event][0], hook = item.hooks ? item.hooks[0] : item;
     hook.command = rewrite(hook.command);
@@ -1339,6 +1340,8 @@ test("our hook with variables or blanks that the user added is still ours", (t) 
     "another variable": (command) => command.replace("env ", "env GH_CONFIG_DIR=/x HTTPS_PROXY=http://proxy:1 "),
     "a value with a blank": (command) => command.replace(" BRAIN_GH_USER", ` PATH='/a b:/bin' NOTE="c d" OTHER=e\\ f BRAIN_GH_USER`),
     "two blanks": (command) => command.replace("env ", "env  ").replace(" BRAIN_GH_USER", "  BRAIN_GH_USER"),
+    "a variable that is quoted as a whole": (command) => command.replace("env ", 'env "PATH=/a b:/bin" '),
+    "another program in front": (command) => `nice -n 5 ${command}`,
     "other order": (command) => command.replace(/(--client \w+) (--event \w+)/, "$2 $1"),
   };
   for (const [name, form] of Object.entries(forms)) {
@@ -1363,6 +1366,37 @@ test("our hook with variables or blanks that the user added is still ours", (t) 
     box.ok(["uninstall", "--yes"]);
     assert(!fs.existsSync(hooks), name);
   }
+});
+
+test("our hook is found with the paths of Windows and a blank in the home folder", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "windows "));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "hooks.json"), home = "C:\\Users\\first last", versions = `${home}\\.second-brain-github\\versions\\0.1.0`;
+  const state = (script) => {
+    const command = `'${versions}\\.venv\\bin\\python' -I '${script}' --client cursor --event start`;
+    fs.writeFileSync(file, JSON.stringify({ hooks: { sessionStart: [{ command }] } }));
+    const code = `const modules = require("node:module"), { win32 } = require("node:path"), load = modules._load;
+      modules._load = (name, ...rest) => (name === "node:path" ? win32 : load(name, ...rest));
+      const { hookState } = require(${JSON.stringify(path.join(REPO, "lib", "clients.js"))});
+      console.log(hookState({ hooks: process.argv[1], events: { start: "sessionStart" } }).recall);`;
+    const result = spawnSync(process.execPath, ["-e", code, file], { env: { ...process.env, HOME: home }, encoding: "utf8" });
+    return result.stdout.trim() || result.stderr;
+  };
+  assert.equal(state(`${versions}\\hook.py`), "true");
+  assert.equal(state(`${home}\\hook.py`), "false");
+});
+
+test("a profile leaves out what could not be read, and setup then keeps the choice of that computer", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const hooks = box.file(".cursor", "hooks.json"), saved = box.file("profile.json");
+  box.ok(["--yes", "--recall"]);
+  const before = read(hooks);
+  fs.writeFileSync(hooks, "{broken");
+  assert.match(box.ok(["profile", "--output", saved]), /Cursor: recall and capture could not be read/);
+  assert.deepEqual(json(saved), { profile: 1, clients: ["cursor"] });
+  fs.writeFileSync(hooks, before);
+  assert.match(box.ok(["--yes", "--profile", saved]), /recall as it is and capture as it is/);
+  assert.equal(read(hooks), before);
 });
 
 test("a broken link of Cursor stops only somebody who uses Cursor", (t) => {
