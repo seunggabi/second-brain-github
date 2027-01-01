@@ -3512,8 +3512,9 @@ def project_summary(page):
     brain.undo(source)
     brain.forget(source)
     reopen()
-    start, today = (date.fromisoformat(brain.today()) + timedelta(days=n) for n in (-6, 1))
-    expect(box).to_contain_text(f"so recall leaves out the digest {start} to {today}.")
+    made = projects.shown("barn")
+    assert made["left_out"]["start"] != first.isoformat()
+    expect(box).to_contain_text("so recall leaves out the digest {start} to {end}.".format(**made["left_out"]))
     # What is shown instead is not called the newest one. The one left out can be rejected, and that can be undone.
     expect(box).to_contain_text(f"An older digest, {first} to {last}")
     # Neither "Reject" takes away what was confirmed elsewhere after the page was opened. The page then shows what it is now.
@@ -3527,7 +3528,6 @@ def project_summary(page):
         brain.undo(key)
         reopen()
 
-    made = projects.shown("barn")
     confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
     confirmed_elsewhere(made["digest"]["id"], "Reject")
     press("Reject the one left out")

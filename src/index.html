@@ -2603,8 +2603,8 @@ async function preferred(given) {
         say(done.note ? worded(done.note) : 'Saved.')
       } catch (error) { told.textContent = sentence(error) } finally {
         event.target.disabled = false
-        // Of two that are saved one after the other, the last one.
-        if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
+        // Of two that are saved one after the other, the last one. After a refusal only to correct what was typed, because a form with the focus takes no newer value.
+        if (box.last === name && document.activeElement === document.body && (!told.textContent || form.changed())) $('set-' + name).focus()
       }
     }
     const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
