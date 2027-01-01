@@ -13,9 +13,9 @@ Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2
 
 MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
-Of the 155 items that make sense for a local program with one user, **87.4 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 79.7 ([how](#how-the-number-is-counted)). Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+Of the 155 items that make sense for a local program with one user, **87.1 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 79.4 ([how](#how-the-number-is-counted)). Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 
-The number before was 87.7. A later count gave 89.4 and was too high. A review found rows that are called full although their own text names a part that is absent, so the status is a judgment. Of 125 rows of the 155 that were full, the 21 whose text says "missing", "not", "only" or "no" were decided again, and the other 104 were not looked at a second time. Five of the 21 are partial now (`i18n.js`, `list_projects`, `ai-changes.js`, `/stats/recalled` and capture from other clients), and so is `config.ts`.
+The number before was 87.7. A later count gave 89.4 and was too high. A review found rows that are called full although their own text names a part that is absent, so the status is a judgment. Of 125 rows of the 155 that were full, the 21 whose text says "missing", "not", "only" or "no" were decided again, and of the other 104 only `board.js` was looked at a second time. Five of the 21 are partial now (`i18n.js`, `list_projects`, `ai-changes.js`, `/stats/recalled` and capture from other clients), and so is `config.ts`. `board.js` is partial too: it is not among the 21 and was found by comparing it with `/stats/recalled`.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
@@ -37,11 +37,11 @@ The number before was 87.7. A later count gave 89.4 and was too high. A review f
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
 | src/routes/recall.ts | 2 | 1 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
-| public/js | 24 | 11 | 7 | 3 | 45 |
+| public/js | 23 | 12 | 7 | 3 | 45 |
 | integrations | 8 | 1 | 0 | 1 | 10 |
 | src | 13 | 14 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 88 | 58 | 58 | 37 | 241 |
+| **All** | 87 | 59 | 58 | 37 | 241 |
 
 ### How the number is counted
 
@@ -64,7 +64,7 @@ The 155 items are all 241 rows of the tables under [Verification inventory](#ver
 - **src** (14): `ARCHITECTURE.md`, `constants.ts`, `db`, `env.ts`, `index.ts`, `integrations`, `lib`, `mcp`, `migration`, `oauth`, `push`, `routes`, `runtime`, `vectorize`
 - **installer/src** (15): all rows
 
-The share is the sum of the points of the 155 divided by 155: 135.5 of 155.
+The share is the sum of the points of the 155 divided by 155: 135.0 of 155.
 
 The careful count also takes half a point from each of these 24 full rows, where another judgment is reasonable:
 
@@ -77,7 +77,7 @@ The careful count also takes half a point from each of these 24 full rows, where
 - Another name of a project does not claim notes with that tag, and a figure about links is absent: `projects`, `/stats/graph`
 - `valid_from` and `valid_until` take days only: `update` (MCP tools), `/update`
 
-That is 135.5 - 12 = 123.5 of 155.
+That is 135.0 - 12 = 123.0 of 155.
 
 ### Upstream 4.2.8
 
@@ -390,7 +390,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
-| `board.js` | implemented | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags, tags without a digest, recalls, replaced notes and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot, and an empty slot sets the tags of a new note. The capsule of a project is under **Settings** |
+| `board.js` | partial | Home panels, held notes, review, week with the daily check and an older note, statistics with top tags, tags without a digest, recalls, replaced notes and connected sources, and the most recalled notes. The core capsule stands beside tasks and decisions, with the note behind each slot, and an empty slot sets the tags of a new note. The capsule of a project is under **Settings**. The recall figures are counted on this computer only. Missing: the recalls of other computers |
 | `brief.js` | implemented | Due notes, open tasks, **Needs a look**, and **This week** with changes by day, patterns to keep or dismiss and an older note. Sources are in the Overview |
 | `chart.js` | implemented | `bars` in `index.html`: new notes by source, with a table |
 | `clickable-links.js` | implemented | **Show formatted** makes http and https links clickable (`inline` in `index.html`). An address ends before the punctuation or the Korean particle behind it and keeps its brackets |
