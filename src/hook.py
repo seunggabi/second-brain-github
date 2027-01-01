@@ -323,13 +323,14 @@ def typed(client, row):
     return texts
 
 
-def extract(client, path, project, secrets=None):
+def extract(client, path, project, secrets=None, seen=None):
     """Return the last messages typed in the project, shortened, oldest first. Messages with a secret are left out.
 
     A session can move between folders and the hook input names only the last one. Messages from another project or an
     unknown folder are left out. Nothing is returned when the search meets an excluded folder. Cursor transcripts have
     no folders, so the caller checks the workspace. secrets: a list that gets one item for each message with a secret.
-    path: the transcript, or a list of records in the shape of Claude Code for a client without one.
+    path: the transcript, or a list of records in the shape of Claude Code for a client without one. seen: a list that
+    gets each folder of the project that the records name.
     """
     if isinstance(path, list):
         size, lines = 0, [json.dumps(row).encode() for row in path]
@@ -348,6 +349,8 @@ def extract(client, path, project, secrets=None):
             return False
         if folder not in checked:
             checked[folder] = None if excluded.leaves_out([folder]) else os.path.isdir(folder) and common_project([folder]) == project
+            if checked[folder] and seen is not None:
+                seen.append(folder)
         return checked[folder]
 
     def keep(texts):
@@ -455,7 +458,7 @@ def drop_old_files():
     with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
         for old in files:
             # The names that tempfile gives. Every other name here is a hash or ends in .lock.
-            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith(".had") else None
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith((".had", ".was")) else None
             # Also a folder with such a name. What cannot be removed must not cost the recall.
             with contextlib.suppress(OSError):
                 if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
@@ -595,6 +598,22 @@ def origins(client, payload, path):
     return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
+def remember(client, payload, found):
+    """Keep what the folders of a session are, without any text. The client keeps the messages, and can hand them over again
+    when the session was discarded and another folder has taken the place of an excluded one. found: noted() of them."""
+    file = session_files(client, payload)[1].with_suffix(".was")
+    # A folder that the session has left counts again when its messages are taken again.
+    was = {**(earlier_facts(file) or {}), **joined({folder: facts for folder, facts in found.items() if facts}, file)}
+    # As JSON it holds "folder" too, so that known() reads it like a session that waits.
+    if was:
+        replace(file, json.dumps(dict(folder=next(iter(was)), was=was)), follow=False)
+
+
+def earlier_facts(file):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        return known(json.loads(file.read_text("utf-8")))
+
+
 def noted(folders):
     """Return {folder: its facts()} for the repository of a session, which comes first, and its folders. None: nobody knows them."""
     found = {}
@@ -641,8 +660,11 @@ def take(client, payload, folders, before):
         return
     else:
         real = transcript(client, path)
-    messages = extract(client, real, project, secrets)
-    told, forked, size, known = set(), [], 0, False
+    seen = []
+    messages = extract(client, real, project, secrets, seen)
+    # Messages can come from other folders than the last one.
+    seen = [f for f in dict.fromkeys(seen) if f not in folders]
+    told, forked, size, known, earlier_files = set(), [], 0, False, [claim.with_suffix(".was")]
     if client != "cursor":
         told = told_in(had) if later or client == "opencode" else set()
         if told is None and later and messages:
@@ -660,6 +682,8 @@ def take(client, payload, folders, before):
                 if (marks := told_in(file)) is None:
                     forked.append(file.stem)
                 told |= marks or set()
+                # A message of it that was not taken yet comes from the folders that it had then.
+                earlier_files.append(file.with_suffix(".was"))
             # A short message in a fork counts together with what it came after.
             size = sum(map(len, messages))
         messages = [m for m in messages if digest_of(m) not in told]
@@ -692,10 +716,12 @@ def take(client, payload, folders, before):
         return
     try:
         # Only the checked extract is written, never the transcript or a message with a secret.
-        marks, after = {*map(digest_of, messages)}, noted(folders)
+        folders = [*folders, *seen]
+        marks, was, unsent = {*map(digest_of, messages)}, noted(folders), claim.with_suffix(".unsent")
         # A folder that is being removed right now can have lost its .git before this.
-        unsent = claim.with_suffix(".unsent")
-        was = joined({folder: facts if facts == before.get(folder) else None for folder, facts in after.items()}, unsent)
+        was = {folder: facts if folder in seen or facts == before.get(folder) else None for folder, facts in was.items()}
+        for file in (unsent, *earlier_files):
+            was = joined(was, file)
         taken_now = told | marks
         kept = dict(text=text, project=project, client=client, folder=next(iter(was)), secrets=len(secrets), forked=forked, known=known,
                     had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was,
@@ -1571,6 +1597,7 @@ def run(client, event, stream):
                 # First, because the folder can be on its way out. What fails here counts as not known.
                 with contextlib.suppress(RuntimeError, ValueError, OSError):
                     before = noted(folders)
+                    remember(client, payload, before)
             # Before the session in a stopped folder is turned away, so that it leaves a line too.
             if event == "start":
                 # First, because it says how to repair a broken hooks.json.

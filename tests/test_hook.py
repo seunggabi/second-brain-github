@@ -2492,6 +2492,31 @@ class UnsentTest(HookTest):
             side.rename(self.home / f"old-{number}")
             (self.home / "away").rename(side)
 
+    def test_a_discarded_session_ends_again_in_another_repository_at_the_same_place(self):
+        for client in ("claude", "codex", "opencode"):
+            with self.subTest(client), patch.object(hook, "capture_on", return_value=True):
+                # Folders of its own, so that one client that fails leaves nothing for the next.
+                side, bare = self.home / "trees" / client, self.home / f"secret-{client}.git"
+                self.worktree(side, "side", bare)
+                (bare / "config").write_text("[core]\n\tbare = true\n")
+                row, turn = dict(claude(ONE + TWO), cwd=str(side)), dict(type="turn_context", payload=dict(cwd=str(side)))
+                given = dict(session_id=client, cwd=str(side))
+                if client == "opencode":
+                    given["messages"] = [row]
+                else:
+                    rows = [row] if client == "claude" else [turn, dict(type="event_msg", payload=dict(type="user_message", message=ONE + TWO)), turn]
+                    given["transcript_path"] = self.transcript(client, *rows)
+                with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                    self.finish(client, **given)
+                self.assertEqual(len(self.kept()), 1)
+                side.rename(self.home / f"old-{client}")
+                dashboard.configure(dict(exclude=bare.stem))
+                self.assertEqual(self.kept(), [])
+                (side / ".git").mkdir(parents=True)
+                self.finish(client, **given)
+                hook.send_unsent()
+                self.assertEqual(([r["project"] for r in self.saved() if r["project"] == client], self.kept(), hook.waiting()), ([], [], []))
+
     def test_every_client_and_a_session_of_the_version_before(self):
         inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
         self.repository("work/acme/inner")
