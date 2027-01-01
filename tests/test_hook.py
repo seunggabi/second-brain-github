@@ -1097,9 +1097,7 @@ class CaptureTest(HookTest):
         self.assertEqual(len(self.finish("claude", transcript_path=path)), 1)
         self.assertEqual(claim.read_text(), "saved")
         os.utime(claim, (1, 1))
-        with patch.object(hook, "extract", side_effect=AssertionError):
-            self.finish("claude", transcript_path=path)
-        self.assertEqual(self.log(), "")
+        self.assertEqual((len(self.finish("claude", transcript_path=path)), self.log()), (1, ""))
 
     def test_codex_folder_changes(self):
         other = self.repository("work/open")
@@ -2341,9 +2339,10 @@ class CaptureWithoutTranscriptTest(HookTest):
         for text in (ONE, TWO):
             self.assertIn(text, row["text"])
         self.assertEqual((self.kept(), self.log()), ([], ""))
-        # A session that goes on after it was saved keeps nothing more.
+        # Nothing new came, so nothing stays.
         self.devin("prompt", prompt=ONE)
-        self.assertEqual(self.kept(), [])
+        self.devin("end")
+        self.assertEqual((self.kept(), len(self.saved())), ([], 1))
 
     def test_devin_keeps_the_extract_only_while_a_save_can_be_tried_again(self):
         self.devin("prompt", prompt="too short")
@@ -2590,7 +2589,7 @@ class CaptureWithoutTranscriptTest(HookTest):
             self.assertEqual(hook.waiting(), [])
         self.assertEqual([r["text"].split("\n")[1:] for r in self.saved() if r["id"] != row["id"]], [[f"- {more}"]])
 
-    def test_a_session_with_its_record_goes_on_as_before(self):
+    def test_a_session_with_its_record_saves_what_is_new_and_asks_nothing(self):
         more, asked, real = "More after that: " + THREE + THREE, [], self.github.api
 
         def api(path, payload=None):
@@ -2610,8 +2609,123 @@ class CaptureWithoutTranscriptTest(HookTest):
                 one, two = client + ONE, client + TWO
                 self.assertEqual(go_on(one, two), (1, 1, [], ""))
                 self.assertEqual(go_on(one, two), (0, 1, [], ""))
-                # Only OpenCode keeps a later part, and it asks nothing more of GitHub for it.
-                self.assertEqual(go_on(one, two, client + more), (0, 1 + (client == "opencode"), [], ""))
+                # A later part asks nothing more of GitHub. Cursor has none, see docs/hooks.md.
+                self.assertEqual(go_on(one, two, client + more), (0, 1 + (client != "cursor"), [], ""))
+
+    def test_a_session_that_is_resumed_many_times_makes_few_notes(self):
+        day = 86400
+        for client in ("claude", "codex", "devin"):
+            with self.subTest(client):
+                self.records()
+                before, texts = len(self.saved()), [client + ONE, client + TWO]
+                self.go_on(client, *texts)
+                for text in ("Use port 1.", "Use port 2."):
+                    # Only opened again, and then a short message.
+                    self.go_on(client, *([] if client == "devin" else texts))
+                    texts.append(f"{client}: {text}")
+                    self.go_on(client, *(texts[-1:] if client == "devin" else texts))
+                self.assertEqual(len(self.saved()), before + 1, "too little for a note of its own")
+                # After days, but not so many that the record goes.
+                for file in (self.home / ".second-brain-github" / "hooks").glob("*.*"):
+                    os.utime(file, (time.time() - 5 * day,) * 2)
+                self.call("claude", "start", self.payload("claude", source="resume"))
+                texts.append(f"{client}: {THREE} {THREE}")
+                self.go_on(client, *(texts[-1:] if client == "devin" else texts))
+                later = [r for r in self.saved() if r["text"].startswith("Later") and f"{client}: " in r["text"]]
+                self.assertEqual([r["text"].split("\n")[1:] for r in later], [[f"- {t}" for t in texts[-3:]]])
+                self.assertEqual((hook.waiting(), self.log()), ([], ""))
+
+    def test_a_record_of_the_version_before_asks_only_when_there_is_something_new(self):
+        for client in ("claude", "codex", "devin"):
+            with self.subTest(client):
+                self.records()
+                before = len(self.saved())
+                self.go_on(client, client + ONE, TWO)
+                self.records("*.had")
+                self.go_on(client, client + ONE, TWO)
+                self.assertEqual((len(self.saved()), hook.waiting()), (before + 1, []))
+                self.records("*.had")
+                self.go_on(client, client + ONE, TWO, THREE)
+                [item] = hook.waiting()
+                self.assertEqual((item["why"], item["text"].split("\n")[1:]), ("goes_on", [f"- {THREE}"]))
+
+    def test_what_was_discarded_or_purged_stays_away_when_the_session_goes_on(self):
+        new = "New: " + THREE + THREE
+        for client in ("claude", "codex", "devin"):
+            for way in ("discarded", "purged"):
+                with self.subTest(client=client, way=way):
+                    self.records()
+                    self.config('{"review": %s}' % ("true" if way == "discarded" else "false"))
+                    self.go_on(client, client + ONE, TWO)
+                    if way == "discarded":
+                        hook.settle(hook.waiting()[0]["key"])
+                        self.config("{}")
+                    else:
+                        self.opencode_purge()
+                    self.go_on(client, client + ONE, TWO, new)
+                    self.assertEqual([r["text"].split("\n")[1:] for r in self.saved()], [[f"- {new}"]])
+                    self.assertEqual(hook.waiting(), [])
+                    self.opencode_purge()
+
+    def test_a_fork_that_names_its_origin_copies_nothing(self):
+        new = "Typed in the fork: " + THREE + THREE
+        for client, rows in (("claude", [dict(claude(t), sessionId="s1") for t in (ONE, TWO)]),
+                             ("codex", [dict(type="session_meta", payload=dict(id="fork", forked_from_id="s1", cwd=str(self.project))), codex(ONE), codex(TWO)])):
+            with self.subTest(client):
+                self.records()
+                self.go_on(client, ONE, TWO)
+                before = {r["id"] for r in self.saved()}
+                row = dict(claude=claude, codex=codex)[client]
+                for texts in ((), (new,)):
+                    self.finish(client, session_id="fork", transcript_path=self.transcript(client, *rows, *map(row, texts), name="fork.jsonl"))
+                self.assertEqual([r["text"].split("\n")[1:] for r in self.saved() if r["id"] not in before], [[f"- {new}"]])
+
+    def test_a_shortened_transcript_saves_nothing_again(self):
+        self.go_on("claude", ONE, TWO, THREE)
+        summary = dict(claude("This session is being continued from before."), isCompactSummary=True)
+        for rows in ((summary, claude(THREE)), (summary,), (claude(TWO), summary, claude(THREE))):
+            self.finish("claude", transcript_path=self.transcript("claude", *rows))
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_a_message_while_devin_is_being_saved_is_not_lost(self):
+        new = "Typed while it was saved: " + THREE + THREE
+        real = store.mutate
+
+        def mutate(*given, **way):
+            self.devin("prompt", prompt=new)
+            return real(*given, **way)
+        self.devin("prompt", prompt=ONE + TWO)
+        with patch.object(store, "mutate", mutate):
+            self.devin("end")
+        self.devin("end")
+        self.assertEqual(sum(new in r["text"] for r in self.saved()), 1)
+
+    def test_a_later_part_that_was_shortened_or_has_an_older_key_is_known(self):
+        later, new = f"Later: {THREE} {THREE}", "And new: " + THREE
+        for way in ("shortened", "older key"):
+            with self.subTest(way):
+                self.go_on("opencode", ONE, TWO)
+                self.go_on("opencode", ONE, TWO, later)
+                [row] = [r for r in self.saved() if later in r["text"]]
+                changed = dict(row, text="Short") if way == "shortened" else dict(row, source=row["source"].replace(hook.LATER, ""))
+                self.github.files[store.entry_path(row["id"])] = store.dump(changed)
+                self.github.commits += 1
+                self.records()
+                self.go_on("opencode", TWO, later, new)
+                self.assertEqual([i["text"].split("\n")[1:] for i in hook.waiting()], [[f"- {new}"]])
+                self.opencode_purge()
+                self.records()
+                self.github.written.clear()
+
+    def test_a_long_message_that_is_saved_is_not_shown_behind_a_deleted_one(self):
+        gone, kept = f"Gone: {THREE} {THREE}", f"Kept: {TWO} {TWO} {TWO}"
+        for text in ((ONE,), (ONE, gone), (ONE, gone, kept)):
+            self.go_on("opencode", ONE + ONE, *text[1:])
+        [row] = [r for r in self.saved() if gone in r["text"]]
+        trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=2)], apply=True)
+        self.records()
+        self.go_on("opencode", ONE + ONE, gone, kept)
+        self.assertEqual([i["text"].split("\n")[1:] for i in hook.waiting()], [[f"- {gone}"]])
 
     def test_an_approved_text_of_a_session_that_was_saved_elsewhere_is_saved(self):
         new = "What is new elsewhere: " + THREE
