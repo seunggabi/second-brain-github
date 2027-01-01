@@ -3474,7 +3474,7 @@ def project_summary(page):
     # When a click has to scroll right after the page was drawn, WebKit still aims at the place from before the scroll.
     # No hand does both within one frame, so point at it first.
     def press(name):
-        target = box.get_by_role("button", name=name)
+        target = box.get_by_role("button", name=name, exact=True)
         target.hover()
         target.click()
 
@@ -3521,15 +3521,19 @@ def project_summary(page):
     def confirmed_elsewhere(key, reject):
         brain.set_status(key, "canonical")
         press(reject)
-        expect(toast).to_contain_text("changed elsewhere")
+        expect(toast).to_contain_text("changed somewhere else")
         expect(box.get_by_role("button", name=reject, exact=True)).to_have_count(0)
         expect(box.get_by_role("heading", name="Summary")).to_be_focused()
         assert not store.load().entries[key].get("deleted_at")
         brain.undo(key)
-        reopen()
 
-    confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
     confirmed_elsewhere(made["digest"]["id"], "Reject")
+    reopen()
+    # Only with its source back can the one left out be confirmed.
+    brain.undo(source)
+    confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
+    brain.forget(source)
+    reopen()
     press("Reject the one left out")
     expect(toast).to_contain_text("Moved to trash.")
     expect(box).to_contain_text(f"Newest digest, {first} to {last}")
