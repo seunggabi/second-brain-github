@@ -567,7 +567,13 @@ def project_exclusion(name, most=SEARCHED):
 
 def left_out(name, about):
     """Tell whether hooks.json leaves out a project, also by a name that it had before or an alias. about: see brain.about_projects."""
-    return any(True in project_exclusion(n) for n in (name, *about.get(name, {}).get("aliases", ())))
+    return any(True in project_exclusion(n) for n in (name, *other_names(name, about)))
+
+
+def other_names(name, about):
+    """Return the other names of a project, also those that its description took along when its rename is half done."""
+    item = about.get(name, {})
+    return [*item.get("aliases", ()), *item.get("earlier", ())]
 
 
 def hidden_projects(snapshot, names):
@@ -585,7 +591,7 @@ def renamed_here(snapshot, project):
     """
     import brain
 
-    return any(map(name_excluded, brain.about_projects(snapshot).get(project, {}).get("aliases", ())))
+    return any(map(name_excluded, other_names(project, brain.about_projects(snapshot))))
 
 
 def common_project(folders):

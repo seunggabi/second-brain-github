@@ -987,7 +987,7 @@ class TakeBackTest(ProjectsCase):
                     def commit(*args):
                         tries.append(1)
                         if len(tries) == 1:
-                            with patch.object(store, "commit", real):
+                            with patch.object(store, "commit", real), store.checked(None):
                                 brain.move_project("a", target, True)
                                 late.append(brain.remember("late", "a")["id"])
                         return real(*args)
@@ -1423,6 +1423,24 @@ class TakeBackTest(ProjectsCase):
                         projects.take_back(key, True)
                     self.assertEqual(self.rows(), before)
 
+    def test_the_hooks_leave_a_project_out_by_an_earlier_name_between_the_commits_too(self):
+        for text in ("one", "two", "three"):
+            brain.remember(text, "a")
+        organize.set_project("a", description="About a", aliases=["elder"], apply=True)
+        hook.configure(exclude="elder")
+        real, count = store.commit, []
+
+        def commit(*args):
+            made, snapshot = real(*args), store.load()
+            # The names that a search of the hooks leaves out.
+            self.assertEqual({r["project"] for r in snapshot.entries.values()} - organize.left_out(snapshot), set())
+            self.assertEqual([p for p in ("a", "new") if p in {r["project"] for r in snapshot.entries.values()} and not hook.renamed_here(snapshot, p)], [])
+            count.append(1)
+            return made
+        with patch.object(store, "FILES_PER_COMMIT", 1), patch.object(store, "commit", commit):
+            projects.rename("a", "new", True)
+        self.assertEqual(len(count), 4)
+
     def test_a_rename_that_a_version_before_began_keeps_the_archive(self):
         self.in_archive("a")
         first = next(k for k, r in store.load().entries.items() if r["text"] == "first of a")
@@ -1434,6 +1452,23 @@ class TakeBackTest(ProjectsCase):
         brain.remember("of new", "new")
         projects.rename("a", "new", True)
         self.assertFalse(brain.about_projects(store.load())["new"]["archived"])
+
+    def test_a_name_that_somebody_took_since_the_preview_does_not_open_the_archive(self):
+        self.in_archive("a")
+        real, tries = store.commit, []
+
+        def commit(*args):
+            tries.append(1)
+            if len(tries) == 1:
+                with patch.object(store, "commit", real), store.checked(None):
+                    brain.remember("of new", "new")
+            return real(*args)
+        with patch.object(store, "commit", commit), self.assertRaisesRegex(ValueError, "There is a project new already"):
+            projects.rename("a", "new", True)
+        self.assertEqual({r["text"] for r in brain.unarchived(store.load(), brain.live(store.load()))}, {"of new"})
+        # The next preview shows a merge, and the user can agree to that one.
+        projects.rename("a", "new", True)
+        self.assertNotIn("a", {r["project"] for r in store.load().entries.values()})
 
     def test_a_new_project_with_the_old_name_is_not_archived(self):
         self.in_archive("a")

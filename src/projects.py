@@ -593,7 +593,7 @@ def undelete(undo):
             if row and row.get("source") == new and digest.MARK.fullmatch(old) and any(h["action"] == "forget" or h["before"].get("source") == old for h in row["history"]):
                 changed[key] = brain.with_marks(brain.stepped(row), old)
         # The description first, for the same reason.
-        changed = dict(sorted(changed.items(), key=lambda pair: brain.PROFILE not in pair[1]["tags"]))
+        changed = dict(sorted(changed.items(), key=lambda pair: not brain.names_project(pair[1])))
         changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         if changed:
             note(back, snapshot, changed)
@@ -712,9 +712,13 @@ def rename(source, target, apply=False):
     # The original format has no history that could show what moved.
     if first.format == 2 and name and into and name != into:
         exists = any(into in brain.projects_of(r) for r in first.entries.values())
+        taken = any(r["project"] == into for r in first.entries.values())
         undo = begun("merge" if exists else "rename", name, into, first)
 
     def before(snapshot, rows):
+        # The preview showed a new name. Under one that somebody took since then, the project would leave the archive.
+        if not taken and any({brain.PROFILE, brain.ARCHIVED} <= {*snapshot.entries[k]["tags"]} and brain.ARCHIVED not in r["tags"] for k, r in rows.items()):
+            raise ValueError(f"There is a project {into} already.")
         earlier = deepcopy(undo)
         note(undo, snapshot, rows)
         keep(undo)
