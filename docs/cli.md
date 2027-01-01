@@ -519,7 +519,7 @@ The program keeps a copy of your notes in `~/.cache/second-brain-github` and rea
 
 The first command shows the bytes used by the local copy of each repository, the vectors for search by meaning, undo files of Obsidian imports, captures that are not saved yet and the search model.
 
-- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written.
+- `--clear` lists what can go, and `--apply` clears it: the copy of the current repository, which the next read makes again, its vectors, the stored answers of repeated requests, and copies that a stopped run left half written. The records in `~/.second-brain-github/operations`, which the dashboard keeps when the cache folder cannot be written, go too, also without a copy here. A file that cannot be removed is listed under `refused`, the others are cleared, and the exit code is 3.
 - Drafts and other things that the dashboard keeps are in your browser. The report cannot measure them.
 - Undo files of Obsidian imports and of large changes in the dashboard, captures, the search model and the copies of other repositories always stay. Other programs may use the same model.
 - The copy also stays if GitHub no longer shows the repository, because it may be the last one, and if a link leads to it.
@@ -535,7 +535,7 @@ BRAIN_PROFILE=work .venv/bin/python src/cli.py list_recent
 ```
 
 - Sign in with `gh auth login` first. The profile stores the names only, never a token, and stays on this computer.
-- Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json` and unsaved captures in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one. The first change in a profile makes its own copy. An exclusion that you add to the common file later still reaches that profile, unless you take it out there. This also counts for a `hooks.json` that you wrote by hand or that an earlier version made: the exclusions of the common file are added to it.
+- Each profile has its own local copy in `~/.cache/second-brain-github/profiles/NAME`, and its own `hooks.json`, unsaved captures and `operations` folder in `~/.second-brain-github/profiles/NAME`. Without its own `hooks.json`, it uses the common one. The first change in a profile makes its own copy. An exclusion that you add to the common file later still reaches that profile, unless you take it out there. This also counts for a `hooks.json` that you wrote by hand or that an earlier version made: the exclusions of the common file are added to it.
 - For an AI client, add `BRAIN_PROFILE` to the environment of its server entry, next to or in place of `BRAIN_REPO` and `BRAIN_GH_USER`. If they name something else, every request stops.
 - A program keeps the profile it started with. To switch, restart it with another one.
 - Before its first write, a program with a profile prints the repository and the account on its error output. AI clients often hide that, so ask the client where it saves: the tool `identity` names the repository, account and profile.

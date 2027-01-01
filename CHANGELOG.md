@@ -169,6 +169,9 @@ Nothing has been released yet. This is what the first version holds so far.
 - Undo of a renamed, merged or deleted project `default` is no longer refused because one standing instruction has a common trigger. That one comes back switched off, and the preview says so. Notes that were only added to a project come back from the trash in their place after two undos in a row.
 - A project in the archive stays there when it is renamed in more than one commit, as with more than 500 notes. Before, its notes showed in every search afterwards. Between the commits of a rename or its undo, both names now count as archived, and as left out when `hooks.json` names an earlier name.
 - The undo of a rename, merge or deletion leaves alone what another computer moved at the same moment, and an undo in several commits brings back as many notes as the preview says.
+- After a lost answer, the dashboard offers Undo only for its own edit, and not for the same edit of another device.
+- An update whose answer was lost is stored once, also when the cache folder cannot be written and the dashboard restarts. The record of the try is then in `~/.second-brain-github/operations`, without note text.
+- A `move_project` that was cut off before an update of the program goes on when it is sent again with the same operation ID.
 
 Intended differences from the first four tools:
 

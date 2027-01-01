@@ -542,7 +542,7 @@ def main(argv=None):
         return 1
     if name == "phone_import" and result.get("stopped"):
         return 1
-    return 3 if name in ("export", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and result.get("refused") else 0
+    return 3 if name in ("export", "disk", "drill", "import", "obsidian", "notion", "mail", "phone_import", "calendar_import", "proposed_links") and result.get("refused") else 0
 
 
 if __name__ == "__main__":

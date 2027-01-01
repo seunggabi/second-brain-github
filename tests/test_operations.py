@@ -133,6 +133,32 @@ class OperationTest(RepositoryTest):
         self.assertFalse(move()[0])
         self.assertEqual(self.github.commits, commits)
 
+    def test_a_move_that_an_earlier_version_of_the_program_was_cut_off_in_goes_on(self):
+        places, real = lambda: [r["project"] for r in store.load().entries.values()], store.commit
+        # The first record held the time of each note, and the next one also its revision.
+        for shape in ("times", "versions"):
+            source, target = f"{shape}-old", f"{shape}-new"
+            for i in range(5):
+                brain.save_memory(f"note {i}", source)
+
+            def move():
+                return self.call(shape, "move_project", source=source, target=target, apply=True)
+            with self.subTest(shape), patch.object(store, "FILES_PER_COMMIT", 2):
+                with patch.object(store, "commit", side_effect=lambda *args: [real(*args), self.fail("lost")]):
+                    self.assertTrue(move()[0])
+                self.assertEqual(places().count(target), 2)
+                records = json.loads(operations.path().read_text())
+                row = records[operations.Operation(shape).key]
+                row["notes"] = {k: tries[0][1] if shape == "times" else tries[0] for k, tries in row.pop("tries").items()}
+                del row["head"], row["resumes"]
+                operations.path().write_text(json.dumps(records))
+                failed, text, _ = move()
+                self.assertFalse(failed, text)
+                self.assertEqual((places().count(source), places().count(target)), (0, 5))
+                # The same old record, and now no note is left.
+                operations.path().write_text(json.dumps(records))
+                self.assertIn("saved already", move()[1])
+
     def test_a_move_says_saved_already_only_when_nothing_is_left(self):
         def move(key):
             return self.call(key, "move_project", source="old", target="new", apply=True)

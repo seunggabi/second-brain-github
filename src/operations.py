@@ -3,19 +3,41 @@
 The ID comes beside the arguments, from the MCP request or an HTTP header. The records stay on this computer, next to
 the local copy of the notes, and are for one repository.
 """
+import contextlib
 import contextvars
 import functools
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
+import profiles
 import store
 
 META = "second-brain-github/operation-id"
 KEPT, HOURS = 200, 24
+# The page notes each edit too, only to know its own one again. They must not push out the records that stop a second save.
+EDITS_KEPT = 50
 CURRENT = contextvars.ContextVar("operation", default=None)
 # The keys of changes that were saved without a record. An older record of the same key says nothing about them.
 UNRECORDED = set()
+
+
+NO_RECORD = "This request may have been saved already, but there is no record of it. Read the memories first."
+
+
+def newest(rows):
+    edits = [k for k, v in rows.items() if v.get("edit")]
+    gone = {*edits[:-EDITS_KEPT], *[k for k in rows if k not in edits][:-KEPT]}
+    return {k: v for k, v in rows.items() if k not in gone}
+
+
+def drop_spare():
+    """Remove the spare file once the cache takes records again and none of its own counts any more."""
+    with contextlib.suppress(OSError):
+        if spare().exists():
+            with store.locked(spare()):
+                if not records(spare()):
+                    spare().unlink()
 
 
 class Repeated(ValueError):
@@ -26,12 +48,24 @@ def path():
     return store.cache_path(store.repository()).with_suffix(".operations")
 
 
-def read():
+def spare():
+    """The file for a record that the cache folder does not take, so that it outlives this process."""
+    import hook
+
+    return hook.home() / "operations" / path().name
+
+
+def records(file):
     since = (datetime.now(timezone.utc) - timedelta(hours=HOURS)).isoformat()
     try:
-        return {k: v for k, v in json.loads(path().read_text("utf-8")).items() if v["at"] > since}
+        return {k: v for k, v in json.loads(file.read_text("utf-8")).items() if v["at"] > since}
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {}
+
+
+def read():
+    found = records(path())
+    return {**found, **{k: v for k, v in records(spare()).items() if k not in found or v["at"] > found[k]["at"]}}
 
 
 def version(row, format):
@@ -49,6 +83,10 @@ class Operation:
     tries = head = None
     # Set when nobody asked for the guarantee. Then a folder that cannot be written stops no change.
     optional = False
+    # Set when an earlier try lost its answer. Without a record nobody can tell then whether this one is the second.
+    again = False
+    # Set for an edit of the page, which is refused by its revision when it comes twice.
+    edit = False
 
     def __init__(self, key, *request):
         if not isinstance(key, str) or not 1 <= len(key) <= 200:
@@ -96,7 +134,7 @@ class Operation:
     def earlier(self):
         """Return the result of the first run, or None if nothing was written. Asks GitHub for access first."""
         if self.key in UNRECORDED:
-            raise Repeated("This request may have been saved already, but there is no record of it. Read the memories first.")
+            raise Repeated(NO_RECORD)
         known = self.known
         if not known:
             return None
@@ -105,7 +143,8 @@ class Operation:
         snapshot = store.load()
         if known["result"] is not None:
             return known["result"]
-        if not known.get("resumes"):
+        # A record of an earlier version of this program does not say it, so the request does.
+        if not known.get("resumes", self.resumes):
             self.refuse_repeat(snapshot)
         return None
 
@@ -132,17 +171,26 @@ class Operation:
 
     def write(self, result):
         try:
-            self.record(result)
+            self.record(result, path())
+            return drop_spare()
         except OSError:
             if not self.optional:
                 raise
+        try:
+            # After an uninstall it would make the folder again.
+            if profiles.removed():
+                raise OSError
+            self.record(result, spare())
+        except OSError:
+            if self.again:
+                raise Repeated(NO_RECORD) from None
             UNRECORDED.add(self.key)
 
-    def record(self, result):
+    def record(self, result, file):
         import hook
 
-        with store.locked(path()):
-            records = {k: v for k, v in read().items() if k != self.key}
-            records[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, tries=self.tries, result=result,
-                                     resumes=self.resumes, head=self.head)
-            hook.replace(path(), json.dumps(dict(list(records.items())[-KEPT:])))
+        with store.locked(file):
+            kept = {k: v for k, v in records(file).items() if k != self.key}
+            kept[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, tries=self.tries, result=result,
+                                  resumes=self.resumes, head=self.head, edit=self.edit)
+            hook.replace(file, json.dumps(newest(kept)))
