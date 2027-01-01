@@ -4925,6 +4925,24 @@ def delete_project(page):
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     page.set_viewport_size(dict(width=320, height=900))
     fits(page)
+    # A change in the window of one of them shows in the list behind it, and the focus stays.
+    slates = stopping.get_by_role("button", name=re.compile("Order the slates"))
+    slates.focus()
+    page.keyboard.press("Enter")
+    page.get_by_label("Add an update").fill("From the window.")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text")).to_contain_text("From the window.")
+    answered(page)
+    page.keyboard.press("Escape")
+    expect(slates).to_be_focused()
+    slates.click()
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet").get_by_label("Project").fill("work")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    answered(page)
+    page.keyboard.press("Escape")
+    expect(stopping.locator("li")).to_have_count(4)
 
 
 def core_capsule(page):
@@ -5014,6 +5032,22 @@ def overview_after_window(page):
     page.unroute("**/api")
     expect(group).to_contain_text("It is already as it was before.")
     expect(undo).to_have_count(0)
+    expect(item).to_be_focused()
+    assert page.evaluate("scrollY") == place
+    # The usual order: the list is drawn anew while the window is still open.
+    as_ai(brain.append, note_with("tires")["id"], "by the client")
+    page.get_by_role("button", name="Refresh").click()
+    expect(undo).to_have_count(1)
+    answered(page)
+    item = group.locator(".changed .item").filter(has_text="tires")
+    item.focus()
+    place = page.evaluate("scrollY")
+    page.keyboard.press("Enter")
+    page.locator("#sheet summary").filter(has_text="History").click()
+    page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
+    expect(undo).to_have_count(0)
+    expect(page.locator("#detail")).to_be_visible()
+    page.keyboard.press("Escape")
     expect(item).to_be_focused()
     assert page.evaluate("scrollY") == place
 
