@@ -3758,7 +3758,7 @@ def phone_tabs(page):
     form, text, line = page.locator("#capture"), page.locator("#text"), page.get_by_role("button", name="Write a memory")
     tab = lambda name: (page.click(f"nav a[href='#{name}']"), answered(page))
     views = ("ask", "today", "tasks", "decisions", "overview", "settings", "trash")
-    for width, height in ((390, 844), (360, 640), (320, 568)):
+    for width, height in ((390, 844), (360, 640), (320, 568), (844, 390)):
         page.set_viewport_size(dict(width=width, height=height))
         for name in views:
             tab(name)
@@ -3809,6 +3809,22 @@ def phone_tabs(page):
     text.fill("Saved with a day")
     page.click("#capture .primary")
     answered(page)
+    # The save is late, and it fails on another view, with the field emptied meanwhile.
+    page.evaluate("""() => { const real = window.fetch; window.fetch = async (url, init) => { const late = JSON.parse(init?.body || '{}').action === 'save'
+      if (late) await new Promise(done => setTimeout(done, 900)); return real(url, init) } }""")
+    world.offline = True
+    text.fill("Late and lost")
+    page.click("#capture .primary")
+    text.fill("")
+    page.click("nav a[href='#decisions']")
+    expect(form).to_be_hidden()
+    expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    expect(page.locator("#capture-error")).to_be_visible()
+    world.offline = False
+    text.fill("Sent after all")
+    page.click("#capture .primary")
+    answered(page)
+    tab("today")
     # A template leads to the form.
     page.get_by_text("Start from a template").click()
     fields = page.locator("#templates [data-field]")
