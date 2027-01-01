@@ -1665,7 +1665,8 @@ class UnsentTest(HookTest):
         self.renamed()
         rules = self.home / ".second-brain-github" / "sources.json"
         for change, said in ((lambda: rules.write_text('{"allow": []}'), "sources.json"),
-                             (lambda: self.config('{"exclude": ["acme"]}'), "excluded")):
+                             (lambda: self.config('{"exclude": ["acme"]}'), "excluded"),
+                             (lambda: self.config('{"exclude": ["acme-new"]}'), "excluded")):
             [item] = hook.waiting()
             with patch.object(hook, "save", lambda *args: (change(), real(*args))[1]), self.assertRaisesRegex(ValueError, said):
                 hook.settle(item["key"], item["text"])

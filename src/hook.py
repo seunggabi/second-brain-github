@@ -1218,9 +1218,11 @@ def save(client, job):
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
-        if renamed_here(snapshot, job["project"]):
+        # Also its own name, which can be excluded since the last check.
+        if name_excluded(job["project"]) or renamed_here(snapshot, job["project"]):
             # Left out only in doubt: the session stays until the user decides.
-            return "excluded" if renamed_here(snapshot, job["project"], sure_settings()) else "wait", {}
+            sure = name_excluded(job["project"], sure_settings()) or renamed_here(snapshot, job["project"], sure_settings())
+            return "excluded" if sure else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return "rules", {}
