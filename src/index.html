@@ -1368,7 +1368,7 @@ async function proposed(given) {
     try {
       const now = await write(action, fields)
       await proposed(now)
-      if (!here) heading().focus()
+      if (!here) refocus()
       say(typeof message === 'function' ? message(now) : message)
       if (here) back(rules, pressed)
     } catch (error) {
