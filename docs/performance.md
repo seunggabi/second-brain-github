@@ -29,14 +29,4 @@ The goal is under one minute. Measured with `setup --yes --clients cursor`, a fa
 
 Measured once on 2026-12-31 on a Mac with a load average of 65. The line speed was not measured. The search model is not part of setup: it downloads on first use.
 
-A setup that fails stops early. Measured with the same command in a path with spaces, a fake GitHub and a stand-in for uv, so nothing was downloaded:
-
-| Failure | Time until the message |
-| --- | --- |
-| uv is missing | 0.1 s |
-| The account is not signed in | 0.4 s |
-| Several accounts and no choice | 0.4 s |
-| No account is signed in | 0.5 s |
-| The server does not start, and the old settings are restored | 0.8 s |
-
-Measured once on 2027-01-01 on a Mac with a load average of 33. Setup itself does not write down how long it took.
+The tests cover paths with spaces, a missing uv, a missing sign-in and several signed-in accounts. Their times are not measured.

@@ -269,8 +269,10 @@ class ReminderTest(RepositoryTest):
                 text = reminders.schedule()
                 self.assertIn(f'--profile work --cache \\"{os.path.abspath("/my notes/profiles/work")}\\"', text)
                 self.assertNotIn("setx BRAIN_CACHE_DIR", text)
-            with patch.dict(os.environ, BRAIN_CACHE_DIR="/a&calc/profiles/work"), self.assertRaisesRegex(ValueError, "safe command"):
-                reminders.schedule()
+            for folder in ("/a&calc", "/50%", '/my "notes"'):
+                with self.subTest(folder), patch.dict(os.environ, BRAIN_CACHE_DIR=f"{folder}/profiles/work"), \
+                        self.assertRaisesRegex(ValueError, "safe command"):
+                    reminders.schedule()
             usual = Path.home() / ".cache" / "second-brain-github" / "profiles" / "work"
             with patch.dict(os.environ, BRAIN_CACHE_DIR=str(usual)):
                 self.assertNotIn("--cache", reminders.schedule())
