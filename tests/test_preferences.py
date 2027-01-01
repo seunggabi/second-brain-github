@@ -20,6 +20,7 @@ import digest
 import hook
 import http_api
 import preferences
+import profiles
 import proposals
 import search_text
 import sources
@@ -119,13 +120,22 @@ class SettingsTest(HistoryCase):
         preferences.change("review_large_changes", True)
         self.assertIs(self.values()["review_large_changes"], True)
 
-    def test_setting_the_rules_of_a_profile_back_names_the_base_rules(self):
+    def test_setting_the_rules_of_a_profile_back_gives_the_default(self):
         sources.write([("claude", "base")])
         with patch.dict(os.environ, BRAIN_PROFILE="work"):
-            preferences.change("source_rules", add=["claude:own"], apply=True)
-            self.assertIn("base profile", preferences.change("source_rules", reset=True)["note"])
+            sources.write([("codex", "work")])
+            asked = preferences.change("source_rules", reset=True)
+            self.assertEqual((asked["applied"], asked["note"]), (False, preferences.ALL_HERE))
             done = preferences.change("source_rules", reset=True, apply=True)
-        self.assertEqual((done["value"], "base profile" in done["note"]), (["claude:base"], True))
+            self.assertEqual((done["value"], sources.rules()), (None, None))
+            # A damaged file of the profile is not set back without the question.
+            (profiles.home() / "sources.json").write_text("{")
+            self.assertFalse(preferences.change("source_rules", reset=True)["applied"])
+        self.assertEqual(sources.rules(), [("claude", "base")])
+        # The base profile has no other rules behind it, so null there is damage.
+        (profiles.base() / "sources.json").write_text('{"allow": null}')
+        with self.assertRaises(RuntimeError):
+            sources.rules()
 
     def test_the_http_app_refuses_every_change(self):
         app = http_api.create_app("secret", "127.0.0.1:8899")
