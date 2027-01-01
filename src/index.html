@@ -80,6 +80,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #capture .row:empty{margin:0}
 #capture details{flex:1 1 300px}
 #capture .row button{align-self:end}
+#write{display:none;width:100%;margin-top:8px}
 #templates>div{padding:4px 20px 12px}
 #templates form>*+*,#templates div>*+*{margin-top:12px}
 #trash>p{max-width:68ch;margin-bottom:20px}
@@ -271,6 +272,9 @@ nav{order:1;width:100%}nav a{flex:1 0 auto;min-width:44px;justify-content:center
 #refresh{margin-left:auto}#repo{order:2}
 h1{margin-top:32px}
 nav{flex-wrap:wrap}
+/* Text in the form, or the focus, keeps it open, however it came there. */
+#capture.folded:not(:focus-within,:has(#text:not(:placeholder-shown))){display:none}
+#capture.folded:not(:focus-within,:has(#text:not(:placeholder-shown)))+#write{display:block}
 #home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}#home .none{padding:4px 0}#home .none+.none{border-top:0}
 #filters{grid-template-columns:repeat(6,minmax(0,1fr))}#filters input{grid-column:1/5}#filters button{grid-column:5/7}#filters select{grid-column:span 3}#filters #in-project{grid-column:1/-1}
 }
@@ -305,6 +309,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <button class="primary">Save memory</button>
 </div>
 </form>
+<button type="button" id="write" aria-controls="capture" aria-expanded="false">Write a memory</button>
 <section id="receipt" class="notice" aria-label="What was saved" hidden></section>
 <details id="templates" hidden><summary>Start from a template</summary><div></div></details>
 <datalist id="projects"></datalist>
@@ -4310,7 +4315,7 @@ async function capsule() {
     anew.add('tags')
     $('capture').querySelector('details').open = true
     say('The tags are set. Save the note, then open it and set its status to Confirmed.')
-    $('text').focus()
+    unfold()
   }}, 'Write this note')
   const lost = box.contains(document.activeElement)
   box.replaceChildren(...[el('h2', {id:'capsule-title', tabIndex:-1}, 'Core capsule'),
@@ -4325,12 +4330,24 @@ async function capsule() {
 
 // ---- wiring ----
 
+// Something in the form for a new note is not saved yet.
+const begun = () => ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue || $('task').checked
+
+/* On a narrow screen the form would fill every view, so outside the library it is one line until somebody needs it. */
+function unfold() {
+  $('capture').classList.remove('folded')
+  $('text').focus()
+}
+$('write').onclick = unfold
+
 function route() {
   const name = ['ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash'].find(n => '#' + n === location.hash) || 'library'
   for (const id of ['library', 'ask', 'today', 'tasks', 'decisions', 'overview', 'settings', 'trash']) $(id).hidden = id !== name
   document.querySelectorAll('nav a').forEach(a =>
     a.hash === '#' + name ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))
   document.title = `${$(name).querySelector('h1').textContent} · Second Brain`
+  const form = $('capture')
+  form.classList.toggle('folded', name !== 'library' && !$('capture-error').textContent && !begun())
   overview()
   capsule()
   // The first load asks for these itself. What it could not read is asked for again.
@@ -4343,7 +4360,10 @@ function route() {
 
 // Fields that were set since the last save was sent. The same value again is an answer for the next note too.
 const anew = new Set()
-$('capture').addEventListener('input', event => anew.add(event.target.id))
+$('capture').addEventListener('input', event => {
+  anew.add(event.target.id)
+  $('capture').classList.remove('folded')
+})
 
 /* sent: what the fields held when the form was sent. What was set since belongs to the next note. */
 function emptied(sent) {
@@ -4455,9 +4475,9 @@ addEventListener('hashchange', event => {
   if (linked) load()
 })
 addEventListener('online', load)
-addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
+addEventListener('beforeunload', event => { const typed = begun()
   // A change that waits for the one before is not sent yet.
-  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 // The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')

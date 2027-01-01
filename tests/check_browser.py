@@ -3753,6 +3753,89 @@ def same_button(page):
     expect(remove("beta")).to_be_focused()
 
 
+def phone_tabs(page):
+    """On a phone each view but the library starts with its own heading, and the form is one line until somebody needs it."""
+    form, text, line = page.locator("#capture"), page.locator("#text"), page.get_by_role("button", name="Write a memory")
+    tab = lambda name: (page.click(f"nav a[href='#{name}']"), answered(page))
+    views = ("ask", "today", "tasks", "decisions", "overview", "settings", "trash")
+    for width, height in ((390, 844), (360, 640), (320, 568)):
+        page.set_viewport_size(dict(width=width, height=height))
+        for name in views:
+            tab(name)
+            expect(form).to_be_hidden()
+            expect(line).to_be_visible()
+            top = page.locator(f"#{name} h1").bounding_box()["y"]
+            assert top < height * .75, (width, name, top)
+            fits(page)
+        tab("library")
+        expect(form).to_be_visible()
+        expect(line).to_be_hidden()
+    page.set_viewport_size(dict(width=360, height=640))
+    # Opened by the reader, and closed again on the next view when nothing was written.
+    tab("tasks")
+    line.click()
+    expect(text).to_be_focused()
+    expect(line).to_be_hidden()
+    page.locator("#tasks h1").click()
+    expect(form).to_be_visible()
+    tab("today")
+    expect(form).to_be_hidden()
+    # Text stays in sight on every view.
+    line.click()
+    text.fill("Half a thought")
+    tab("tasks")
+    expect(text).to_be_visible()
+    # A save that is on its way, or that failed, keeps the form too.
+    world.offline = True
+    text.fill("Saved on the way")
+    page.click("#capture .primary")
+    expect(page.locator("#capture-error")).to_contain_text("GitHub could not be reached")
+    text.fill("")
+    tab("decisions")
+    expect(page.locator("#capture-error")).to_be_visible()
+    world.offline = False
+    text.fill("Saved on the way")
+    page.click("#capture .primary")
+    answered(page)
+    expect(form).to_be_visible()
+    tab("tasks")
+    expect(form).to_be_hidden()
+    # A day without text is not hidden either.
+    line.click()
+    page.click("#capture summary")
+    page.fill("#due", "2099-01-02")
+    tab("today")
+    expect(page.locator("#due")).to_be_visible()
+    text.fill("Saved with a day")
+    page.click("#capture .primary")
+    answered(page)
+    # A template leads to the form.
+    page.get_by_text("Start from a template").click()
+    fields = page.locator("#templates [data-field]")
+    for n, value in (0, "Blue"), (1, "It is calm"), (3, "2099-01-02"):
+        fields.nth(n).fill(value)
+    page.get_by_role("button", name="Put it in the box").click()
+    expect(text).to_be_focused()
+    expect(text).to_have_value(re.compile("Blue"))
+    text.fill("")
+    page.locator("#templates summary").first.click()
+    # So does a part of the capsule, which sets only tags.
+    page.fill("#tags", "")
+    brain.remember("Kim", "home", tags=["capsule:core", "capsule-slot:identity"])
+    page.reload()
+    answered(page)
+    tab("decisions")
+    expect(form).to_be_hidden()
+    page.get_by_role("button", name="Write this note: ").first.click()
+    expect(text).to_be_focused()
+    expect(page.locator("#tags")).to_have_value(re.compile("capsule:core"))
+    # A wide screen has room for both.
+    page.set_viewport_size(dict(width=1280, height=900))
+    tab("tasks")
+    expect(form).to_be_visible()
+    expect(line).to_be_hidden()
+
+
 def typed_late(page):
     """Nothing that is typed while an answer is on its way is lost, in the same box, in another one and in Leave out."""
     import json
@@ -7436,7 +7519,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, phone_tabs=phone_tabs, asked_again=asked_again, same_button=same_button, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,
