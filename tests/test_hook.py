@@ -1651,6 +1651,22 @@ class UnsentTest(HookTest):
             hook.note(*self.kept(), refused=at)
             self.assertEqual(hook.refused_at(*self.kept()), counts)
 
+    def test_a_refusal_does_not_mark_the_text_of_a_later_end(self):
+        self.offline()
+        [file] = self.kept()
+        real, seen = hook.save, []
+
+        def save(client, job):
+            try:
+                real(client, job)
+            finally:
+                # The claim is free again, and the session ends once more.
+                seen.append((file.with_suffix(".saved").exists(), hook.refused_at(file) > 0))
+                file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "refused"}))
+        with patch.object(hook, "save", save), patch.object(hook.guard, "check", side_effect=ValueError("no")):
+            hook.send_unsent()
+        self.assertEqual((seen, hook.refused_at(file)), ([(False, True)], 0))
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()

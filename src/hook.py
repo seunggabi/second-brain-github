@@ -1062,10 +1062,13 @@ def save(client, job):
     except BaseException as error:
         try:
             # GitHub surely saved nothing, so the next try needs no decision of the user. If this cannot be written, it does.
-            if type(error) in REFUSED and not sent:
-                with contextlib.suppress(OSError, ValueError):
+            with contextlib.suppress(OSError, ValueError):
+                if type(error) in REFUSED and not sent:
                     note(unsent, sent=False)
                     note(saving, sent=lost)
+                # Here, because without the claim another end of this session may be writing the file.
+                if own_fault(error):
+                    note(unsent, refused=time.time())
         finally:
             claim.unlink(missing_ok=True)
         raise
@@ -1087,6 +1090,17 @@ def was_sent(file):
     with contextlib.suppress(OSError, ValueError, AttributeError):
         return json.loads(file.read_text("utf-8")).get("sent") is True
     return False
+
+
+def own_fault(error):
+    """Tell whether only this session failed, so that the others are worth a try.
+
+    Without GitHub, when it refuses the read, or with a fault of the repository they would all fail. The functions tell
+    that fault apart, because other programs look for exactly ValueError.
+    """
+    whole = isinstance(error, store.NotFound) or any(
+        f.name in ("load", "repository", "serialize") for f in traceback.extract_tb(error.__traceback__))
+    return isinstance(error, ValueError) and not whole or type(error) is RuntimeError and bool(store.SENT.get())
 
 
 def refused_at(file):
@@ -1198,8 +1212,8 @@ def send_unsent():
         refusals, told = 0, set()
         # One that was refused before comes last, the longest ago first, so that it holds up no other.
         for file in sorted(unsent_files(), key=refused_at) if free else ():
-            client, saving, tried = "unknown", False, []
-            token = store.SENT.set(tried)
+            client, saving = "unknown", False
+            token = store.SENT.set([])
             try:
                 item = json.loads(file.read_text("utf-8"))
                 client = item["client"]
@@ -1212,19 +1226,12 @@ def send_unsent():
                 if (line := (client, described(error))) not in told:
                     told.add(line)
                     write_log(client, "save", line[1])
-                # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
-                # when it refuses the read, they would all fail.
-                whole = isinstance(error, store.NotFound) or any(
-                    f.name in ("load", "repository", "serialize") for f in traceback.extract_tb(error.__traceback__))
-                own = isinstance(error, ValueError) and not whole or type(error) is RuntimeError and tried
-                if saving and not own:
+                if saving and not own_fault(error):
                     return
                 if not saving:
                     # Settings that cannot be read are no try, so it stays, however old it is.
                     continue
                 refusals += 1
-                with contextlib.suppress(OSError, ValueError):
-                    note(file, refused=time.time())
             finally:
                 store.SENT.reset(token)
             # Not when GitHub could not be reached: then this was no real try.
