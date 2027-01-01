@@ -1697,6 +1697,21 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.captures(), hook.waiting()), ([("acme", 1)], []))
 
+    def test_a_note_without_a_time_zone_holds_up_no_session(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        load = store.load
+
+        def naive():
+            snapshot = load()
+            return replace(snapshot, entries={k: dict(r, created_at="2000-01-01T00:00:00") for k, r in snapshot.entries.items()})
+        with patch.object(store, "load", naive):
+            hook.send_unsent()
+        self.assertEqual(self.kept(), [])
+
     def test_two_projects_with_the_same_earlier_name_are_for_the_user(self):
         brain.remember("A note.", "acme")
         self.offline()

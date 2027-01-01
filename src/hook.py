@@ -28,7 +28,7 @@ import threading
 import time
 import traceback
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import guard
@@ -1360,6 +1360,12 @@ def record_rename(source, target):
         replace(home() / "renamed.json", json.dumps(kept), follow=False)
 
 
+def moment(text):
+    """Read a time of a note. One without a time zone is UTC, in which this program writes."""
+    found = datetime.fromisoformat(text)
+    return found if found.tzinfo else found.replace(tzinfo=timezone.utc)
+
+
 def followed(name, snapshot, at):
     """Return (the project that a rename took the name to, what is in doubt): "reused", "unfinished", "unreadable" or ""."""
     import brain
@@ -1371,9 +1377,9 @@ def followed(name, snapshot, at):
     owners += [p for p in renames().get(name.casefold(), {}).get("to", ())
                if p not in owners and any(p in brain.projects_of(r) for r in snapshot.entries.values())]
     # When each note came to the name: a note that was moved here can be older than the project.
-    here = [datetime.fromisoformat((brain.arrived(r) or {}).get("at") or r["created_at"])
+    here = [moment((brain.arrived(r) or {}).get("at") or r["created_at"])
             for r in snapshot.entries.values() if name in brain.projects_of(r)] if owners else []
-    if owners and here and datetime.fromisoformat(at) > min(here):
+    if owners and here and moment(at) > min(here):
         # The session ended after a new project took the name.
         return name, ""
     # Nobody can tell which of two projects an earlier one belongs to.
