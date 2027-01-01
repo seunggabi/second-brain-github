@@ -356,6 +356,9 @@ def added_since(text=None):
 
 def doubted():
     """Return the shared exclusions that count again only because nothing shows that they are still taken out."""
+    # Without a list of its own, the profile has taken nothing out.
+    if not present(home() / "hooks.json"):
+        return set()
     _, listed, kept = copied_record()
     own = json.loads(content(home() / "hooks.json") or "{}").get("exclude", [])
     return set(added_since()) & set(listed) - set(own) | set(kept)
@@ -363,7 +366,8 @@ def doubted():
 
 def sure_settings():
     """Return settings() without what counts only in doubt. Only to decide what may be deleted."""
-    data, doubt = raw_settings(), doubted()
+    # The doubt first: what the user allows between the two reads must not count as surely left out.
+    doubt, data = doubted(), raw_settings()
     return parsed(json.dumps(dict(data, exclude=[e for e in data.get("exclude", []) if e not in doubt])))[:4]
 
 
@@ -444,12 +448,12 @@ def discard_excluded():
                 settle(item["key"])
 
 
-def write_settings(exclude, include, review, others, excluded):
+def write_settings(exclude, include, review, others, excluded, named=()):
     # Read first, so that an entry that is added in between counts as a later one.
     shared = shared_exclusions()
     data = raw_settings()
     # What the user names now is decided, and so is what is no longer listed.
-    doubt = doubted() - {exclude, include}
+    doubt = doubted() - {exclude, include, *named}
     if exclude is not None and exclude not in data.get("exclude", []):
         data["exclude"] = [*data.get("exclude", []), exclude]
     if include is not None:
@@ -1330,8 +1334,20 @@ def unsent_files():
     return [file for _, file in sorted(found)]
 
 
+def waits_in_doubt(file):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+        item = json.loads(file.read_text("utf-8"))
+        items, listed = (item, dict(item, project=name_now(item))), sure_settings()
+        return any(map(kept_out, items)) and not any(kept_out(i, listed) for i in items)
+    return False
+
+
 def drop_unsent():
-    for file in unsent_files()[:-UNSENT]:
+    files = unsent_files()
+    if len(files) > UNSENT:
+        # What waits only in doubt is neither counted nor deleted.
+        files = [f for f in files if not waits_in_doubt(f)]
+    for file in files[:-UNSENT]:
         if not being_saved(file):
             give_up(file, f"more than {UNSENT} wait")
 
@@ -1586,8 +1602,11 @@ def run(client, event, stream):
         try:
             folders = workspaces(client, payload)
             # Before the session in a stopped folder is turned away, so that it leaves a line too.
-            if event == "start" and (note := shared_note()):
-                write_log(client, event, note)
+            if event == "start":
+                # First, because it says how to repair a broken hooks.json.
+                settings()
+                if note := shared_note():
+                    write_log(client, event, note)
             if not folders or any(excluded(f) for f in folders):
                 return block(client, payload, folders)
             if event == "stop":

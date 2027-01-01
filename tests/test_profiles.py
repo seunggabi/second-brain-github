@@ -280,7 +280,7 @@ except OSError: pass""")
         run("hook.configure(exclude='a'); hook.discard_excluded()")
         self.assertEqual((unsent.exists(), review.exists()), (False, False))
 
-    def test_a_write_during_a_read_and_a_damaged_record_leave_nothing_out(self):
+    def test_a_write_during_a_read_leaves_nothing_out(self):
         self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
         (self.base / "hooks.json").write_text('{"exclude": ["both"]}')
         own = self.base / "profiles/work/hooks.json"
@@ -299,6 +299,16 @@ def late():
     return real()
 hook.copied_record = late
 print(hook.raw_settings()["exclude"])"""))
+
+    def test_a_damaged_record_leaves_nothing_out(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        (self.base / "hooks.json").write_text('{"exclude": ["both"]}')
+        (self.base / "profiles/work/hooks.json").write_text('{"exclude": ["mine"]}')
+
+        def run(code):
+            done = self.run_python("-c", "import json, hook; " + code, BRAIN_PROFILE="work")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
         (self.base / "profiles/work/hooks.shared.json").write_text('{"hooks": "q", "shared": [["a"]], "doubt": [{}]}')
         self.assertIn("both", run("hook.shared_note(); hook.doubted(); print(hook.raw_settings()['exclude'])"))
 
@@ -332,6 +342,57 @@ print(hook.raw_settings()["exclude"])"""))
                 run("-c", "import hook; hook.configure(exclude='a')")
                 self.assertFalse(end())
                 run("-c", "import hook; hook.configure(include='a')")
+
+    def test_the_end_of_a_doubt(self):
+        self.assertEqual(self.cli("profile_add", "work", "corp/notes", "worker")[0], 0)
+        shared, own = self.base / "hooks.json", self.base / "profiles/work/hooks.json"
+        record, kept = self.base / "profiles/work/hooks.shared.json", self.base / "profiles/work/hooks"
+        shared.write_text('{"exclude": ["a"]}')
+
+        def run(code):
+            done = self.run_python("-c", "import json, pathlib, hook; " + code, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+
+        def doubt():
+            run("hook.configure(include='a')")
+            record.write_text('["a"]')
+        kept.mkdir(exist_ok=True)
+        item = dict(client="claude", text="x", project="a", folder=str(self.home), folders=[str(self.home)], at="2027-01-01T00:00:00")
+        unsent, other = kept / "one.unsent", kept / "two.unsent"
+        doubt()
+        # Neither counted nor deleted when too many wait.
+        unsent.write_text(json.dumps(item))
+        os.utime(unsent, (1, 1))
+        other.write_text(json.dumps(dict(item, project="p")))
+        run("hook.UNSENT = 1; hook.drop_unsent()")
+        self.assertEqual((unsent.exists(), other.exists()), (True, True))
+        # The user allows it between the two reads of the settings.
+        self.assertEqual(run(f"""
+real = hook.raw_settings
+def late():
+    hook.raw_settings = real
+    data = real()
+    hook.configure(include='a')
+    return data
+hook.raw_settings = late
+print('a' in hook.sure_settings()[0])"""), "False")
+        # Added again on the command line, although the list holds it already.
+        doubt()
+        run("hook.configure(review=True)")
+        self.assertEqual(self.cli("settings", "excluded", "--add", "a", "--apply", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")[0], 0)
+        self.assertEqual(run("print(sorted(hook.doubted()))"), "[]")
+        self.assertFalse(unsent.exists())
+        # Without a list of its own, the profile has taken nothing out.
+        doubt()
+        run("hook.configure(review=True)")
+        own.unlink()
+        self.assertEqual(run("print(sorted(hook.doubted()))"), "[]")
+        # A broken list says how to repair it.
+        own.write_text("{")
+        payload = json.dumps(dict(session_id="s", cwd=str(self.home), source="startup"))
+        self.run_python("hook.py", "--client", "claude", "--event", "start", input=payload, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertIn("hooks.json is not valid", (self.base / "profiles/work/hooks.log").read_text().splitlines()[-1])
 
     def test_profiles_share_nothing(self):
         for name, repo, account in (("work", "corp/notes", "worker"), ("private", "me/notes", "me")):
