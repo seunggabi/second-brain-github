@@ -3741,6 +3741,22 @@ def steady_settings(page):
         expect(field(name)).to_have_value(value)
     expect(field("search_least_meaning")).to_have_value("35")
     expect(field("search_least_meaning")).to_be_focused()
+    # Somebody who is in a field again before its default is back sees the default.
+    letters = page.locator("#all-settings form").filter(has=field("search_least_letters"))
+    usual = next(row["default"] for row in page.evaluate("request('settings')") if row["name"] == "search_least_letters")
+    held = []
+    page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "load" else route.continue_())
+    letters.get_by_role("button", name="Set back to default").click()
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    field("search_least_letters").focus()
+    held[0].continue_()
+    page.unroute("**/api")
+    expect(field("search_least_letters")).to_have_value(str(usual))
+    expect(field("search_least_letters")).to_be_focused()
+    field("search_least_meaning").focus()
     # A value that changed elsewhere is not written over by what was typed before. The others show what is stored.
     import preferences
     preferences.change("versions_kept", 30, apply=True)

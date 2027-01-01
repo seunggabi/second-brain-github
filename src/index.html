@@ -2588,8 +2588,8 @@ async function preferred(given) {
     return form
   }
   if (old.length !== found.length) box.replaceChildren(...found.map(draw))
-  // A form stays while somebody is in it or changed it. The server refuses what was typed over a value that is gone.
-  else found.forEach((setting, i) => old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].contains(document.activeElement) || old[i].replaceWith(draw(setting)))
+  // A form stays while somebody is in it or changed it. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
+  else found.forEach((setting, i) => old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && old[i].contains(document.activeElement) || old[i].replaceWith(draw(setting)))
   if (pressed) box.querySelector('input').focus()
 }
 
