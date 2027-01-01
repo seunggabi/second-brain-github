@@ -2806,12 +2806,12 @@ function backup() {
       el('a', {href:address, download:made.name}).click()
       setTimeout(() => URL.revokeObjectURL(address), 60000)
       out.replaceChildren(...[el('p', {}, `${made.name} holds ${notes(made.count)}, also those in the trash.`),
-        made.refused.length > 0 && el('p', {className:'error'}, `${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`)].filter(Boolean))
+        made.refused.length > 0 && el('p', {className:'error'}, `${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => worded(r.reason)))].join(', ')}.`)].filter(Boolean))
     } catch (error) { wrong(error) }
     save.disabled = false
     save.focus()
   })
-  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${r.reason ?? ''}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
+  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${worded(r.reason ?? '')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
   const read = async () => {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
@@ -2841,7 +2841,7 @@ function backup() {
           say(made.stopped ? 'The import stopped.' : `${notes(wrote)} imported.`)
           if (!made.stopped) file.value = ''
           else apply.textContent = 'Continue the import'
-          out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
+          out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, worded(made.stopped))
             : el('p', {}, `${notes(wrote)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
             back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay. You can do it later too: open the Overview and look under “Large changes made here”.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
