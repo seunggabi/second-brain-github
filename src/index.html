@@ -459,7 +459,7 @@ const REASONS = {expired:'Its end date has passed', sources_changed:'A note it w
   unsupported_evidence:'You marked a line that its source does not support',
   unconfirmed_draft:'A draft for 30 days or more', temporary_wording:'It sounds temporary and is 30 days old or more',
   unchanged_for_a_year:'Not changed for a year', unchanged_for_long:'Not changed for as many days as you set', may_have_changed:'You said that it changes over time, and it is old by now',
-  likely_to_change:'Its words name a price, a version, a plan or a day that has probably changed or passed'}
+  likely_to_change:'Its words name a price, a job, a version, a plan or a day that has probably changed or passed'}
 const LASTS = {durable:'Stays true', state:'May change over months', volatile:'Changes often'}
 const PURGING = 'It cannot be restored here afterwards. Digests made from it stay hidden. Its text stays in the Git history of your repository, and in clones, exports and backups.'
 const TRASHING = 'Deleting moves a note to the trash, and its text also stays in the Git history of your private repository.'
@@ -1082,18 +1082,13 @@ async function captured(given) {
   if (typing()) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
   // A name in the list also leaves out the project that had it before, which can be another one by now.
-  // An excluded folder does that too, through its own name. Removing it would open the folder, so no steps are given.
-  const folders = found.exclude.filter(e => /^[\/~]|^[A-Za-z]:/.test(e)).map(e => {
-    const name = e.split(/[\/\\]/).filter(Boolean).pop(), now = data && nowCalled(name)
-    return now && now !== name && data.projects.some(p => p.toLowerCase() === name.toLowerCase()) && [name, now].every(n => found.hidden.includes(n)) ? [e, name, now] : null
-  }).filter(Boolean)
   const renamed = found.exclude.map(e => {
     // Without the notes, which the first load may not have read, nobody knows the earlier names.
     const now = data && nowCalled(e)
-    return now && now !== e && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.includes(now) ? [e, now] : null
+    return now && now.toLowerCase() !== e.toLowerCase() && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.some(x => x.toLowerCase() === now.toLowerCase()) ? [e, now] : null
   }).filter(Boolean)
-  const key = JSON.stringify([found, renamed, folders]), inside = [box, rules].find(b => b.contains(document.activeElement))
-  if (!given && box.key === key) return
+  const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))
+  if (!given && box.key === key) return void folderNotes(found.exclude)
   box.key = key
   if (given) preferred()
   const {waiting, exclude, review, problem, limit, notice} = found
@@ -1123,7 +1118,7 @@ async function captured(given) {
     return el('li', {}, el('p', {}, `${c.project} · ${moment(c.at)}`),
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
       c.sent && el('p', {}, 'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'),
-      c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded.') : text, told(),
+      c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded until you take the exclusion out.') : text, told(),
       el('div', {className:'row'}, !c.excluded && button('Save as a draft', change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')),
         button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
         // The home folder holds every other project.
@@ -1138,7 +1133,7 @@ async function captured(given) {
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
-      folders.map(([folder, name, now]) => el('p', {}, `The excluded folder ${folder} has the name ${name}, which is also an earlier name of ${now}, so both projects are left out while the folder is excluded.`)),
+      el('div', {className:'folder-names'}),
       renamed.map(([old, now]) => el('p', {}, `${old} is also an earlier name of ${now}, so both are left out. To use ${old} again, add ${now} to this list first, then remove ${old}.`)),
       exclude.length > 0 && el('p', {}, 'A folder covers every session in it. For notes that belong to several projects, the hooks know the folders directly inside it and the Git repositories further down. Leave out any other project in it by its name too.'),
       limit && el('p', {}, limit),
@@ -1146,6 +1141,23 @@ async function captured(given) {
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
         el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out'))))
   if (inside && !given) (inside.querySelector('input,textarea,button') || heading()).focus()
+  folderNotes(exclude)
+}
+
+/* An excluded folder leaves out the project that had its name before too. Removing it would open the folder, so no steps
+   are given. Only GitHub knows the earlier names, so they are asked for after the list is shown. */
+async function folderNotes(exclude) {
+  const turn = folderNotes.turn = (folderNotes.turn || 0) + 1, paths = exclude.filter(e => /^[\/~]|^[A-Za-z]:/.test(e))
+  // Without the notes, which the first load may not have read, nobody knows the earlier names.
+  if (!data || !paths.length) return
+  const found = await request('captures', {names:true}).catch(() => null)
+  if (folderNotes.turn !== turn || !found?.hidden) return
+  const hidden = found.hidden.map(n => n.toLowerCase())
+  $('capture-settings').querySelector('.folder-names')?.replaceChildren(...paths.map(folder => {
+    const name = folder.split(/[\/\\]/).filter(Boolean).pop(), now = nowCalled(name)
+    return now && now.toLowerCase() !== name.toLowerCase() && data.projects.some(p => p.toLowerCase() === name.toLowerCase()) && [name, now].every(n => hidden.includes(n.toLowerCase()))
+      && el('p', {}, `The excluded folder ${folder} has the name ${name}, which is also an earlier name of ${now}, so both projects are left out while the folder is excluded.`)
+  }).filter(Boolean))
 }
 
 /* Large changes by AI clients that wait on GitHub as pull requests, and the switch for them. */

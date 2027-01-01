@@ -23,6 +23,9 @@ UNRECORDED = set()
 
 
 NO_RECORD = "This request may have been saved already, but there is no record of it. Read the memories first."
+UNREAD = ("Nothing more was written. The record of earlier tries cannot be read or written, so this request may have been saved "
+          "already. Read the memories, check the access to {} and the free space, and then send the same request again with the "
+          "same operation ID.")
 
 
 def newest(rows):
@@ -56,16 +59,28 @@ def spare():
 
 
 def records(file):
+    """Return the records that still count. Raise OSError when the file is there and cannot be read."""
     since = (datetime.now(timezone.utc) - timedelta(hours=HOURS)).isoformat()
     try:
         return {k: v for k, v in json.loads(file.read_text("utf-8")).items() if v["at"] > since}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except (ValueError, TypeError, KeyError, AttributeError):
         return {}
 
 
-def read():
-    found = records(path())
-    return {**found, **{k: v for k, v in records(spare()).items() if k not in found or v["at"] > found[k]["at"]}}
+def read(unread=None):
+    """Return the records of both places. A file that cannot be read gives none, and is added to unread."""
+    found = {}
+    for file in (path(), spare()):
+        try:
+            rows = records(file)
+        except OSError:
+            if unread is not None:
+                unread.append(file)
+            continue
+        found.update({k: v for k, v in rows.items() if k not in found or v["at"] > found[k]["at"]})
+    return found
 
 
 def version(row, format):
@@ -81,6 +96,8 @@ class Operation:
     # Set by a change that finds itself what is left to write. A repeat runs it again, and only it can say that nothing is left.
     resumes = False
     tries = head = None
+    # The files of records that the last look could not read.
+    unread = ()
     # Set when nobody asked for the guarantee. Then a folder that cannot be written stops no change.
     optional = False
     # Set when an earlier try lost its answer. Without a record nobody can tell then whether this one is the second.
@@ -97,7 +114,8 @@ class Operation:
     @functools.cached_property
     def known(self):
         """The record of an earlier run. Read before this run writes its own."""
-        return read().get(self.key)
+        self.unread = []
+        return read(self.unread).get(self.key)
 
     @property
     def tried(self):
@@ -136,6 +154,9 @@ class Operation:
         if self.key in UNRECORDED:
             raise Repeated(NO_RECORD)
         known = self.known
+        # A file that was not read may hold the record, or a newer one.
+        if self.again and self.unread:
+            raise Repeated(NO_RECORD)
         if not known:
             return None
         if known["request"] != self.request:
@@ -162,12 +183,20 @@ class Operation:
         self.head = snapshot.head
         # An earlier run can still be saved while this one is on its way.
         self.tries = {k: [*self.tried.get(k, []), version(r, snapshot.format)] for k, r in list(rows.items())[:10]}
-        self.write(None)
+        # Here, so that a tool that only reads still answers. A request with the guarantee writes its record in the cache only.
+        if not self.optional and path() in self.unread:
+            raise ValueError(UNREAD.format(path()))
+        try:
+            self.write(None)
+        except OSError as error:
+            raise ValueError(UNREAD.format(path())) from error
 
     def finish(self, result):
         # A call that wrote nothing can run again.
         if self.tries is not None:
-            self.write(result)
+            # The change is saved by now, and the record from begin() stops a repeat.
+            with contextlib.suppress(OSError):
+                self.write(result)
 
     def write(self, result):
         try:

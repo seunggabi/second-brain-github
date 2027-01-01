@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import unittest
 import urllib.error
 from datetime import date, timedelta
@@ -27,6 +28,7 @@ import operations
 import store
 import tasks
 from tests.test_brain import RepositoryTest
+from tests.test_operations import unreadable
 
 
 # How errors with a value begin that no action of the page can cause: commands, tools, the migration and what is caught before.
@@ -270,6 +272,23 @@ class ActionTest(RepositoryTest):
         refused = self.call("append", 502, id=key, text="full", operation="b", again=True)["error"]
         self.assertIn("Read the note. If the text is missing, close the note, open it again and add it there.", refused)
         self.assertEqual(brain.get(key)["text"].count("full"), 1)
+
+    def test_the_page_goes_on_and_keeps_the_records_while_they_cannot_be_read(self):
+        key = brain.remember("walk", "p")["id"]
+        self.call("append", id=key, text="ok", operation="a")
+        kept = operations.path().read_text()
+        with unreadable(operations.path()):
+            self.call("append", id=key, text="next", operation="b")
+            self.assertEqual(self.said(key, "a"), (None, False))
+            self.assertEqual(self.said(key, "b", "next"), (True, True))
+            self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+        self.assertEqual(operations.path().read_text(), kept)
+        # Neither place can be read: a first try is still saved.
+        with unreadable(operations.path(), operations.spare()):
+            self.addCleanup(operations.UNRECORDED.clear)
+            self.call("append", id=key, text="last", operation="c")
+        self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("ok", "next", "last")], [1, 1, 1])
 
     @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
     def test_the_second_place_for_a_record_is_private_and_still_counts_when_the_cache_can_be_written_again(self):
@@ -823,6 +842,31 @@ class ActionTest(RepositoryTest):
                         if korean[part][english].count(sign) == english.count(sign):
                             self.assertEqual(words.count(sign), english.count(sign), english)
 
+    def test_spanish_keeps_one_word_for_one_thing(self):
+        words = json.loads(dashboard.PAGE.with_name("spanish.json").read_text("utf-8"))
+        plain = lambda text: unicodedata.normalize("NFD", re.sub(r"\$\{[^{}]*\}", "", text)).encode("ascii", "ignore").decode().lower()
+        for english, spanish in (*words["page"].items(), *words["server"].items()):
+            # "resumen" is a summary, which is another thing than a digest: "compendio".
+            if "digest" in english.lower() and "summar" not in english.lower():
+                self.assertNotIn("resum", plain(spanish), english)
+            # "recuperar" is recall, so a thing that comes back is restored: "restaurar".
+            if "recall" not in english.lower():
+                self.assertNotIn("recuper", plain(spanish), english)
+            for misread in ("antes de archivar este", "que recupere y capture", "al Preguntar"):
+                self.assertNotIn(misread, spanish, english)
+        # The button and what is said after it.
+        self.assertEqual(words["page"]["'Dismiss'"], "'Ignorar'")
+        for english in ("'Dismissed.'", "'Dismissed in this browser.'"):
+            self.assertTrue(words["page"][english].startswith("'Ignorado"), english)
+
+    def test_texts_of_clip_and_of_old_notes_are_translated(self):
+        for name, job in (("korean.json", "직장"), ("spanish.json", "un trabajo")):
+            words = json.loads(dashboard.PAGE.with_name(name).read_text("utf-8"))
+            # A fixed text, which the test of errors with a value does not see.
+            self.assertIn("Project and source can hold up to 200 characters.", words["server"], name)
+            # A job counts too (#213).
+            self.assertIn(job, words["page"]["'Its words name a price, a job, a version, a plan or a day that has probably changed or passed'"], name)
+
     @unittest.skipUnless(shutil.which("node"), "needs node")
     def test_the_script_can_be_read_in_every_language(self):
         # One wrong sign in a text stops the whole page.
@@ -1085,6 +1129,15 @@ class ActionTest(RepositoryTest):
             self.call("set_project", 400, project=name, create=True, **fields)
         hook.configure(exclude="client")
         self.assertIn("leave this project out", self.call("set_project", 400, project="client", create=True, **fields)["error"])
+
+    def test_the_list_of_exclusions_does_not_wait_for_github(self):
+        with TemporaryDirectory() as folder:
+            hook.configure(exclude=folder)
+        with patch.object(store, "load", side_effect=store.Offline("no answer")) as asked:
+            self.assertEqual(self.call("captures")["exclude"], [folder])
+            asked.assert_not_called()
+            self.assertEqual(self.call("captures", names=True)["hidden"], [])
+            asked.assert_called_once()
 
     def test_undo_of_a_project_change_restores_a_project_without_a_description(self):
         self.save("fence", "b")

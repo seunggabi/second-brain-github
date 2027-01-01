@@ -569,11 +569,14 @@ def hidden_by_folders(exclude):
 
 
 def captures(data=None):
-    """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
+    """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used.
+
+    The names that an excluded folder leaves out are asked for apart (data: names), because they wait for GitHub.
+    """
     try:
         settings = hook.raw_settings()
         return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
-                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])))
+                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if (data or {}).get("names") else [])
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 
