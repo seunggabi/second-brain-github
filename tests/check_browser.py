@@ -3635,9 +3635,33 @@ def pressed_while_answering(page):
             button = dismiss.element_handle()
             down()
             arrive()
+            # The end of another key is not the end of this press.
+            page.keyboard.press("Shift")
+            page.wait_for_timeout(400)
             assert button.evaluate("b => b.isConnected"), f"{key[0]}: the button was replaced while it was pressed"
+            assert not page.evaluate("dispatchEvent(new Event('beforeunload', {cancelable: true}))"), "an answer that waits does not count as unsaved"
             up()
             expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
+        # A touch has its click a little after the finger is up.
+        key[0] = "touch"
+        page.evaluate("week()")
+        expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
+        touch = "(b, type) => b.dispatchEvent(new PointerEvent(type, {bubbles: true, pointerId: 7, pointerType: 'touch'}))"
+        hold("week", start="void week()")
+        button = dismiss.element_handle()
+        button.evaluate(touch, "pointerdown")
+        arrive()
+        assert button.evaluate(f"async b => {{ ({touch})(b, 'pointerup'); await new Promise(f => setTimeout(f, 50)); const there = b.isConnected; b.click(); return there }}"), "the button was replaced before the click of a touch"
+        expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
+        # An answer that came first is handled first, also when the end of the press before was missing.
+        page.evaluate("window.order = []")
+        for action in ("tags", "most_recalled"):
+            hold(action, start=f"void request('{action}', {{project: ''}}).finally(() => order.push('{action}'))")
+            page.locator("h1").first.evaluate(touch, "pointerdown")
+            arrive()
+        page.locator("h1").first.evaluate(touch, "pointerup")
+        page.wait_for_timeout(600)
+        assert page.evaluate("order") == ["tags", "most_recalled"], page.evaluate("order")
         # A press whose end never comes holds nothing back for ever.
         key[0] = "stuck"
         point(box.locator("h3").first)
@@ -3674,6 +3698,24 @@ def pressed_while_answering(page):
     expect(into.locator("option[value=travel]")).to_have_count(0)
     expect(words).to_have_value("half typed")
     page.unroute("**/api")
+
+
+def dragged_cards(page):
+    """A drag ends the press in every browser, so its move is saved at once, and so is the next one when the page is left."""
+    page.click("nav a[href='#tasks']")
+    drag = lambda text, state: page.locator(".card").filter(has_text=text).drag_to(page.locator(f"[data-state={state}]"))
+    toast = page.locator("#toast")
+    # In WebKit only the first drag after a load begins with a press that the page hears of, so each part has its own load.
+    commits = world.github.commits
+    drag("회의록", "done")
+    drag("Pick a paint color", "blocked")
+    page.wait_for_timeout(300)
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    assert world.github.commits == commits + 2, world.github.commits - commits
+    assert (note_with("회의록")["task"], note_with("Pick a paint color")["task"]) == ("done", "blocked")
+    drag("회의록", "in_progress")
+    expect(toast).to_contain_text("Moved to In progress", timeout=1000)
 
 
 def week_proposals(page):
@@ -6007,7 +6049,7 @@ CHECKS = dict(spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, car
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,

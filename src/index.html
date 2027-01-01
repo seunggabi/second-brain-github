@@ -714,21 +714,25 @@ const importing = async (file, fields) => {
   return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), bytes)
 }
 importing.marks = new WeakMap()
-/* The press that is under way. An answer waits for its click, because drawing the page would replace or move what is pressed. */
-let hold = null
-function startHold() {
+/* The press that is under way, and how many answers wait for its click: drawing the page would replace or move what is pressed. */
+let hold = null, held = 0
+function startHold(by) {
+  // Answers keep their order, also when the end of the press before was missing.
+  hold?.end()
   let end
   const mine = hold = new Promise(done => end = done)
+  mine.by = by
   mine.end = () => { end(); if (hold === mine) hold = null }
-  // The end of a press can be missing, as after a list of choices, so no answer waits for longer.
   setTimeout(mine.end, 3000)
 }
-addEventListener('pointerdown', event => event.button || startHold(), true)
-addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(), true)
-// The work of a click comes first. A touch has its click a little after the finger is up, and a drag has none.
-// A text field also says that it changed when a press elsewhere takes its focus, and that press is not over.
-for (const [name, after] of Object.entries({click:0, change:0, pointercancel:0, pointerup:300, keyup:300}))
-  addEventListener(name, event => hold && (name !== 'change' || event.target.matches('select')) && setTimeout(hold.end, after), true)
+// The list of a select opens at once and can swallow the end of the press.
+addEventListener('pointerdown', event => event.button || event.target.closest('select') || startHold(event.pointerId), true)
+addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(event.key), true)
+// WebKit can tell no end of a press that becomes a drag, and a menu or a scrollbar can hide it until the mouse moves again.
+// Another key or finger ends nothing. The work of a click comes first, and a touch has its click a little after the finger is up.
+const over = event => event.type.startsWith('pointer') ? event.pointerId === hold.by && !event.buttons : event.type !== 'keyup' || event.key === hold.by
+for (const [name, after] of Object.entries({click:0, dragstart:0, contextmenu:0, pointercancel:0, pointermove:0, keyup:0, pointerup:300}))
+  addEventListener(name, event => hold && over(event) && setTimeout(hold.end, after), true)
 async function send(address, body, limited) {
   const stop = new AbortController(), silent = () => stop.abort()
   // A long action has no limit of its own. But the server answers others meanwhile, and all later saves wait for this one.
@@ -748,7 +752,9 @@ async function send(address, body, limited) {
   } finally {
     answered = true
     clearTimeout(timer)
+    held++
     while (hold) await hold
+    held--
   }
   // Another tab removed it, so the lists here are old.
   if (['trashed', 'gone'].includes(result.kind)) load()
@@ -4134,7 +4140,8 @@ addEventListener('hashchange', event => {
 })
 addEventListener('online', load)
 addEventListener('beforeunload', event => { const typed = ['text', 'tags', 'due', 'due-time'].some(id => $(id).value) || $('project').value !== $('project').defaultValue
-  if (typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
+  // A change that waits for the one before is not sent yet.
+  if (held || typed || [...document.querySelectorAll('[data-field],[data-new-task],#new-project input')].some(f => f.value) || $('task').checked || $('refused').childElementCount || dirty()) event.preventDefault() })
 takeToken()
 // The page that the bookmark opens has no link of its own. Only pages of this address can hear or answer, and only a tab that shows notes does.
 const clips = new BroadcastChannel('second-brain')
