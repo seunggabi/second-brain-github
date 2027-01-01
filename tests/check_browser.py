@@ -3157,19 +3157,43 @@ def captured_sessions(page):
     folder = hook.home() / "hooks"
     folder.mkdir(exist_ok=True)
     places = {}
-    for name in ("one", "two", "three"):
+    for name in ("one", "two", "three", "four"):
         places[name] = Path(tempfile.mkdtemp(dir=hook.home())).resolve()
         (folder / f"{name}.saved").write_text("waiting")
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
-            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00")))
+            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00",
+            **(dict(why="reused", then="acme", later=["acme-new"]) if name == "one" else dict(why="rules") if name == "three" else dict(why="purged") if name == "two" else {}))))
     try:
         page.reload()
         box = page.locator("#captured")
-        expect(box.locator("h2")).to_contain_text("(3)")
-        one, two, three = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
+        expect(box.locator("h2")).to_contain_text("(4)")
+        one, two, three, four = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
         expect(one).to_contain_text("[A message with a possible secret left out]")
         expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
         expect(two).to_contain_text("Save it only if you still want it.")
+        expect(two).to_contain_text("had been deleted for good")
+        expect(one).to_contain_text("It was put here because the name acme was an earlier name of acme-new")
+        expect(one).to_contain_text("Folder: ")
+        expect(one).to_contain_text(places["one"].name)
+        # A file of an older version names no cause.
+        expect(four).to_contain_text("It waits for your decision.")
+        four.get_by_role("button", name="Discard", exact=True).click()
+        expect(three).to_contain_text("only under its new name")
+        # Sent before says its own reason.
+        expect(two).not_to_contain_text("It waits because")
+        expect(one.locator("textarea")).to_have_accessible_description(re.compile("Folder: .*earlier name of acme-new", re.S))
+        size = page.viewport_size
+        page.set_viewport_size(dict(width=320, height=800))
+        assert page.evaluate("document.documentElement.scrollWidth") <= 320
+        page.set_viewport_size(size)
+        shown = page.url
+        for language, words in (("ko", "예전 이름"), ("es", "nombre anterior"), ("en", "earlier name")):
+            page.click("nav a[href='#settings']")
+            # The page is translated by the server, so it is loaded again.
+            with page.expect_navigation():
+                page.locator("#language").select_option(language)
+            page.goto(shown)
+            expect(box).to_contain_text(words)
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")

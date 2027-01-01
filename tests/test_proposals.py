@@ -20,11 +20,16 @@ import operations
 import organize
 import proposals
 import store
+import trash
 from tests.test_brain import RepositoryTest
 
 SECRET = "password: abcd1234"
 # Commits that somebody else made.
 PUSHED, ALONE = "b" * 40, "a" * 40
+
+
+def ago(**by):
+    return (datetime.now(timezone.utc) - timedelta(**by)).isoformat()
 
 
 class ProposalTest(RepositoryTest):
@@ -969,6 +974,222 @@ class MergeTest(ProposalTest):
             row = json.loads(tree[path])
             tree[path] = store.dump({**row, **{k: v(row) if callable(v) else v for k, v in fields.items()}})
         return change
+
+    def written(self, action, **fields):
+        """Return a change that puts into the first note an entry of a client that no tool writes."""
+        def change(tree, keys):
+            row = store.revise(self.row(keys[0]), action, **{k: v for k, v in fields.items() if v is not None})
+            row["history"][-1]["by"] = "brain"
+            tree[store.entry_path(keys[0])] = store.dump(dict(row, **{k: v for k, v in fields.items() if v is None}))
+        return change
+
+    def test_what_no_preview_shows_is_refused(self):
+        twice = dict(target="f" * 32, type="relates_to")
+        for name, change in (
+                ("a trash long before the note", self.written("forget", deleted_at="1990-01-01T00:00:00+00:00")),
+                ("a trash in the future", self.written("forget", deleted_at="2999-01-01T00:00:00+00:00")),
+                ("a trash at no time", self.written("forget", deleted_at="soon")),
+                ("a new field that is null", self.written("bulk", tags=["nice"], **{"some text": None})),
+                ("a trash that is null", self.written("bulk", tags=["nice"], deleted_at=None)),
+                ("the same link twice", self.written("link", links=[twice, twice]))):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+
+    def emptied(self, field, value, action, **fields):
+        """Return a change that sets to null a field that the first note has. No tool writes null."""
+        def change(tree, keys):
+            path = store.entry_path(keys[0])
+            had = store.revise(self.row(keys[0]), "update", **{field: value(self.row(keys[0]))})
+            self.github.files[path] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, action, **fields)
+            row["history"][-1]["by"] = "brain"
+            tree[path] = store.dump(dict(row, **{field: None}))
+        return change
+
+    def test_a_field_of_a_note_that_is_set_to_null_is_refused(self):
+        for name, change in (
+                ("trash time", self.emptied("deleted_at", lambda row: store.now(), "undo")),
+                ("due day", self.emptied("due", lambda row: "2030-01-01", "undo")),
+                ("mark of a kept note", self.emptied("kept_as", lambda row: digest.text_mark(row["text"]), "update", text="other words"))):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+
+    def test_an_undo_that_brings_a_link_back_twice_is_refused(self):
+        link = dict(target="f" * 32, type="relates_to")
+
+        def change(tree, keys):
+            had = store.revise(store.revise(self.row(keys[0]), "link", links=[link]), "unlink", links=[])
+            self.github.files[store.entry_path(keys[0])] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, "undo", links=[link, link])
+            row["history"][-1]["by"] = "brain"
+            tree[store.entry_path(keys[0])] = store.dump(row)
+        self.refused("cannot be accepted", self.alone(change))
+
+    def test_a_null_that_a_note_already_holds_stops_nothing(self):
+        def change(tree, keys):
+            path = store.entry_path(keys[0])
+            had = dict(self.row(keys[0]), source=None)
+            self.github.files[path] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, "bulk", tags=["nice"])
+            row["history"][-1]["by"] = "brain"
+            tree[path] = store.dump(dict(row, source=None))
+        self.alone(change)
+        code, found = self.cli("proposals", "merge", "1", *self.at(1))
+        self.assertEqual((code, found), (0, dict(number=1, merged=True)))
+
+    def test_a_time_in_the_trash_cannot_skip_the_wait(self):
+        old = ago(days=390)
+
+        def trashed(action):
+            def change(tree, keys):
+                path = store.entry_path(keys[0])
+                had = dict(self.row(keys[0]), created_at=ago(days=400), updated_at=ago(days=400))
+                self.github.files[path] = store.dump(had)
+                self.github.commits += 1
+                self.github.trees[self.github.head] = dict(self.github.files)
+                with patch.object(store, "now", return_value=old):
+                    row = store.revise(had, action, deleted_at=old)
+                row["history"][-1]["by"] = "brain"
+                tree[path] = store.dump(row)
+            return change
+
+        def new(tree, keys):
+            row = dict(self.row(keys[0]), id="e" * 32, created_at=old, updated_at=old, deleted_at=old)
+            tree[store.entry_path(row["id"])] = store.dump(row)
+        for name, change in (("forget", trashed("forget")), ("undo", trashed("undo")), ("a new note", new)):
+            with self.subTest(name):
+                self.refused("cannot be accepted", self.alone(change))
+
+    def test_again_keeps_a_change_of_two_entries_beside_a_move_to_the_trash(self):
+        proposals.switch(False)
+        old, other = self.notes("old", "other")
+        proposals.switch(True)
+        with patch.object(activity, "program", return_value="brain"):
+            new = self.ai("remember", content="new", project="a")["id"]
+            self.ai("update", id=old, content="newer words")
+            proposals.switch(False)
+            self.ai("link", source_id=new, target_id=old, type="supersedes")
+            self.ai("update", id=other, content="more words")
+            proposals.switch(True)
+            self.ai("undo", group="latest", apply=True)
+        branch = self.github.trees[self.github.refs[self.github.pulls[0]["headRefName"]]]
+        self.assertEqual(len(json.loads(branch[store.entry_path(old)])["history"]), 4)
+        self.age(10)
+        brain.update(other, tags=["mine"])
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual(code, 0, found)
+        code, merged = self.cli("proposals", "merge", "2", *self.at(2))
+        self.assertEqual((code, merged), (0, dict(number=2, merged=True)))
+
+    def test_again_gives_a_change_of_three_entries_times_that_are_accepted(self):
+        keys = self.notes("one", "two")
+        brain.update(keys[0], content="newer")
+        entries = store.load().entries
+        with patch.object(store, "now", return_value=ago(days=10)):
+            trashed = store.revise(entries[keys[1]], "undo", deleted_at=store.now())
+            changed = store.revise(entries[keys[0]], "undo", text="one")
+        for action, status in (("superseded", "deprecated"), ("restored", "active")):
+            with patch.object(store, "now", return_value=ago(days=10, microseconds=-len(changed["history"]))):
+                changed = store.revise(changed, action, status=status)
+        # One undo of a group gives its entries one time.
+        changed["history"][-3:] = [dict(h, at=trashed["updated_at"]) for h in changed["history"][-3:]]
+        found = {k: (entries[k], row) for k, row in zip(keys, (changed, trashed))}
+        made = proposals.restamp(store.load(), found, {k: row for k, (_, row) in found.items()})
+        for key in keys:
+            self.assertTrue(proposals.acceptable(entries[key], made[key]), key)
+        self.assertEqual(len({h["at"] for k in keys for h in made[k]["history"][-(made[k]["revision"] - entries[k]["revision"]):]}), 1)
+
+    def keep_for(self, days):
+        trash.path().parent.mkdir(parents=True, exist_ok=True)
+        trash.path().write_text(json.dumps(dict(days=days)))
+
+    def test_a_move_to_the_trash_with_a_day_of_the_retention_left_is_taken(self):
+        keys = self.to_trash()
+        self.keep_for(10)
+        self.age(9)
+        self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0])[0], 0)
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_a_move_to_the_trash_that_the_retention_would_delete_at_once_is_made_again_first(self):
+        keys = self.to_trash()
+        self.keep_for(10)
+        self.age(10)
+        before = dict(self.github.files)
+        for words in (("merge", "1"), ("pick", "1", "--ids", keys[0]), ("pick", "1", "--ids", keys[0], "--apply")):
+            code, found = self.cli("proposals", *words, *self.at(1))
+            self.assertRegex(found["error"]["message"], "due for deletion for good at once.*cli.py proposals again 1 --commit")
+        self.assertEqual((code, self.github.files), (1, before))
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual((code, found["closed"]), (0, 1), found)
+        self.assertEqual(self.cli("proposals", "merge", "2", *self.at(2))[0], 0)
+        self.assertEqual(trash.days_left(self.row(keys[0]), 10), 10)
+
+    def test_a_project_move_takes_a_note_that_has_been_in_the_trash_for_weeks(self):
+        keys = self.notes("stays", "goes")
+        brain.forget(keys[1])
+        self.age(40)
+        self.ai("move_project", source="a", target="b", apply=True)
+        code, found = self.cli("proposals", "merge", "1", *self.at(1))
+        self.assertEqual((code, self.row(keys[1])["project"]), (0, "b"), found)
+
+    def test_a_new_note_with_the_same_link_or_tag_twice_is_refused(self):
+        twice = dict(target="f" * 32, type="relates_to")
+        for name, fields in dict(link=dict(links=[twice, twice]), tag=dict(tags=["x", "x"])).items():
+            def change(tree, keys):
+                row = dict(self.row(keys[0]), id="e" * 32, **fields)
+                tree[store.entry_path(row["id"])] = store.dump(row)
+            with self.subTest(name):
+                self.refused("cannot be accepted|cannot be read", self.alone(change))
+
+    def age(self, days):
+        """Put every time on GitHub this many days back, as if all of it had happened then."""
+        def older(text):
+            return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z)",
+                          lambda found: (datetime.fromisoformat(found[0]) - timedelta(days=days)).isoformat().replace(
+                "+00:00", "Z" if found[0].endswith("Z") else "+00:00"), text)
+        for files in (self.github.files, *self.github.trees.values()):
+            files.update({path: older(text) for path, text in files.items()})
+        for pull in self.github.pulls:
+            pull["createdAt"] = older(pull["createdAt"])
+        self.github.commits += 1
+        self.github.trees[self.github.head] = dict(self.github.files)
+
+    def to_trash(self):
+        """Let a client take back two new notes, which moves both to the trash in one proposal."""
+        with patch.object(activity, "program", return_value="brain"):
+            keys = [self.ai("remember", content=text, project="a")["id"] for text in ("first", "second")]
+            self.ai("undo", group="latest", apply=True)
+        return keys
+
+    def test_a_move_to_the_trash_that_waited_for_weeks_is_merged(self):
+        keys = self.to_trash()
+        self.age(40)
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+        self.assertTrue(all(self.row(k)["deleted_at"] for k in keys))
+
+    def test_a_clock_that_is_some_minutes_off_stops_nothing(self):
+        self.to_trash()
+        pull = self.github.pulls[0]
+        pull["createdAt"] = (datetime.fromisoformat(pull["createdAt"]) + timedelta(minutes=30)).isoformat()
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1))[0], 0)
+
+    def test_again_after_weeks_moves_to_the_trash_as_of_now(self):
+        keys = self.to_trash()
+        self.age(10)
+        brain.forget(keys[0])
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
+        self.assertEqual(code, 0, found)
+        code, merged = self.cli("proposals", "merge", "2", *self.at(2))
+        self.assertEqual((code, merged), (0, dict(number=2, merged=True)))
+        row = self.row(keys[1])
+        self.assertLess(datetime.now(timezone.utc) - datetime.fromisoformat(row["deleted_at"]), timedelta(minutes=1))
+        self.assertEqual(row["deleted_at"], row["history"][-1]["at"])
 
     def test_an_approval_that_was_put_in_on_the_branch_is_refused(self):
         words = "says that you approved it.*Nothing was changed"

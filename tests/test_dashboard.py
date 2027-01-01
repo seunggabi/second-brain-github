@@ -37,6 +37,77 @@ NO_PAGE = ("{} No project exists yet", "A digest can hold", "No AI client change
            "The reason can hold", "invalid JSON at line", "row {}")
 
 
+# Fixed errors that the page cannot cause, by module or function, with the reason. Every other one needs its words.
+NO_PAGE_FIXED = {
+    # Only the command line, jobs, hooks, imports or the local API come here.
+    **dict.fromkeys(("actions", "bundle", "calendar_import", "care", "chats", "cli", "compare", "completions", "demo", "feed", "feedback",
+                     "github_capture", "http_api", "jobs", "mail", "notion", "obsidian", "phone.form", "phone.known_project", "phone.new_note", "phone.parsed", "privacy", "reminders", "sync", "vault",
+                     "hook.all_typed", "hook.extract", "hook.run", "hook.take", "hook.transcript", "profiles.add", "proposals.command",
+                     "proposals.merge", "proposals.pick", "sources.show", "tasks.export_calendar"), "no action of the page"),
+    # Only a tool of an AI client comes here, or the explorer in one.
+    **dict.fromkeys(("brain.list_recent", "brain.owing", "brain.recall", "brain.resolve.owed_to_user", "brain.review_held",
+                     "brain.review_stale", "brain.search_memories", "brain.suggest_links", "brain.suggest_merges",
+                     "decisions.add_standing_instruction", "decisions.approve", "decisions.record_decision",
+                     "decisions.set_standing_instruction", "explorer", "organize.check_links", "organize.find_memories",
+                     "tasks.set_repeat"), "a tool of an AI client"),
+}
+# Errors of these kinds are caught, and another text is said.
+CAUGHT = {"PermissionError", "Repeated", "broken"}
+# The page says its own words for these, by their kind.
+OWN_WORDS = {"This link is missing or old.", "The dashboard now uses another repository."}
+
+
+# What these return, or put in a list of refused or kept notes, reaches the page as a reason.
+REASONS = ("portability.problem", "portability.note_problem", "portability.refusal", "portability.read", "portability.rollback_import")
+
+
+def fixed_errors():
+    """Return {text: where} for the fixed error texts that the page can be sent, with {} for a value in a reason.
+
+    It sees a raise, the keywords error, problem, stopped and reason, and in REASONS also return and x[key] = text.
+    A text of one word is a code. It does not see a text from a local variable, or one that is put together with + or join.
+    """
+    trees = {p.stem: ast.parse(p.read_text("utf-8")) for p in Path(dashboard.__file__).parent.glob("*.py")}
+    named = {(m, t.id): n.value.value for m, tree in trees.items() for n in tree.body if isinstance(n, ast.Assign)
+             and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str) for t in n.targets if isinstance(t, ast.Name)}
+
+    def texts(module, node):
+        if isinstance(node, ast.Constant):
+            return [node.value] if isinstance(node.value, str) else []
+        if isinstance(node, ast.IfExp):
+            return texts(module, node.body) + texts(module, node.orelse)
+        if isinstance(node, ast.Name):
+            return [named[module, node.id]] if (module, node.id) in named else []
+        if isinstance(node, ast.Attribute):
+            return [text for (_, name), text in named.items() if name == node.attr]
+        return []
+
+    found = {}
+
+    def visit(module, node, where):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            where = f"{where}.{node.name}"
+        parts = where.split(".")
+        if any(".".join(parts[:n]) in NO_PAGE_FIXED for n in range(1, len(parts) + 1)):
+            return
+        said = []
+        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args:
+            if getattr(node.exc.func, "id", "") not in CAUGHT:
+                said = texts(module, node.exc.args[0])
+        elif isinstance(node, ast.keyword) and node.arg in ("error", "problem", "stopped", "reason"):
+            said = texts(module, node.value)
+        elif where.startswith(REASONS) and (isinstance(node, ast.Return) and node.value
+                                            or isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Subscript)):
+            said = texts(module, node.value) or list(shapes([node.value]))
+        found.update(dict.fromkeys(said, where))
+        for child in ast.iter_child_nodes(node):
+            visit(module, child, where)
+
+    for module, tree in trees.items():
+        visit(module, tree, module)
+    return {text: where for text, where in found.items() if " " in text and text not in OWN_WORDS}
+
+
 def shapes(nodes):
     """Return the texts with values among these nodes, with {} for each value."""
     return {"".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values) for n in nodes if isinstance(n, ast.JoinedStr)}
@@ -794,10 +865,12 @@ class ActionTest(RepositoryTest):
         self.assertEqual([k for k, v in words["page"].items() if k[0] in "'`" and (v[0], v[-1]) != (k[0], k[-1])], [])
         python = "".join(p.read_text("utf-8") for p in Path(dashboard.__file__).parent.glob("*.py"))
         python = re.sub(r'"\n\s*"', "", python)
-        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
+        dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at",
+                 "missing or invalid {} in its history"}  # Two texts in one, which needs words of its own.
         with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py")
                        for shape in shapes(ast.walk(ast.parse(path.read_text("utf-8"))))}
-        self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values], [])
+        fixed = fixed_errors()
+        self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values and k not in fixed], [])
         # Without its words the page is English, so that Settings can still be opened.
         self.client.cookies.set("brain_lang", "ko")
         good, wrong = json.dumps(words), dict(words, page={"English": 1})
@@ -891,6 +964,13 @@ class ActionTest(RepositoryTest):
         # A value that the Korean text leaves out would be lost.
         for english, korean in words.items():
             self.assertEqual(sorted(set(re.findall(r"\{(\d)", korean))), [str(n + 1) for n in range(english.count("{}"))], english)
+
+    def test_every_fixed_error_of_the_page_has_words(self):
+        found = fixed_errors()
+        self.assertIn("Project and source can hold up to 200 characters.", found)
+        for name in dashboard.LANGUAGES.values():
+            words = json.loads(dashboard.PAGE.with_name(name).read_text("utf-8"))["server"]
+            self.assertEqual({text: where for text, where in found.items() if text not in words}, {}, name)
 
     def test_review(self):
         auto = brain.remember("captured", "a", ["auto-capture"])["id"]

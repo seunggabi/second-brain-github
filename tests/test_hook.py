@@ -10,7 +10,8 @@ import time
 import unicodedata
 import unittest
 from contextlib import redirect_stdout
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ import brain
 import feed
 import hook
 import organize
+import projects
 import store
 import trash
 from tests.test_feedback import waits_for_the_lock
@@ -1274,6 +1276,138 @@ class UnsentTest(HookTest):
                     hook.settle(item["key"], item["text"])
                     self.purge()
 
+    def forget_the_session(self):
+        """Lose what this computer knows, as on another computer or after the folder was cleaned up."""
+        for file in self.folder.glob("*.*"):
+            file.unlink()
+
+    def end_again(self, *texts):
+        path = self.transcript("claude", *map(claude, texts))
+        self.finish("claude", transcript_path=path)
+
+    def test_a_purged_session_without_its_record_asks_before_it_is_saved_again(self):
+        new = "A decision of after the purge. " * 5
+        self.end_again(ONE, TWO)
+        self.purge()
+        for approve in (True, False):
+            self.forget_the_session()
+            commits = self.github.commits
+            self.end_again(ONE, TWO, new)
+            self.assertEqual((self.saved(), self.github.commits, self.kept()), ([], commits, []))
+            [item] = hook.waiting()
+            # The new text is not lost, and the page tells why it waits.
+            self.assertIn(new.strip(), item["text"])
+            self.assertEqual((item["why"], item["sent"]), ("purged", False))
+            # The record is there again, so it does not ask twice.
+            self.end_again(ONE, TWO, new)
+            self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+            hook.settle(item["key"], item["text"] if approve else None)
+            self.assertEqual(len(self.saved()), approve)
+            if approve:
+                self.purge()
+
+    def test_a_session_without_its_record_is_not_asked_about_while_its_note_is_there(self):
+        self.end_again(ONE, TWO)
+        for trashed in (False, True):
+            if trashed:
+                brain.forget(self.saved()[0]["id"])
+            self.forget_the_session()
+            self.end_again(ONE, TWO)
+            self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_a_note_that_was_moved_to_another_project_was_not_deleted(self):
+        self.end_again(ONE, TWO)
+        brain.move_project("acme", "acme-new", apply=True)
+        self.forget_the_session()
+        with patch.object(hook, "deleted_for_good", side_effect=AssertionError):
+            self.end_again(ONE, TWO)
+        self.assertEqual(([r["project"] for r in self.saved()], hook.waiting(), self.kept()), (["acme-new"], [], []))
+
+    def test_a_session_whose_note_file_is_damaged_waits_until_it_is_mended(self):
+        self.end_again(ONE, TWO)
+        [row] = self.saved()
+        path = store.entry_path(row["id"])
+        whole = self.github.files[path]
+        self.github.files[path] = "{broken"
+        self.github.commits += 1
+        self.forget_the_session()
+        self.end_again(ONE, TWO, THREE)
+        [file] = self.kept()
+        # It is no deleted note, and it does not go for its age.
+        hook.note(file, at=f"{date.today() - timedelta(hook.UNSENT_DAYS + 1)}T10:00:00+09:00")
+        for _ in range(2):
+            hook.send_unsent()
+        self.assertEqual((hook.waiting(), self.kept(), self.github.files[path]), ([], [file], "{broken"))
+        self.assertEqual(self.log().count("A session waits, because the file of its note"), 1)
+        self.github.files[path] = whole
+        self.github.commits += 1
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (1, [], []))
+
+    def full(self, *names):
+        real = hook.replace
+
+        def replace(file, *given, **way):
+            if str(file).endswith(names):
+                raise OSError(28, "No space left on device")
+            return real(file, *given, **way)
+        return patch.object(hook, "replace", replace)
+
+    def test_a_purged_session_that_ended_with_a_full_disk_still_waits(self):
+        self.end_again(ONE, TWO)
+        self.purge()
+        self.forget_the_session()
+        real, tries = hook.replace, []
+
+        def replace(file, *given, **way):
+            if str(file).endswith(".unsent") and not tries:
+                tries.append(file)
+                raise OSError(28, "No space left on device")
+            return real(file, *given, **way)
+        with patch.object(hook, "replace", replace):
+            self.end_again(ONE, TWO, THREE)
+        [item] = hook.waiting()
+        self.assertIn(THREE, item["text"])
+        self.assertEqual((item["why"], self.saved()), ("purged", []))
+
+    def test_a_disk_that_stays_full_is_told_and_the_session_is_tried_again(self):
+        self.end_again(ONE, TWO)
+        self.purge()
+        self.forget_the_session()
+        with self.full(".unsent"):
+            self.end_again(ONE, TWO, THREE)
+        self.assertEqual((self.saved(), hook.waiting()), ([], []))
+        self.assertIn("could not be written to this computer", self.log())
+        self.end_again(ONE, TWO, THREE)
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_the_id_of_a_captured_note_tells_nothing_of_its_text(self):
+        ids = []
+        for text in (ONE, TWO):
+            self.end_again(text + text)
+            ids += [r["id"] for r in self.saved()]
+            self.purge()
+            self.forget_the_session()
+            self.github.written.clear()
+        self.assertEqual(ids[0], ids[1])
+
+    def test_a_session_stays_when_github_does_not_answer_whether_its_note_was_deleted(self):
+        self.offline()
+        # Old enough to go after a try, but this is none.
+        hook.note(*self.kept(), at=f"{date.today() - timedelta(hook.UNSENT_DAYS + 1)}T10:00:00+09:00")
+        real = self.github.api
+        for error in (RuntimeError("GitHub request failed."), store.Offline("away")):
+            def api(path, payload=None):
+                if "/commits?" in path:
+                    raise error
+                return real(path, payload)
+            with self.subTest(type(error).__name__), patch.object(store, "api", api):
+                hook.send_unsent()
+                [file] = self.kept()
+                self.assertEqual((self.saved(), hook.waiting(), hook.was_sent(file), hook.refused_at(file)), ([], [], False, 0))
+        hook.send_unsent()
+        self.assertEqual((len(self.saved()), self.kept()), (1, []))
+
     def test_a_sent_session_that_did_not_arrive_is_shown_to_the_user(self):
         self.offline()
         self.lose(arrives=False)
@@ -1494,7 +1628,7 @@ class UnsentTest(HookTest):
         with patch.object(store, "repository_info", side_effect=ValueError("Only private repositories are supported.")):
             hook.send_unsent()
         # Nor is a fault of the repository that is found only while the commit is made, such as the original format.
-        with patch.object(store, "entry_path", side_effect=ValueError("The original format is full (950 KB).")):
+        with patch.object(store, "trim", side_effect=ValueError("The original format is full (950 KB).")):
             hook.send_unsent()
         self.assertEqual((len(self.kept()), [hook.refused_at(f) for f in self.kept()]), (1, [0]))
         with patch.dict(os.environ, BRAIN_REPO=""):
@@ -1601,6 +1735,265 @@ class UnsentTest(HookTest):
             self.assertEqual(self.log().count("only under the new name"), left)
             self.config("{}")
             rules.unlink()
+
+    def renamed(self, source="acme", target="acme-new"):
+        if not brain.about_projects(store.load()).get(source):
+            organize.set_project(source, "The work.", apply=True)
+        brain.move_project(source, target, apply=True)
+
+    def captures(self):
+        return [(r["project"], r["text"].count(ONE)) for r in self.saved()]
+
+    def test_a_session_follows_a_project_that_was_renamed(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        self.renamed("acme-new", "acme-last")
+        hook.send_unsent()
+        self.assertEqual((self.captures(), self.kept()), ([("acme-last", 1)], []))
+        # Also one that waits for the user.
+        self.config('{"review": true}')
+        self.offline("s2", TWO + ONE)
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual([p for p, _ in self.captures()], ["acme-last"] * 2)
+
+    def test_a_session_waits_when_its_new_name_is_left_out_or_archived(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        other = self.home / "elsewhere" / "acme-new"
+        other.mkdir(parents=True)
+        # A folder elsewhere with the new name: in doubt it is neither saved nor removed.
+        self.config(json.dumps(dict(exclude=[str(other)])))
+        # Also not removed for its age.
+        with patch.object(hook, "UNSENT_DAYS", -1):
+            hook.send_unsent()
+        self.assertEqual((self.saved(), len(self.kept())), ([], 1))
+        self.config("{}")
+        organize.set_project("acme-new", archived=True, apply=True)
+        hook.send_unsent()
+        self.assertEqual((self.saved(), len(self.kept())), ([], 1))
+        # By name it is removed, as under its earlier name.
+        self.config('{"exclude": ["acme-new"]}')
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept()), ([], []))
+
+    def test_a_name_that_is_in_use_again_is_for_the_user(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
+        self.assertIn("in use again", self.log())
+
+    def test_the_list_of_waiting_sessions_says_which_project_and_why(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        hook.send_unsent()
+        [item] = hook.waiting()
+        self.assertEqual((item["place"], item["why"], item["later"]), ("~/work/acme", "reused", "acme-new"))
+        # The reason keeps the name of then.
+        self.config(json.dumps(dict(projects={str(self.project): "other"})))
+        [item] = hook.waiting()
+        self.assertEqual((item["project"], item["then"]), ("other", "acme"))
+
+    def test_a_session_kept_for_review_says_so(self):
+        self.config('{"review": true}')
+        self.offline()
+        self.assertEqual([i["why"] for i in hook.waiting()], ["review"])
+
+    def test_a_session_that_waits_for_the_rules_says_so(self):
+        self.offline()
+        self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
+        (self.home / ".second-brain-github" / "sources.json").write_text('{"allow": ["claude:acme-new"]}')
+        hook.send_unsent()
+        self.assertEqual([i["why"] for i in hook.waiting()], ["rules"])
+
+    def test_an_approval_that_is_left_out_while_it_is_saved_stays(self):
+        real = hook.save
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.config('{"review": true}')
+        self.offline()
+        self.renamed()
+        rules = self.home / ".second-brain-github" / "sources.json"
+        for change, said in ((lambda: rules.write_text('{"allow": []}'), "sources.json"),
+                             (lambda: self.config('{"exclude": ["acme"]}'), "excluded"),
+                             (lambda: self.config('{"exclude": ["acme-new"]}'), "excluded")):
+            [item] = hook.waiting()
+            with patch.object(hook, "save", lambda *args: (change(), real(*args))[1]), self.assertRaisesRegex(ValueError, said):
+                hook.settle(item["key"], item["text"])
+            self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+            rules.unlink(missing_ok=True)
+            self.config("{}")
+
+    def test_a_session_that_waits_for_a_reason_is_told_once_and_not_dropped(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.offline()
+        self.renamed()
+        organize.set_project("acme-new", archived=True, apply=True)
+        hook.send_unsent()
+        hook.send_unsent()
+        with patch.object(hook, "UNSENT", 0):
+            hook.drop_unsent()
+        self.assertEqual((len(self.kept()), self.log().count("archived under the new name")), (1, 1))
+
+    def test_a_session_after_the_name_was_taken_again_is_saved_by_itself(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        self.offline()
+        # The time of a session has whole seconds.
+        [file] = self.kept()
+        hook.note(file, at=(datetime.now().astimezone() + timedelta(seconds=2)).isoformat())
+        hook.send_unsent()
+        self.assertEqual((self.captures(), hook.waiting()), ([("acme", 1)], []))
+
+    def test_a_note_without_a_time_zone_holds_up_no_session(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        load = store.load
+
+        def naive():
+            snapshot = load()
+            return replace(snapshot, entries={k: dict(r, created_at="2000-01-01T00:00:00") for k, r in snapshot.entries.items()})
+        with patch.object(store, "load", naive):
+            hook.send_unsent()
+        self.assertEqual(self.kept(), [])
+
+    def test_two_projects_with_the_same_earlier_name_are_for_the_user(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        brain.remember("Another project.", "acme")
+        self.renamed(target="acme-other")
+        hook.send_unsent()
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual((self.captures(), self.kept()), ([("acme", 1)], []))
+
+    def test_a_session_waits_while_a_rename_is_half_done_or_files_are_broken(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        self.renamed()
+        with patch.object(brain, "half_moved", return_value={"acme": dict(archived=False, aliases=set())}):
+            hook.send_unsent()
+        load = store.load
+        with patch.object(store, "load", lambda: replace(load(), skipped=["memories/x.json"], entries={})):
+            hook.send_unsent()
+        self.assertEqual((self.saved(), len(self.kept()), hook.waiting()), ([], 1, []))
+        hook.send_unsent()
+        self.assertEqual([p for p, _ in self.captures()], ["acme-new"])
+
+    def test_a_session_that_arrived_before_the_rename_is_not_saved_again(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        [file] = self.kept()
+        # The commit arrived, and its answer was lost.
+        item = json.loads(file.read_text("utf-8"))
+        hook.save("claude", dict(text=item["text"], project="acme", key=file.stem))
+        file.write_text(json.dumps(dict(item, sent=True)), "utf-8")
+        file.with_suffix(".saved").unlink()
+        self.renamed()
+        hook.send_unsent()
+        self.assertEqual((self.captures(), self.kept()), ([("acme-new", 1)], []))
+
+    def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
+        # A folder that has nothing to do with either name, so that only the note says where it was.
+        self.project = self.home / "work" / "tools"
+        (self.project / ".git").mkdir(parents=True)
+        brain.remember("A note.", "acme")
+        # Captured under the new name, as on a computer that has not seen the rename yet.
+        self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
+        self.offline()
+        self.renamed()
+        self.config('{"exclude": ["acme"]}')
+        with patch.object(hook, "sure_settings", return_value=(set(), [], {}, [])), patch.object(hook, "UNSENT_DAYS", -1):
+            hook.send_unsent()
+            # The first try, right after the session, takes the same way.
+            [file] = self.kept()
+            item = json.loads(file.read_text("utf-8"))
+            hook.save("claude", dict(text=item["text"], project=item["project"], key=file.stem))
+        self.assertEqual((self.saved(), len(self.kept()), file.with_suffix(".saved").exists()), ([], 1, False))
+        # The user's own exclusion drops it.
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept()), ([], []))
+
+    def test_a_session_follows_a_project_without_a_description(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        brain.move_project("acme", "acme-mid", apply=True)
+        brain.move_project("acme-mid", "acme-new", apply=True)
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme-new", 1)])
+
+    def test_a_name_taken_again_after_a_rename_without_a_description_is_for_the_user(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        brain.move_project("acme", "acme-new", apply=True)
+        brain.remember("Another project.", "acme")
+        hook.send_unsent()
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_a_rename_in_another_repository_does_not_move_a_session(self):
+        brain.remember("A note.", "acme")
+        brain.remember("A note.", "acme-new")
+        self.offline()
+        with patch.dict(os.environ, BRAIN_REPO="someone/other-memory"):
+            hook.record_rename("acme", "acme-new")
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme", 1)])
+        # A rename here leaves what the other repository keeps.
+        hook.record_rename("x", "y")
+        self.assertEqual(len(hook.all_renames()), 2)
+
+    def test_a_damaged_file_of_renames_counts_as_none(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        file = self.home / ".second-brain-github" / "renamed.json"
+        for text in ("[]", "null", '{"acme": 1}', json.dumps({json.dumps(hook.destination()): {"acme": 1}})):
+            with self.subTest(text=text):
+                file.write_text(text, "utf-8")
+                self.assertEqual(hook.renames(), {})
+        brain.move_project("acme", "acme-new", apply=True)
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme-new", 1)])
+
+    def test_an_exclusion_of_a_name_in_between_counts(self):
+        brain.remember("A note.", "acme")
+        self.offline()
+        brain.move_project("acme", "acme-mid", apply=True)
+        brain.move_project("acme-mid", "acme-new", apply=True)
+        self.config('{"exclude": ["acme-mid"]}')
+        hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept()), ([], []))
+
+    def test_only_a_rename_with_something_to_follow_is_kept(self):
+        brain.remember("A note.", "acme")
+        brain.move_project("acme", "acme-new", apply=True)
+        brain.move_project("acme-new", "acme", apply=True)
+        self.assertEqual(list(hook.renames()), ["acme-new"])
+        with patch.object(hook, "UNSENT_DAYS", -1):
+            brain.move_project("acme", "other", apply=True)
+        self.assertEqual(hook.renames(), {})
+
+    def test_a_deleted_project_does_not_send_its_session_to_the_target(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.offline()
+        seen = projects.delete("acme", "default")["seen"]
+        self.assertTrue(projects.delete("acme", "default", apply=True, seen=seen)["applied"])
+        hook.send_unsent()
+        self.assertEqual(self.captures(), [("acme", 1)])
 
     def test_a_fork_of_a_session_from_before_a_rename_is_not_saved_twice(self):
         for review in (False, True):
@@ -2024,6 +2417,116 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.assertNotIn(first["id"], store.load().entries)
         self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later, "Third " + TWO))
         self.assertEqual(sum(TWO + "\n" in r["text"] for r in self.saved() if not r.get("deleted_at")), 0)
+
+    def opencode_purge(self):
+        for row in self.saved():
+            brain.forget(row["id"])
+        gone = [r for r in store.load().entries.values() if r.get("deleted_at")]
+        trash.purge([brain.Source(id=r["id"], revision=r["revision"]) for r in gone], apply=True)
+
+    def test_a_fork_of_a_purged_opencode_session_saves_only_what_is_new(self):
+        later, new = "What came later: " + TWO + TWO, "Typed in the fork: " + THREE + THREE
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, later))
+        self.assertEqual(len(self.saved()), 2)
+        self.opencode_purge()
+        self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, later))
+        self.assertEqual(self.saved(), [])
+        self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, later, new))
+        [row] = self.saved()
+        self.assertEqual(row["text"].split("\n")[1:], [f"- {new.strip()}"])
+        # A fork of the fork knows the messages of both.
+        self.finish("opencode", session_id="third", forks=["fork", "s1"], messages=self.rows(TWO, later, new))
+        self.assertEqual(len(self.saved()), 1)
+
+    def test_a_fork_asks_when_only_the_repository_tells_of_the_purge(self):
+        new = "Typed in the fork: " + THREE + THREE
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        hooks = self.home / ".second-brain-github" / "hooks"
+        def elsewhere():
+            for file in hooks.glob("*.*"):
+                file.unlink()
+        elsewhere()
+        # The note is there, so nothing was deleted and nobody is asked.
+        self.finish("opencode", session_id="other", forks=["s1"], messages=self.rows(ONE, TWO, new))
+        self.assertEqual((len(self.saved()), hook.waiting()), (2, []))
+        self.opencode_purge()
+        elsewhere()
+        commits = self.github.commits
+        self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, new))
+        self.assertEqual((self.saved(), self.github.commits), ([], commits))
+        [item] = hook.waiting()
+        self.assertIn(new.strip(), item["text"])
+        hook.settle(item["key"], new)
+        self.assertEqual([r["text"] for r in self.saved()], [new.strip()])
+
+    def test_a_fork_that_waited_for_github_still_asks(self):
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.opencode_purge()
+        hooks = self.home / ".second-brain-github" / "hooks"
+        for file in hooks.glob("*.*"):
+            file.unlink()
+        with patch.object(store, "mutate", side_effect=store.Offline("away")):
+            self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, THREE))
+        with patch.object(hook, "capture_on", return_value=True):
+            hook.send_unsent()
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_a_short_message_in_a_fork_is_saved(self):
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        for _ in range(2):
+            self.finish("opencode", session_id="fork", forks=["s1"], messages=self.rows(ONE, TWO, "Use Postgres, not MySQL."))
+        self.assertEqual(sorted(r["text"].split("\n", 1)[1] for r in self.saved()), [f"- {ONE}\n- {TWO}", "- Use Postgres, not MySQL."])
+
+    def test_what_was_given_up_unsaved_is_saved_by_a_fork_or_a_later_end(self):
+        hooks = self.home / ".second-brain-github" / "hooks"
+        for first in (True, False):
+            for fork in (True, False):
+                with self.subTest(first=first, fork=fork):
+                    origin, lost = f"origin-{first}-{fork}", f"{first} {fork}: {ONE} {ONE}"
+                    before = [] if first else [f"{fork}: {TWO} {TWO}"]
+                    if before:
+                        self.finish("opencode", session_id=origin, messages=self.rows(*before))
+                    with patch.object(store, "mutate", side_effect=store.Offline("away")):
+                        self.finish("opencode", session_id=origin, messages=self.rows(*before, lost))
+                    [file] = hooks.glob("*.unsent")
+                    hook.give_up(file, "it is old")
+                    self.finish("opencode", session_id=f"{origin}-fork" if fork else origin, forks=[origin] * fork,
+                                messages=self.rows(*before, lost))
+                    texts = [r["text"] for r in self.saved()]
+                    self.assertEqual([sum(m in t for t in texts) for m in (*before, lost)], [1] * (len(before) + 1))
+
+    def test_an_opencode_session_is_tried_again_after_a_full_disk(self):
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.opencode_purge()
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.*"):
+            file.unlink()
+        real = hook.replace
+
+        def replace(file, *given, **way):
+            if str(file).endswith(".unsent"):
+                raise OSError(28, "No space left on device")
+            return real(file, *given, **way)
+        with patch.object(hook, "replace", replace):
+            self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual((self.saved(), len(hook.waiting())), ([], 1))
+
+    def test_a_fork_from_a_plugin_of_before_is_saved_whole(self):
+        # The limit in docs/hooks.md: this plugin names no origin.
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.opencode_purge()
+        self.finish("opencode", session_id="fork", messages=self.rows(ONE, TWO, THREE))
+        self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
+
+    def test_the_id_of_a_later_note_does_not_come_from_its_text(self):
+        later = "What came later: " + TWO + TWO
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.finish("opencode", messages=self.rows(ONE, TWO, later))
+        [row] = [r for r in self.saved() if r["text"].startswith("Later")]
+        key = row["source"].split(":")[1]
+        self.assertTrue(key.startswith(hook.LATER))
+        self.assertNotIn(row["id"], [hook.note_id("opencode", k) for k in (key, key.removeprefix(hook.LATER))])
 
     def test_an_opencode_session_saved_before_this_version_saves_nothing_old_again(self):
         hooks = self.home / ".second-brain-github" / "hooks"

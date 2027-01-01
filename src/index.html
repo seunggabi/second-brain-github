@@ -1115,7 +1115,15 @@ async function captured(given) {
   const told = () => el('p', {className:'error', role:'alert'})
   const session = c => {
     const text = el('textarea', {rows:6, defaultValue:c.text, aria:{label:`Captured from ${c.project}`}})
+    const about = `about-${c.key}`
+    text.setAttribute('aria-describedby', about)
     return el('li', {}, el('p', {}, `${c.project} · ${moment(c.at)}`),
+      el('div', {id:about}, el('p', {}, `Folder: ${c.place}`),
+        c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
+          : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
+          : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
+          : c.why === 'review' ? el('p', {}, 'It was put here because captured sessions were set to be reviewed first.')
+          : !c.sent && el('p', {}, 'It waits for your decision.')),
       c.secrets > 0 && el('p', {}, el('mark', {}, `[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`)),
       c.sent && el('p', {}, 'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'),
       c.excluded ? el('p', {}, 'This project is excluded now, so this can only be discarded until you take the exclusion out.') : text, told(),
@@ -1127,7 +1135,7 @@ async function captured(given) {
   const entry = el('input', {required:true, placeholder:'~/work/client'})
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
-  rules.replaceChildren(problem ? el('p', {className:'error'}, problem) : el('div', {},
+  rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
@@ -1205,7 +1213,7 @@ async function proposed(given) {
       el('p', {}, 'A merge on GitHub or an import can leave two equal notes. Keep one of each pair and delete the other.'),
       el('ul', {}, found.same_text.map(({ids, title}) => el('li', {}, el('span', {}, title), ' ', button('Open the first', event => view(ids[0], event.target)), ' ',
         button('Open the second', event => view(ids[1], event.target)))))) : '')
-  rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, problem),
+  rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, worded(problem)),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
         agreed('review_large_changes', event) && change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
         'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
@@ -2815,6 +2823,7 @@ function backup() {
     out.replaceChildren(el('p', {}, 'Reading every note…'))
     try {
       const made = await request('export'), address = URL.createObjectURL(new Blob([made.text], {type:'application/json'}))
+      made.refused.forEach(r => { r.reason = worded(r.reason) })
       el('a', {href:address, download:made.name}).click()
       setTimeout(() => URL.revokeObjectURL(address), 60000)
       out.replaceChildren(...[el('p', {}, `${made.name} holds ${notes(made.count)}, also those in the trash.`),
@@ -2823,7 +2832,7 @@ function backup() {
     save.disabled = false
     save.focus()
   })
-  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${r.reason ?? ''}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
+  const list = (title, rows, count) => count > 0 && el('li', {}, `${title}: ${count}`, el('ul', {className:'old', tabIndex:0, aria:{label:title}}, rows.map(r => el('li', {}, r.text ?? '', el('small', {}, ` ${r.project ?? ''}${worded(r.reason ?? '')}`))), count > rows.length && el('li', {}, `And ${count - rows.length} more.`)))
   const read = async () => {
     const chosen = file.files[0]
     if (!chosen) return out.replaceChildren()
@@ -2853,7 +2862,7 @@ function backup() {
           say(made.stopped ? 'The import stopped.' : `${notes(wrote)} imported.`)
           if (!made.stopped) file.value = ''
           else apply.textContent = 'Continue the import'
-          out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, made.stopped)
+          out.replaceChildren(...[made.stopped ? el('p', {className:'error', role:'alert'}, worded(made.stopped))
             : el('p', {}, `${notes(wrote)} imported${before ? `, ${before} of them before it stopped` : ''}.`),
             back && el('p', {}, 'Undo moves only these to the trash. Notes from an earlier import of this file stay. You can do it later too: open the Overview and look under “Large changes made here”.'),
             el('div', {className:'row'}, made.stopped && apply, back)].filter(Boolean))
