@@ -331,7 +331,8 @@ def gone(snapshot, keys):
         try:
             data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
                            f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)
-        except limits.RateLimited:
+        except (limits.RateLimited, Offline):
+            # Smaller requests do not help here, and each could wait a minute.
             raise
         except RuntimeError as error:
             # GitHub ends a request that takes too long, as one for many paths does in a long history.
