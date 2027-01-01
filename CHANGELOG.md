@@ -196,7 +196,7 @@ Intended differences from the first four tools:
 - A saved session that goes on where its local record is missing no longer loses what is new. The new messages wait for your decision in the dashboard. (#268)
 - A session of Claude Code, Codex or Devin that goes on after it was saved keeps what is new as a note of its own, as one of OpenCode does. (#271)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
-- An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
+- An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. What a Devin session has kept on this computer goes at once when you exclude its project or folder. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
 
 ### Security
 

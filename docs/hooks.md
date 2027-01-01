@@ -81,7 +81,7 @@ What is new in a saved session becomes a note of its own that starts with `Later
 - A session that was only opened again makes no note. Less than 100 characters wait until there is more.
 - What you discarded or deleted for good is on the list too, so it does not come back. A message with the same words as an earlier one of the session counts as taken.
 - **Forks in Claude Code and Codex** leave out what the other session took, if the transcript names that session. We know the field of Codex from its source code. For Claude Code it was not checked with a real fork. If it is not named, the fork can save the last messages once more.
-- **Devin** names no transcript, so a short new message stays in the `.prompts` file until the next end or for a week.
+- **Devin** names no transcript, so a short new message stays in the `.prompts` file until the next end or for a week. When you exclude its project or folder, the file goes at once.
 - **Cursor:** a saved session is not captured again. After its end nothing shows in which folder later messages were typed.
 - **Sessions saved before this version** have no such list. They are treated as in the next part.
 

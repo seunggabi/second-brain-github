@@ -432,12 +432,18 @@ def configure(exclude=None, include=None, review=None, include_others=None, excl
 
 
 def discard_excluded():
-    """Discard what waits for review or for a connection from a place that is left out now."""
+    """Discard what waits for review, for a connection or for the end of a Devin session from a place that is left out now."""
     for file in unsent_files():
         # What cannot be read or judged is not known to be excluded.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             item = json.loads(file.read_text("utf-8"))
             if kept_out(item) and kept_out(item, sure_settings()):
+                file.unlink(missing_ok=True)
+    for file in (home() / "hooks").glob("*.prompts"):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+            folders, listed = {row["cwd"] for row in json.loads(file.read_text("utf-8"))["rows"]}, sure_settings()
+            # As in extract(), one excluded folder is enough.
+            if any(excluded(f) and excluded(f, listed) for f in folders):
                 file.unlink(missing_ok=True)
     for item in waiting():
         if not item["excluded"]:

@@ -2344,6 +2344,38 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.devin("end")
         self.assertEqual((self.kept(), len(self.saved())), ([], 1))
 
+    def test_what_devin_kept_goes_when_its_place_is_excluded(self):
+        import dashboard
+        import preferences
+
+        page = lambda entry: dashboard.configure(dict(exclude=entry))
+        command = lambda entry: preferences.change("excluded", add=[entry], apply=True)
+        for exclude in (page, command):
+            for entry, left in (("acme", 0), (str(self.project), 0), (str(self.home / "work"), 0), ("other", 1), (str(self.home / "trees"), 1)):
+                with self.subTest(entry=entry):
+                    (self.home / "trees").mkdir(exist_ok=True)
+                    self.config("{}")
+                    self.devin("prompt", prompt="too short")
+                    self.assertEqual(len(self.kept()), 1)
+                    exclude(entry)
+                    self.assertEqual(len(self.kept()), left)
+
+    def test_what_devin_kept_stays_while_its_place_is_excluded_only_in_doubt(self):
+        self.config('{"exclude": ["acme"]}')
+        with patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"):
+            hook.configure(include="acme")
+            self.devin("prompt", prompt="too short")
+            (hook.home() / "hooks.shared.json").write_text('["acme"]')
+            broken = hook.home() / "hooks" / "broken.prompts"
+            broken.write_text("{")
+            kept = lambda: len(list((hook.home() / "hooks").glob("*.prompts")))
+            hook.discard_excluded()
+            self.assertEqual((hook.doubted(), kept()), ({"acme"}, 2))
+            # The user decides. A file that cannot be read says nothing about its place and goes after the week.
+            hook.configure(exclude="acme")
+            hook.discard_excluded()
+            self.assertEqual((kept(), broken.exists()), (1, True))
+
     def test_devin_keeps_the_extract_only_while_a_save_can_be_tried_again(self):
         self.devin("prompt", prompt="too short")
         self.devin("end")
