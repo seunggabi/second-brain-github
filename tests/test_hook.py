@@ -1586,12 +1586,14 @@ class UnsentTest(HookTest):
 
     def test_a_rule_for_either_name_of_a_renamed_project_counts(self):
         rules = self.home / ".second-brain-github" / "sources.json"
-        for name in ("acme", "acme-new"):
+        # Only the new name: the user may have renamed it there too, so nothing is saved or lost without them.
+        for name, left in (("acme", 0), ("other", 0), ("acme-new", 1)):
             self.offline(name)
             self.config(json.dumps(dict(projects={str(self.project): "acme-new"})))
             rules.write_text(json.dumps(dict(allow=[f"claude:{name}"])))
             hook.send_unsent()
-            self.assertEqual((self.saved(), self.kept()), ([], []))
+            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], left))
+            self.assertEqual(self.log().count("only under the new name"), left)
             self.config("{}")
             rules.unlink()
 

@@ -1238,14 +1238,14 @@ def may_send(file, item):
     """Claim a session that may be saved now. One that may never be saved is removed, and any other one stays."""
     claim, review = file.with_suffix(".saved"), raw_settings().get("review")
     # First, because such a text may not stay here either, whatever it waits for. Either name can forbid it.
-    def refused():
-        return kept_out(item) or not sources.allowed(item["client"], item["project"], sources.rules())
-    out = refused()
+    def allowed():
+        return sources.allowed(item["client"], item["project"], sources.rules())
+    out, before = kept_out(item), allowed()
     if (project := name_now(item)) != item["project"]:
         # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
         item["project"] = project
-        out = out or refused()
-    if out:
+        out = out or kept_out(item)
+    if out or not allowed():
         file.unlink(missing_ok=True)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
@@ -1262,9 +1262,12 @@ def may_send(file, item):
         claim.touch(exist_ok=False)
     except FileExistsError:
         return False
-    if review and not item.get("sent"):
+    if (review or not before) and not item.get("sent"):
         # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
         to_review(file)
+        if not before:
+            write_log(item["client"], "save", "A session waits for your decision in the dashboard, because sources.json allows "
+                      "its project only under the new name.")
         return False
     return True
 
