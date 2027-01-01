@@ -1,4 +1,5 @@
 import base64
+import errno
 import io
 import json
 import os
@@ -1876,7 +1877,31 @@ class UnsentTest(HookTest):
                 self.assertEqual([i["key"] for i in hook.waiting()], ["tools"])
                 # One that cannot be judged hides no reason of another.
                 with patch.object(hook, "other_name_out", side_effect=[RuntimeError("damaged"), "another name"]):
-                    self.assertEqual(dashboard.refused_names([dict(key=k, excluded=False) for k in "ab"]), dict(b="another name"))
+                    found = dashboard.refused_names([dict(key=k, excluded=False) for k in "ab"])
+                self.assertEqual((found["b"], found["a"]), ("another name", "It cannot be decided now whether another name of this project is excluded, so this cannot be saved yet. "
+                                                            "Reload the page later, or discard it."))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read every folder")
+    def test_the_list_names_the_folder_that_keeps_a_session_from_being_decided(self):
+        closed = self.home / "closed"
+        closed.mkdir()
+        self.addCleanup(closed.chmod, 0o700)
+        brain.remember("A note.", "acme")
+        brain.remember("A note.", "zeta")
+        self.renamed()
+        self.config(json.dumps(dict(exclude=[str(closed)])))
+        item = dict(text="x", project="acme", client="claude", folder=str(self.project), folders=[str(self.project)], secrets=0, at="2026-01-01T00:00:00+00:00")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "one.review").write_text(json.dumps(item))
+        (self.folder / "two.review").write_text(json.dumps(dict(item, project="zeta")))
+        self.assertEqual(dashboard.captures(dict(names=True))["refused"], {})
+        closed.chmod(0)
+        self.assertEqual(dashboard.captures(dict(names=True))["refused"], dict(
+            one="It cannot be decided now whether another name of this project is excluded, because this folder cannot be read: ~/closed. "
+                "To save this, let this program read it and reload the page."))
+        with self.assertRaises(PermissionError) as caught:
+            hook.settle("one", "Save it anyway.")
+        self.assertNotIn("closed", str(caught.exception))
 
     def test_a_server_from_before_the_move_still_recalls(self):
         # Its count_recalls() looks for this name in hook.py, which it reads at the first recall.
@@ -2132,6 +2157,470 @@ class UnsentTest(HookTest):
         self.config('{"exclude": ["acme"]}')
         self.assertFalse(go_on())
 
+    def test_a_folder_that_is_gone_is_judged_by_what_was_known_of_it(self):
+        brain.remember("A note.", "acme")
+        inner, tree, side, bare = (self.home / p for p in ("work/acme/inner", "trees/branch", "trees/side", "secret.git"))
+        self.repository("work/acme/inner")
+        (inner / "docs").mkdir()
+        self.worktree(tree)
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        link = self.home / "way"
+        link.symlink_to(inner)
+        secret = ["inner", "INNER", "acme", "ACME", "~/work/acme", "~/WORK/acme", "~/work"]
+        # The folder of the session, what goes, the entries that leave it out, and some that do not.
+        for number, (at, goes, out) in enumerate(((inner, self.project, secret), (link / "docs", self.project, [*secret, "way", "Way", "~/way"]), (link / "docs", link, [*secret, "way", "~/way"]),
+                                                  (tree, tree, ["acme", "Acme", "branch", "~/work/acme", "~/trees"]), (side, side, ["secret", "Secret.git", "side", "~/secret.git", "~/trees"]))):
+            for entry in (None, "other", "~/other", "trees", *out):
+                with self.subTest(at=at.relative_to(self.home), goes=goes.name, entry=entry):
+                    self.config("{}")
+                    path = self.transcript("claude", dict(claude(ONE + TWO + f"{number} {entry}"), cwd=str(at)), name=f"{number}-{entry and entry.replace('/', '_')}.jsonl")
+                    with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                        self.call("claude", "end", self.payload("claude", session_id=f"{number} {entry}", cwd=str(at), transcript_path=path))
+                    [file] = self.kept()
+                    before = len(self.saved())
+                    goes.rename(self.home / "away")
+                    try:
+                        self.config(json.dumps(dict(exclude=[entry] if entry else [])))
+                        hook.send_unsent()
+                    finally:
+                        (self.home / "away").rename(goes)
+                    self.assertEqual((len(self.saved()) - before, self.kept(), hook.waiting()), (int(entry not in out), [], []))
+
+    def test_another_folder_in_the_place_of_one_that_is_gone(self):
+        brain.remember("A note.", "acme")
+        tree, side, bare, other = (self.home / p for p in ("trees/branch", "trees/side", "secret.git", "other"))
+        self.worktree(tree)
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        self.repository("other")
+        takes = dict(nothing=lambda at, away: None, folder=lambda at, away: at.mkdir(), clone=lambda at, away: (at / ".git").mkdir(parents=True),
+                     link=lambda at, away: at.symlink_to(other), file=lambda at, away: at.write_text("x"), same=lambda at, away: away.rename(at),
+                     damaged=lambda at, away: (at.mkdir(), (at / ".git").write_text("gitdir: ../nowhere")))
+        for number, (at, own) in enumerate(((tree, "acme"), (side, "secret"))):
+            for what, take in takes.items():
+                # other: the folder of now is left out, the one of then is not.
+                for entry, sent in ((None, True), (own, False), ("unrelated", True), ("~/other", what != "link")):
+                    with self.subTest(at=at.name, what=what, entry=entry):
+                        self.config("{}")
+                        path = self.transcript("claude", dict(claude(ONE + TWO + f"{number} {what} {entry}"), cwd=str(at)), name=f"{number}-{what}-{str(entry)[-3:]}.jsonl")
+                        with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                            self.call("claude", "end", self.payload("claude", session_id=f"{number} {what} {entry}", cwd=str(at), transcript_path=path))
+                        [file] = self.kept()
+                        before, away = len(self.saved()), self.home / "away"
+                        at.rename(away)
+                        take(at, away)
+                        self.config(json.dumps(dict(exclude=[entry] if entry else [])))
+                        hook.send_unsent()
+                        # Nobody can read what is there now, and what was there is not left out.
+                        waits = what == "damaged" and sent and entry is not None
+                        self.assertEqual((len(self.saved()) - before, file.exists(), hook.waiting()), (int(sent and not waits), waits, []))
+                        file.unlink(missing_ok=True)
+                        if away.exists():
+                            if at.exists():
+                                at.rename(self.home / f"old-{number}-{what}-{str(entry)[-3:]}")
+                            away.rename(at)
+
+    def test_a_folder_that_goes_while_the_session_ends(self):
+        inner, side, bare, away = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git", "away"))
+        self.repository("work/acme/inner")
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        extract = hook.extract
+        for number, (at, goes, entry) in enumerate(((side, side, "secret"), (side, side / ".git", "secret"), (inner, self.project, "acme"), (inner, self.project / ".git", "acme"))):
+            with self.subTest(at=at.name, goes=goes.name):
+                self.config("{}")
+                path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number}"), cwd=str(at)), name=f"{number}.jsonl")
+
+                def goes_now(*given):
+                    found = extract(*given)
+                    goes.rename(away)
+                    return found
+                with patch.object(hook.subprocess, "Popen", side_effect=OSError), patch.object(hook, "extract", goes_now):
+                    self.call("claude", "end", self.payload("claude", session_id=str(number), cwd=str(at), transcript_path=path))
+                self.assertEqual(len(self.kept()), 1)
+                self.config(json.dumps(dict(exclude=[entry])))
+                hook.send_unsent()
+                away.rename(goes)
+                self.assertEqual((self.saved(), [i["text"].count(ONE) for i in hook.waiting()]), ([], [1]))
+                hook.settle(hook.waiting()[0]["key"])
+
+    def test_the_first_try_does_not_send_what_nobody_can_judge(self):
+        side, bare, away = (self.home / p for p in ("trees/side", "secret.git", "away"))
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        real, some = hook.subprocess.Popen, '{"exclude": ["other"]}'
+        # protect_path() is asked before anything of the session is read.
+        for number, (config, goes, when, sent) in enumerate(((some, side, "extract", 0), (some, side / ".git", "extract", 0), (some, side / ".git", "protect_path", 0), ("{}", side, "extract", 1), (some, None, "extract", 1))):
+            with self.subTest(config=config, goes=goes and goes.name, when=when):
+                asked = getattr(hook, when)
+                self.config(config)
+                path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number}"), cwd=str(side)), name=f"{number}.jsonl")
+                workers = []
+
+                def goes_now(*given):
+                    found = asked(*given)
+                    if goes:
+                        goes.rename(away)
+                    return found
+
+                def start(*given, **more):
+                    # The worker itself runs. It fails at the first request, because there is no gh on its PATH.
+                    workers.append(real(*given, **dict(more, env=dict(os.environ, PATH=str(self.home)))))
+                    return workers[-1]
+                with patch.object(hook, when, goes_now), patch.object(hook.subprocess, "Popen", start):
+                    self.call("claude", "end", self.payload("claude", session_id=str(number), cwd=str(side), transcript_path=path))
+                for worker in workers:
+                    worker.wait(30)
+                if goes:
+                    away.rename(goes)
+                # The worker that saves came as far as GitHub. The other one only asks the user.
+                [worker] = workers
+                self.assertEqual((worker.args[-1], len(self.kept()), [i["gone"] != "" for i in hook.waiting()]), ("save", 1, []) if sent else ("unsent", 0, [True]))
+                self.assertEqual("claude save RuntimeError" in self.log(), bool(sent), self.log())
+                for file in hook.home().glob("hooks/*.*"):
+                    file.unlink()
+                (hook.home() / "hooks.log").unlink(missing_ok=True)
+
+    def test_no_message_is_lost_while_nobody_can_judge_a_session_that_goes_on(self):
+        for client in ("devin", "opencode", "claude", "codex"):
+            for full in (False, True):
+                with self.subTest(client, full=full), patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(self.project)) if client == "devin" else {}), \
+                        patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent", lambda _: hook.send_unsent()):
+                    self.config("{}")
+                    typed, name, replace = [f"{client} {full} {letter} " + letter * 110 for letter in "abcd"], f"{client}-{full}", hook.replace
+                    turn = dict(type="turn_context", payload=dict(cwd=str(self.project)))
+                    for number, text in enumerate(typed):
+                        rows, given = [dict(claude(t), cwd=str(self.project)) for t in typed[:number + 1]], self.payload(client, session_id=name)
+                        if client == "devin":
+                            self.call(client, "prompt", dict(given, prompt=text))
+                        elif client == "opencode":
+                            given["messages"] = rows
+                        else:
+                            said = [r for t in typed[:number + 1] for r in (turn, dict(type="event_msg", payload=dict(type="user_message", message=t)))]
+                            given["transcript_path"] = self.transcript(client, *(rows if client == "claude" else [*said, turn]), name=f"{name}.jsonl")
+
+                        def write(file, *more, **how):
+                            if full and number == 1 and str(file).endswith(".unsent"):
+                                raise OSError(errno.ENOSPC, "No space left")
+                            return replace(file, *more, **how)
+                        with patch.object(hook, "replace", write), patch.object(store, "mutate", side_effect=store.Offline("No answer.")) if not number else patch.dict(os.environ, {}):
+                            self.finish(client, **given)
+                        if not number:
+                            # As the version before wrote it, and something else is excluded since.
+                            for file in self.kept():
+                                file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "was"}))
+                            self.config('{"exclude": ["other"]}')
+                    found = " ".join([*(r["text"] for r in self.saved()), *(i["text"] for i in hook.waiting()), *(f.read_text("utf-8") for f in self.kept())])
+                    self.assertEqual([t in found for t in typed], [True] * 4)
+                    for file in hook.home().glob("hooks/*.*"):
+                        file.unlink()
+
+    def test_devin_drops_its_messages_with_a_session_that_is_left_out(self):
+        side, bare = self.home / "trees" / "side", self.home / "secret.git"
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        self.config("{}")
+        given = self.payload("devin")
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(side)), patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent"):
+            self.call("devin", "prompt", dict(given, prompt=ONE + TWO))
+            with patch.object(store, "mutate", side_effect=store.Offline("No answer.")):
+                self.finish("devin")
+            self.assertEqual(len(self.kept()), 1)
+            # Another repository takes its place, and the session goes on.
+            side.rename(self.home / "away")
+            (side / ".git").mkdir(parents=True)
+            self.config('{"exclude": ["secret"]}')
+            for _ in range(2):
+                self.finish("devin")
+                # The worker comes after the end.
+                hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], [], []))
+
+    def test_every_way_that_discards_a_session_takes_the_messages_of_devin_along(self):
+        side, bare, secret = self.home / "trees" / "side", self.home / "secret.git", '{"exclude": ["secret"]}'
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        page = lambda: dashboard.configure(dict(exclude="secret"))
+        for way in ("page", "page, a later part", "page, in review", "next try", "limit", "rules"):
+            with self.subTest(way), patch.dict(os.environ, DEVIN_PROJECT_DIR=str(side)), patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent"):
+                self.config(json.dumps(dict(review=way == "page, in review")))
+                given = self.payload("devin", session_id=way)
+                before = len(self.saved())
+                if way == "page, a later part":
+                    self.call("devin", "prompt", dict(given, prompt=f"{TWO} {ONE} first"))
+                    self.finish("devin", session_id=way)
+                    before += 1
+                self.call("devin", "prompt", dict(given, prompt=f"{ONE} {TWO} {way}"))
+                with patch.object(store, "mutate", side_effect=store.Offline("No answer.")):
+                    self.finish("devin", session_id=way)
+                # Typed after that end, so only Devin's file holds it.
+                self.call("devin", "prompt", dict(given, prompt=f"{TWO} {ONE} {way} later"))
+                self.assertEqual((len(self.kept()) + len(hook.waiting()), len(list(self.folder.glob("*.prompts")))), (1, 1))
+                away = self.home / f"away-{way}"
+                side.rename(away)
+                if way.startswith("page"):
+                    page()
+                elif way == "next try":
+                    self.config(secret)
+                    hook.send_unsent()
+                elif way == "limit":
+                    [file] = self.kept()
+                    hook.note(file, was=None)
+                    self.config(secret)
+                    with patch.object(hook, "UNSENT", 1):
+                        (self.folder / "newer.unsent").write_text(file.read_text("utf-8"))
+                        os.utime(file, (1, 1))
+                        hook.drop_unsent()
+                    (self.folder / "newer.unsent").unlink()
+                else:
+                    with patch.object(hook.sources, "allowed", return_value=False):
+                        hook.send_unsent()
+                self.assertEqual((self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], []))
+                # Another repository takes the place, and the session ends once more.
+                (side / ".git").mkdir(parents=True)
+                self.finish("devin", session_id=way)
+                hook.send_unsent()
+                self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (before, [], []))
+                side.rename(self.home / f"other-{way}")
+                away.rename(side)
+                for file in hook.home().glob("hooks/*.*"):
+                    file.unlink()
+
+    def test_a_discarded_session_leaves_the_messages_of_another_folder(self):
+        alpha, beta, link = self.home / "work" / "alpha", self.home / "work" / "beta", self.home / "way"
+        self.repository("work/alpha/docs")
+        (alpha / "docs" / ".git").rmdir()
+        self.repository("work/alpha")
+        self.repository("work/beta")
+        link.symlink_to(alpha)
+        for number, (place, stays) in enumerate(((beta, True), (alpha, False), (f"{alpha}/", False), (link, False), (alpha / "docs", False), (str(alpha).replace("alpha", "ALPHA"), False), (None, True), ("old", False))):
+            with self.subTest(place=str(place)[-12:]), patch.object(hook.subprocess, "Popen"):
+                self.config('{"review": true}')
+                given = self.payload("devin", session_id=str(number))
+                with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(alpha)):
+                    self.call("devin", "prompt", dict(given, prompt=f"{ONE} {TWO} alpha"))
+                    self.finish("devin", session_id=str(number))
+                [item] = hook.waiting()
+                file = self.folder / f"{item['key']}.prompts"
+                if place == "old":
+                    # The version before did not name the other folders of a session.
+                    review, place = self.folder / f"{item['key']}.review", beta
+                    review.write_text(json.dumps({k: v for k, v in json.loads(review.read_text("utf-8")).items() if k not in ("folders", "was")}))
+                # Only what came since, as after the end of Devin.
+                file.write_text("{" if place is None else json.dumps(dict(rows=[dict(type="user", cwd=str(place), message=dict(content=f"{TWO} {ONE} since"))], secrets=0)))
+                dashboard.configure(dict(exclude="alpha"))
+                self.assertEqual((hook.waiting(), file.exists()), ([], stays))
+                if stays and place == beta:
+                    with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(beta)):
+                        self.finish("devin", session_id=str(number))
+                    [item] = hook.waiting()
+                    self.assertEqual((item["project"], "since" in item["text"], "alpha" in item["text"]), ("beta", True, False))
+                    hook.settle(item["key"])
+                file.unlink(missing_ok=True)
+
+    def test_devin_keeps_its_messages_when_nobody_can_judge_them_and_the_disk_is_full(self):
+        self.config('{"exclude": ["other"]}')
+        given, replace = self.payload("devin"), hook.replace
+
+        def write(file, *more, **how):
+            if str(file).endswith(".unsent"):
+                raise OSError(errno.ENOSPC, "No space left")
+            return replace(file, *more, **how)
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)), patch.object(hook.subprocess, "Popen") as worker:
+            self.call("devin", "prompt", dict(given, prompt=ONE + TWO))
+            with patch.object(hook, "replace", write), patch.object(hook, "noted", side_effect=[{}, hook.noted([str(self.project)])]):
+                self.call("devin", "end", given)
+            worker.assert_not_called()
+            self.assertEqual((self.kept(), len(list(self.folder.glob("*.prompts"))), list(self.folder.glob("*.saved"))), ([], 1, []))
+            # The disk has room again.
+            self.call("devin", "end", given)
+        [file] = self.kept()
+        self.assertIn(ONE, file.read_text("utf-8"))
+
+    def test_damaged_facts_of_a_folder_count_as_not_known(self):
+        side, bare, away = (self.home / p for p in ("trees/side", "secret.git", "away"))
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        for number, damage in enumerate((None, {}, [], "ab", {str(side): "ab"}, {str(side): None}, {str(side): []}, {str(side): [[], []]}, {str(side): [["a"], []]}, {str(side): [["a"], [1]]}, {str(side): [["a"], "b"]})):
+            for gone in (True, False):
+                with self.subTest(damage=damage, gone=gone):
+                    self.config("{}")
+                    path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number} {gone}"), cwd=str(side)), name=f"{number}-{gone}.jsonl")
+                    with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                        self.call("claude", "end", self.payload("claude", session_id=f"{number} {gone}", cwd=str(side), transcript_path=path))
+                    [file] = self.kept()
+                    hook.note(file, was=damage)
+                    side.rename(away)
+                    if not gone:
+                        side.mkdir()
+                    self.config('{"exclude": ["secret"]}')
+                    hook.send_unsent()
+                    if not gone:
+                        side.rename(self.home / f"old-{number}")
+                    away.rename(side)
+                    self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+                    hook.settle(hook.waiting()[0]["key"])
+
+    def test_a_session_that_goes_on_in_another_repository_at_the_same_place(self):
+        side, bare = self.home / "trees" / "side", self.home / "secret.git"
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        for number, damaged in enumerate((False, True)):
+            self.config("{}")
+            path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number}"), cwd=str(side)), name=f"{number}.jsonl")
+            given = self.payload("claude", session_id=str(number), cwd=str(side), transcript_path=path)
+            with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                self.call("claude", "end", given)
+                [file] = self.kept()
+                if damaged:
+                    file.write_text("{")
+                side.rename(self.home / "away")
+                (side / ".git").mkdir(parents=True)
+                (hook.home() / "hooks" / f"{file.stem}.had").unlink()
+                self.call("claude", "end", given)
+            # Excluded before the second end: that one does not start the worker that saves, which would not look at what the folder was.
+            self.config('{"exclude": ["secret"]}')
+            (hook.home() / "hooks" / f"{file.stem}.had").unlink()
+            with patch.object(hook.subprocess, "Popen") as worker:
+                self.call("claude", "end", given)
+            self.assertEqual([call.args[0][-1] for call in worker.call_args_list], ["unsent"])
+            self.assertEqual([json.loads(f.read_text())["project"] for f in self.kept()], ["side"])
+            self.config('{"exclude": ["secret"]}')
+            hook.send_unsent()
+            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], int(damaged)))
+            side.rename(self.home / f"old-{number}")
+            (self.home / "away").rename(side)
+
+    def test_every_client_and_a_session_of_the_version_before(self):
+        inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
+        self.repository("work/acme/inner")
+        (inner / "docs").mkdir()
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        link, away = self.home / "way", self.home / "away"
+        link.symlink_to(inner)
+        cases = [("claude", *case) for case in ((inner, self.project, "acme", False), (link / "docs", self.project, "acme", False), (link / "docs", link, "way", False), (side, side, "secret", True))]
+        for number, (client, at, goes, entry, again) in enumerate((*cases, *((c, side, side, "secret", False) for c in hook.CLIENTS if c not in hook.RECALL_ONLY))):
+            for kept_facts in (True, False):
+                name, text = f"{number}-{kept_facts}", f"{ONE} {TWO} {number} {kept_facts}"
+                with self.subTest(client, at=at.relative_to(self.home), goes=goes.name, again=again, facts=kept_facts), patch.object(hook, "capture_on", return_value=True):
+                    self.config("{}")
+                    row = dict(claude(text), cwd=str(at))
+                    given = self.payload(client, **(dict(conversation_id=name, workspace_roots=[str(at)]) if client == "cursor" else dict(session_id=name, cwd=str(at))))
+                    if client in ("claude", "codex", "cursor"):
+                        turn = dict(type="turn_context", payload=dict(cwd=str(at)))
+                        rows = dict(claude=[row], cursor=[cursor(text)], codex=[turn, dict(type="event_msg", payload=dict(type="user_message", message=text)), turn])[client]
+                        given["transcript_path"] = self.transcript(client, *rows, name=f"{name}.jsonl")
+                    with patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(at)) if client == "devin" else {}), patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                        if client in ("cursor", "devin"):
+                            self.call(client, dict(cursor="stop", devin="prompt")[client], dict(given, prompt=text))
+                        self.call(client, "end", dict(given, messages=[row]) if client == "opencode" else given)
+                    [file] = self.kept()
+                    if not kept_facts:
+                        file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "was"}))
+                    goes.rename(away)
+                    if again:
+                        goes.mkdir()
+                    self.config(json.dumps(dict(exclude=[entry])))
+                    hook.send_unsent()
+                    # Without the facts nobody can tell, so the page asks.
+                    self.assertEqual((self.saved(), self.kept(), [(i["gone"] != "", i["excluded"]) for i in hook.waiting()]), ([], [], [] if kept_facts else [(True, False)]))
+                    for item in hook.waiting():
+                        hook.settle(item["key"])
+                    if again:
+                        goes.rename(self.home / f"old-{name}")
+                    away.rename(goes)
+
+    def test_a_folder_that_is_gone_after_a_rename_and_in_a_profile(self):
+        brain.remember("A note.", "acme")
+        tree, base = self.home / "trees" / "branch", self.home / ".second-brain-github"
+        self.worktree(tree)
+        everywhere = dict(projects={str(self.project): "open"})
+        for number, (profile, moved, before, now, saved) in enumerate((
+                (False, False, {}, dict(exclude=["open"], **everywhere), 0), (False, False, everywhere, dict(exclude=["acme"]), 0), (False, False, everywhere, dict(exclude=["open"]), 0),
+                (False, False, everywhere, dict(exclude=["other"]), 1), (True, False, {}, dict(exclude=["acme"]), 0), (True, False, {}, dict(exclude=["~/work"]), 0), (True, False, {}, dict(exclude=["other"]), 1),
+                (False, True, {}, dict(exclude=["acme"]), 0), (False, True, {}, dict(exclude=["acme-new"]), 0), (False, True, {}, dict(exclude=["other"]), 1))):
+            with self.subTest(number), patch.dict(os.environ, dict(BRAIN_PROFILE="work", BRAIN_GH_USER="user") if profile else {}):
+                (base / "hooks.json").write_text(json.dumps(before)) if base.exists() else self.config(json.dumps(before))
+                if profile:
+                    hook.home().mkdir(parents=True, exist_ok=True)
+                    (hook.home() / "hooks.json").write_text("{}")
+                path = self.transcript("claude", dict(claude(ONE + TWO + str(number)), cwd=str(tree)), name=f"{number}.jsonl")
+                with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                    self.call("claude", "end", self.payload("claude", session_id=str(number), cwd=str(tree), transcript_path=path))
+                [file] = (hook.home() / "hooks").glob("*.unsent")
+                if moved and "acme-new" not in brain.about_projects(store.load()):
+                    self.renamed()
+                count = len(self.saved())
+                # The repository and its worktree are both gone.
+                for folder in (self.project, tree):
+                    folder.rename(self.home / f"away-{folder.name}")
+                try:
+                    (base / "hooks.json").write_text(json.dumps(now))
+                    hook.send_unsent()
+                finally:
+                    for folder in (self.project, tree):
+                        (self.home / f"away-{folder.name}").rename(folder)
+                self.assertEqual((len(self.saved()) - count, file.exists(), hook.waiting()), (saved, False, []))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read every folder")
+    def test_what_waits_stays_while_the_transcript_cannot_be_read(self):
+        base = self.home / ".cursor" / "projects"
+        (base / "real").mkdir(parents=True)
+        (base / "real" / "t.jsonl").write_text("{}\n")
+        (base / "way").symlink_to(base / "real")
+        self.addCleanup((base / "real").chmod, 0o700)
+        for transcript, project, stays in (("way/t.jsonl", "acme", True), ("real/t.jsonl", "acme", True), ("way/t.jsonl", "client", False), ("none/t.jsonl", "acme", False)):
+            with self.subTest(transcript, project=project):
+                self.config('{"exclude": ["client"]}')
+                both = self.payload("cursor", transcript_path=str(base / transcript))
+                file = hook.session_files("cursor", both)[2].with_suffix(".unsent")
+                file.write_text(json.dumps(dict(text="x", project=project, client="cursor", folder=str(self.project), folders=[str(self.project)], secrets=0,
+                                                at="2026-01-01T00:00:00+00:00", **hook.destination())))
+                (base / "real").chmod(0)
+                self.call("cursor", "stop", both)
+                (base / "real").chmod(0o700)
+                self.assertEqual((file.exists(), file.with_suffix(".blocked").exists()), (stays, True))
+                file.with_suffix(".blocked").unlink()
+
+    def test_sessions_that_nobody_can_judge_are_counted_apart(self):
+        broken = self.home / "broken"
+        broken.mkdir()
+        (broken / ".git").write_text("gitdir: ../nowhere")
+        self.config('{"exclude": ["client"]}')
+        gone, at = str(self.home / "gone"), "2026-01-01T00:00:00+00:00"
+
+        def wait(name, folder, turn):
+            file = self.folder / f"{name}.unsent"
+            self.folder.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(dict(text=f"{ONE} {TWO} {name}", project="acme", client="claude", folder=str(folder), folders=[str(folder)], secrets=0, at=at,
+                                            had=f"{name}.had", marks=[name], first=True, forked=[], was={str(folder): excluded.facts(folder) if folder == self.project else None}, **hook.destination())))
+            os.utime(file, (turn, turn))
+            return file
+        left = lambda ending: sorted(f.stem for f in self.folder.glob("*" + ending))
+        with patch.object(hook, "UNSENT", 2), patch.object(hook, "UNSENT_DAYS", 100_000):
+            # Older and newer ones of both kinds: neither takes a place of the other.
+            for turn, (name, folder) in enumerate((("a1", broken), ("b1", self.project), ("a2", gone), ("b2", self.project), ("b3", self.project)), 1):
+                wait(name, folder, turn)
+            hook.drop_unsent()
+            self.assertEqual(left(".unsent"), ["a1", "a2", "b2", "b3"])
+            # The user is asked about the one whose folder is gone, and it still counts.
+            with patch.object(hook, "capture_on", return_value=True), patch.object(hook, "save", side_effect=store.Offline("No answer.")):
+                hook.send_unsent()
+            self.assertEqual((left(".unsent"), [(i["key"], i["gone"], i["unread"]) for i in hook.waiting()]), (["a1", "b2", "b3"], [("a2", "~/gone", "")]))
+            (self.folder / "a2.had").write_text('["a2"]')
+            wait("a3", broken, 6)
+            wait("a4", gone, 7)
+            hook.drop_unsent()
+            self.assertEqual((left(".unsent"), left(".review"), "a2" in left(".saved"), left(".had")), (["a3", "a4", "b2", "b3"], [], False, []))
+            self.assertIn("was removed, because more than 2 wait of which nobody can tell whether they are excluded", self.log())
+            (self.folder / "b2.saved").unlink()
+            # Without an exclusion all can be sent, and all count together.
+            self.config("{}")
+            hook.drop_unsent()
+            self.assertEqual(left(".unsent"), ["a3", "a4"])
+
     def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
         # A folder that has nothing to do with either name, so that only the note says where it was.
         self.project = self.home / "work" / "tools"
@@ -2172,6 +2661,34 @@ class UnsentTest(HookTest):
             excluded.configure(include="acme")
             self.offline("last", f"{ONE} {TWO} last")
             self.assertEqual(waiting(), 3)
+
+    def test_a_doubt_keeps_the_sessions_of_the_version_before(self):
+        brain.remember("A note.", "acme")
+        work = self.home / ".second-brain-github" / "profiles" / "work"
+        (work / "hooks").mkdir(parents=True)
+        gone = self.home / "gone"
+        # The name of the session is in doubt beside a sure exclusion, another name is, and none is.
+        for doubt, sure, folder, stays, asked in (("acme", ["zeta"], self.project, 5, False), ("acme", ["zeta"], gone, 5, False), ("other", [], self.project, 5, True),
+                                                  ("other", ["zeta"], gone, 5, True), (None, ["zeta"], gone, 2, True)):
+            with self.subTest(doubt=doubt, sure=sure, folder=folder.name), patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_GH_USER="user"), \
+                    patch.object(hook, "UNSENT", 2), patch.object(hook, "capture_on", return_value=True):
+                self.config(json.dumps(dict(exclude=[doubt] if doubt else [])))
+                (work / "hooks.json").write_text(json.dumps(dict(exclude=sure)))
+                # The record of the version before, so the shared exclusion counts only in doubt.
+                (work / "hooks.shared.json").write_text(json.dumps([doubt] if doubt else []))
+                for number in range(5):
+                    file = work / "hooks" / f"{number}.unsent"
+                    file.write_text(json.dumps(dict(text=f"{ONE} {number}", project="acme", client="claude", folder=str(folder), folders=[str(folder)], secrets=0,
+                                                    at=f"{date.today()}T10:00:00+09:00", **hook.destination())))
+                    os.utime(file, (number, number))
+                left = lambda: [len(list((work / "hooks").glob(f"*{ending}"))) for ending in (".unsent", ".review")]
+                hook.drop_unsent()
+                self.assertEqual(left(), [stays, 0])
+                hook.send_unsent()
+                hook.drop_unsent()
+                self.assertEqual((left(), self.saved()), ([0, stays] if asked else [stays, 0], []))
+                for file in (work / "hooks").iterdir():
+                    file.unlink()
 
     def test_a_session_follows_a_project_without_a_description(self):
         brain.remember("A note.", "acme")
@@ -3194,7 +3711,7 @@ class CaptureWithoutTranscriptTest(HookTest):
     def test_two_ends_of_an_opencode_session_take_turns(self):
         payload = dict(session_id="s", cwd=str(self.project), messages=self.rows(ONE, TWO))
         with patch.object(hook.subprocess, "Popen"):
-            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)]))
+            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)], {}))
         self.assertEqual(len([*(hook.home() / "hooks").glob("*.had")]), 1)
 
     def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):

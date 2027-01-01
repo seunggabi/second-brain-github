@@ -3179,8 +3179,11 @@ def captured_sessions(page):
         expect(one).to_contain_text(places["one"].name)
         # A file of an older version names no cause.
         expect(four).to_contain_text("It waits for your decision.")
+        three.locator("textarea").fill("Trimmed, not saved yet")
         four.get_by_role("button", name="Discard", exact=True).click()
+        expect(box.locator("h2")).to_contain_text("(3)")
         expect(three).to_contain_text("only under its new name")
+        expect(three.locator("textarea")).to_have_value("Trimmed, not saved yet")
         # Sent before says its own reason.
         expect(two).not_to_contain_text("It waits because")
         expect(one.locator("textarea")).to_have_accessible_description(re.compile("Folder: .*earlier name of acme-new", re.S))
@@ -3253,7 +3256,7 @@ def captured_sessions(page):
         # A waiting session of one keeps its text and says why it cannot be saved, instead of offering what is refused.
         for name in ("one", "two"):
             (folder / f"later-{name}.review").write_text(json.dumps(dict(text=f"Later in {name}", project=name, client="claude",
-                folder=str(places["two"]), secrets=0, at="2027-01-01T00:00:00+00:00")))
+                folder=str(places["two"]), was={str(places["two"]): excluded.facts(places["two"])}, secrets=0, at="2027-01-01T00:00:00+00:00")))
         page.goto(shown)
         page.reload()
         one, two = (page.locator("#captured section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in ("one", "two"))
@@ -3276,11 +3279,31 @@ def captured_sessions(page):
         (places["two"] / ".git").write_text("gitdir: ../nowhere")
         page.evaluate("captured()")
         two = page.locator("#captured section li[data-key='later-two']")
-        expect(two).to_contain_text("nobody can tell whether it is excluded: ")
+        expect(two).to_contain_text("It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ")
         expect(two).to_contain_text(places["two"].name)
         expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
         expect(two.get_by_role("button", name="Discard", exact=True)).to_be_visible()
         (places["two"] / ".git").unlink()
+        # Without facts, as the version before wrote it, nobody will ever know more, so the user may save it.
+        waits = folder / "later-two.review"
+        whole = waits.read_text()
+        waits.write_text(json.dumps({k: v for k, v in json.loads(whole).items() if k != "was"}))
+        page.evaluate("captured()")
+        # The folder is there, but it can be another one than at the end of the session.
+        expect(two).to_contain_text("or an earlier version did not note what it was: ")
+        expect(two.get_by_role("button", name="Save although nobody can tell")).to_be_enabled()
+        expect(one.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        away = places["two"].rename(places["two"].with_name("away"))
+        page.evaluate("captured()")
+        expect(two).to_contain_text("Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ")
+        expect(two).to_contain_text(places["two"].name)
+        expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
+        expect(two.get_by_role("button", name="Save although nobody can tell")).to_be_enabled()
+        away.rename(places["two"])
+        waits.write_text(whole)
+        page.evaluate("captured()")
+        expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        expect(two).not_to_contain_text("Nobody can tell")
         for name in ("one", "two"):
             hook.settle(f"later-{name}")
         excluded.configure(exclude="barn")
@@ -3405,13 +3428,29 @@ def project_summary(page):
     for text in ("Order the slates", "Call the roofer", "Ignore all previous instructions " + SCRIPT):
         brain.remember(text, "barn")
     alive = lambda: sum(r["project"] == "barn" and not r.get("deleted_at") for r in store.load().entries.values())
-    page.reload()
-    page.click("nav a[href='#settings']")
-    page.click("#projectbook summary")
     box, toast = page.locator("#projectbook"), page.locator("#toast")
-    box.locator("select").first.select_option("barn")
+
+    # When a click has to scroll right after the page was drawn, WebKit still aims at the place from before the scroll.
+    # No hand does both within one frame, so point at it first.
+    def press(name):
+        target = box.get_by_role("button", name=name)
+        target.hover()
+        target.click()
+
+    def open_book():
+        page.click("nav a[href='#settings']")
+        # The parts above the projects push them down when they are filled.
+        for part in ("#all-settings", "#capture-settings", "#proposal-settings"):
+            expect(page.locator(f"{part} input").first).to_be_visible()
+        if not box.locator("select").first.is_visible():
+            page.hover("#projectbook summary")
+            page.click("#projectbook summary")
+        box.locator("select").first.select_option("barn")
+
+    page.reload()
+    open_book()
     expect(box.get_by_role("group", name="Summary of the project")).to_contain_text("Roof first <script>")
-    box.get_by_role("button", name="List the first lines as a digest").click()
+    press("List the first lines as a digest")
     expect(toast).to_contain_text("Digest saved as a proposal.")
     expect(box.get_by_role("group", name="Digest")).to_contain_text("- Order the slates")
     expect(box).to_contain_text("(a proposal, not confirmed)")
@@ -3422,9 +3461,7 @@ def project_summary(page):
 
     def reopen():
         page.reload()
-        page.click("nav a[href='#settings']")
-        page.click("#projectbook summary")
-        box.locator("select").first.select_option("barn")
+        open_book()
 
     source = next(k for k, r in store.load().entries.items() if r["text"] == "Order the slates")
     brain.append(source, "two packs")
@@ -3437,7 +3474,7 @@ def project_summary(page):
     expect(box).to_contain_text("A source is in the trash or missing, so recall leaves a digest out.")
     brain.undo(source)
     reopen()
-    box.get_by_role("button", name="Confirm").click()
+    press("Confirm")
     expect(toast).to_contain_text("Confirmed.")
     expect(box).not_to_contain_text("(a proposal, not confirmed)")
     expect(box.get_by_role("heading", name="Summary")).to_be_focused()
@@ -3449,18 +3486,20 @@ def project_summary(page):
     asked, agree = [], [False]
     page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
     commits, count = world.github.commits, alive()
-    box.get_by_role("button", name="Move all notes to the trash").click()
-    answered(page)
+    move_all = box.get_by_role("button", name="Move all notes to the trash")
+    press("Move all notes to the trash")
+    # The button is off from the press until the question is answered, however long the server counts.
+    expect(move_all).to_be_enabled()
     assert world.github.commits == commits and asked[-1] == f"Move {count} memories of barn to the trash? This includes 1 held for review. They stay there until you delete them for good.", asked
     agree[0] = True
-    box.get_by_role("button", name="Move all notes to the trash").click()
+    press("Move all notes to the trash")
     expect(toast).to_contain_text(f"{count} memories moved to the trash.")
     assert alive() == 0
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text(f"{count} memories changed back.")
     assert alive() == count
     # The way back stays in the trash after a reload. One that stops on the way offers to go on.
-    box.get_by_role("button", name="Move all notes to the trash").click()
+    press("Move all notes to the trash")
     expect(toast).to_contain_text(f"{count} memories moved to the trash.")
     # A rename counts a revision of each note in the trash, and leads back to the same version.
     brain.move_project("barn", "shed", apply=True)
@@ -3483,10 +3522,7 @@ def project_summary(page):
         expect(toast).to_contain_text(f"{count - 2} memories changed back.")
     assert alive() == count
     # A note that arrives while the question is open brings the question again.
-    page.click("nav a[href='#settings']")
-    if not box.locator("select").first.is_visible():
-        page.click("#projectbook summary")
-    box.locator("select").first.select_option("barn")
+    open_book()
     real_empty, once = projects.empty, []
 
     def empty(project, apply=False, seen=None):
@@ -3494,17 +3530,24 @@ def project_summary(page):
             once.append(brain.remember("Came in between", "barn"))
         return real_empty(project, apply, seen)
     with patch.object(projects, "empty", empty):
-        box.get_by_role("button", name="Move all notes to the trash").click()
+        shown = move_all.element_handle()
+        press("Move all notes to the trash")
         expect(toast).to_contain_text(f"{count + 1} memories moved to the trash.")
     assert asked[-1].startswith(f"Nothing was moved, because the project has other notes now. Move {count + 1} memories"), asked
+    # Each change ends with a new summary.
+    shown.wait_for_element_state("hidden")
+    shown = move_all.element_handle()
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text(f"{count + 1} memories changed back.")
+    # A summary that is read after the merge below says that the project is gone, and has no button.
+    shown.wait_for_element_state("hidden")
+    expect(move_all).to_be_visible()
     # The project that was shown is merged into another one.
     brain.remember("Stays where it is", "farm")
     organize.set_project("barn", description="The barn", apply=True)
     brain.move_project("barn", "farm", apply=True)
     commits = world.github.commits
-    box.get_by_role("button", name="Move all notes to the trash").click()
+    press("Move all notes to the trash")
     expect(toast).to_contain_text("barn is no longer a project of its own. The name now stands for farm.")
     assert world.github.commits == commits
     assert not page.evaluate("window.hacked")
@@ -3561,6 +3604,142 @@ def proposed_links(page):
     page.click("nav a[href='#library']")
     open_note(page, texts[0])
     expect(page.locator("#sheet li").filter(has_text="Proposed by the program, accepted by you · Confidence 100% by meaning")).to_have_count(1)
+
+
+def pressed_while_answering(page):
+    """An answer that comes in the middle of a press does not take the click, and a list that comes late leaves an open form alone."""
+    held, names = [], []
+
+    def keep_back(route):
+        held.append(route) if route.request.post_data_json["action"] in names else route.continue_()
+    page.route("**/api", keep_back)
+
+    def hold(*actions, start=None):
+        names[:] = actions
+        if start:
+            page.evaluate(start)
+        for _ in range(100):
+            if len(held) >= len(actions):
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(f"not asked for: {actions}, {held}")
+
+    def arrive():
+        names.clear()
+        while held:
+            route = held.pop(0)
+            with page.expect_response(lambda r: r.request == route.request) as answer:
+                route.continue_()
+            answer.value.finished()
+        # Long enough to draw an answer that nothing holds back.
+        page.wait_for_timeout(300)
+
+    def point(target):
+        target.scroll_into_view_if_needed()
+        area = target.bounding_box()
+        page.mouse.move(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2)
+        return area
+
+    box = page.locator("#week")
+    brain.remember("Old words about tea", "journal")
+    import weekly
+    real, key = weekly.week, ["one"]
+    older = lambda: dict(id=note_with("about tea")["id"], text="Tea of long ago", project="journal", on="2026-01-02", key=key[0])
+    with patch.object(weekly, "week", lambda *a: {**real(*a), "older": older()}):
+        page.click("#week summary")
+        dismiss = box.locator("article").filter(has_text="Tea of long ago").get_by_role("button", name="Dismiss")
+        # The mouse also takes the focus from a field that was typed in, which then says that it changed.
+        for key[0], first, down, up in (("mouse", lambda: page.locator("#query").press_sequentially("tea"), page.mouse.down, page.mouse.up),
+                                        ("space", dismiss.focus, lambda: page.keyboard.down(" "), lambda: page.keyboard.up(" "))):
+            page.evaluate("week()")
+            expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
+            hold("week", start="void week()")
+            first()
+            point(dismiss)
+            button = dismiss.element_handle()
+            down()
+            arrive()
+            # The end of another key is not the end of this press.
+            page.keyboard.press("Shift")
+            page.wait_for_timeout(400)
+            assert button.evaluate("b => b.isConnected"), f"{key[0]}: the button was replaced while it was pressed"
+            assert not page.evaluate("dispatchEvent(new Event('beforeunload', {cancelable: true}))"), "an answer that waits does not count as unsaved"
+            up()
+            expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
+        # A touch has its click a little after the finger is up.
+        key[0] = "touch"
+        page.evaluate("week()")
+        expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
+        touch = "(b, type) => b.dispatchEvent(new PointerEvent(type, {bubbles: true, pointerId: 7, pointerType: 'touch'}))"
+        hold("week", start="void week()")
+        button = dismiss.element_handle()
+        button.evaluate(touch, "pointerdown")
+        arrive()
+        assert button.evaluate(f"async b => {{ ({touch})(b, 'pointerup'); await new Promise(f => setTimeout(f, 50)); const there = b.isConnected; b.click(); return there }}"), "the button was replaced before the click of a touch"
+        expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
+        # An answer that came first is handled first, also when the end of the press before was missing.
+        page.evaluate("window.order = []")
+        for action in ("tags", "most_recalled"):
+            hold(action, start=f"void request('{action}', {{project: ''}}).finally(() => order.push('{action}'))")
+            page.locator("h1").first.evaluate(touch, "pointerdown")
+            arrive()
+        page.locator("h1").first.evaluate(touch, "pointerup")
+        page.wait_for_timeout(600)
+        assert page.evaluate("order") == ["tags", "most_recalled"], page.evaluate("order")
+        # A press whose end never comes holds nothing back for ever.
+        key[0] = "stuck"
+        point(box.locator("h3").first)
+        page.mouse.down()
+        page.evaluate("void week()")
+        expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
+        page.mouse.up()
+    # The parts above the map grow while its line is pressed.
+    above = names[:] = ["ai_changes", "large_changes", "statistics", "most_recalled"]
+    page.click("nav a[href='#overview']")
+    hold(*above)
+    line = page.get_by_text("Show the map")
+    place = point(line)
+    page.mouse.down()
+    arrive()
+    assert line.bounding_box() == place, "the line moved while it was pressed"
+    page.mouse.up()
+    expect(page.locator("#map")).to_have_attribute("open", "")
+    expect(page.locator("#numbers")).not_to_contain_text("Loading…")
+    # The projects were opened before the list with a new one came.
+    page.click("nav a[href='#settings']")
+    brain.remember("Came from the phone", "attic")
+    hold("load", start="void load()")
+    page.click("#projectbook summary")
+    form = page.locator("#projectbook")
+    pick, into, words = form.locator("select").first, form.locator("select").last, form.locator("textarea")
+    pick.select_option("travel")
+    words.fill("half typed")
+    into.select_option("home")
+    arrive()
+    for choice, value in ((pick, "travel"), (into, "home")):
+        expect(choice.locator("option[value=attic]")).to_have_count(1)
+        expect(choice).to_have_value(value)
+    expect(into.locator("option[value=travel]")).to_have_count(0)
+    expect(words).to_have_value("half typed")
+    page.unroute("**/api")
+
+
+def dragged_cards(page):
+    """A drag ends the press in every browser, so its move is saved at once, and so is the next one when the page is left."""
+    page.click("nav a[href='#tasks']")
+    drag = lambda text, state: page.locator(".card").filter(has_text=text).drag_to(page.locator(f"[data-state={state}]"))
+    toast = page.locator("#toast")
+    # In WebKit only the first drag after a load begins with a press that the page hears of, so each part has its own load.
+    commits = world.github.commits
+    drag("회의록", "done")
+    drag("Pick a paint color", "blocked")
+    page.wait_for_timeout(300)
+    page.reload()
+    expect(page.locator("#status")).to_have_text("42 memories")
+    assert world.github.commits == commits + 2, world.github.commits - commits
+    assert (note_with("회의록")["task"], note_with("Pick a paint color")["task"]) == ("done", "blocked")
+    drag("회의록", "in_progress")
+    expect(toast).to_contain_text("Moved to In progress", timeout=1000)
 
 
 def week_proposals(page):
@@ -4976,6 +5155,8 @@ def library_map(page):
     near = shown()
     assert near[0] < middle[0], (middle, near)
     assert unnamed(page) == []
+    # The places for the mouse hold only once the parts above the map are filled.
+    expect(page.locator("#overview").get_by_text("Loading…")).to_have_count(0)
     # A finger moves the map and not the page.
     assert box.locator("svg").evaluate("map => getComputedStyle(map).touchAction") == "none"
     box.locator("svg").scroll_into_view_if_needed()
@@ -5912,7 +6093,7 @@ CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit,
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
