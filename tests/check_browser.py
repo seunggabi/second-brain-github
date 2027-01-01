@@ -495,10 +495,12 @@ def card_menu(page):
         expect(until).to_have_value(later)
         expect(control).to_be_focused()
     # The chosen task is done elsewhere, so no other one takes its place.
+    pick.focus()
     brain.move_task(renew, "done")
     refresh()
     arrive()
     expect(pick).to_have_count(0)
+    expect(paint.get_by_role("button", name="Wait for another task")).to_be_focused()
     # Once the link is made, the list of tasks is not offered again.
     paint.get_by_role("button", name="Wait for another task").click()
     pick.select_option(key)
@@ -506,6 +508,60 @@ def card_menu(page):
     expect(page.locator("#toast")).to_contain_text("Added.")
     expect(paint.locator(".waits .item")).to_have_count(1)
     expect(pick).to_have_count(0)
+
+
+def card_focus(page):
+    """The focus never lands on what is hidden, stays where the user went, and never moves to the next date of a task."""
+    import tasks
+    page.click("nav a[href='#tasks']")
+    key = note_with("회의록")["id"]
+    card = page.locator(f"[data-card='{key}']")
+    summary = card.locator("summary", has_text="Move")
+    paint = page.locator("[data-card='%s']" % note_with("Pick a paint")["id"]).locator("summary", has_text="Move")
+    held = []
+
+    def keep_back(route):
+        held.append(route) if route.request.post_data_json["action"] == "move" else route.continue_()
+
+    # A move that fails leaves the focus where the user is by then.
+    for elsewhere in (page.locator("[data-state=todo] [data-new-task]"), paint):
+        answered(page)
+        summary.click()
+        page.route("**/api", keep_back)
+        card.get_by_role("button", name="Blocked", exact=True).click()
+        elsewhere.focus()
+        brain.append(key, "from the phone")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        assert held, "the move was not sent"
+        held.pop().continue_()
+        page.unroute("**/api")
+        expect(page.locator("#toast")).to_contain_text("changed somewhere else")
+        expect(card).to_contain_text("from the phone")
+        expect(elsewhere).to_be_focused()
+        page.locator("#toast").get_by_role("button", name="Dismiss").click()
+    # Another device finished one date of a repeating task, so the next one is not under the focus.
+    brain.update(key, when=date.today().isoformat())
+    tasks.set_repeat(key, "daily", "UTC")
+    page.reload()
+    summary.click()
+    done = card.get_by_role("button", name="Done for")
+    done.focus()
+    said = done.inner_text()
+    tasks.finish_occurrence(key, note_with("회의록")["repeat"]["occurrence"], "done")
+    page.evaluate("load()")
+    expect(done).not_to_have_text(said)
+    expect(summary).to_be_focused()
+    # A finished task goes into the hidden column.
+    page.check("#task-done")
+    summary.focus()
+    tasks.set_repeat(key, "never")
+    brain.move_task(key, "done")
+    page.evaluate("load()")
+    expect(card).to_be_hidden()
+    expect(page.locator("#tasks h1")).to_be_focused()
 
 
 def snoozed_card(page):
@@ -5500,7 +5556,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

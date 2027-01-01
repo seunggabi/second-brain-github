@@ -880,10 +880,16 @@ function keep(redraw) {
   const same = old.dataset.press ? `[data-row="${old.closest('[data-row]').dataset.row}"] [data-press="${old.dataset.press}"]`
     : old.matches('summary') ? `[data-card="${id}"] summary` : old.matches('.more') ? '.more'
     : id ? `[data-id="${CSS.escape(id)}"]` : 'button'
-  const own = old.closest('[data-card]')?.dataset.card
+  const own = old.closest('[data-card]')?.dataset.card, press = old.dataset.press, words = old.textContent
   redraw()
-  // A choice of a card that is gone, such as the column where the card is now, gives its place to the Move button.
-  if (!old.isConnected) (box.querySelector(same) || own && box.querySelector(`[data-card="${own}"] summary`) || heading()).focus()
+  if (old.isConnected) return
+  const inCard = css => own && box.querySelector(`[data-card="${own}"] ${css}`)
+  let found = box.querySelector(same)
+  // The same button for the next date of a repeating task would finish another one.
+  if (press === 'move-done' && found?.textContent !== words) found = null
+  // A list of tasks that closed gives its place to its button, a choice that is gone to Move. What is hidden takes no focus.
+  const next = [found, ['first', 'wait-for'].includes(press) && inCard('[data-press="wait"]'), inCard('summary')].find(n => n?.offsetParent)
+  ;(next || heading()).focus()
 }
 
 // ---- what this browser keeps ----
@@ -2288,8 +2294,9 @@ async function move(note, state, focus) {
     // A refresh may have replaced the list while the write was running.
     const current = data.tasks.find(t => t.id === note.id)
     if (current) current.task = to
-    board()
-    if (focus) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
+    keep(board)
+    // The user may be somewhere else by now, such as in the field for a new task.
+    if (focus && document.activeElement === document.body) document.querySelector(`[data-card="${note.id}"] summary`)?.focus()
   }
   const once = state === 'done' && repeating(note) && finishing(note)
   place(once ? 'todo' : state)
