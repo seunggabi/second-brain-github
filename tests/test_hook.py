@@ -5,6 +5,7 @@ import functools
 import io
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -3483,6 +3484,29 @@ class UnsentTest(HookTest):
         with self.subTest("the next message is there already"):
             events = [("stop", count, turn, app) for count, turn in ((1, "t1"), (2, "t1"), (2, "t2"), (3, "t2"), (3, "t3"))]
             self.assertEqual(run("early", *events, ("end", 3, None, app)), once)
+        # Cursor can write a message after the event of its turn. A turn counts when its message is there.
+        with self.subTest("late message"):
+            self.assertEqual(run("late", *(("stop", count, turn, app) for count, turn in ((1, "t1"), (1, "t2"), (2, "t2"), (3, "t3"))), ("end", 3, None, app)), once)
+        chance = random.Random(352)
+        for number in range(8):
+            for silent in (0, 2, 3):
+                # silent: this message is from a turn without an event in the excluded folder.
+                events = []
+                for n in range(1, 4 + bool(silent)):
+                    if n != silent:
+                        late = chance.random() < 0.5
+                        kinds = [chance.choice(("stop", "stop", "broken", "unread")) for _ in range(1 + (late or chance.random() < 0.5))]
+                        events += [(kind, n - (late and not i), f"t{n}", app) for i, kind in enumerate(kinds)]
+                    if n > 1 and chance.random() < 0.3:
+                        # The event of an earlier turn once more.
+                        events.append(("stop", n, f"t{n - 1}" if n - 1 != silent else "t1", app))
+                with self.subTest(events=events, silent=silent):
+                    saved, asked = run(f"chance {number} {silent}", *events, ("end", 3 + bool(silent), None, app))
+                    if silent:
+                        self.assertEqual(saved[silent - 1], 0)
+                    else:
+                        self.assertEqual([a + b for a, b in zip(saved, asked)], [1] * 3)
+                        self.assertTrue(any(e[0] == "unread" for e in events) or not any(asked))
 
 
 class FailureTest(HookTest):

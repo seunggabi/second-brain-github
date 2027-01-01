@@ -492,14 +492,14 @@ def doubt(client, payload, folders, event):
         kept = json.loads(file.read_text("utf-8")) if file.exists() else dict(path=payload.get("transcript_path"), project=None, count=0, digest="")
         turn = turn_of(payload)
         if event == "stop" and not (turn and turn[0] in kept.get("turns", ())):
-            kept["turns"] = [*kept.get("turns", ()), *turn]
             # So many new messages are from turns in these folders. A second event of one turn must not stand for a turn without one.
-            last, texts = kept.get("typed", kept["count"]), None
+            last, texts = reached(kept), None
             with contextlib.suppress(OSError, ValueError, TypeError, RuntimeError):
                 texts = len(all_typed(transcript(client, payload["transcript_path"])))
             if texts is None or texts > last:
                 # Of one that cannot be read nobody knows which turn it is, so take() lets the user decide.
-                kept.update(missed=kept.get("missed", 0) + 1, typed=texts or last, unread=texts is None or kept.get("unread", False))
+                kept.update(missed=kept.get("missed", 0) + 1, typed=texts or last, unread=texts is None or kept.get("unread", False),
+                            turns=[*kept.get("turns", ()), *turn])
         replace(file, json.dumps(dict(kept, doubt=list(dict.fromkeys([*kept.get("doubt", ()), *folders])))), follow=False)
     except BaseException:
         # Without the note, a later event would take the folders for allowed ones.
@@ -595,6 +595,11 @@ def turn_of(payload):
     return [digest_of(named)] if named and isinstance(named, str) else []
 
 
+def reached(earlier):
+    """Return how many messages the events so far stand for. Cursor can write one after the event of its turn, which then counts nothing."""
+    return max(earlier.get("typed", 0), earlier["count"] + earlier.get("missed", 0))
+
+
 def goes_on(earlier, real, texts, project, more):
     """Tell whether a Cursor transcript holds the messages counted before and at most so many new ones, besides those of doubt()."""
     expected = history(real, texts[:earlier["count"]], project)
@@ -621,12 +626,13 @@ def stop(client, payload, folders):
         return
     # Each turn has one typed message. Without the name of the turn, a repeated event cannot be told. A second new one belongs to a turn without this event, maybe in another folder.
     # The digest shows that the messages counted before are still the same ones.
-    if not goes_on(earlier, real, texts, project, 1):
+    grown = len(texts) > reached(earlier)
+    if not goes_on(earlier, real, texts, project, grown):
         return block(client, payload)
     # "x" fails when another first event was faster, which then blocks the conversation.
     with open(remembered, "x" if first else "w", encoding="utf-8") as file:
         json.dump(dict(history(real, texts, project), doubt=earlier.get("doubt", []), unread=earlier.get("unread", False),
-                       turns=[*earlier.get("turns", ()), *turn]), file)
+                       turns=[*earlier.get("turns", ()), *(turn if grown else ())]), file)
 
 
 def digest_of(text):
