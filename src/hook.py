@@ -288,7 +288,7 @@ def shared_note():
     # The list is read only now, so that a file that takes nothing back is not read twice.
     if again and again - set(json.loads(content(home() / "hooks.json") or "{}").get("exclude", [])):
         return (f"The shared file {file} excludes what you had taken out of the profile {profiles.chosen()}. It counts "
-                "again, because the hooks.json of the profile was changed by hand. Take it out once more to allow it.")
+                "again, because nothing shows that the hooks.json of the profile still leaves it out. Take it out once more to allow it.")
     return ""
 
 
@@ -327,6 +327,9 @@ def copied_record():
     """Return (stamp of the hooks.json that it was written with, list) from copied_file(), else (None, [])."""
     try:
         found = json.loads(copied_file().read_text("utf-8"))
+        # The form of the version before: a list, with no stamp of the file that it was written with.
+        if isinstance(found, list):
+            return None, found
         if isinstance(found["shared"], list):
             return found["hooks"], found["shared"]
     except (OSError, ValueError, KeyError, TypeError):
@@ -1545,6 +1548,9 @@ def run(client, event, stream):
             return None
         try:
             folders = workspaces(client, payload)
+            # Before the session in a stopped folder is turned away, so that it leaves a line too.
+            if event == "start" and (note := shared_note()):
+                write_log(client, event, note)
             if not folders or any(excluded(f) for f in folders):
                 return block(client, payload)
             if event == "stop":
@@ -1557,7 +1563,7 @@ def run(client, event, stream):
         if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
-        if event == "start" and (limit := " ".join(filter(None, (shared_note(), search_limit())))):
+        if event == "start" and (limit := search_limit()):
             write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end

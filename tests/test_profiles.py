@@ -68,9 +68,9 @@ class ProfileTest(unittest.TestCase):
         self.home = Path(folder.name).resolve()
         self.base = self.home / ".second-brain-github"
 
-    def run_python(self, *arguments, **env):
+    def run_python(self, *arguments, input=None, **env):
         kept = {k: v for k, v in os.environ.items() if not k.startswith(("BRAIN_", "GH_"))}
-        return subprocess.run([sys.executable, *arguments], cwd=ROOT / "src", capture_output=True, text=True,
+        return subprocess.run([sys.executable, *arguments], cwd=ROOT / "src", capture_output=True, text=True, input=input,
                               env=dict(kept, HOME=str(self.home), USERPROFILE=str(self.home), PYTHONPATH=str(ROOT), **env))
 
     def show(self, **env):
@@ -206,10 +206,18 @@ print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
         self.assertIn(f"The shared file {shared} excludes what you had taken out of the profile work", run_text(told))
         run("hook.configure(include='both'); hook.configure(include='more')")
         self.assertEqual(run_text(told), "")
-        # The record of the version before names no file, so it takes nothing out.
+        # The record of the version before names no file, so it takes nothing out, and that is said.
         run("hook.configure(include='both')")
         record.write_text('["both"]')
         self.assertEqual(run()[1], ["both", "mine"])
+        self.assertIn("what you had taken out", run_text(told))
+        # Also in the log of a session in the folder that is stopped by it.
+        (self.home / "both").mkdir()
+        payload = json.dumps(dict(session_id="s", cwd=str(self.home / "both"), source="startup"))
+        self.run_python("hook.py", "--client", "claude", "--event", "start", input=payload, BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertIn("what you had taken out", (self.base / "profiles/work/hooks.log").read_text())
+        record.write_text('[]')
+        self.assertEqual(run_text(told), "")
         # A damaged list of the profile allows nothing, also when the shared one is fine.
         (self.base / "profiles/work/hooks.json").write_text("{")
         done = self.run_python("-c", """import json, brain, dashboard, hook, organize
