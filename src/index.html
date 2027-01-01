@@ -85,6 +85,8 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #trash>p{max-width:68ch;margin-bottom:20px}
 #bin .note>button{align-self:start;justify-self:start}
 
+/* It belongs to the note that was saved in the library. */
+html:has(#library[hidden]) #receipt{display:none}
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
@@ -1156,10 +1158,18 @@ async function captured(given) {
     if (told) told.textContent = ''
     event.target.disabled = true
     try {
-      const now = await write(action, typeof fields === 'function' ? fields() : fields)
+      const {accepted, ...now} = await write(action, typeof fields === 'function' ? fields() : fields)
       await captured(now)
       heading().focus()
-      say(message)
+      if (accepted === undefined) say(message)
+      else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
+      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, async () => {
+        try {
+          await write('forget', {id:accepted.id, seen:accepted.revision})
+          say('Moved to trash. Git history also keeps it.')
+        } catch (error) { say(failed('changed', error)) }
+        load()
+      })
       load()
     } catch (error) {
       event.target.disabled = false
@@ -1199,6 +1209,9 @@ async function captured(given) {
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
         onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
+        // Whoever read the text here has reviewed it.
+        !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
+          onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value, accepted:true}), 'Saved and accepted.')}, 'Save and accept'),
         button('Discard', change('settle_capture', {key:c.key, seen:c.seen}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
@@ -1207,7 +1220,7 @@ async function captured(given) {
   // The answer to one session must not undo the trimming of another.
   const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value, f.defaultValue])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
-      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
+      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it. A draft waits under "Needs a look" until you accept it.'), el('ul', {}, waiting.map(session))) : '')
   for (const [of, text, before] of trimmed) {
     const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
     // What came since was not trimmed yet.
@@ -1239,11 +1252,13 @@ async function otherNames({exclude, waiting}) {
   const found = await request('captures', {names:true}).catch(() => null)
   if (otherNames.turn !== turn) return
   for (const row of $('captured').querySelectorAll('li[data-key]')) {
-    const why = found?.refused?.[row.dataset.key], save = row.querySelector('.save'), said = row.querySelector('.refused')
-    if (!save) continue
+    const why = found?.refused?.[row.dataset.key], saves = row.querySelectorAll('.save'), said = row.querySelector('.refused')
+    if (!saves.length) continue
     // Without an answer the button stays, and the server refuses what it must.
-    save.disabled = false
-    save.hidden = !!why
+    for (const save of saves) {
+      save.disabled = false
+      save.hidden = !!why
+    }
     said.hidden = !why
     said.textContent = why ? worded(why) : ''
   }
@@ -3440,6 +3455,8 @@ function sheet() {
   $('sheet').replaceChildren(
     el('div', {className:'row top'}, el('h2', {id:'detail-title', tabIndex:-1}, 'Memory'), button('Close', close)),
     body, labels(note), el('small', {}, facts),
+    ...v2 && note.status === 'draft' && !note.deleted_at ? [el('div', {className:'row upkeep'}, button('Accept', event => settled()
+      && act(note, 'accept', {expected:{revision:note.revision, text:note.text, project:note.project}}, 'Accepted.', event.target)))] : [],
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
@@ -3459,12 +3476,14 @@ async function receipt() {
   try { found = await request('receipt', {id}) } catch { found = null }
   if (stored !== id) return
   if (!found) return forgetReceipt()
+  // The message says that it was saved. This box only adds what the message does not say, or asks.
+  if (!found.note.task && !found.note.due && !found.note.tags?.length && !found.dates.length && !found.similar) return forgetReceipt()
   const key = JSON.stringify(found)
   if (!box.hidden && box.key === key) return
   const {note, dates, similar, date_set, time_not_set:clock} = found, inside = box.contains(document.activeElement)
   box.key = key
   box.hidden = false
-  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
+  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'In the project ', el('strong', {}, note.project),
       [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
       date_set && el('p', {}, 'The due date comes from the text.', clock ? ' ' + `The time ${clock} was not set.` : ''),

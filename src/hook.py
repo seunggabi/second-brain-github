@@ -1027,9 +1027,10 @@ def saved_parts(snapshot, client, key, messages):
     return held
 
 
-def save(client, job):
-    """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None.
+def save(client, job, accepted=False):
+    """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None. job["saved"] is the new note.
 
+    accepted: the user has read this text and accepts it now. Not a part of the job, which can come from a file.
     job: with the session as "kept" when it just ended, or as "waits" when its file was there.
     """
     import brain
@@ -1074,6 +1075,7 @@ def save(client, job):
 
     def change(snapshot):
         rest.clear()
+        job.pop("saved", None)
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
         # the second commit is refused and this runs again with the new notes. Trashed notes count too.
         if own in snapshot.entries or any(r.get("source") == source for r in snapshot.entries.values()):
@@ -1128,8 +1130,9 @@ def save(client, job):
         new = store.new_entry(rest.get("text", job["text"]), job["project"], source=source_of(client, rest["key"]) if rest else source)
         row = {**new, "id": own if own and not rest else new["id"],
                "tags": ["auto-capture"],
-               "status": "draft"}
-        return None, {row["id"]: row}
+               "status": "active" if accepted else "draft"}
+        # As it is stored, because the store can hold it for review. update() returns None, as a save does.
+        return lambda rows: job.update(saved=rows[row["id"]]), {row["id"]: row}
 
     try:
         guard.check(job["text"], job["project"])
@@ -1720,8 +1723,12 @@ def other_name_out(item, snapshot):
                      "the session hooks leave out. Otherwise discard it.")
 
 
-def settle(key, text=None, seen=None):
-    """Save the text that the user approved, or discard the capture when there is none. seen: the one that waiting() gave with the text."""
+def settle(key, text=None, seen=None, accepted=False):
+    """Save the text that the user approved, or discard the capture when there is none. Later end events do nothing.
+
+    seen: the one that waiting() gave with the text.
+    accepted: save it as a confirmed note and not as a draft. Return the new note, or None when there is none.
+    """
     item = next((i for i in waiting() if i["key"] == key), None)
     if not item:
         raise ValueError("This capture was already saved or discarded.")
@@ -1758,7 +1765,8 @@ def settle(key, text=None, seen=None):
     if text is not None:
         try:
             # An exclusion or a rule can arrive after the checks above, and the text must stay.
-            if left := save(item["client"], dict(text=text.strip(), project=project, key=key, approved=True)):
+            job = dict(text=text.strip(), project=project, key=key, approved=True)
+            if left := save(item["client"], job, accepted):
                 raise ValueError(refusal[left])
         except BaseException:
             # save() gives the session free for another end event, but here the user decides.
@@ -1768,6 +1776,7 @@ def settle(key, text=None, seen=None):
     else:
         claim.write_text("discarded", "utf-8")
     saving.unlink(missing_ok=True)
+    return job.get("saved") if text is not None else None
 
 
 # ---- entry point ----

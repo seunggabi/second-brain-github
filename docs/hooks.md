@@ -117,7 +117,7 @@ What is not saved:
 
 Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Settings** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
 
-- The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
+- The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft, save and accept it in one step, or discard it. The left-out messages are not stored anywhere.
 - A session that waits, was saved or was discarded is not captured again when it ends another time. Only [what is new in it](#when-a-saved-session-goes-on) is.
 - **One question for each session:** when a session goes on before you answered, its new part is added to the text that waits. An answer counts only for what the page showed you. If a part came in between, nothing is saved or discarded, and the page shows the text again with the new part. What you shortened stays. After your answer, only something new makes a new question. A part that waits for another reason or under another project has its own.
 - The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it, without a time limit. Only those that wait because [a folder is gone](#when-a-folder-is-gone) have a limit of number.

@@ -639,8 +639,11 @@ def configure(data):
 
 
 def settle_capture(data):
-    hook.settle(data["key"], data.get("text"), data.get("seen"))
-    return captures()
+    accepted = data.get("accepted") is True
+    row = hook.settle(data["key"], data.get("text"), seen=data.get("seen"), accepted=accepted)
+    if not accepted:
+        return captures()
+    return dict(captures(), accepted=row and dict(id=row["id"], revision=row["revision"], held=brain.digests.is_held(row)))
 
 
 def edit(data):
