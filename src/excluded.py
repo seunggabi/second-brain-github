@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import threading
@@ -428,35 +429,77 @@ def replace(file, text, follow=True):
 
 
 def folder_excluded(folder, listed=None):
-    names, targets, projects, _ = listed or settings()
+    listed = listed or settings()
     # What cannot be read is no reason to hold back a session when nothing is left out.
-    if not names and not targets:
-        return False
+    return bool(listed[0] or listed[1]) and matched(*facts(folder), listed)
+
+
+def facts(folder):
+    """Return (places, names) by which an entry can leave out a folder: its own, and those of its repositories and links."""
     given, folder, (root, project) = Path(folder), resolved(folder), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
-    places = [same_case(p) for p in (folder, *roots)]
     # A folder opened through a symbolic link also goes by the name of the link.
     links = [p for p in (given, *given.parents) if p.is_symlink()]
-    mapped = [name for path, name in projects.items() if same_case(path) in places]
-    known = {folded(name) for name in (project, *mapped, *(p.name for p in (*roots, *links)))}
+    return [[str(same_case(p)) for p in (folder, *roots)], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})]
+
+
+def matched(places, known, listed):
+    names, targets, projects, _ = listed
+    places = [Path(p) for p in places]
+    known = {*known, *(folded(name) for path, name in projects.items() if same_case(path) in places)}
     known |= {name.removesuffix(".git") for name in known}
     return bool(names & known) or any(p.is_relative_to(t) for p in places for t in targets)
 
 
-def leaves_out(folders=(), names=(), listed=None):
+def gone(folder):
+    """Tell whether a folder is no longer there. One that cannot be read is."""
+    try:
+        return not stat.S_ISDIR(os.stat(folder).st_mode)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return True
+    except OSError:
+        return False
+
+
+def lost(folders, was):
+    """Return the first folder of which nobody knows what it was, or "": None in was says so, or it is gone and not in was."""
+    return next((f for f in folders if (was[f] is None if f in was else gone(f))), "")
+
+
+def was_excluded(folder, listed, was):
+    """Answer by the facts() of a folder when the session ended, or fail when it is gone without them.
+
+    The path alone does not tell of which repository it was a worktree, what enclosed it or where a link led. Also for
+    one that is there: another folder can have taken its place since.
+    """
+    listed = listed or settings()
+    if not (listed[0] or listed[1]):
+        return False
+    if lost([folder], was):
+        raise RuntimeError("A folder of this session is gone, or nobody knows what it was, so nobody can tell whether it is excluded.")
+    return folder in was and matched(*was[folder], listed)
+
+
+def leaves_out(folders=(), names=(), listed=None, was=None):
     """Tell whether the user leaves out one of these folders or of these names of a project, for sure or in doubt.
 
-    A folder that cannot be read raises its error only when no other one is left out.
+    A folder that cannot be read raises its error only when no other one is left out. was: {folder: its facts() when the
+    session ended}. They count besides what the folder is now, and one that is gone without them raises an error too.
     """
+    if not folders and not names:
+        return False
+    # Once for all of them, because reading it is most of the work.
+    listed = listed or settings()
     if any(name_excluded(n, listed) for n in names):
         return True
     unknown = None
     for folder in folders:
-        try:
-            if folder_excluded(folder, listed):
-                return True
-        except (RuntimeError, ValueError, OSError) as error:
-            unknown = error
+        for asked in (folder_excluded, *([] if was is None else [lambda f, l: was_excluded(f, l, was)])):
+            try:
+                if asked(folder, listed):
+                    return True
+            except (RuntimeError, ValueError, OSError) as error:
+                unknown = error
     if unknown:
         raise unknown
     return False
@@ -473,15 +516,19 @@ def unreadable(folders):
     return ""
 
 
-def session(folders=(), names=()):
+def session(folders=(), names=(), was=()):
     """Return how the user leaves out a session, by its folders or the names of its project: "out", only in "doubt", or "".
 
     "out" allows to delete what waits, "doubt" neither to send nor to delete it. Settings or a folder that cannot be read
-    raise an error, because nobody knows the answer then. That is never "out".
+    raise an error, because nobody knows the answer then, unless a name already leaves it out in doubt. That is never "out". So does a folder that is gone and not in was.
     """
-    if not leaves_out(folders, names):
+    if not leaves_out(folders, names, was=was):
         return ""
-    return "out" if leaves_out(folders, names, sure_settings()) else "doubt"
+    with contextlib.suppress(RuntimeError, ValueError, OSError):
+        if leaves_out(folders, names, sure_settings(), was):
+            return "out"
+    # Also when nobody can tell whether it is out for sure: neither allows to send or to delete.
+    return "doubt"
 
 
 def name_in_doubt():
@@ -637,13 +684,14 @@ def project_exclusion(name, most=SEARCHED):
         return {True}
     # An excluded folder is often a parent of the projects.
     inside, unknown, _ = below(folders, most)
-    found, unread = [], False
+    found, unread, closed = [], False, next((f for f in folders if unknown and not gone(f) and not os.access(f, os.R_OK | os.X_OK)), None)
     for folder in (*folders, *projects, *inside.get(wanted, [])):
         try:
             root, project = locate(folder)
             # As in describe, which reads the settings each time.
             found.append((root, projects.get(project_key(root)) or project))
         except OSError:
+            closed = closed or folder
             # Its own name, the one that hooks.json gives it and, for a link, those of its target are all that is known.
             real = Path(real_path(folder))
             if wanted in {comparable(n) for p in (folder, real) for n in (p.name, projects.get(project_key(p)) or p.name)}:
@@ -658,7 +706,10 @@ def project_exclusion(name, most=SEARCHED):
     # is it enough that the user named the folder of the project.
     named = most > SEARCHED and False in result and wanted in map(comparable, projects.values())
     if True not in result and (unread or unknown and not named):
-        raise PermissionError("A folder in hooks.json cannot be read or searched in time.")
+        error = PermissionError("A folder in hooks.json cannot be read or searched in time.")
+        # Not in the text, because an AI client does not get a path on this computer.
+        error.folder = closed and str(closed)
+        raise error
     return result
 
 
