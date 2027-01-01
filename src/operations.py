@@ -23,7 +23,7 @@ UNRECORDED = set()
 
 
 NO_RECORD = "This request may have been saved already, but there is no record of it. Read the memories first."
-UNREAD = ("Nothing was written now. The record of earlier tries cannot be read or written, so this request may have been saved "
+UNREAD = ("Nothing more was written. The record of earlier tries cannot be read or written, so this request may have been saved "
           "already. Read the memories, check the access to {} and the free space, and then send the same request again with the "
           "same operation ID.")
 
