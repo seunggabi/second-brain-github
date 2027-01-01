@@ -3584,7 +3584,7 @@ def evidence(page):
 # Every visible text and name in English letters, without names, IDs, tags, commands and what belongs in a search or a template.
 ENGLISH = """() => {
   // AM and PM come from the browser: WebKit on Linux writes them in Korean too.
-  const names = /[AP]M(?= \\d)|GitHub CLI|GitHub|Git|AI|ID|CLI|Claude Code|Claude Desktop|Codex|Cursor|JSON|KB|README|Second Brain|Language|English|v?\\d[\\w.]*|(-?(project|tag|source|status|after|before):[a-z]*)|second-brain-github|docs\\/reminders\\.md|#[\\w:-]+|[0-9a-f]{32}|GMT|UTC|출처: project|~\\/work\\/client|\\bdefault\\b|:(date|due)\\b/g
+  const names = /[AP]M(?= \\d)|GitHub CLI|GitHub|Git|AI|ID|CLI|Claude Code|Claude Desktop|Codex|Cursor|JSON|KB|README|Second Brain|Language|English|Español|v?\\d[\\w.]*|(-?(project|tag|source|status|after|before):[a-z]*)|second-brain-github|docs\\/reminders\\.md|#[\\w:-]+|[0-9a-f]{32}|GMT|UTC|출처: project|~\\/work\\/client|\\bdefault\\b|:(date|due)\\b/g
   const shown = n => n.checkVisibility() && !n.closest('code,script,style,datalist,#repo'), found = new Set()
   const read = text => { if (/[A-Za-z]{2,}/.test(text.replace(names, ''))) found.add(text.trim()) }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
