@@ -7,7 +7,7 @@ uv sync --locked
 uv run --locked python -m unittest -v
 ```
 
-Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`. Both run in a temporary home folder, so your own settings are not touched.
+Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`. Both run in a temporary home folder, so your own settings are not touched. `SBG_CHECK_SLOW=request` or `SBG_CHECK_SLOW=answer` before the browser checks holds each request or each answer of the page back by half a second.
 
 A run that is stopped by a signal can leave its `second-brain-home-*` folder in the temporary folder of the system. You can delete it.
 

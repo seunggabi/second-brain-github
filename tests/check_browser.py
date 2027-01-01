@@ -27,8 +27,28 @@ from tests.test_brain import FakeGitHub
 
 # The checks save more notes at once than a person does, and all would be held for review.
 brain.digests.BURST_NOTES = 10**6
+# SBG_CHECK_SLOW=request holds each request of the page back before it is sent, =answer holds
+# each answer back. A fast computer hides the faults that a slow line shows.
+SLOW = os.environ.get("SBG_CHECK_SLOW", "")
+assert SLOW in ("", "request", "answer"), "SBG_CHECK_SLOW is request or answer"
 # A busy computer needs more than the usual 5 seconds to open a note.
-expect.set_options(timeout=15_000)
+expect.set_options(timeout=45_000 if SLOW else 15_000)
+# An aborted request fails at once, as a real one does.
+SLOW_FETCH = """(() => {
+const send = window.fetch.bind(window)
+const hold = signal => new Promise((done, fail) => {
+  const stop = () => fail(signal.reason)
+  if (signal?.aborted) return stop()
+  signal?.addEventListener('abort', stop, {once: true})
+  setTimeout(() => { signal?.removeEventListener('abort', stop); done() }, 500)
+})
+window.fetch = async (address, options) => {
+  if (BEFORE) await hold(options?.signal)
+  const answer = await send(address, options)
+  if (!BEFORE) await hold(options?.signal)
+  return answer
+}
+})()"""
 
 SCRIPT = "<script>window.hacked = 1</script><img src=x onerror='window.hacked = 1'>"
 UNBROKEN = "https://example.org/" + "abcdefghij" * 60
@@ -964,7 +984,7 @@ PRESSED = "window.took = 0; addEventListener('pointerdown', () => { window.press
 
 def happens(page, test, seconds=10):
     """Wait until this is true here, for example that a question was asked. An answer of the server can take longer than a fixed wait."""
-    for _ in range(int(seconds * 10)):
+    for _ in range(int(seconds * (40 if SLOW else 10))):
         if test():
             return
         page.wait_for_timeout(100)
@@ -973,7 +993,7 @@ def happens(page, test, seconds=10):
 
 def becomes(page, test):
     """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
-    for _ in range(30):
+    for _ in range(300 if SLOW else 30):
         if page.evaluate(test):
             return
         page.wait_for_timeout(100)
@@ -7609,6 +7629,16 @@ def main():
         # The projects that hooks leave out must not come from the home of this computer.
         with patch.object(profiles, "home", lambda: Path(cache)), patch.object(dashboard, "access_problem", return_value="github"), sync_playwright() as playwright:
             browser = getattr(playwright, args.browser).launch()
+            if SLOW:
+                # Checks open more contexts of their own, and those are slow too.
+                make = browser.new_context
+
+                def slowed(**options):
+                    context = make(**options)
+                    context.add_init_script(SLOW_FETCH.replace("BEFORE", str(SLOW == "request").lower()))
+                    return context
+
+                browser.new_context = slowed
             for name in args.checks or [c for c in CHECKS if args.browser == "chromium" or c not in CHROMIUM_ONLY]:
                 world.reset()
                 # Commit counts restart with each repository, so an old cache would look current.
@@ -7622,7 +7652,7 @@ def main():
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900), locale="en-US")
                 page, problems = context.new_page(), []
-                page.set_default_timeout(8000)
+                page.set_default_timeout(30_000 if SLOW else 8000)
                 page.on("pageerror", lambda e: problems.append(str(e)))
                 page.on("console", lambda m: problems.append(m.text) if "Security Policy" in m.text else None)
                 page.on("request", lambda r: problems.append(r.url) if f"//127.0.0.1:{port}/" not in r.url else None)
