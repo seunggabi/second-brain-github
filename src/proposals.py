@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import json
 import re
+import time
 
 import activity
 import digest
@@ -23,6 +24,8 @@ TITLES = {"Edit several memories": "Edit several notes", "Undo a bulk change": "
           "Link memories": "Merge notes", "Unlink memories": "Unlink notes", "Undo memory change": "Undo a change",
           "Set up project": "Set up a project", "Undo a group of changes": "Undo a group of changes", "Move project": "Move a project", "Propose digest": "Add a digest"}
 SHOWN, TEXT_CHARS, BODY_CHARS = 50, 1500, 50_000
+# Opening one takes a few seconds, and an AI client does not wait for ever either.
+LOCK_SECONDS = 30
 FORCED, BASE, MORE = "was replaced by a force push", "was pointed at another branch", "got more commits"
 # These follow from a change and are no part of what was asked for.
 DERIVED = ("id", "revision", "history", "created_at", "updated_at", "approved")
@@ -36,7 +39,7 @@ timelineItems(itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT],first:1){nodes{__typename}
 CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}"
 RESET_REF = "mutation($input:UpdateRefInput!){updateRef(input:$input){ref{id}}}"
 DELETE_REF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
-CREATE = "mutation($input:CreatePullRequestInput!){createPullRequest(input:$input){pullRequest{number}}}"
+CREATE = "mutation($input:CreatePullRequestInput!){createPullRequest(input:$input){pullRequest{id number headRefOid}}}"
 MERGE = "mutation($input:MergePullRequestInput!){mergePullRequest(input:$input){pullRequest{merged baseRefName}}}"
 CLOSE = "mutation($input:ClosePullRequestInput!){closePullRequest(input:$input){pullRequest{closed}}}"
 
@@ -140,8 +143,9 @@ def typed(action, number, commit, *more):
 
 def named(commit):
     """Return the commit that the user saw, or refuse a decision that names none."""
-    if not commit:
-        raise ValueError("Name the commit of the proposal that you saw, with --commit. Nothing was changed. The list shows the whole command: cli.py proposals")
+    commit = str(commit or "").strip().lower()
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("Name the commit of the proposal that you saw, with --commit and all 40 characters of it. Nothing was changed. The list shows the whole command: cli.py proposals")
     return commit
 
 
@@ -456,11 +460,21 @@ def discard_merged(item):
 @contextlib.contextmanager
 def one_at_a_time(repo):
     """Let one request on this computer look for its proposal and open it, or a second equal one resets the branch of the first."""
-    with contextlib.ExitStack() as held:
-        # In a folder that cannot be written a proposal still opens.
-        with contextlib.suppress(OSError):
-            held.enter_context(store.locked(store.cache_path(repo).with_suffix(".proposals.all")))
-        yield
+    path, until = store.cache_path(repo).with_suffix(".proposals.all"), time.monotonic() + LOCK_SECONDS
+    while True:
+        with contextlib.ExitStack() as held:
+            try:
+                # After an uninstall the lock would make the folder again.
+                free = profiles.removed() or held.enter_context(store.locked(path, wait=False))
+            except OSError:
+                # In a folder that cannot be written a proposal still opens.
+                free = True
+            if free:
+                yield
+                return
+        if time.monotonic() > until:
+            raise ValueError("Another proposal is being opened on this computer right now. Nothing was changed. Try again in a moment.")
+        time.sleep(0.2)
 
 
 def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
@@ -493,7 +507,7 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
                          "change, or close it to discard it.")
 
     def existing():
-        return next((p["number"] for p in opened(repo, branch)[1] if p["headRefName"] == branch), None)
+        return next((p for p in opened(repo, branch)[1] if p["headRefName"] == branch), None)
 
     if number := next((p["number"] for p in others if p["headRefName"] == branch), None):
         return answer(number, True)
@@ -512,17 +526,29 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     # store.commit would put these notes into the local copy, which holds only what is merged.
     additions = [dict(path=p, contents=base64.b64encode(t.encode()).decode()) for p, t in files.items()]
     profiles.announce()
-    send(store.COMMIT, repo, branch=dict(repositoryNameWithOwner=repo, branchName=branch), message=dict(headline=title),
+    made = send(store.COMMIT, repo, branch=dict(repositoryNameWithOwner=repo, branchName=branch), message=dict(headline=title),
          expectedHeadOid=snapshot.head, fileChanges=dict(additions=additions, deletions=[]))
     try:
-        number = send(CREATE, repo, repositoryId=found["id"], baseRefName=snapshot.branch, headRefName=branch, title=title,
-                      body=body)["createPullRequest"]["pullRequest"]["number"]
+        pull_request = send(CREATE, repo, repositoryId=found["id"], baseRefName=snapshot.branch, headRefName=branch, title=title,
+                            body=body)["createPullRequest"]["pullRequest"]
+        number = pull_request["number"]
     except (RuntimeError, KeyError, TypeError) as error:
         # The answer may be lost, or the same request may have been faster.
-        if not (number := existing()):
+        if not (pull_request := existing()):
             if not isinstance(error, store.Unconfirmed):
                 discard_branch(ref)
             raise
+        number = pull_request["number"]
+    # Before the pull request exists GitHub keeps no record of a push to its branch.
+    if pull_request["headRefOid"] != ((made.get("createCommitOnBranch") or {}).get("commit") or {}).get("oid"):
+        try:
+            send(CLOSE, repo, pullRequestId=pull_request["id"])
+        except RuntimeError:
+            raise ValueError("Somebody changed the branch of this proposal while it was opened. Nothing was changed, but its pull request could "
+                             f"not be closed. Do not merge it. Close it on GitHub: {link(repo, number)}") from None
+        discard_branch(ref)
+        raise ValueError(f"Somebody changed the branch of this proposal while it was opened, so pull request {number} was closed again. "
+                         "Nothing was changed. Ask for the change again.")
     # Without IDs: the notes themselves did not change, and brief counts the notes in this log.
     activity.add(store.activity_path(), "Open proposal", "ok", [])
     return answer(number, False)
@@ -567,7 +593,7 @@ def merge(number, seen=""):
     repo = store.repository()
     # The answer to an earlier try may have been lost.
     if done := next((p for p in opened(repo, state="MERGED")[1] if p["number"] == number), None):
-        if altered(done) == BASE:
+        if done["retargeted"]:
             return elsewhere(repo, number)
         discard_merged(done)
         how = altered(done) or "was merged at another commit than the one you saw" * bool(seen and seen != done["headRefOid"])
@@ -746,5 +772,5 @@ def command(action, number=None, ids=None, apply=False, commit=""):
     if action == "close":
         return close(number)
     if action == "pick":
-        return pick(number, ids, apply, named(commit) if apply else commit)
+        return pick(number, ids, apply, named(commit) if apply or commit else "")
     return dict(merge=merge, again=again)[action](number, named(commit))

@@ -134,7 +134,7 @@ class FakeGitHub:
             assert data["expectedHeadOid"] == self.refs[name]
             files = dict(self.trees[self.refs[name]], **{
                 f["path"]: base64.b64decode(f["contents"]).decode() for f in data["fileChanges"]["additions"]})
-            self.refs[name] = f"side{len(self.trees)}"
+            self.refs[name] = f"{len(self.trees):040x}"
             self.trees[self.refs[name]] = files
             answer = dict(commit=dict(oid=self.refs[name]))
         elif action == "createPullRequest":
@@ -144,7 +144,7 @@ class FakeGitHub:
             base = next(oid for oid in reversed(self.trees) if oid.startswith("head"))
             self.pulls.append(dict(id=f"P{number}", number=number, state="OPEN", title=data["title"], body=data["body"],
                                    headRefName=data["headRefName"], base=base, first=first))
-            answer = dict(pullRequest=dict(number=number))
+            answer = dict(pullRequest=dict(id=f"P{number}", number=number, headRefOid=first))
         elif action == "mergePullRequest":
             tip, base = self.trees[self.refs[pull["headRefName"]]], self.trees[pull["base"]]
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]

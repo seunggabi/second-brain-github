@@ -23,6 +23,8 @@ import store
 from tests.test_brain import RepositoryTest
 
 SECRET = "password: abcd1234"
+# Commits that somebody else made.
+PUSHED, ALONE = "b" * 40, "a" * 40
 
 
 class ProposalTest(RepositoryTest):
@@ -536,6 +538,42 @@ class RetryTest(ProposalTest):
         proposals.merge(2)
         self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
 
+    def test_a_commit_that_was_replaced_before_the_pull_request_opened_is_noticed(self):
+        """GitHub keeps no record of a push to a branch that has no pull request yet."""
+        real = self.github.review
+
+        def review(query, values):
+            if query == proposals.CREATE:
+                name = values["input"]["headRefName"]
+                self.github.trees[PUSHED] = self.github.trees[self.github.refs[name]]
+                self.github.refs[name] = PUSHED
+            return real(query, values)
+        for name, lose, refuse, words, state in (
+                ("", set(), set(), "pull request 1 was closed again", "CLOSED"), ("the answer is lost", {"createPullRequest"}, set(), "pull request 1 was closed again", "CLOSED"),
+                ("closing fails", set(), {"closePullRequest"}, "could not be closed. Do not merge it.*/pull/1$", "OPEN")):
+            with self.subTest(name):
+                self.github.refs, self.github.pulls, self.github.lose, self.github.refuse = {}, [], lose, refuse
+                keys = self.notes(f"one {name}", f"two {name}")
+                with patch.object(self.github, "review", review), self.assertRaises(Exception) as caught:
+                    self.tag(keys)
+                self.assertRegex(str(caught.exception), f"Somebody changed the branch.*{words}")
+                self.assertNotIn("cli.py", str(caught.exception))
+                self.assertEqual(([p["state"] for p in self.github.pulls], self.row(keys[0])["tags"]), ([state], []))
+                self.github.refuse = set()
+                if state == "CLOSED":
+                    self.assertEqual(self.tag(keys)["proposal"]["number"], 2)
+
+    def test_a_request_does_not_wait_for_ever_and_makes_no_folder_after_an_uninstall(self):
+        keys = self.notes("one", "two")
+        path = store.cache_path("user/notes").with_suffix(".proposals.all")
+        with store.locked(path), patch.object(proposals, "LOCK_SECONDS", 0), self.assertRaisesRegex(Exception, "Try again in a moment"):
+            self.tag(keys)
+        self.assertEqual(self.github.pulls, [])
+        self.assertEqual(self.tag(keys)["proposal"]["number"], 1)
+        with patch.dict(os.environ, BRAIN_CACHE_DIR=str(self.home / "gone")), patch.object(proposals.profiles, "removed", return_value=True), \
+                proposals.one_at_a_time("user/notes"):
+            self.assertFalse((self.home / "gone").exists())
+
     def test_a_digest_with_a_new_id_is_the_same_proposal(self):
         keys = self.notes("one", "two")
         call = dict(project="a", text="The summary", sources=[dict(id=k, revision=1) for k in keys],
@@ -660,8 +698,8 @@ class MergeTest(ProposalTest):
     def push(self, files):
         """Add a commit to the branch of the first proposal, as somebody with access to the repository can."""
         name = self.github.pulls[0]["headRefName"]
-        self.github.trees["pushed"] = {**self.github.trees[self.github.refs[name]], **files}
-        self.github.refs[name] = "pushed"
+        self.github.trees[PUSHED] = {**self.github.trees[self.github.refs[name]], **files}
+        self.github.refs[name] = PUSHED
 
     def test_what_somebody_pushed_later_is_not_merged(self):
         keys = self.notes("one", "two", "three")
@@ -721,11 +759,11 @@ class MergeTest(ProposalTest):
     def test_no_way_takes_a_branch_with_another_history_or_base(self):
         self.github.trees["older"] = {}
         for name, words, fields in (("a merge brought an older commit in, which comes first", "got more commits", dict(first="older")),
-                                    ("another base holds the proposed commit", "pointed at another branch", dict(first="pushed", onto="other"))):
+                                    ("another base holds the proposed commit", "pointed at another branch", dict(first=PUSHED, onto="other"))):
             for way in ("merge", "again", "preview", "pick"):
                 with self.subTest(name, way=way):
                     keys, _ = self.slipped(**fields)
-                    self.github.trees["older"] = self.github.trees["pushed"]
+                    self.github.trees["older"] = self.github.trees[PUSHED]
                     before = dict(self.github.files)
                     code, found = self.cli("proposals", *self.ways(keys)[way])
                     self.assertEqual(code, 1, found)
@@ -736,11 +774,11 @@ class MergeTest(ProposalTest):
         """The proposed commit was put on the default branch by hand, so the one pushed after it is alone in the pull request."""
         for way in ("merge", "again", "preview", "pick"):
             with self.subTest(way):
-                keys, seen = self.slipped(first="pushed")
+                keys, seen = self.slipped(first=PUSHED)
                 before = dict(self.github.files)
                 code, found = self.cli("proposals", *self.ways(keys, seen)[way])
                 self.assertEqual(code, 1, found)
-                self.assertIn("not at the commit that you saw, but at pushed", found["error"]["message"])
+                self.assertIn(f"not at the commit that you saw, but at {PUSHED}", found["error"]["message"])
                 self.assertEqual((self.github.files, self.github.pulls[0]["state"]), (before, "OPEN"))
 
     def alone(self, change, *texts, **fields):
@@ -753,9 +791,9 @@ class MergeTest(ProposalTest):
         row = store.revise(self.row(keys[0]), "bulk", tags=["nice"])
         tree[path] = store.dump(dict(row, history=[*row["history"][:-1], dict(row["history"][-1], by="brain")]))
         change(tree, keys)
-        self.github.trees["alone"], self.github.refs[name] = tree, "alone"
+        self.github.trees[ALONE], self.github.refs[name] = tree, ALONE
         self.github.pulls.append(dict(dict(id="P1", number=1, state="OPEN", title="Edit several notes: 1 note", body="", headRefName=name,
-                                           base=self.github.head, first="alone"), **fields))
+                                           base=self.github.head, first=ALONE), **fields))
         return keys
 
     def refused(self, words, keys):
@@ -811,7 +849,7 @@ class MergeTest(ProposalTest):
                 self.assertEqual(store.in_force(self.row(key)), status == "active")
                 new = dict(store.revise(row, "bulk", status="active", project=target))
                 new["history"][-1]["by"] = "brain"
-                self.github.trees["alone"] = dict(self.github.files, **{path: store.dump(dict(new, approved=store.approval(new)))})
+                self.github.trees[ALONE] = dict(self.github.files, **{path: store.dump(dict(new, approved=store.approval(new)))})
                 self.github.trees["base"] = dict(self.github.files)
                 self.github.pulls[0]["base"] = "base"
                 self.refused(words, [key, key])
@@ -907,10 +945,33 @@ class MergeTest(ProposalTest):
                 continue
             with self.subTest(way):
                 self.assertEqual(code, 1)
-                self.assertRegex(found["error"]["message"], "with --commit. Nothing was changed. .*cli.py proposals$")
+                self.assertRegex(found["error"]["message"], "with --commit and .*Nothing was changed. .*cli.py proposals$")
         with self.assertRaisesRegex(ValueError, "with --commit"):
             dashboard.ACTIONS["propose_again"](dict(number=1))
         self.assertEqual((self.github.files, [p["state"] for p in self.github.pulls]), (before, ["OPEN"]))
+
+    def test_a_commit_is_named_with_all_of_it(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        self.github.trees[PUSHED] = self.github.trees[self.github.refs[self.github.pulls[0]["headRefName"]]]
+        self.github.refs[self.github.pulls[0]["headRefName"]] = self.github.pulls[0]["first"] = PUSHED
+        for state in ("OPEN", "MERGED"):
+            for words in (PUSHED[:7], PUSHED[:39], "g" * 40, " "):
+                with self.subTest(state, words=words):
+                    code, found = self.cli("proposals", "merge", "1", "--commit", words)
+                    self.assertEqual(code, 1, found)
+                    self.assertIn("all 40 characters", found["error"]["message"])
+            self.assertEqual(self.github.pulls[0]["state"], state)
+            self.assertEqual(self.cli("proposals", "merge", "1", "--commit", PUSHED.upper()), (0, dict(number=1, merged=True)))
+
+    def test_a_merge_on_github_into_another_branch_is_named_after_a_force_push_too(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        commit = self.at(1)
+        self.github.pulls[0].update(onto="other", forced=True)
+        self.merge_on_github(1)
+        code, found = self.cli("proposals", "merge", "1", *commit)
+        self.assertEqual((code, found["merged"], self.row(keys[0])["tags"]), (1, False, []))
 
     def test_the_shown_commands_can_be_copied(self):
         keys = self.notes("one", "two")
@@ -933,7 +994,9 @@ class MergeTest(ProposalTest):
                 self.github.pulls[0]["onto"] = "other"
             return real(query, values)
         with patch.object(self.github, "review", review):
-            found = [proposals.merge(1)]
+            code, answer = self.cli("proposals", "merge", "1", *self.at(1))
+        self.assertEqual(code, 1)
+        found = [answer]
         # The same when it is asked for again.
         for answer in (*found, proposals.merge(1)):
             self.assertFalse(answer["merged"])
@@ -951,7 +1014,7 @@ class MergeTest(ProposalTest):
         self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
         # Asked again after a lost answer, and with a commit that somebody else did not merge.
         self.assertEqual(self.cli("proposals", "merge", "1", "--commit", item["commit"]), (0, dict(number=1, merged=True)))
-        self.assertIn("another commit than the one you saw", self.cli("proposals", "merge", "1", "--commit", "x")[1]["problem"])
+        self.assertIn("another commit than the one you saw", self.cli("proposals", "merge", "1", "--commit", PUSHED)[1]["problem"])
 
     def test_a_force_push_of_the_first_commit_is_noticed(self):
         """The branch has one commit again, so its commits alone look like the ones that were proposed."""
@@ -960,7 +1023,7 @@ class MergeTest(ProposalTest):
         path, item = store.entry_path(keys[0]), self.github.pulls[0]
         row = json.loads(self.github.trees[self.github.refs[item["headRefName"]]][path])
         self.push({path: store.dump(dict(row, text="slipped in"))})
-        item.update(first="pushed", forced=True)
+        item.update(first=PUSHED, forced=True)
         self.stopped("was replaced by a force push")
         proposals.close(1)
         self.assertEqual((proposals.show(), self.github.refs), ([], {}))
@@ -1256,7 +1319,7 @@ class PageTest(ProposalTest):
         brain.update(keys[0], content="one, edited")
         self.assertEqual(act("proposals")["items"][0]["state"], "conflict")
         with self.assertRaisesRegex(ValueError, "not at the commit that you saw"):
-            act("propose_again", number=1, commit="x")
+            act("propose_again", number=1, commit=PUSHED)
         found = act("propose_again", number=1, commit=act("proposals")["items"][0]["commit"])
         self.assertEqual((found["proposal"]["number"], [p["number"] for p in found["items"]]), (2, [2]))
         self.assertEqual(act("review_proposals", on=False), dict(on=False, items=[], problem=""))
