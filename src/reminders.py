@@ -21,6 +21,8 @@ if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
     for _name in ("BRAIN_REPO", "BRAIN_GH_USER"):
         os.environ.pop(_name, None)
     os.environ["BRAIN_PROFILE"] = sys.argv[sys.argv.index("--profile") + 1]
+    if "--cache" in sys.argv[1:-1]:
+        os.environ["BRAIN_CACHE_DIR"] = sys.argv[sys.argv.index("--cache") + 1]
 
 import brain
 import digest
@@ -246,9 +248,13 @@ def schedule(show_text=False, weekly=False, maintain=False, index=False):
     if sys.platform == "win32":
         if profile:
             flags += ["--profile", profile]
+            usual = Path.home() / ".cache" / "second-brain-github" / "profiles" / profile
+            cache = env.get("BRAIN_CACHE_DIR", str(usual))
+            if Path(cache) != usual:
+                flags += ["--cache", cache]
             env = {k: v for k, v in env.items() if k == "GH_CONFIG_DIR"}
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
-        for value in (*env.values(), python, script):
+        for value in (*env.values(), python, script, *flags):
             if set(value) & set('&|<>^%"\r\n'):
                 raise ValueError(f"Setup cannot print a safe command for {value!r}. "
                                  'Use paths and values without & | < > ^ % or ".')
@@ -302,8 +308,11 @@ def main(argv=None):
     mode.add_argument("--status", action="store_true", help="show times and counts of every job")
     mode.add_argument("--retry", choices=list(jobs.EVERY), help="run this job now, also when it is done or waits")
     parser.add_argument("--profile", default="", help="use this profile, as setup writes it for Windows")
+    parser.add_argument("--cache", default="", help="use this folder for the local copies of --profile, as setup writes it for Windows")
     args = parser.parse_args(argv)
     try:
+        if args.cache and os.path.abspath(args.cache) != os.path.abspath(os.environ.get("BRAIN_CACHE_DIR", "")):
+            raise ValueError("Write the folder as: --profile NAME --cache FOLDER, or set BRAIN_CACHE_DIR.")
         if args.profile and args.profile != profiles.chosen():
             raise ValueError("Write the profile as: --profile NAME, or set BRAIN_PROFILE.")
         names = ["reminders"] + ["weekly"] * args.weekly + ["maintain"] * args.maintain + ["index"] * args.index

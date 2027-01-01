@@ -4,9 +4,12 @@ import os
 import plistlib
 import shlex
 import subprocess
+import sys
+import tempfile
 import time
 import unittest
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -259,6 +262,33 @@ class ReminderTest(RepositoryTest):
         for name in ("GH_CONFIG_DIR", "BRAIN_CACHE_DIR"):
             with patch.dict(os.environ, {name: "relative-dir"}):
                 self.assertIn(os.path.abspath("relative-dir"), reminders.schedule())
+
+    def test_a_windows_task_of_a_profile_names_its_cache_folder(self):
+        with patch.object(reminders.sys, "platform", "win32"), patch.dict(os.environ, BRAIN_PROFILE="work"):
+            with patch.dict(os.environ, BRAIN_CACHE_DIR="/my notes/profiles/work"):
+                text = reminders.schedule()
+                self.assertIn(f'--profile work --cache \\"{os.path.abspath("/my notes/profiles/work")}\\"', text)
+                self.assertNotIn("setx BRAIN_CACHE_DIR", text)
+            with patch.dict(os.environ, BRAIN_CACHE_DIR="/a&calc/profiles/work"), self.assertRaisesRegex(ValueError, "safe command"):
+                reminders.schedule()
+            usual = Path.home() / ".cache" / "second-brain-github" / "profiles" / "work"
+            with patch.dict(os.environ, BRAIN_CACHE_DIR=str(usual)):
+                self.assertNotIn("--cache", reminders.schedule())
+
+    def test_a_task_uses_the_cache_folder_that_it_names(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home, ".second-brain-github", "profiles", "work")
+            folder.mkdir(parents=True)
+            (folder / "profile.json").write_text('{"repo": "user/notes", "account": "user"}', "utf-8")
+            cache = str(Path(home, "my notes", "profiles", "work"))
+            code = ("import os, runpy, sys\nsys.argv = sys.argv[1:]\nsys.path.insert(0, os.path.dirname(sys.argv[0]))\n"
+                    "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\nfinally:\n    print(os.environ['BRAIN_CACHE_DIR'])")
+            env = dict(os.environ, HOME=home, USERPROFILE=home, BRAIN_CACHE_DIR=str(Path(home, "other")))
+            # setUp replaces subprocess.run.
+            with subprocess.Popen([sys.executable, "-c", code, reminders.__file__, "--status", "--profile", "work", "--cache", cache],
+                                  env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                out, problem = child.communicate(timeout=50)
+            self.assertEqual((child.returncode, out.splitlines()[-1]), (0, cache), problem)
 
     def test_two_profiles_have_two_schedules(self):
         for system in ("darwin", "linux", "win32"):
