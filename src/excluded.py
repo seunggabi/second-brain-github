@@ -675,13 +675,14 @@ def project_exclusion(name, most=SEARCHED):
         return {True}
     # An excluded folder is often a parent of the projects.
     inside, unknown, _ = below(folders, most)
-    found, unread = [], False
+    found, unread, closed = [], False, next((f for f in folders if unknown and not gone(f) and not os.access(f, os.R_OK | os.X_OK)), None)
     for folder in (*folders, *projects, *inside.get(wanted, [])):
         try:
             root, project = locate(folder)
             # As in describe, which reads the settings each time.
             found.append((root, projects.get(project_key(root)) or project))
         except OSError:
+            closed = closed or folder
             # Its own name, the one that hooks.json gives it and, for a link, those of its target are all that is known.
             real = Path(real_path(folder))
             if wanted in {comparable(n) for p in (folder, real) for n in (p.name, projects.get(project_key(p)) or p.name)}:
@@ -696,7 +697,10 @@ def project_exclusion(name, most=SEARCHED):
     # is it enough that the user named the folder of the project.
     named = most > SEARCHED and False in result and wanted in map(comparable, projects.values())
     if True not in result and (unread or unknown and not named):
-        raise PermissionError("A folder in hooks.json cannot be read or searched in time.")
+        error = PermissionError("A folder in hooks.json cannot be read or searched in time.")
+        # Not in the text, because an AI client does not get a path on this computer.
+        error.folder = closed and str(closed)
+        raise error
     return result
 
 

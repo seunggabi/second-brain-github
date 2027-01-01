@@ -3276,7 +3276,7 @@ def captured_sessions(page):
         (places["two"] / ".git").write_text("gitdir: ../nowhere")
         page.evaluate("captured()")
         two = page.locator("#captured section li[data-key='later-two']")
-        expect(two).to_contain_text("nobody can tell whether it is excluded: ")
+        expect(two).to_contain_text("It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ")
         expect(two).to_contain_text(places["two"].name)
         expect(two.get_by_role("button", name="Save as a draft")).to_have_count(0)
         expect(two.get_by_role("button", name="Discard", exact=True)).to_be_visible()

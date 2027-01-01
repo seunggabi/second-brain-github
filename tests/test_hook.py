@@ -1862,7 +1862,31 @@ class UnsentTest(HookTest):
                 self.assertEqual([i["key"] for i in hook.waiting()], ["tools"])
                 # One that cannot be judged hides no reason of another.
                 with patch.object(hook, "other_name_out", side_effect=[RuntimeError("damaged"), "another name"]):
-                    self.assertEqual(dashboard.refused_names([dict(key=k, excluded=False) for k in "ab"]), dict(b="another name"))
+                    found = dashboard.refused_names([dict(key=k, excluded=False) for k in "ab"])
+                self.assertEqual((found["b"], found["a"]), ("another name", "It cannot be decided now whether another name of this project is excluded, so this cannot be saved yet. "
+                                                            "Reload the page later, or discard it."))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read every folder")
+    def test_the_list_names_the_folder_that_keeps_a_session_from_being_decided(self):
+        closed = self.home / "closed"
+        closed.mkdir()
+        self.addCleanup(closed.chmod, 0o700)
+        brain.remember("A note.", "acme")
+        brain.remember("A note.", "zeta")
+        self.renamed()
+        self.config(json.dumps(dict(exclude=[str(closed)])))
+        item = dict(text="x", project="acme", client="claude", folder=str(self.project), folders=[str(self.project)], secrets=0, at="2026-01-01T00:00:00+00:00")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / "one.review").write_text(json.dumps(item))
+        (self.folder / "two.review").write_text(json.dumps(dict(item, project="zeta")))
+        self.assertEqual(dashboard.captures(dict(names=True))["refused"], {})
+        closed.chmod(0)
+        self.assertEqual(dashboard.captures(dict(names=True))["refused"], dict(
+            one="It cannot be decided now whether another name of this project is excluded, because this folder cannot be read: ~/closed. "
+                "To save this, let this program read it and reload the page."))
+        with self.assertRaises(PermissionError) as caught:
+            hook.settle("one", "Save it anyway.")
+        self.assertNotIn("closed", str(caught.exception))
 
     def test_a_server_from_before_the_move_still_recalls(self):
         # Its count_recalls() looks for this name in hook.py, which it reads at the first recall.
