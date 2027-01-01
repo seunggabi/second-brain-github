@@ -467,7 +467,8 @@ def block(client, payload, folders=()):
 def goes_or_stays(client, payload, folders, unsure=False):
     """Drop what waits of this session, or note these folders in it. may_send then asks about them too, and it goes or stays for what they turn out to be."""
     file = session_files(client, payload)[2].with_suffix(".unsent")
-    if not held(file, folders, unsure):
+    # Without one, no folder is asked about again, which can take time that a stopped event does not have.
+    if file.exists() and not held(file, folders, unsure):
         file.unlink(missing_ok=True)
     elif file.exists():
         note(file, folders=list(dict.fromkeys([*places(json.loads(file.read_text("utf-8"))), *folders])))

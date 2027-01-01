@@ -3217,14 +3217,6 @@ class UnsentTest(HookTest):
         """Type one message in each folder. The second event meets the trouble, and after() runs when it is over. Return the messages."""
         name = f"{client} {trouble} {len(list(self.folder.glob('*')))}"
         typed, sound = [], (self.home / ".second-brain-github" / "hooks.json").read_text("utf-8")
-        ask, calls = hook.excluded.leaves_out, []
-
-        def once(*given, **named):
-            # The timer ends an event only once.
-            calls.append(given)
-            if len(calls) == 1:
-                raise hook.Deadline
-            return ask(*given, **named)
         for number, folder in enumerate(folders):
             typed.append(f"{name} message {number} " + "x" * 120)
             given = dict(session_id=name) if client == "devin" else dict(conversation_id=name, workspace_roots=[str(folder)])
@@ -3241,7 +3233,7 @@ class UnsentTest(HookTest):
                         undo.callback(git.write_text, git.read_text())
                         git.write_text("gitdir: ../nowhere\n")
                     elif trouble == "time":
-                        undo.enter_context(patch.object(hook.excluded, "leaves_out", side_effect=once))
+                        undo.enter_context(patch.object(hook.excluded, "leaves_out", side_effect=hook.Deadline))
                     else:
                         undo.enter_context(patch.object(hook, "all_typed", side_effect=OSError("locked")))
                 self.call(client, "prompt" if client == "devin" else "stop", self.payload(client, **given, **dict(prompt=typed[-1]) if client == "devin" else {}))
