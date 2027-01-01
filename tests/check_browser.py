@@ -3506,13 +3506,16 @@ def project_summary(page):
             once.append(brain.remember("Came in between", "barn"))
         return real_empty(project, apply, seen)
     with patch.object(projects, "empty", empty):
+        shown = move_all.element_handle()
         press("Move all notes to the trash")
         expect(toast).to_contain_text(f"{count + 1} memories moved to the trash.")
     assert asked[-1].startswith(f"Nothing was moved, because the project has other notes now. Move {count + 1} memories"), asked
+    # Each change ends with a new summary.
+    shown.wait_for_element_state("hidden")
     shown = move_all.element_handle()
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text(f"{count + 1} memories changed back.")
-    # The Undo ends with a new summary. One that is read after the merge below says that the project is gone, and has no button.
+    # A summary that is read after the merge below says that the project is gone, and has no button.
     shown.wait_for_element_state("hidden")
     expect(move_all).to_be_visible()
     # The project that was shown is merged into another one.
@@ -3643,9 +3646,9 @@ def pressed_while_answering(page):
         expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
         page.mouse.up()
     # The parts above the map grow while its line is pressed.
-    names[:] = ["ai_changes", "statistics"]
+    above = names[:] = ["ai_changes", "large_changes", "statistics", "most_recalled"]
     page.click("nav a[href='#overview']")
-    hold("ai_changes", "statistics")
+    hold(*above)
     line = page.get_by_text("Show the map")
     place = point(line)
     page.mouse.down()
