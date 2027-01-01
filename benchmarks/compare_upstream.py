@@ -95,17 +95,20 @@ def quality(checkout):
                 sample=[r for r in full if r["id"] in chosen])
 
 
-def upstream(checkout):
-    """Run upstream's own evaluation code on its own copy of the open model weights."""
-    sessions, questions = probe()
+def ask_upstream(checkout, sessions, questions, asked=()):
+    """Run upstream's own evaluation code on its own copy of the open model weights. `asked` are IDs of LongMemEval."""
     shutil.copy(ROOT / "benchmarks/upstream_search.ts", checkout / "test/eval/compare-search.ts")
     with tempfile.TemporaryDirectory() as folder:
         given, out = Path(folder, "in.json"), Path(folder, "out.json")
-        given.write_text(json.dumps(dict(sessions=sessions, questions=questions,
-                                         longmemeval=[q["id"] for q in stratified(longmemeval(checkout)[1], SAMPLE)])))
+        given.write_text(json.dumps(dict(sessions=sessions, questions=questions, longmemeval=list(asked))))
         subprocess.run(["node", "scripts/eval-run-ts.mjs", "test/eval/compare-search.ts", given, out], cwd=checkout, check=True,
                        env=dict(PATH=os.environ["PATH"], HOME=folder, WRANGLER_SEND_METRICS="false", CI="1"))
-        return dict(json.loads(out.read_text()), commit=COMMIT)
+        return json.loads(out.read_text())
+
+
+def upstream(checkout):
+    chosen = [q["id"] for q in stratified(longmemeval(checkout)[1], SAMPLE)]
+    return dict(ask_upstream(checkout, *probe(), chosen), commit=COMMIT)
 
 
 def speed(checkout):
@@ -171,14 +174,19 @@ def mean(rows, key, kind=""):
     return sum(values) / len(values)
 
 
-def better(gaps):
-    """Name a side only if the exact two-sided sign test over the questions that differ gives p < 0.05.
+def sign_test(gaps):
+    """Return the questions won here, those won by upstream, and the exact two-sided p over the questions that differ.
 
     A gap is the score here minus the score upstream on one question.
     """
     wins, losses = sum(g > 1e-3 for g in gaps), sum(g < -1e-3 for g in gaps)
     n = wins + losses
-    p = 2 * sum(math.comb(n, i) for i in range(min(wins, losses) + 1)) / 2 ** n
+    return wins, losses, min(1, 2 * sum(math.comb(n, i) for i in range(min(wins, losses) + 1)) / 2 ** n)
+
+
+def better(gaps):
+    """Name a side only if the sign test gives p < 0.05."""
+    wins, losses, p = sign_test(gaps)
     return "no clear difference" if p >= 0.05 else "here" if wins > losses else "upstream"
 
 
