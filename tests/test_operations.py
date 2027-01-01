@@ -33,6 +33,21 @@ def unreadable(*files):
         yield
 
 
+@contextlib.contextmanager
+def failing_once(owner, name, file, nth):
+    """Make only the nth read or write of this file fail, as with too many open files or a full disk."""
+    real, seen = getattr(owner, name), []
+
+    def failing(given, *args, **kwargs):
+        if given == file:
+            seen.append(given)
+            if len(seen) == nth:
+                raise OSError(24, "Too many open files")
+        return real(given, *args, **kwargs)
+    with patch.object(owner, name, failing):
+        yield
+
+
 class OperationTest(RepositoryTest):
     def call(self, key, name, **arguments):
         """Call a tool the way a client of the MCP server does, with the ID beside the arguments."""
@@ -292,6 +307,35 @@ class OperationTest(RepositoryTest):
         with unreadable(operations.spare()):
             self.assertFalse(self.call("c", "append", id=key, addition="more")[0])
         self.assertEqual([brain.get(key)["text"].count(w) for w in ("once", "other", "web", "plain", "more")], [1, 0, 0, 1, 1])
+
+    def test_an_error_of_the_record_before_the_change_writes_nothing_and_after_it_is_no_error(self):
+        import hook
+
+        key = brain.remember("walk", "p")["id"]
+        # The reads are those of the first look, of begin and of finish. The writes are those of begin and of finish.
+        for owner, name, count, before_the_change in ((Path, "read_text", 2, True), (Path, "read_text", 3, False),
+                                                      (hook, "replace", 1, True), (hook, "replace", 2, False)):
+            with self.subTest(name=name, nth=count):
+                word = f"{name} {count}"
+                with self.web() as web:
+                    def post():
+                        return web.post("/append", json=dict(id=key, addition=f"web {word}"), headers={"Idempotency-Key": word})
+                    with failing_once(owner, name, operations.path(), count):
+                        first = post()
+                    second = post()
+                self.assertEqual((first.status_code, second.status_code), (400 if before_the_change else 200, 200), first.text)
+                if before_the_change:
+                    self.assertIn("same operation ID", first.text)
+                else:
+                    self.assertEqual(second.json(), first.json())
+                with failing_once(owner, name, operations.path(), count):
+                    failed, text, _ = self.call(word, "append", id=key, addition=f"mcp {word}")
+                self.assertEqual(failed, before_the_change, text)
+                failed, text, _ = self.call(word, "append", id=key, addition=f"mcp {word}")
+                # Without the result the record still says that it was saved.
+                self.assertTrue(not failed if before_the_change else "saved already" in text, text)
+                stored = brain.get(key)["text"]
+                self.assertEqual((stored.count(f"web {word}"), stored.count(f"mcp {word}")), (1, 1))
 
     def test_a_read_error_does_not_drop_the_other_records(self):
         key = brain.remember("walk", "p")["id"]
