@@ -435,8 +435,7 @@ def half_moved(snapshot):
 def going(snapshot, name):
     """Return the project to which the unfinished rename of name took its description."""
     rows = [r for r in snapshot.entries.values() if r["tags"] and r["history"] and names_project(r) and name in begun(r)]
-    project = min(rows, key=lambda r: PROFILE not in r["tags"])["project"]
-    return guard.redact(project) if guard.find(project) else project
+    return min(rows, key=lambda r: PROFILE not in r["tags"])["project"]
 
 
 def named_project(snapshot, name):
@@ -1764,14 +1763,15 @@ def move_project(source: str, target: str, apply: bool = False, reason: str = ""
     def renames(snapshot):
         """Return every changed note, or refuse before the first commit what a later one would refuse."""
         changed = carried(snapshot, source, target, joins=target)
+        named = lambda name: guard.redact(name) if guard.find(name) else name
         about, own = (about_projects(snapshot).get(name, {}) for name in (target, source))
         # Once the user gave the name a description of its own, it is a project again.
         if "earlier" in about and not about["profile"] and not any(target in begun(r) for r in snapshot.entries.values() if r["project"] == source and r["tags"]):
             # What is left there would get the description of another project, and could show.
-            raise ValueError(f"The rename of {target} to {going(snapshot, target)} is not finished. Finish it first.")
+            raise ValueError(f"The rename of {target} to {named(going(snapshot, target))} is not finished. Finish it first.")
         # What is left under source is archived only until it follows its description.
         if "earlier" in own and own["archived"] and not own["profile"] and not about.get("archived") and target != (now := going(snapshot, source)):
-            raise ValueError(f"The rename of {source} to {now} is not finished. Finish it first.")
+            raise ValueError(f"The rename of {source} to {named(now)} is not finished. Finish it first.")
         if len(target) > 128 - len(MEMBER) and any(target in tagged(r, MEMBER) for r in changed.values()):
             raise ValueError("Notes of other projects were added to this one, and a tag can hold up to 128 characters. "
                              "Use a name of up to 117 characters.")
