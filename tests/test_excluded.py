@@ -453,7 +453,8 @@ ASKED = dict(
     SEARCHED_FOR_A_MOVE="brain", Waits="organize", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
     folded="feed projects sources", hidden_projects="brain organize", is_path="brain dashboard", left_out="feed weekly", name_excluded="brain projects",
     parsed="preferences", project_exclusion="brain organize", raw_settings="dashboard preferences", read_once="weekly", search_limit="dashboard",
-    settings="brain feed projects", shared_note="dashboard preferences", unusable="brain sources", write_settings="preferences")
+    settings="brain feed projects", settle="dashboard", shared_note="dashboard preferences", unusable="brain sources", waiting="dashboard",
+    write_settings="preferences")
 
 
 class PageTest(World):
