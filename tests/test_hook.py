@@ -1493,6 +1493,14 @@ class UnsentTest(HookTest):
             self.offline(session, session + ONE + TWO)
             aged(days)
         self.hooked("start")
+        # A worker may be saving it, and the claim of one that was stopped does not keep it for good.
+        claims = [f.with_suffix(".saved") for f in self.kept()]
+        for claim in claims:
+            claim.touch()
+        hook.send_unsent()
+        self.assertEqual(len(self.kept()), 2)
+        for claim in claims:
+            os.utime(claim, (1, 1))
         hook.send_unsent()
         [left] = self.kept()
         self.assertTrue("new" + ONE in left.read_text() and len(self.saved()) == 1)

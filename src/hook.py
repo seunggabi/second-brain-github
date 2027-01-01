@@ -1185,7 +1185,8 @@ def send_unsent():
             # Not when GitHub could not be reached: then this was no real try.
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
                 age = date.today() - kept_since(json.loads(file.read_text("utf-8")))
-                if age.days > UNSENT_DAYS and not file.with_suffix(".saved").exists():
+                claim = file.with_suffix(".saved")
+                if age.days > UNSENT_DAYS and not (claim.exists() and time.time() - claim.stat().st_mtime < ABANDONED):
                     give_up(file, f"it waited longer than {UNSENT_DAYS} days")
 
 
@@ -1195,9 +1196,9 @@ def may_send(file, item):
     # First, because such a text may not stay here either, whatever it waits for. An exclusion of either name counts.
     out = kept_out(item)
     if (project := name_now(item)) != item["project"]:
+        # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
         item["project"] = project
         out = out or kept_out(item)
-        note(file, project=project)
     if out or not sources.allowed(item["client"], item["project"], sources.rules()):
         file.unlink(missing_ok=True)
         return False
