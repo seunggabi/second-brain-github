@@ -751,6 +751,8 @@ function startHold(by) {
 // The list of a select opens at once and can swallow the end of the press.
 addEventListener('pointerdown', event => event.button || event.target.closest('select') || startHold(event.pointerId), true)
 addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(event.key), true)
+// An answer can come while Enter is held down, and its repeats would answer for a text that nobody has read. Space presses only when it is let go.
+addEventListener('keydown', event => event.key === 'Enter' && event.repeat && event.target.closest('#captured button') && event.preventDefault(), true)
 // WebKit can tell no end of a press that becomes a drag, and a menu or a scrollbar can hide it until the mouse moves again.
 // Another key or finger ends nothing. The work of a click comes first, and a touch has its click a little after the finger is up.
 const over = event => event.type.startsWith('pointer') ? event.pointerId === hold.by && !event.buttons : event.type !== 'keyup' || event.key === hold.by
@@ -1243,9 +1245,10 @@ async function captured(given) {
       event.target.disabled = false
       if (told) {
         told.textContent = failed('saved', error)
+        // Nothing was saved as far as anybody knows, so what stands in the box is kept if the session is gone.
+        if (text) delete text.dataset.sent
         // A session that went on shows its new part, and the error stays with it.
         if (of) await request('captures').then(captured, () => {})
-        if (text) delete text.dataset.sent
         const again = told.isConnected ? told : box.querySelector(`li[data-key="${CSS.escape(of)}"] .error`)
         again ? again.textContent = told.textContent : say(told.textContent)
         if (document.activeElement === document.body) [...form.querySelectorAll('button')].find(b => b.textContent === pressed.textContent)?.focus({preventScroll:true})

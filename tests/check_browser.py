@@ -3628,6 +3628,33 @@ def asked_again(page):
     expect(aside).to_contain_text("Nothing here can be saved any more")
     aside.get_by_role("button", name="Close").click()
     expect(aside).to_have_count(0)
+    # Edited by hand, and then another window discards the session.
+    waits("gone", "The valve of gone drips")
+    page.evaluate("captured()")
+    field("gone").fill("Edited by hand")
+    hook.settle("gone")
+    press("gone", "Save as a draft")
+    expect(aside.locator("textarea")).to_have_value("Edited by hand")
+    aside.get_by_role("button", name="Close").click()
+    expect(aside).to_have_count(0)
+    # A key that is held down is one press. It is refused, and its repeats do not answer for the new part.
+    waits("held", "The valve of held drips")
+    page.evaluate("captured()")
+    expect(field("held")).to_be_visible()
+    for key in "Enter", "Space":
+        for button in "Save as a draft", "Save and accept", "Discard":
+            part = f"- {button} with {key}"
+            hook.note(folder / "held.review", text=field("held").input_value() + "\n" + part)
+            row("held").get_by_role("button", name=button, exact=True).focus()
+            for _ in range(20):
+                page.keyboard.down(key)
+                page.wait_for_timeout(100)
+            page.keyboard.up(key)
+            answered(page)
+            expect(row("held").locator(".error")).to_contain_text("This session went on")
+            assert part in field("held").input_value() and not notes("The valve of held"), (key, button)
+    row("held").get_by_role("button", name="Discard", exact=True).press("Enter")
+    expect(row("held")).to_have_count(0)
     if page.context.browser.browser_type.name != "chromium":
         return
     # A new part comes while one composes. The press that ends the composing is the one that would accept it unseen.
@@ -3677,7 +3704,8 @@ def typed_late(page):
         """Press something, go to the field and type there, one letter after the other, while the answer is late."""
         before = box.input_value()
         press()
-        box.evaluate("(n, at) => { n.focus(); n.setSelectionRange(at, at) }", at)
+        # In the middle first: WebKit brings the caret into sight a moment after the focus, and that is not the page moving.
+        box.evaluate("(n, at) => { n.scrollIntoView({block:'center'}); n.focus(); n.setSelectionRange(at, at) }", at)
         top = box.bounding_box()["y"]
         page.keyboard.type(words, delay=35)
         answered(page)
