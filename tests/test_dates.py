@@ -46,6 +46,17 @@ class DatesTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(self.found(text), [])
 
+    def test_a_day_that_is_said_to_repeat_after_it_is_no_offer(self):
+        for text in ("화분은 일요일마다 물을 준다", "일요일 마다 청소", "일요일 아침마다 산책", "일요일 아침 7시마다 산책", "2월 3일마다 점검", "일요일에마다 확인",
+                     "일요일마다는 쉰다", "on Sunday every week", "on Sunday every other week", "on Sunday each week", "March 3 every month", "Monday, every week", "Sunday weekly."):
+            with self.subTest(text):
+                self.assertEqual(self.found(text), [])
+        # Words that only look alike.
+        for text, day in (("일요일 마당 청소", "일요일"), ("일요일 마다가스카르로 출발", "일요일"), ("일요일에 집집마다 전단", "일요일"), ("Send the Friday weekly report", "Friday"),
+                          ("on Sunday every time slot is taken", "Sunday"), ("Friday, each weekend helper comes", "Friday")):
+            with self.subTest(text):
+                self.assertEqual([words for words, _ in self.found(text)], [day])
+
     def test_birthdays_ranges_and_versions_are_no_offer(self):
         for text in ("Kim's birthday is June 5", "Mina: birthday on Jan. 5", "생일은 6월 5일", "born on June 5", "Pay tax every year on June 5", "every Friday", "매주 금요일",
                      "Trip June 5-7", "Trip June 5 – June 9", "Trip June 5 to June 9", "from June 5 until June 9", "between June 5 and June 9",

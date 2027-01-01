@@ -246,6 +246,7 @@ Intended differences from the first four tools:
 - Who types on while a note, an update, a task or a project is being saved keeps that text in the field. Only what was sent is saved, and after an error the message says whether the first part was saved. (#371)
 - A part of a search that you are changing stays when the answer to another change arrives. (#371)
 - When an answer draws a list again, the focus stays on the same button. Before, it could go to the **Close** or **Remove** of another line. (#371)
+- A day that is said to repeat after it, as in "일요일마다" or "Sunday every week", is no longer offered as a due date.
 
 ### Security
 
