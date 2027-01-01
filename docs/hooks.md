@@ -59,9 +59,10 @@ Without a connection, or when GitHub refuses, the checked extract stays on this 
 A folder of a session that waits can be gone, such as a removed worktree or a disk that is not plugged in.
 
 - **Nothing is excluded:** the session is saved as usual.
-- **Something is excluded:** the exclusions are compared with the paths and names that the folder had when the session ended, also those of its repository, of the repositories around it and of the links to it. If one is excluded, the session is removed, else it is saved. They count too when another folder has taken the place of the one that is gone.
+- **Something is excluded:** the exclusions are compared with the paths and names that the folder had when the session ended, also those of its repository, of the repositories around it and of the links to it. If one is excluded, the session is removed, else it is saved. They count too when another folder has taken the place of the one that is gone by the time it is saved.
 - **Moved or renamed after the session:** a repository is known here only by its old path and name. Exclude the old ones too while a session of it waits.
-- **Nobody can tell:** sometimes these are not known. An earlier version did not note them, so each session that it kept counts here while anything is excluded, also when its folder is still there. So does a Cursor or Devin session that went on in a folder that is gone. So does a session whose folder goes while it ends. Then the session waits for your decision in the dashboard, which names the folder. Save it only if it does not belong to what you left out.
+- **Nobody can tell:** sometimes these are not known. An earlier version did not note them, so each session that it kept counts here while anything is excluded, also when its folder is still there. So does a Cursor or Devin session that went on in a folder that is gone. So does a session whose folder goes while it ends, and one whose record below is damaged. Then the session waits for your decision in the dashboard, which names the folder. Save it only if it does not belong to what you left out.
+- **When the session ends again:** the client can hand over the same messages once more, also those of a session that was removed here. So a `.was` file for each session keeps these paths and names, without any text. They count at each later end of the session and of a fork of it. If a folder was an excluded one before and another one has its path now, nobody can tell which messages were typed in which. The messages that an earlier end took are left out, and the rest waits for your decision in the dashboard, which says so. Read it before you save it. What you type in a folder that was never an excluded one is saved as usual. The file goes 180 days after the last end, and a session of before this version has none until it ends again. It names every folder that the last 4 MB of the session name, not only the one where it ended, and it is written at every end, also in an excluded folder. Only the last 10 folders are looked at, so that the client does not wait. The others count as not known, and so does one that is gone by then or when the time of the hook is over. If the session cannot be read or the file cannot be written, such as with a full disk, an empty one stays, `hooks.log` says so, and the session waits for your decision while anything is excluded.
 
 ## After a note was deleted for good
 
@@ -155,8 +156,8 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
 {"exclude": ["project-name", "~/work/client", "/absolute/path"]}
 ```
 
-- **A path** starts with `/` or `~`. It also covers every folder inside it.
-- **A name** has no slash. It covers the project with that name, its linked worktrees and the repositories nested inside it. For a worktree of a bare repository, use the name of the bare repository, with or without `.git`, or of the folder that holds it. The name of a symbolic link works only when the client reports the folder by that link. The full path always works.
+- **A path** starts with `/` or `~`. It also covers every folder inside it, and a symbolic link inside it that leads elsewhere when the client reports the folder by that link.
+- **A name** has no slash. It covers the project with that name, its linked worktrees and the repositories nested inside it. For a worktree of a bare repository, use the name of the bare repository, with or without `.git`, or of the folder that holds it. The name of a symbolic link works only when the client reports the folder by that link, or by one that leads to it. The full path always works.
 - **A name does not cover a parent folder that is not a Git repository.** `"client"` does not exclude the repository `client/acme`. Use the full path, such as `"~/work/client"`.
 - Upper and lower case are treated the same.
 - **An earlier name still counts.** If a project that was set up with `set_project` was renamed, also on another computer, an exclusion of its old name or of an alias leaves out the project under its new name too. To use it again, remove that entry.
@@ -216,7 +217,7 @@ A Cursor conversation is saved only if `stop` ran after every message and every 
 
 **These cases cannot be noticed from the records:**
 
-- **A folder that changes its meaning during a session.** If you point a symbolic link at another project, or create a worktree of another repository at the same path, older text from that path counts as text of the new project. Start a new session after such a change.
+- **A folder that changes its meaning between two ends of a session.** If you point a symbolic link at another project, or create a worktree of another repository at the same path, what that path was is known only from the events before: each `end`, and each prompt of Devin. Older text from there then counts as text of the new project. Start a new session after such a change. What was known at an earlier `end` still counts, and the dashboard asks you, see [When a folder is gone](#when-a-folder-is-gone).
 - **A worktree of a repository made with `--separate-git-dir`, if its Git folder is called exactly `.git`.** Git then treats the folder around it as the main folder, so excluding the real one does not cover the worktree. Exclude the worktree too.
 - **A Cursor turn without `stop`, followed by a `stop` in the first project for which nobody typed anything.** The one new message then looks like the message of that turn.
 

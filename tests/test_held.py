@@ -175,7 +175,7 @@ class HeldTest(BulkCase):
         with self.assertRaisesRegex(ValueError, "source is reserved"):
             brain.remember("fact", project="p", source=f"claude-session:{'a' * 16}")
         (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
-        hook.save("claude", dict(text="what was said", project="p", key="a" * 16))
+        hook.save("claude", dict(text="what was said", project="p", key="a" * 16, kept=dict(project="p", folder="/")))
         [row] = store.load().entries.values()
         self.assertEqual(row["source"], f"claude-session:{'a' * 16}")
         # A capture that is there already can still be changed.
@@ -684,7 +684,7 @@ class HeldTest(BulkCase):
 
     def test_a_captured_session_waits(self):
         (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
-        hook.save("claude", dict(text=ORDER, project="p", key="a" * 16))
+        hook.save("claude", dict(text=ORDER, project="p", key="a" * 16, kept=dict(project="p", folder="/")))
         item, = brain.review_held()["items"]
         self.assertEqual((item["origin"], brain.recall("zebra")["results"]), ("session capture", []))
         brain.settle_held([brain.Source(id=item["id"], revision=1)], "release")

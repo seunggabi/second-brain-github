@@ -105,6 +105,10 @@ class World(test_hook.HookTest):
                 store_of = self.home / f"{value}.git"
                 self.worktree(self.home / "trees" / "side", "side", store_of)
                 (store_of / "config").write_text("[core]\n\tbare = true\n")
+            elif step == "link":
+                for at, to in value:
+                    # One that starts with a dot stays relative, and Path would drop the dot.
+                    os.symlink(to if to.startswith(".") else self.home / to, self.home / at)
             elif step == "remove":
                 # Out of the way, as a removed worktree or a disk that is not plugged in.
                 (self.home / value).rename(self.home / f"away-{self.turn()}")
@@ -594,6 +598,18 @@ TABLE = [
         ("approve", "tools"): "error", ("list",): "broken", ("add", "new"): "refused"}) for text in ("", "[]", "null", '{"exclude": "acme"}')),
     Row("a folder with .git at the end", dict(exclude=["bare"]), {("recall", "work/bare.git"): "no", ("capture", "work/bare.git"): "no"}, repositories=("work/bare.git",)),
     Row("the name of a link", dict(exclude=["short"]), {("recall", "short", "acme"): "no", ("capture", "short"): "no", ("recall", "work/acme"): "yes"}),
+    # A link that leads to another link (#309).
+    Row("the name of a link in the middle", dict(exclude=["second"]), {
+        ("recall", "first", "acme"): "no", ("capture", "first/docs"): "no", ("recall", "second", "acme"): "no", ("recall", "work/acme"): "yes", ("capture", "work/acme"): "yes"},
+          steps=(("link", (("second", "work/acme"), ("first", "second"))),)),
+    # deep/in leads to work/acme/inner, so the system goes on from work/acme, and through third there. Beside deep lies another third.
+    *(Row(f"a link whose target goes up after another link, {entry} is excluded", dict(exclude=[entry]), {
+        ("recall", "first", "tools"): "no", ("capture", "first"): "no", ("recall", "work/tools"): "yes", ("capture", "work/tools"): "yes"}, folders=("deep",),
+          steps=(("link", (("deep/in", "work/acme/inner"), ("work/acme/third", "work/acme/last"), ("work/acme/last", "work/tools"), ("deep/third", "work/tools"), ("first", "./deep/in/../third"))),))
+      for entry in ("last", "in", "~/work/acme", "~/deep")),
+    Row("a link inside an excluded folder that leads out of it", dict(exclude=["~/clients"]), {
+        ("recall", "way", "tools"): "no", ("capture", "way"): "no", ("recall", "work/tools"): "yes", ("capture", "work/tools"): "yes"},
+          steps=(("link", (("clients/out", "work/tools"), ("way", "clients/out"))),)),
     Row("only the first name of a waiting session", dict(exclude=["zeta"], projects={"~/work/tools": "open"}), {("waiting", "zeta", "work/tools"): "deleted: send discard crowd review; stays: turn away"}),
     in_profile("the first name is left out, the later one only in doubt", dict(exclude=["open", "zeta"]), {("waiting", "zeta", "work/tools"): "deleted"},
       ("own", dict(exclude=[], projects={"~/work/tools": "open"})), ("record", ["open"])),
@@ -719,6 +735,15 @@ console.log(JSON.stringify(out))""" % (parts[0][0], parts[2][0], parts[1][1])
         for said, found, pairs in zip(PAGE, self.asked(cases), server):
             with self.subTest(said.about):
                 self.assertEqual((same([*found[0], *found[1]]), same(pairs)), (said.page, said.server))
+
+    def test_a_way_that_does_not_end_at_the_real_folder(self):
+        for at, to in (("round", "about"), ("about", "round"), ("way", "work/tools")):
+            (self.home / at).symlink_to(self.home / to)
+        with self.assertRaises((RuntimeError, OSError)):
+            excluded.facts(self.home / "round")
+        # As when a link changes in the middle of the question.
+        with patch.object(excluded, "resolved", return_value=self.home / "work" / "one"), self.assertRaisesRegex(RuntimeError, "through which folders"):
+            excluded.facts(self.home / "way")
 
     def test_who_asks(self):
         """Step 2 of #261 makes this list shorter."""

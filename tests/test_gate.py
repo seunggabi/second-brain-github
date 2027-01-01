@@ -289,7 +289,7 @@ class InTest(GateCase):
             "page import": lambda: dashboard.import_file(dict(file=str(self.home / "export.json"), apply="1")),
             "sync": lambda: sync.sync("mock", Provider(), apply=True),
             "calendar_import": lambda: bring("calendar_import", str(events), "--apply"),
-            "capture": lambda: hook.save("claude", dict(text=ORDER, project="p", key="a" * 16))}
+            "capture": lambda: hook.save("claude", dict(text=ORDER, project="p", key="a" * 16, kept=dict(project="p", folder="/")))}
         for name, way in ways.items():
             with self.subTest(name):
                 self.github.files, self.github.commits = {"README.md": "x"}, self.github.commits + 1

@@ -52,7 +52,7 @@ for line in sys.stdin:
         brain.remember(value)
     if command == "capture":
         (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
-        hook.save("claude", dict(text=value, project="p", key="a" * 16))
+        hook.save("claude", dict(text=value, project="p", key="a" * 16, kept=dict(project="p", folder="/")))
     if command == "waiting":
         (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
         (hook.home() / "hooks" / value).write_text("not sent")

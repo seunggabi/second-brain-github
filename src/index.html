@@ -807,7 +807,10 @@ const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.st
 const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
-  const result = await request(action, seen ? {...fields, seen} : fields)
+  // Also after an error, because only the answer can be lost.
+  const result = await request(action, seen ? {...fields, seen} : fields).finally(() => {
+    for (const id of ['ai-changes', 'large-changes', 'projectbook']) $(id).old = true
+  })
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
@@ -1167,6 +1170,7 @@ async function captured(given) {
     text.setAttribute('aria-describedby', about)
     return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
+        c.part && el('p', {}, el('mark', {}, 'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.')),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
           : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
@@ -1489,6 +1493,8 @@ function render(query, mode, message) {
     fill(pick, '', data.projects)
     fill(into, '', ['default', ...data.projects].filter(p => p !== pick.value))
   }
+  if ($('projectbook').old) $('projectbook').querySelector('[aria-label="Notes that stop the delete"]')?.redo()
+  $('projectbook').old = false
   heldNotes()
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
@@ -1834,9 +1840,10 @@ function projectbook(chosen) {
 }
 /* Show what a delete would do, and make it after a click. A run that stopped halfway goes on, and one Undo covers all runs. */
 const halves = {}
-async function deleteProject(name, target, box) {
+async function deleteProject(name, target, box, quiet) {
   const turn = box.turn = {}
-  box.replaceChildren(el('p', {}, 'Checking…'))
+  // After a change the old preview stays until the new one is there.
+  if (!quiet) box.replaceChildren(el('p', {}, 'Checking…'))
   let r
   try { r = await request('delete_project', {project:name, target}) } catch (error) {
     return box.turn === turn && box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
@@ -1888,10 +1895,15 @@ async function deleteProject(name, target, box) {
     refocus()
   }, 'primary')
   const blocking = r.blocking && el('ul', {aria:{label:'Notes that stop the delete'}})
-  if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))), 10)
+  if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))),
+    10, Math.max(10, +box.querySelector('[data-shown]')?.dataset.shown || 0))
+  // The list stays while a note of it is changed in its window.
+  if (blocking) blocking.redo = () => deleteProject(name, target, box, true)
+  const old = box.contains(document.activeElement) && document.activeElement
   box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'),
     el('p', {className:'hint'}, 'You can undo this later too, for 30 days on this computer: open the Overview and look under “Large changes made here”.'),
     r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply, blocking].filter(Boolean))
+  if (old) (old.dataset.id && box.querySelector(`[data-id="${CSS.escape(old.dataset.id)}"]`) || (box.tabIndex = -1, box)).focus()
 }
 async function undelete(name, all) {
   say('Undoing…')
@@ -2007,7 +2019,7 @@ function heldNote(note) {
       say(message, () => undo(saved))
       await load()
       // The changes by AI tools are not read again by a save.
-      if (!$('overview').hidden) overview()
+      if (!$('overview').hidden) overview(false)
       return
     } catch (error) {
       pressed.disabled = false
@@ -2658,6 +2670,7 @@ $('updates').onchange = event => {
 /* Read one part of the overview and draw it only when it is new, so that a refresh does not fold or move anything. */
 async function part(name, action, fields, render) {
   const box = $(name), mine = box.mine = {}
+  box.old = false
   if (!box.childElementCount) box.replaceChildren(el('p', {role:'status'}, 'Loading…'))
   let found
   try { found = await request(action, {project:$('overview-project').value, ...fields}) } catch (error) {
@@ -2678,10 +2691,11 @@ function drawPart(box, fields, found, render, again) {
   if (box.key === key && !(again && plans.length)) return
   box.key = key
   const old = box.contains(document.activeElement) && document.activeElement, inside = old && plans.find(p => p.contains(old))
-  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press
+  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press, id = old && old.dataset.id
   const find = press => press && box.querySelector(`[data-press="${press}"]`), label = n => n.getAttribute('aria-label') || n.className || n.textContent
   box.replaceChildren(...render(found).filter(Boolean))
-  if (old) (find(focused) || heading()).focus()
+  // The button that opens a note has no data-press, and the window gives the focus back to it.
+  if (old) (find(focused) || id && box.querySelector(`[data-id="${CSS.escape(id)}"]`) || heading()).focus()
   for (const preview of open.map(find).filter(Boolean)) preview.onclick().then(() => {
     // Back to the same control, unless the reader went on meanwhile.
     if (inside && preview.dataset.press === focused && document.activeElement === preview) [...preview.nextElementSibling.querySelectorAll('button,[tabindex]')].find(n => label(n) === label(old))?.focus()
@@ -2693,11 +2707,11 @@ function overview(opened = true) {
   if ($('overview').hidden || !data) return
   $('overview-old').hidden = upgraded()
   if (!upgraded()) return
-  // Reading every change is slow in a large library, so a save does not repeat it.
-  if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
+  // Reading every change is slow in a large library, so only a write of this page reads it again.
+  if (opened || !$('ai-changes').key || $('ai-changes').old) part('ai-changes', 'ai_changes', {}, aiChanges)
   // An undo that the user looks at stays. The next answer draws what is new.
   else if (!$('ai-changes').querySelector('[data-plan] .primary')) $('ai-changes').draw()
-  if (opened || !$('large-changes').key) part('large-changes', 'large_changes', {}, largeChanges)
+  if (opened || !$('large-changes').key || $('large-changes').old) part('large-changes', 'large_changes', {}, largeChanges)
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
@@ -2726,7 +2740,8 @@ async function revert(items, pressed, action = 'undo_changes') {
     say(failed('changed', error), action === 'restore_project' && (() => revert(items, null, action)))
   }
   await load()
-  overview()
+  // Reads only what load() did not.
+  overview(false)
   refocus()
 }
 
@@ -2819,7 +2834,8 @@ async function takeLarge(key, pressed) {
     say(failed('changed', error), () => takeLarge(key))
   }
   await load()
-  overview()
+  // Reads only what load() did not.
+  overview(false)
   refocus()
 }
 
@@ -3305,7 +3321,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview,#capsule')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview,#capsule,#projectbook')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))

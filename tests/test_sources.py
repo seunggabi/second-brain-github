@@ -111,7 +111,7 @@ class CaptureRuleTest(HookTest):
     def test_capture_follows_the_rules_and_an_exclusion_wins(self):
         def saved(key):
             (hook.home() / "hooks").mkdir(parents=True, exist_ok=True)
-            hook.save("claude", dict(text=f"captured {key}", project="acme", key=key * 16))
+            hook.save("claude", dict(text=f"captured {key}", project="acme", key=key * 16, kept=dict(project="acme", folder="/", was={"/": [["/"], ["acme"]]})))
             return len(store.load().entries)
         self.assertEqual(saved("a"), 1)
         sources.write([("codex", "acme"), ("claude", "other")])
