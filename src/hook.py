@@ -853,7 +853,7 @@ def drop_old_files():
     with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
         for old in files:
             # The names that tempfile gives. Every other name here is a hash or ends in .lock.
-            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else None
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else UNSENT_DAYS if old.name.endswith(".had") else None
             # Also a folder with such a name. What cannot be removed must not cost the recall.
             with contextlib.suppress(OSError):
                 if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
@@ -940,7 +940,28 @@ def taken(claim):
     return False
 
 
+def told_in(file):
+    """Return the marks of the messages that an earlier end of the session took, or None when nothing tells them."""
+    with contextlib.suppress(OSError, ValueError, RecursionError):
+        found = json.loads(file.read_text("utf-8"))
+        if isinstance(found, list) and all(isinstance(m, str) for m in found):
+            return set(found)
+    return None
+
+
+def keep_told(file, told):
+    # Without it the next end of a saved session only writes it again, so what is new there waits for one more.
+    with contextlib.suppress(OSError):
+        replace(file, json.dumps(sorted(told)), follow=False)
+
+
 def end(client, payload, folders):
+    # Two ends of one session at the same moment would both take the same messages.
+    with store.locked(home() / "hooks" / "had") if client == "opencode" else contextlib.nullcontext():
+        take(client, payload, folders)
+
+
+def take(client, payload, folders):
     key, remembered, claim = session_files(client, payload)
     # A session of OpenCode goes on after a quiet time. .had names the messages that an earlier end took.
     had = claim.with_suffix(".had")
@@ -975,8 +996,12 @@ def end(client, payload, folders):
     messages = extract(client, real, project, secrets)
     told = set()
     if client == "opencode":
-        with contextlib.suppress(OSError, ValueError, TypeError):
-            told = set(json.loads(had.read_text("utf-8")))
+        told = told_in(had)
+        if told is None and later and messages:
+            # Saved by an older version, or .had is damaged. Nothing tells which of these the user has seen, corrected or
+            # deleted since, so this end only notes them.
+            return keep_told(had, map(digest_of, messages))
+        told = told or set()
         messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and earlier != history(real, all_typed(real), project):
@@ -1005,15 +1030,12 @@ def end(client, payload, folders):
         kept = dict(text=text, project=project, client=client, folder=str(describe(folders[0])[0]), secrets=len(secrets),
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")
-        def keep_told():
-            # Without it the next end takes these messages again, which is better than to lose later ones.
-            if client == "opencode":
-                with contextlib.suppress(OSError):
-                    replace(had, json.dumps(sorted(told | {*map(digest_of, messages)})), follow=False)
+        taken_now = told | {*map(digest_of, messages)}
         if raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(kept), follow=False)
             claim.write_text("waiting", "utf-8")
-            keep_told()
+            if client == "opencode":
+                keep_told(had, taken_now)
             unsent.unlink(missing_ok=True)
             return
         # Before the save, so that a computer that is shut down in the middle loses nothing. save() removes it.
@@ -1024,7 +1046,8 @@ def end(client, payload, folders):
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
-        keep_told()
+        if client == "opencode":
+            keep_told(had, taken_now)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

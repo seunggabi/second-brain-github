@@ -674,7 +674,9 @@ def is_fact(row):
 
 
 def text_mark(text):
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:24]
+    """Letters only, as in fingerprint, because guard reads some runs of digits as a card number."""
+    number = int(hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(), 16)
+    return "".join(chr(97 + number // 26 ** i % 26) for i in range(24))
 
 
 def kept_as_it_is(row):

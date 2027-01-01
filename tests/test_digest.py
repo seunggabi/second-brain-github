@@ -22,7 +22,9 @@ import cli
 import dashboard
 import decisions
 import digest
+import guard
 import portability
+import proposals
 import reminders
 import store
 from tests.test_brain import RepositoryTest
@@ -668,7 +670,12 @@ class StaleTest(DigestCase):
         brain.forget(key)
         brain.undo(key)
         self.assertTrue(still(key), "the trash and back")
-        self.addCleanup(store.versions_file().unlink, missing_ok=True)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        environment = patch.dict(os.environ, HOME=home.name)
+        environment.start()
+        self.addCleanup(environment.stop)
+        store.versions_file().parent.mkdir()
         store.versions_file().write_text('{"kept": 10}')
         key = kept()
         for n in range(12):
@@ -687,6 +694,42 @@ class StaleTest(DigestCase):
         self.assertNotIn("kept_as", brain.get(key))
         brain.undo(key)
         self.assertFalse(still(key), "the keep itself was taken back")
+
+    def test_an_export_keeps_the_mark_of_a_kept_note_and_a_file_brings_none_of_its_own(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        kept, changed, forged = (self.save(f"The lift pass costs ${n}", days=60) for n in (45, 50, 55))
+        for key in (kept, changed):
+            brain.keep(key, brain.get(key)["revision"])
+        brain.update(changed, content="The lift pass costs $51")
+        # A mark that no keep in the history stands behind.
+        self.edit(forged, kept_as=digest.text_mark("The lift pass costs $55"))
+        file = Path(folder.name) / "export.json"
+        portability.export_notes(file)
+        self.github.files = {}
+        self.github.commits += 1
+        brain.remember("a new repository", "b")
+        report = portability.import_notes(file, True)
+        self.assertNotIn("unknown field", str(report))
+        rows = {r["text"]: r for r in store.load().entries.values()}
+        self.assertEqual([rows[f"The lift pass costs ${n}"].get("kept_as") for n in (45, 51, 55)],
+                         [digest.text_mark("The lift pass costs $45"), None, None])
+
+    def test_a_proposed_keep_counts_only_for_the_words_that_it_saw(self):
+        key = self.save("The lift pass costs $45", days=60)
+        before = store.load().entries[key]
+        proposed = store.revise(before, "keep", **digest.keep_fields(None, before, "2027-01-01"))
+        now = store.revise(before, "update", text="The lift pass costs $50")
+        self.assertEqual(proposals.replay(before, proposed, now), (None, "its text changed too"))
+        self.assertEqual(proposals.differences(before, proposed), "This note is marked to stay as it is.")
+        self.assertNotIn("kept_as", store.revise(proposed, "update", text="other"))
+
+    def test_the_mark_of_a_kept_note_never_reads_as_a_card_number(self):
+        texts = ["The lift pass costs $368", *(f"The lift pass costs ${n}" for n in range(5000))]
+        self.assertEqual([t for t in texts if guard.find(digest.text_mark(t))], [])
+        key = self.save(texts[0], days=60)
+        brain.keep(key, brain.get(key)["revision"])
+        brain.update(key, tags=["travel"])
 
     def test_keep_update_and_retire(self):
         past = (date.today() - timedelta(days=1)).isoformat()

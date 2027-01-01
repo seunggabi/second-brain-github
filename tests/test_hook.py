@@ -20,7 +20,6 @@ import hook
 import organize
 import store
 import trash
-import trash
 from tests.test_feedback import waits_for_the_lock
 from tests.test_brain import RepositoryTest
 
@@ -2024,6 +2023,35 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.assertNotIn(first["id"], store.load().entries)
         self.finish("opencode", messages=self.rows(ONE, TWO, "ok", later, "Third " + TWO))
         self.assertEqual(sum(TWO + "\n" in r["text"] for r in self.saved() if not r.get("deleted_at")), 0)
+
+    def test_an_opencode_session_saved_before_this_version_saves_nothing_old_again(self):
+        hooks = self.home / ".second-brain-github" / "hooks"
+        [row] = self.finish("opencode", messages=self.rows(ONE, TWO))
+        [had] = hooks.glob("*.had")
+        # Purged or corrected since, unchanged, and a damaged file in each way.
+        for damaged in (None, "{", "null", "", "[1]", "[" * 100_000):
+            had.unlink() if damaged is None else had.write_text(damaged)
+            self.finish("opencode", messages=self.rows(ONE, TWO))
+            self.assertEqual((len(self.saved()), len(json.loads(had.read_text()))), (1, 2), damaged and damaged[:9])
+        had.unlink()
+        trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=store.load().entries[row["id"]]["revision"])], apply=True)
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual(self.saved(), [])
+
+    def test_a_discarded_opencode_session_of_before_does_not_wait_again(self):
+        self.config('{"review": true}')
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        hook.settle(hook.waiting()[0]["key"])
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.had"):
+            file.unlink()
+        self.finish("opencode", messages=self.rows(ONE, TWO))
+        self.assertEqual(hook.waiting(), [])
+
+    def test_two_ends_of_an_opencode_session_take_turns(self):
+        payload = dict(session_id="s", cwd=str(self.project), messages=self.rows(ONE, TWO))
+        with patch.object(hook.subprocess, "Popen"):
+            waits_for_the_lock(self, hook.home() / "hooks" / "had", lambda: hook.end("opencode", payload, [str(self.project)]))
+        self.assertEqual(len([*(hook.home() / "hooks").glob("*.had")]), 1)
 
     def test_a_reviewed_opencode_session_that_goes_on_asks_again(self):
         self.config('{"review": true}')

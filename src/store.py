@@ -975,6 +975,8 @@ def revise(entry, action, **fields):
     before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}
     row = {k: v for k, v in row.items() if v is not None}
+    if row.get("kept_as") and row["kept_as"] != digest.text_mark(row["text"]):
+        del row["kept_as"]
     if entry.get("due") and not row.get("due") and digest.EVENT in row["tags"]:
         # The kind goes with its date, so that a later date does not become an event by itself.
         row["tags"] = [t for t in row["tags"] if t != digest.EVENT]
