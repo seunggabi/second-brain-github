@@ -705,7 +705,17 @@ class ActionTest(RepositoryTest):
                     self.assertEqual(self.client.get("/").text.count(">Save memory<"), 1, text)
         # The page tells some errors apart by their first words, which stay English.
         first = re.compile(r"startsWith\(([^)]*)\)")
-        self.assertEqual(first.findall(dashboard.in_korean(source)), first.findall(source))
+        self.assertEqual(first.findall(dashboard.translated(source, "ko")), first.findall(source))
+
+    def test_the_cookie_chooses_among_the_languages(self):
+        with TemporaryDirectory() as folder, patch.object(dashboard, "PAGE", Path(folder, "index.html")):
+            dashboard.PAGE.write_text('<html lang="en">', "utf-8")
+            for code, name in (("ko", "korean.json"), ("es", "spanish.json")):
+                words = dict(page={'<html lang="en">': f'<html lang="{code}">'}, server={})
+                Path(folder, name).write_text(json.dumps(words), "utf-8")
+            for cookie, shown in (("ko", "ko"), ("es", "es"), ("fr", "en"), ("../es", "en"), ("spanish", "en"), ("", "en")):
+                self.client.cookies.set("brain_lang", cookie)
+                self.assertEqual(self.client.get("/").text, f'<html lang="{shown}">', cookie)
 
     def test_every_error_with_a_value_has_korean_words(self):
         words = json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))["server"]
