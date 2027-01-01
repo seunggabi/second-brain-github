@@ -389,6 +389,21 @@ class NumbersTest(HistoryCase):
         self.assertFalse([s for s in preferences.listed() if "problem" in s])
         self.assertTrue(command("snippet_length", "300")["applied"])
 
+    def test_the_question_says_looser_also_when_the_file_cannot_be_read(self):
+        for _ in self.broken(choices.path()):
+            for name, looser, stricter in (("burst_notes", 60, 10), ("trigger_least_meaning", 30, 100)):
+                self.assertIn("looser than the default", preferences.change(name, looser)["note"])
+                self.assertEqual(preferences.change(name, stricter)["note"], preferences.LOST)
+
+    def test_a_folder_in_the_place_of_a_file_is_named_and_stays(self):
+        for file, name in ((choices.path(), "snippet_length"), (search_text.needed_file(), "search_least_meaning")):
+            file.mkdir(parents=True)
+            self.assertIn(f"{file} is a folder", preferences.shown(name)["problem"])
+            for apply in (False, True):
+                with self.assertRaisesRegex(ValueError, "is a folder"):
+                    preferences.change(name, reset=True, apply=apply)
+            self.assertTrue(file.is_dir())
+
     def test_readers_never_see_half_a_file_and_writers_keep_the_other_numbers(self):
         preferences.change("snippet_length", 100)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import preferences\n"

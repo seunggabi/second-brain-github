@@ -17,6 +17,9 @@ def path():
 
 def load(file):
     """Return what the file holds, or nothing without a file. Only the settings name one that cannot be read."""
+    # On Windows a folder reads as "permission denied", so look first. This program never removes it.
+    if file().is_dir():
+        raise ValueError(f"{file()} is a folder, so the defaults count for all numbers in it. Move the folder away.")
     try:
         found = json.loads(file().read_text("utf-8"))
     except FileNotFoundError:
@@ -42,6 +45,8 @@ def write(file, ranges, name, value):
     import store
 
     with store.locked(file()):
+        if file().is_dir():
+            load(file)
         hook.replace(file(), json.dumps(dict(read(file, ranges), **{name: value})) + "\n")
 
 

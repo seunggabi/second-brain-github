@@ -46,6 +46,7 @@ FALLS_BACK = "This profile has no rules of its own after this, so the rules of t
 CHANGED = "This setting changed since it was read. Load the page again. Nothing was written."
 UNREADABLE = "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings."
 LOST = "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults."
+LOOSER = LOST + " The number you give is also looser than the default."
 UNSEEN = object()
 
 
@@ -112,7 +113,10 @@ def number(name, default, about, looser=lambda old, new: False, file=choices.pat
         try:
             choices.load(file)
         except ValueError:
-            return dict(note=LOST)
+            # A folder cannot be replaced by a new file, so there is nothing to ask.
+            if file().is_dir():
+                raise
+            return dict(note=LOOSER if looser(default, value) else LOST)
         return {}
     # Without the stored value nobody knows whether the new one is looser.
     return Setting(default, f"{low} to {high}", read, lambda value: choices.write(file, ranges, name, value),
