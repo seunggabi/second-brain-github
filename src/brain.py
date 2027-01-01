@@ -25,13 +25,14 @@ from pydantic import ValidationError
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import activity
+import choices
 import dates
 import guard
 import memo
 import operations
 import search_text
 import store
-from search_text import LONG_NOTE, NEEDED, PART, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
+from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -1134,8 +1135,12 @@ def undoing(id, to_revision=0, expected_revision=0):
 
 # ---- reading ----
 
-def evidence(row, query, by_id=False):
-    """Say why recall found a note, and quote the line that shows it."""
+def snippet_length():
+    return choices.chosen("snippet_length", SNIPPET)
+
+
+def evidence(row, query, by_id=False, size=SNIPPET):
+    """Say why recall found a note, and quote the line that shows it. size: snippet_length(), read once for all results."""
     query, text = fold(query), fold(row["text"])
     score, fields = phrase_match(query), [text, *map(fold, row.get("tags", []))]
     exact, words, tags_only = score(fields), quoted(query)[1], False
@@ -1153,13 +1158,13 @@ def evidence(row, query, by_id=False):
         reason = "similar meaning"
         if "part" in row:
             # No word shows the place, so the model picks it.
-            pieces = parts(row["part"], 200)
+            pieces = parts(row["part"], size)
             wanted, *close = embed([query, *pieces])
             return dict(snippet=" ".join(pieces[max(range(len(pieces)), key=lambda i: close[i] @ wanted)].split()), reason=reason)
     else:
         tags_only = not any(gram in text for gram in compared(query))
         reason = "shares part of the words" + (", only in the tags" if tags_only else "")
-    return dict(snippet="" if tags_only else snippet(query, row["text"]), reason=reason)
+    return dict(snippet="" if tags_only else snippet(query, row["text"], size), reason=reason)
 
 
 def in_period(row, period):
@@ -1246,7 +1251,8 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
+    size = snippet_length()
+    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
@@ -1254,7 +1260,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
                 if n["id"] in allowed and in_project(allowed[n["id"]], project)]
         edge = sorted((k for k in dict.fromkeys(edge) if k not in seen), key=lambda k: allowed[k]["status"] == "draft")
         seen.update(edge)
-        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
+        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"], size),
                          reason="linked to a result") for k in edge]
     for row in results:
         if row["status"] == "draft":

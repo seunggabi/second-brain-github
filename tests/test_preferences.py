@@ -2,13 +2,20 @@ import asyncio
 import contextvars
 import json
 import os
+import subprocess
+import sys
 import threading
 import unittest
+from datetime import date, timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import brain
+import choices
 import cli
 import dashboard
+import decisions
+import digest
 import hook
 import http_api
 import preferences
@@ -28,7 +35,8 @@ class SettingsTest(HistoryCase):
     def test_every_setting_is_read_changed_and_set_back(self):
         wanted = dict(auto_link_confidence=80, trash_days=30, versions_kept=20, review_large_changes=True, review_captures=True, include_others=True,
                       phone_import_at_start=True, phone_allowed_logins=["octocat"], excluded=["client"], source_rules=["claude:a"],
-                      search_least_meaning=40, search_least_letters=60, set_clear_dates=True)
+                      search_least_meaning=40, search_least_letters=60, set_clear_dates=True,
+                      snippet_length=400, old_note_days=180, decision_review_days=60, trigger_least_meaning=35, burst_notes=40)
         self.assertEqual(set(wanted), set(preferences.TABLE))
         for name, value in wanted.items():
             preferences.change(name, value, apply=True)
@@ -286,6 +294,138 @@ class SearchTest(HistoryCase):
         self.assertRaisesRegex(ValueError, "Only the user", preferences.change, "search_least_meaning", 40, apply=True)
         self.assertRaisesRegex(ValueError, "Only the user", preferences.change, "search_fusion", 1, apply=True)
         self.assertEqual(search_text.needed(), search_text.NEEDED)
+
+
+class NumbersTest(HistoryCase):
+    """The five values that were fixed before. Each is read where it counts, and the defaults are the values of then."""
+
+    def test_the_defaults_are_the_values_of_before(self):
+        self.assertEqual({name: preferences.TABLE[name].default for name in choices.RANGES},
+                         dict(old_note_days=365, burst_notes=30, trigger_least_meaning=40, snippet_length=200, decision_review_days=30))
+        self.assertEqual((digest.STALE_DAYS, digest.BURST_MINUTES), (dict(draft=30, temporary=30, unchanged=365), 10))
+
+    def test_both_ends_of_each_range_are_taken_and_nothing_beyond(self):
+        for name, (low, high) in choices.RANGES.items():
+            for value in (low, high):
+                with self.subTest(name=name, value=value):
+                    self.assertEqual(preferences.change(name, str(value), apply=True)["value"], value)
+            for value in (low - 1, high + 1, 0, -1, True, 1.5, "x"):
+                with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, f"{low} to {high}.*Nothing was changed"):
+                    preferences.change(name, value, apply=True)
+            self.assertEqual(choices.chosen(name, None), high)
+
+    def test_a_looser_limit_asks_and_a_stricter_one_does_not(self):
+        for name, looser, stricter in (("burst_notes", 60, 10), ("trigger_least_meaning", 30, 100)):
+            with self.subTest(name=name):
+                self.assertFalse(preferences.change(name, looser)["applied"])
+                self.assertEqual(choices.read(choices.path, choices.RANGES).get(name), None)
+                self.assertTrue(preferences.change(name, stricter)["applied"])
+                # Back to the default is looser too.
+                self.assertFalse(preferences.change(name, reset=True)["applied"])
+                self.assertEqual(choices.chosen(name, None), stricter)
+
+    def test_an_ai_client_changes_none_of_them(self):
+        token = store.WRITER.set(store.CLIENT)
+        self.addCleanup(store.WRITER.reset, token)
+        for name, (low, high) in choices.RANGES.items():
+            for more in (dict(value=low), dict(value=high), dict(reset=True)):
+                with self.subTest(name=name, **more), self.assertRaisesRegex(ValueError, "Only the user"):
+                    preferences.change(name, apply=True, **more)
+        self.assertFalse(choices.path().exists())
+
+    def test_what_is_damaged_or_out_of_range_means_the_default(self):
+        choices.path().parent.mkdir(parents=True, exist_ok=True)
+        for text in ("", "{", "[]", "null", "\ud800".encode("utf-8", "surrogatepass"), '{"burst_notes": 1000000}', '{"burst_notes": 0}', '{"burst_notes": "20"}', '{"burst_notes": true}',
+                     '{"burst_notes": 20.0}', '{"burst_notes": NaN}', "[" * 100_000):
+            with self.subTest(text=text[:30]):
+                choices.path().write_bytes(text if isinstance(text, bytes) else text.encode())
+                self.assertEqual(choices.chosen("burst_notes", 30), 30)
+        # One wrong number, or one that only a newer version knows, leaves the others alone.
+        choices.path().write_text('{"burst_notes": 1000000, "later": 1, "snippet_length": 400}')
+        self.assertEqual((choices.chosen("burst_notes", 30), choices.chosen("snippet_length", 200)), (30, 400))
+        preferences.change("old_note_days", 90)
+        self.assertEqual(json.loads(choices.path().read_text()), dict(snippet_length=400, old_note_days=90))
+
+    def test_readers_never_see_half_a_file_and_writers_keep_the_other_numbers(self):
+        preferences.change("snippet_length", 100)
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import preferences\n"
+                "for n in range(40): preferences.change(sys.argv[2], int(sys.argv[3]) + n, apply=True)")
+        src = os.path.dirname(choices.__file__)
+        writers = [subprocess.Popen([sys.executable, "-c", code, src, name, low]) for name, low in (("old_note_days", "90"), ("decision_review_days", "1"))]
+        while any(w.poll() is None for w in writers):
+            self.assertEqual(choices.chosen("snippet_length", None), 100)
+        self.assertEqual([w.returncode for w in writers], [0, 0])
+        self.assertEqual(choices.read(choices.path, choices.RANGES), dict(snippet_length=100, old_note_days=129, decision_review_days=40))
+
+    def test_a_note_is_old_after_the_chosen_days(self):
+        key = self.notes("Plain old fence")[0]
+
+        def reasons(days):
+            day = (date.fromisoformat(brain.today()) - timedelta(days=days)).isoformat() + "T12:00:00+00:00"
+            row = dict(store.load().entries[key], created_at=day, updated_at=day)
+            return [why for _, why in digest.stale(SimpleNamespace(entries={key: row}), "", brain.today())]
+        self.assertEqual([reasons(n) for n in (362, 367)], [[], [["unchanged_for_a_year"]]])
+        for chosen in choices.RANGES["old_note_days"]:
+            preferences.change("old_note_days", chosen)
+            self.assertEqual([reasons(n) for n in (chosen - 3, chosen + 2)], [[], [[f"unchanged_for_{chosen}_days"]]])
+
+    def test_a_burst_waits_from_the_chosen_number(self):
+        for most in choices.RANGES["burst_notes"]:
+            with self.subTest(most=most):
+                preferences.change("burst_notes", most, apply=True)
+                new = {f"{n:032x}": store.new_entry(f"note {n}", "p") for n in range(most)}
+                self.assertTrue(digest.burst(SimpleNamespace(entries=new)))
+                new.popitem()
+                self.assertFalse(digest.burst(SimpleNamespace(entries=new)))
+                checked = {k: dict(r, history=[dict(action="keep", at=store.now())]) for k, r in new.items()}
+                self.assertFalse(digest.kept_in_burst(SimpleNamespace(entries=checked)))
+                checked["last"] = dict(store.new_entry("last", "p"), history=[dict(action="keep", at=store.now())])
+                self.assertTrue(digest.kept_in_burst(SimpleNamespace(entries=checked)))
+        preferences.change("burst_notes", 10)
+        self.assertEqual(["held" in brain.remember(f"fact {n}", "p") for n in range(11)], [False] * 10 + [True])
+
+    def test_a_trigger_comes_up_from_the_chosen_closeness(self):
+        import numpy as np
+
+        def fits(score):
+            vectors = {"flight": (1.0, 0.0), "plane": (score, (1 - score * score) ** 0.5)}
+            return bool(decisions.closeness("plane", ["flight"], lambda texts: np.array([vectors[t] for t in texts]))["flight"])
+        self.assertEqual([fits(n) for n in (0.39, 0.4)], [False, True])
+        for chosen in (30, 70):
+            preferences.change("trigger_least_meaning", chosen, apply=True)
+            self.assertEqual([fits(n) for n in (chosen / 100 - 0.01, chosen / 100)], [False, True])
+
+    def test_a_snippet_has_the_chosen_length(self):
+        brain.remember("garden " * 400, "p")
+        quoted = lambda: [len(brain.recall("garden")["results"][0]["snippet"]), len(dashboard.ask(dict(question="garden", project="p"))["evidence"][0]["snippet"])]
+        # A cut at a space is one letter shorter.
+        for chosen in (None, *choices.RANGES["snippet_length"]):
+            if chosen:
+                preferences.change("snippet_length", chosen)
+            for length in quoted():
+                self.assertIn(length, range((chosen or 200) - 1, (chosen or 200) + 1))
+
+    def test_the_first_review_of_a_decision_is_suggested_after_the_chosen_days(self):
+        key = decisions.record_decision("Ships in March", 70, "2020-03-01", "a")["id"]
+        suggested = lambda: decisions.next_interval(store.load().entries[key])
+        self.assertEqual(suggested(), 30)
+        for chosen in (1, 365):
+            preferences.change("decision_review_days", chosen)
+            self.assertEqual(suggested(), chosen)
+            # What the page offers has to be accepted.
+            self.assertTrue(decisions.review(key, suggested())["changed"])
+            self.assertEqual(suggested(), max(1, chosen // 2))
+            brain.undo(key)
+
+    def test_a_list_and_a_search_read_the_numbers_once_and_not_for_each_note(self):
+        self.notes(*(f"garden {n}" for n in range(25)))
+        calls, read = [], choices.read
+        for name, run in (("recall", lambda: brain.recall("garden", topK=20)), ("list", brain.review_stale),
+                          ("page", lambda: dashboard.load(dict(query="garden", mode="keyword", tag="", project="")))):
+            calls.clear()
+            with self.subTest(name), patch.object(choices, "read", lambda file, ranges: calls.append(ranges) or read(file, ranges)):
+                run()
+                self.assertLessEqual(len([r for r in calls if r is choices.RANGES]), 2)
 
 
 if __name__ == "__main__":

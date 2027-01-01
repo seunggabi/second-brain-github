@@ -1,8 +1,9 @@
 """Word matching for search, and text preparation for the static embedding model."""
-import json
 import re
 import unicodedata
 from bisect import bisect_right
+
+import choices
 
 FILLER = {"방법", "법", "하는", "것", "관련", "대한", "위한", "절차", "요령",
           "how", "to", "a", "an", "the", "of", "in", "is", "with", "for"}
@@ -71,20 +72,11 @@ def needed_file():
 
 def needed():
     """Return the least values that the user chose. What is damaged or out of its range counts as not chosen."""
-    try:
-        found = json.loads(needed_file().read_text("utf-8"))
-    except (OSError, ValueError, RecursionError):
-        found = {}
-    found = found if isinstance(found, dict) else {}
-    return {k: v if type(v := found.get(k)) is int and RANGES[k][0] <= v <= RANGES[k][1] else default for k, default in NEEDED.items()}
+    return {**NEEDED, **choices.read(needed_file, RANGES)}
 
 
 def set_needed(name, value):
-    import hook
-    import store
-
-    with store.locked(needed_file()):
-        hook.replace(needed_file(), json.dumps(dict(needed(), **{name: value})) + "\n")
+    choices.write(needed_file, RANGES, name, value)
 
 
 def quoted(query):
@@ -140,7 +132,11 @@ def shared(query, texts):
     return hits @ weights / weights.sum() if wanted else np.zeros(count)
 
 
-def snippet(query, text, size=200):
+# The default of the setting snippet_length.
+SNIPPET = 200
+
+
+def snippet(query, text, size=SNIPPET):
     """Return the line of the note that holds most of the query, cut to size around the first match."""
     wanted = compared(query)
     # Composed letters, so that the size counts syllables and a cut never splits one.

@@ -52,7 +52,7 @@ Open a digest and **Check this summary against its sources**. It shows a line of
 | `unconfirmed_draft` | A draft untouched for 30 days |
 | `unsupported_evidence` | You marked a line of the digest that its source does not support, and nobody checked it since |
 | `temporary_wording` | Untouched for 30 days and says something like "currently" or "for now" |
-| `unchanged_for_a_year` | Untouched for 365 days |
+| `unchanged_for_a_year` | Untouched for 365 days. With another number in the [setting](cli.md#settings) `old_note_days` it has that number in its name, as in `unchanged_for_90_days` |
 | `may_have_changed` | You said how long it holds: `state` and untouched for 180 days, or `volatile` and untouched for 30. These two and `durable` replace the two rules above, so a `durable` note is never listed for its age |
 | `likely_to_change` | A guess: a line gives a price or fare as it is now (30 days), a version in use, a phone plan, a home or a job (180 days), or it announces a meeting, an appointment or a deadline for one clear day that has passed. Only for notes without a volatility and an end date, not for tasks, decisions and digests |
 
