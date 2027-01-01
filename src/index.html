@@ -1079,7 +1079,12 @@ async function captured(given) {
   if (box.turn !== turn) return
   if (typing()) return
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
-  const key = JSON.stringify(found), inside = [box, rules].find(b => b.contains(document.activeElement))
+  // A name in the list also leaves out the project that had it before, which can be another one by now.
+  const renamed = found.exclude.map(e => {
+    const now = nowCalled(e)
+    return now && now !== e && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.includes(now) ? [e, now] : null
+  }).filter(Boolean)
+  const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return
   box.key = key
   if (given) preferred()
@@ -1125,6 +1130,7 @@ async function captured(given) {
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),
+      renamed.map(([old, now]) => el('p', {}, `${old} is also an earlier name of ${now}, so both are left out. To use ${old} again, add ${now} to this list first, then remove ${old}.`)),
       exclude.length > 0 && el('p', {}, 'A folder covers every session in it. For notes that belong to several projects, the hooks know the folders directly inside it and the Git repositories further down. Leave out any other project in it by its name too.'),
       limit && el('p', {}, limit),
       el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},

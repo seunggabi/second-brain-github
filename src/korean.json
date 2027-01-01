@@ -185,6 +185,7 @@
   "'The session hooks recall and capture nothing in these projects:'": "'세션 훅은 다음 프로젝트에서 회상도 저장도 하지 않습니다.'",
   "'Remove'": "'빼기'",
   "`Allow recall and capture for ${e} again?`": "`${e} 에서 회상과 저장을 다시 허용할까요?`",
+  "`${old} is also an earlier name of ${now}, so both are left out. To use ${old} again, add ${now} to this list first, then remove ${old}.`": "`${old} 은(는) ${now} 의 예전 이름이기도 해서 둘 다 제외됩니다. ${old} 을(를) 다시 쓰려면 먼저 ${now} 을(를) 이 목록에 추가한 뒤 ${old} 을(를) 제거하세요.`",
   "'Removed from the list.'": "'목록에서 뺐습니다.'",
   "'None.'": "'없습니다.'",
   "'Project name, or full path of a folder'": "'프로젝트 이름 또는 폴더의 전체 경로'",

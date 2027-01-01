@@ -3169,6 +3169,18 @@ def captured_sessions(page):
         page.get_by_label("Review captured sessions here").click()
         expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
         assert not hook.raw_settings().get("review")
+        # A new project with the earlier name of an excluded, renamed one is left out too, and the page says why.
+        import organize
+        organize.set_project("one", description="", aliases=["barn"], apply=True)
+        brain.save_memory("A new barn", project="barn")
+        hook.configure(exclude="barn")
+        page.reload()
+        page.click("nav a[href='#settings']")
+        box = page.locator("#capture-settings")
+        expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
+        hook.configure(exclude="one")
+        page.evaluate("captured()")
+        expect(box).not_to_contain_text("earlier name of one")
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
