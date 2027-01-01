@@ -249,7 +249,7 @@ li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 #toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
-@media(max-height:500px){#toast span{max-height:58px;overflow:auto}}
+@media(max-height:500px){#toast span{max-height:54px;overflow:auto}}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
@@ -853,14 +853,15 @@ async function submit(form, job) {
 }
 
 /* Say what a new note got. With a date from its text, Undo takes back only that date. */
-function said(result, text, back) {
+function said(result, text, back, open) {
   const day = result?.date_set?.date
-  if (!day) return say(text, back)
+  if (!day) return say(text, back, open)
   const clock = result.date_set.time_not_set
-  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}))
+  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}), open)
 }
 
-function say(text, undo) {
+/* open: the ID of a note that the message is about. */
+function say(text, undo, open) {
   const toast = $('toast'), home = $('detail').open ? $('detail') : document.body
   // A modal dialog makes everything outside it unreachable, so the message moves inside.
   if (toast.parentNode !== home) home.append(toast)
@@ -870,6 +871,7 @@ function say(text, undo) {
   // Without it the one who reads the message loses the focus to the page.
   if (!text || document.activeElement !== words) words.removeAttribute('tabindex')
   if (!text) return
+  if (open) toast.append(button('Open it', event => view(open, event.target)))
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
   // Safari gives a box that scrolls no place in the Tab order.
@@ -1163,13 +1165,7 @@ async function captured(given) {
       heading().focus()
       if (accepted === undefined) say(message)
       else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
-      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, async () => {
-        try {
-          await write('forget', {id:accepted.id, seen:accepted.revision})
-          say('Moved to trash. Git history also keeps it.')
-        } catch (error) { say(failed('changed', error)) }
-        load()
-      })
+      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, () => revert([{id:accepted.id, revision:accepted.revision, to:0}]))
       load()
     } catch (error) {
       event.target.disabled = false
@@ -3475,8 +3471,7 @@ async function receipt() {
   const {note, dates, similar, date_set, time_not_set:clock} = found, inside = box.contains(document.activeElement)
   box.key = key
   box.hidden = false
-  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'In the project ', el('strong', {}, note.project),
-      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
+  box.replaceChildren(...[el('div', {role:'status'}, (note.task || note.due || note.tags?.length > 0) && el('p', {}, 'Noted ', [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).join(', '), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
       date_set && el('p', {}, 'The due date comes from the text.', clock ? ' ' + `The time ${clock} was not set.` : ''),
       similar && el('p', {}, 'You have a similar note:')),
@@ -4208,7 +4203,9 @@ $('capture').onsubmit = async event => {
   $('project').defaultValue = $('project').value
   emptied()
   clear()
-  said(result, result.created ? 'Saved.' : 'You already saved this text in this project.')
+  // The page can choose the project, so the message names it.
+  said(result, result.created ? `Saved. Project: ${result.project}.` : 'You already saved this text in this project.',
+    result.created && upgraded() && (() => revert([{id:result.id, revision:1, to:0}])), result.id)
   forgetReceipt()
   stored = result.id
   load()

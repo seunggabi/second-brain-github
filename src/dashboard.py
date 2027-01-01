@@ -190,7 +190,7 @@ def save(data):
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
     due = due_text(data) or None
     sure = dates.certain(text, brain.today(), weekly.local_day(since)) if not due and task != "done" and dates.sets_due() else None
-    return brain._save(text, project, sure=sure, written=since, tags=brain.clean_tags(data["tags"]), due=due, task=task)
+    return dict(brain._save(text, project, sure=sure, written=since, tags=brain.clean_tags(data["tags"]), due=due, task=task), project=project)
 
 
 def named_dates(snapshot, row):
