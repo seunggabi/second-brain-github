@@ -537,11 +537,12 @@ test("uninstall keeps hook files unless the user agrees", (t) => {
   fs.writeFileSync(log, "x");
   // A choice such as automatic links must not come back unseen with the next setup.
   fs.writeFileSync(box.file(".second-brain-github", "links.json"), "{}");
+  fs.writeFileSync(box.file(".second-brain-github", "choices.json"), "{}");
   const work = box.file(".second-brain-github", "profiles", "work");
   fs.mkdirSync(path.join(work, "hooks"), { recursive: true });
   fs.writeFileSync(path.join(work, "hooks", "session.json"), "{}");
   const said = box.ok(["uninstall", "--yes"]);
-  assert.match(said, /hooks\.log[^]*links\.json[^]*kept/);
+  assert.match(said, /choices\.json[^]*hooks\.log[^]*links\.json[^]*kept/);
   // The settings and unsaved sessions of a profile are named too.
   assert.match(said, / 1 files of automatic memory/);
   assert(said.includes(`\n  ${work}\n`), said);

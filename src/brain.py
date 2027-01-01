@@ -25,13 +25,14 @@ from pydantic import ValidationError
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import activity
+import choices
 import dates
 import guard
 import memo
 import operations
 import search_text
 import store
-from search_text import LONG_NOTE, NEEDED, PART, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
+from search_text import LONG_NOTE, NEEDED, PART, SNIPPET, compared, exact_match, fold, needed, parts, phrase_match, prepare, quoted, shared, snippet
 import digest as digests
 import explorer
 import proposals
@@ -1136,8 +1137,15 @@ def undoing(id, to_revision=0, expected_revision=0):
 
 # ---- reading ----
 
-def evidence(row, query, by_id=False):
-    """Say why recall found a note, and quote the line that shows it."""
+def snippet_length(numbers=None):
+    return choices.chosen("snippet_length", SNIPPET, numbers)
+
+
+def evidence(row, query, by_id=False, size=SNIPPET, least=None):
+    """Say why recall found a note, and quote the line that shows it.
+
+    size and least: snippet_length() and least_needed(), read once for all results.
+    """
     query, text = fold(query), fold(row["text"])
     score, fields = phrase_match(query), [text, *map(fold, row.get("tags", []))]
     exact, words, tags_only = score(fields), quoted(query)[1], False
@@ -1151,17 +1159,17 @@ def evidence(row, query, by_id=False):
             tags_only = not any(exact_match(word)([text]) for word in words.split())
             reason += ", only in the tags" if tags_only else ", partly in the tags"
     # Ranking kept a note without a word match for one of these two, so the other one needs no second count.
-    elif row.get("similarity", 0) >= least_needed()["part" in row]:
+    elif row.get("similarity", 0) >= (least or least_needed())["part" in row]:
         reason = "similar meaning"
         if "part" in row:
             # No word shows the place, so the model picks it.
-            pieces = parts(row["part"], 200)
+            pieces = parts(row["part"], size)
             wanted, *close = embed([query, *pieces])
             return dict(snippet=" ".join(pieces[max(range(len(pieces)), key=lambda i: close[i] @ wanted)].split()), reason=reason)
     else:
         tags_only = not any(gram in text for gram in compared(query))
         reason = "shares part of the words" + (", only in the tags" if tags_only else "")
-    return dict(snippet="" if tags_only else snippet(query, row["text"]), reason=reason)
+    return dict(snippet="" if tags_only else snippet(query, row["text"], size), reason=reason)
 
 
 def in_period(row, period):
@@ -1248,7 +1256,9 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
     else:
         ranked, used = search(rows, query, project, "hybrid", drop_weak=True)
     by_id = named([r for r in rows if in_project(r, project)], query) is not None
-    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0)) for i, r in enumerate(ranked[:topK])]
+    numbers = choices.numbers()
+    size, least = snippet_length(numbers), least_needed()
+    results = [dict(view(tasks.current(r)), **evidence(r, asked.get(r["id"], query), by_id and i == 0, size, least)) for i, r in enumerate(ranked[:topK])]
     allowed, seen, edge = {r["id"]: r for r in rows}, {r["id"] for r in results}, [r["id"] for r in results]
     links = incoming(snapshot) if hops else {}
     for _ in range(hops):
@@ -1256,7 +1266,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
                 if n["id"] in allowed and in_project(allowed[n["id"]], project)]
         edge = sorted((k for k in dict.fromkeys(edge) if k not in seen), key=lambda k: allowed[k]["status"] == "draft")
         seen.update(edge)
-        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"]),
+        results += [dict(view(tasks.current(allowed[k])), linked=True, snippet=snippet(fold(query), allowed[k]["text"], size),
                          reason="linked to a result") for k in edge]
     for row in results:
         if row["status"] == "draft":
@@ -1269,7 +1279,7 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             row["reason"] += ", replaced later"
         row.update(guessed(allowed[row["id"]], kind))
     if not as_of:
-        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
+        old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True, numbers=numbers)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
     found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
@@ -1289,11 +1299,11 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
-    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST):
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST, numbers):
         found["standing_instruction"] = rule[0]
         if rule[1:] and not decisions.left_out(snapshot, projects_of(snapshot.entries[rule[1]["id"]])):
             found["more_instructions"] = rule[1:]
-    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None)):
+    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None, numbers)):
         found["general_instructions"] = general
     if failed:
         # Without a note to compare, the instructions are the first to need the model.
@@ -2077,12 +2087,15 @@ def review_stale(project: str = "", limit: int = 20) -> dict:
     if not 1 <= limit <= 50:
         raise ValueError("Limit must be between 1 and 50.")
     snapshot = store.load()
-    found = digests.stale(snapshot, known_project(snapshot, project), today())
+    numbers = choices.numbers()
+    found = digests.stale(snapshot, known_project(snapshot, project), today(), numbers=numbers)
     items = []
     for row, reasons in found[:limit]:
         item = dict(id=row["id"], revision=row["revision"], project=row["project"], status=row["status"],
                     date=digests.changed_on(row), reasons=reasons, **hidden_mark(snapshot, row),
                     **digests.excerpt(shown(snapshot, row)["text"], 500), **store.mark(row))
+        if "unchanged_for_long" in reasons:
+            item["old_after_days"] = numbers["old_note_days"]
         if "sources_changed" in reasons:
             item["source_changes"] = digests.source_changes(snapshot, row)
         items.append(item)

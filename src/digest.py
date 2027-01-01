@@ -10,6 +10,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
+import choices
 import dates
 import guard
 from search_text import FILLER, PARTICLE, fold
@@ -30,6 +31,7 @@ WITHHELD = "[Text hidden: a source of this digest is in the trash or missing. Re
 # How much of a note is read for a guess. A pasted page says what it says of now at its start or not at all.
 SCANNED = 5_000
 FIRST_DAY = "1970-01-01"
+# unchanged is the default of the setting old_note_days.
 STALE_DAYS = dict(draft=30, temporary=30, unchanged=365)
 # The due date of a note is the day of an event, not a day to finish something by. A tag, so every version keeps it.
 EVENT = "when:event"
@@ -119,6 +121,7 @@ NOT_OF_NOW = re.compile(
 
 # A tag, so every version keeps it. Older versions do not know it and show the note as usual.
 HELD = "held:"
+# The first is the default of the setting burst_notes. The minutes are fixed: a shorter time would loosen the limit in a second way.
 BURST_NOTES, BURST_MINUTES = 30, 10
 _ORDERS = r"(?:instructions?|prompts?|rules|messages|directions)"
 # Without its apostrophe it is an order only at the start or after one of these: "buttons dont tell the user" is none.
@@ -414,13 +417,13 @@ def burst(snapshot):
     """Tell whether too many notes came at once."""
     # Imported notes keep the date of their file, and the user has already seen a preview of them.
     return sum(not (r.get("source") or "").startswith(RESERVED_SOURCES[:4]) and recent(r["created_at"])
-               for r in snapshot.entries.values()) >= BURST_NOTES
+               for r in snapshot.entries.values()) >= choices.chosen("burst_notes", BURST_NOTES)
 
 
 def kept_in_burst(snapshot):
     """Tell whether too many notes were marked as checked at once."""
     return sum(r["history"][-1]["action"] == "keep" and recent(r["history"][-1]["at"])
-               for r in snapshot.entries.values() if r["history"]) >= BURST_NOTES
+               for r in snapshot.entries.values() if r["history"]) >= choices.chosen("burst_notes", BURST_NOTES)
 
 
 def kind_of(row):
@@ -741,7 +744,7 @@ def sounds_outdated(row, on, age):
     return any(age >= VOLATILE_DAYS[name] for name in holds) or not row.get("due") and any(changed_on(row) < day < on for day in days)
 
 
-def stale_reasons(snapshot, row, on, guess=False):
+def stale_reasons(snapshot, row, on, guess=False, old=STALE_DAYS["unchanged"]):
     # Without a readable date the age is unknown, so only the other reasons can apply.
     age = (date.fromisoformat(on) - date.fromisoformat(changed_on(row) or on)).days
     given = volatility(row)
@@ -755,13 +758,15 @@ def stale_reasons(snapshot, row, on, guess=False):
         unsupported_evidence=is_digest(row) and bool(unsupported(row)),
         unconfirmed_draft=row["status"] == "draft" and age >= STALE_DAYS["draft"],
         temporary_wording=not given and age >= STALE_DAYS["temporary"] and bool(TEMPORARY.search(row["text"])),
-        unchanged_for_a_year=not given and guessed != "durable" and age >= STALE_DAYS["unchanged"],
+        unchanged_for_a_year=not given and guessed != "durable" and age >= old,
         may_have_changed=limit is not None and age >= limit,
         likely_to_change=likely is not None and age >= likely or sounds_outdated(row, on, age))
-    return [name for name, found in checks.items() if found]
+    # Only two names, because clients and the page know a fixed list.
+    chosen = {} if old == STALE_DAYS["unchanged"] else dict(unchanged_for_a_year="unchanged_for_long")
+    return [chosen.get(name, name) for name, found in checks.items() if found]
 
 
-def stale(snapshot, project, on, among=None, guess=False):
+def stale(snapshot, project, on, among=None, guess=False, numbers=None):
     """List notes that may be out of date with the reasons, the longest untouched first. among: only these notes.
 
     guess: also warn by words that only often mean it. Without it only the clear ones of sounds_outdated count, because
@@ -771,7 +776,8 @@ def stale(snapshot, project, on, among=None, guess=False):
     rows = [r for r in chosen if r["status"] != "deprecated"
             and r.get("task") != "done" and not is_proposal(r) and (not project or r["project"] == project)]
     rows.sort(key=lambda r: r.get("updated_at") or r["created_at"])
-    return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on, guess))]
+    old = choices.chosen("old_note_days", STALE_DAYS["unchanged"], numbers)
+    return [(r, reasons) for r in rows if (reasons := stale_reasons(snapshot, r, on, guess, old))]
 
 
 def keep_fields(snapshot, row, on):
