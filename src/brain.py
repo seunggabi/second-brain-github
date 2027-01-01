@@ -458,8 +458,35 @@ def edit(key, action, message, check=None, reason="", **fields):
             check(before)
         row = store.revise(before, action, **fields)
         refuse_duplicate(snapshot, {}, before, row)
-        return shown(snapshot, tasks.current(row)), {key: row}
+        out = dict(still_deprecated=left) if (left := left_replaced(snapshot, row)) else {}
+        return dict(shown(snapshot, tasks.current(row)), **out), {key: row}
     return store.mutate(change, message, reason)
+
+
+def left_replaced(snapshot, row):
+    """Name the notes that stay out of recall although this one, which replaced them, goes out of use too."""
+    if not supersedes(row) or not row.get("deleted_at") and row["status"] != "deprecated":
+        return []
+    try:
+        allowed = organize.permitted(snapshot)
+    except ValueError:
+        # Unreadable settings do not say what may be named, and must not stop the change.
+        return []
+    covered = {k for r in live(snapshot) if r["id"] != row["id"] and r["status"] != "deprecated" for k in supersedes(r)}
+    # Something newer is in use, so nothing is missing from recall.
+    if row["id"] in covered:
+        return []
+    # Links from the trash count for unlink, see settle.
+    held = {k for r in snapshot.entries.values() if r["id"] != row["id"] for k in supersedes(r)}
+    out = []
+    for old in (allowed[k] for k in sorted(supersedes(row) - covered) if k in allowed):
+        status = supersession(old)[0]
+        # One that the user had marked outdated before the link would stay so anyway.
+        if old["status"] == "deprecated" != status and set(projects_of(old)) & set(projects_of(row)):
+            way = "" if row.get("deleted_at") or old["id"] in held else f"unlink {row['id']} and {old['id']}, or "
+            out.append(dict(id=old["id"], next_step=(
+                f"This memory had replaced {old['id']}, which stays out of recall too. If the user wants it back, {way}set the status of {old['id']} to {status}.")))
+    return out
 
 
 # ---- search ----
@@ -1017,13 +1044,19 @@ def update(id: str, content: str = "", tags: list[str] | None = None, project: s
 
 @server.tool()
 def set_status(id: str, status: Literal["active", "canonical", "draft", "deprecated"], reason: str = "") -> dict:
-    """Mark a memory as confirmed, tentative or no longer usable. Deprecated memories leave recall."""
+    """Mark a memory as confirmed, tentative or no longer usable. Deprecated memories leave recall.
+
+    still_deprecated in the result: memories that this one had replaced and that stay out of recall too. Tell the user.
+    """
     return edit(id, "status", "Set memory status", reason=reason, status=status)
 
 
 @server.tool()
 def forget(id: str, reason: str = "") -> dict:
-    """Move a memory to the trash when the user asks. undo restores it. Git history keeps the text."""
+    """Move a memory to the trash when the user asks. undo restores it. Git history keeps the text.
+
+    still_deprecated in the result: as in set_status.
+    """
     return edit(id, "forget", "Move memory to trash", reason=reason, deleted_at=store.now())
 
 
@@ -1152,9 +1185,11 @@ def settle_ties(rows):
 def search_days(rows, query, project, period, limit):
     """Search the notes of these days, then all. Return at most limit in order, the mode and {ID: the words that found it}."""
     inside, rest, ranked, asked = [r for r in rows if in_period(r, period)], period.pop("rest"), [], {}
+    ways = set()
     # The words for the days can also find a note, as in "it is my turn this week".
     for words in (rest, query):
-        found = search(inside, words, project, "hybrid", drop_weak=True)[0]
+        found, way = search(inside, words, project, "hybrid", drop_weak=True)
+        ways.add(way)
         ranked += [r for r in found if r["id"] not in asked]
         asked = {**{r["id"]: words for r in found}, **asked}
     every, used = search(rows, query, project, "hybrid", drop_weak=True)
@@ -1162,7 +1197,8 @@ def search_days(rows, query, project, period, limit):
     # A period may not push out the best notes of the normal search.
     kept = {r["id"] for r in every[:max(1, min(2, limit // 2))]}
     kept |= {r["id"] for r in [r for r in ranked if r["id"] not in kept][:limit - len(kept)]}
-    return [r for r in ranked if r["id"] in kept], used, asked
+    # The model can fail or become ready between these searches.
+    return [r for r in ranked if r["id"] in kept], "keyword" if "keyword" in ways else used, asked
 
 
 @server.tool()
@@ -1234,7 +1270,14 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
         old = digests.stale(snapshot, "", on, [allowed[r["id"]] for r in results], guess=True)
         reasons = {r["id"]: why for r, why in old}
         results = [dict(r, **(dict(may_be_outdated=reasons[r["id"]]) if r["id"] in reasons else {})) for r in results]
-    found = dict(mode=used, semantic_model=model_state(), results=results)
+    found, failed = dict(mode=used, semantic_model=model_state(), results=results), []
+
+    def by_meaning(texts):
+        try:
+            return embed(texts)
+        except Exception:
+            failed.append(True)
+            raise
     if period:
         found["dates"] = {k: v for k, v in period.items() if k != "named"}
         outside = [r for r in results if not in_period(allowed[r["id"]], period)]
@@ -1244,12 +1287,16 @@ def recall(query: str, topK: int = 5, project: str = "", tag: str = "", as_of: s
             found["dates"]["note"] = "Results with outside_dates are not from these days: a search without the days found them."
     rules = [r for r in usable if "standing" in r["tags"] and r["project"] == (project or decisions.EVERYWHERE)]
     rules = rules if project or not rules else unarchived(snapshot, rules)
-    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, embed if used == "hybrid" else None, decisions.RECALL_MOST):
+    if rule := decisions.fitting(rules, project or decisions.EVERYWHERE, query, by_meaning if used == "hybrid" else None, decisions.RECALL_MOST):
         found["standing_instruction"] = rule[0]
         if rule[1:] and not decisions.left_out(snapshot, projects_of(snapshot.entries[rule[1]["id"]])):
             found["more_instructions"] = rule[1:]
-    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, embed if used == "hybrid" else None)):
+    if project not in ("", decisions.EVERYWHERE) and (general := decisions.general(snapshot, usable, query, by_meaning if used == "hybrid" else None)):
         found["general_instructions"] = general
+    if failed:
+        # Without a note to compare, the instructions are the first to need the model.
+        used = used if any(in_project(r, project) for r in rows) else "keyword"
+        found.update(mode=used, semantic_model=model_state())
     if used != "hybrid" and _download["error"]:
         found["semantic_help"] = model_help()
     if used == "hybrid" and not results and any(in_project(r, project) for r in rows) and (
@@ -1938,6 +1985,8 @@ def capsule(snapshot, kind, project=""):
 # ---- digests and review ----
 
 class Source(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid")
+
     id: str
     revision: int
 
@@ -1969,7 +2018,7 @@ def save_digest(project: str, text: str, start: str, end: str,
                 reason: str = "") -> dict:
     """Save a summary as a proposal that stays out of recall. Pass project, tag, start and end as digest returned them.
 
-    sources: the id and revision of every note the summary uses. Only the user can confirm it, in the
+    sources: only the id and revision of every note the summary uses. Only the user can confirm it, in the
     dashboard or with cli.py set_status ID active. After that, link it to the digest it replaces with supersedes. To
     reject it, call forget.
     """

@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.server.fastmcp.exceptions import ToolError
 
 import brain
 import dashboard
@@ -74,6 +75,19 @@ class DigestTest(DigestCase):
             with self.assertRaisesRegex(ValueError, "outside this project"):
                 brain.save_digest("a", "leak", found["start"], found["end"], [brain.Source(id=key, revision=revision)])
         self.assertEqual(self.github.commits, commits)
+
+    def test_an_unknown_key_of_a_source_is_named(self):
+        self.save("roof is fixed")
+        found, commits = brain.digest("a"), self.github.commits
+        sources = [dict(id=s["id"], revision=s["revision"]) for s in found["sources"]]
+        given = dict(project="a", text="Summary", start=found["start"], end=found["end"])
+        with self.assertRaises(ToolError) as refused:
+            asyncio.run(brain.server.call_tool("save_digest", dict(given, sources=[dict(sources[0], qoute="private words")])))
+        self.assertIn("sources.0.qoute", str(refused.exception))
+        self.assertNotIn("private words", str(refused.exception))
+        self.assertEqual(self.github.commits, commits)
+        asyncio.run(brain.server.call_tool("save_digest", dict(given, sources=sources)))
+        self.assertEqual(self.github.commits, commits + 1)
 
     def test_period_uses_local_days(self):
         # Midnight UTC is still the previous day west of Greenwich.

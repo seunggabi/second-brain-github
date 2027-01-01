@@ -374,6 +374,8 @@ class DecisionTest(RepositoryTest):
         with patch.object(brain, "embed", side_effect=RuntimeError("damaged")), patch.object(brain, "model_state", return_value="ready"):
             found = brain.recall("plane", project="a", tag="none")
         self.assertEqual((found["results"], "standing_instruction" in found), ([], False))
+        # Nothing was compared by meaning.
+        self.assertEqual(found["mode"], "keyword")
 
     def test_a_trigger_for_every_recall_must_not_be_a_common_word(self):
         for trigger in ("the", "Is", "이", "how to", "?", "그 것", "니다", "는데", "해줘", "알려줘", "I", "what is"):
