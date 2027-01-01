@@ -125,6 +125,20 @@ class DiskTest(BulkCase):
             self.assertEqual(out["cleared"], [str(spare)])
             self.assertEqual(out.get("refused"), [dict(file=str(copy), reason="Permission denied")] if there else None)
 
+    def test_a_linked_folder_of_spare_records_stops_the_clearing(self):
+        spare, other = operations.spare(), Path(os.environ["HOME"], "other")
+        other.mkdir()
+        spare.parent.parent.mkdir(parents=True, exist_ok=True)
+        spare.parent.symlink_to(other)
+        # Without a file of records there is nothing that could be deleted through the link.
+        care.disk_use(clear=True, apply=True)
+        spare.write_text("{}", "utf-8")
+        brain.remember("a", project="p")
+        spare.write_text("{}", "utf-8")
+        with self.assertRaisesRegex(ValueError, "spare records is a link"):
+            care.disk_use(clear=True, apply=True)
+        self.assertTrue((other / spare.name).exists() and store.cache_path(store.repository()).exists())
+
     def test_links_and_a_lost_repository_stop_it(self):
         brain.remember("a", project="p")
         copy = store.cache_path(store.repository())

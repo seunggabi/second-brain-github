@@ -98,6 +98,9 @@ def disk_use(clear=False, apply=False):
         return report
     if root.is_symlink():
         raise ValueError("The cache folder is a link. Nothing was cleared.")
+    spare = operations.spare()
+    if spare.parent.is_symlink() and spare.is_file():
+        raise ValueError("The folder of the spare records is a link. Nothing was cleared.")
     chosen = [p for p in root.iterdir() if leftover(p)] if root.is_dir() else []
     if copy.exists() or copy.is_symlink():
         if copy.is_symlink() or not copy.is_file():
@@ -108,7 +111,7 @@ def disk_use(clear=False, apply=False):
         # The answers of repeated requests hold text of the same notes, and vectors are made from it.
         chosen += [p for p in [operations.path(), *memo.files(store.repository())] if p.is_file() and not p.is_symlink()]
     # It holds no text of a note, so it goes also without a copy here.
-    if (spare := operations.spare()).is_file() and not spare.is_symlink():
+    if spare.is_file() and not spare.is_symlink():
         chosen.append(spare)
     sizes, refused = {p: size_of(p) for p in chosen}, []
     for path in chosen if apply else ():
