@@ -458,9 +458,9 @@ def edit(key, action, message, check=None, reason="", **fields):
             check(before)
         row = store.revise(before, action, **fields)
         refuse_duplicate(snapshot, {}, before, row)
-        # Only the call that takes the note out of use says so, not every later change of it.
-        ended = (row["status"], row.get("deleted_at")) != (before["status"], before.get("deleted_at"))
-        out = dict(still_deprecated=left) if ended and (left := left_replaced(snapshot, row)) else {}
+        # Only a call that takes the note out of use says so, also when it is repeated after a lost answer.
+        ends = action in ("status", "forget")
+        out = dict(still_deprecated=left) if ends and (left := left_replaced(snapshot, row)) else {}
         return dict(shown(snapshot, tasks.current(row)), **out), {key: row}
     return store.mutate(change, message, reason)
 

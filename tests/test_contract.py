@@ -306,9 +306,12 @@ def breaks(pinned, current):
                 pair = json.dumps([old, new], sort_keys=True)
                 if pair in seen:
                     return True
-                old, new = ({**(part[node["$ref"].removeprefix("#/$defs/")] if "$ref" in node else {}),
-                             **{k: v for k, v in node.items() if k != "$ref"}} for part, node in zip(defs, (old, new)))
-                return same(old, new, defs, seen | {pair})
+                named = [part.get(node.get("$ref", "").removeprefix("#/$defs/"), {}) for part, node in zip(defs, (old, new))]
+                beside = [{k: v for k, v in node.items() if k != "$ref"} for node in (old, new)]
+                # Both hold at once, so a narrower part must not hide behind the same key beside it.
+                if all(named) and all(beside):
+                    return same(*named, defs, seen | {pair}) and same(*beside, defs, seen | {pair})
+                return same(*({**part, **rest} for part, rest in zip(named, beside)), defs, seen | {pair})
             return old.keys() == new.keys() and all(
                 set(old[k]) <= set(new[k]) if k == "enum"
                 else all(n in new[k] and same(v, new[k][n], defs, seen) for n, v in old[k].items())
@@ -433,6 +436,14 @@ class SchemaTest(Contract):
         source(pinned)["properties"]["parent"] = {"$ref": "#/$defs/Source"}
         self.assertEqual(changed(optional), [])
         self.assertTrue(changed(lambda c: source(c)["properties"].pop("id")))
+        # A reference to another part or to none, and a narrower part behind the same key beside the reference.
+        parent = source(pinned)["properties"]["parent"]
+        for name in ("Other", "Nowhere"):
+            self.assertTrue(changed(lambda c: (c["save_digest"]["input"]["$defs"].update(Other=dict(type="string")),
+                                               source(c)["properties"]["parent"].update({"$ref": f"#/$defs/{name}"}))))
+        source(pinned)["maxProperties"] = parent["maxProperties"] = 9
+        self.assertEqual(changed(optional), [])
+        self.assertTrue(changed(lambda c: source(c).update(maxProperties=2)))
 
 
 class TransportContract(Contract):

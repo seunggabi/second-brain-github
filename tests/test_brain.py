@@ -1732,9 +1732,9 @@ class ProjectTest(RepositoryTest):
             self.assertEqual((left["id"], brain.recall("opens", project="p")["results"]), (old, []))
             self.assertEqual(f"unlink {new} and {old}" in left["next_step"], unlinked)
             if unlinked:
-                # A later change that leaves the status as it was does not say it again.
+                # Another change does not say it again. The same call after a lost answer does.
                 self.assertNotIn("still_deprecated", brain.move_task(new, "todo"))
-                self.assertNotIn("still_deprecated", outdated(new))
+                self.assertEqual(outdated(new)["still_deprecated"], [left])
             self.assertIn(f"set the status of {old} to active", left["next_step"])
             if unlinked:
                 brain.unlink(new, old)
