@@ -845,6 +845,19 @@ def theme(page):
     assert color() == light
 
 
+# When the last press began. The page ends each press by itself after 3 seconds, which must not pass for the end that is checked.
+PRESSED = "window.took = 0; addEventListener('pointerdown', () => { window.pressed = performance.now() }, true)"
+
+
+def happens(page, test, seconds=10):
+    """Wait until this is true here, for example that a question was asked. An answer of the server can take longer than a fixed wait."""
+    for _ in range(int(seconds * 10)):
+        if test():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("it does not happen")
+
+
 def becomes(page, test):
     """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
     for _ in range(30):
@@ -1001,6 +1014,10 @@ def small_screen(page):
         toast.locator("span").focus()
         page.keyboard.press("End")
         becomes(page, "(s => s.scrollTop + s.clientHeight >= s.scrollHeight - 1)(document.querySelector('#toast span'))")
+        # A newer message takes over the focus of the one that is read.
+        page.evaluate("say('Saved.')")
+        expect(toast.locator("span")).to_be_focused()
+        text.focus()
         page.evaluate("say('Saved.')")
         expect(toast.locator("span")).not_to_have_attribute("tabindex", "0")
         page.evaluate("say('')")
@@ -3866,14 +3883,15 @@ def pressed_while_answering(page):
         assert button.evaluate(f"async b => {{ ({touch})(b, 'pointerup'); await new Promise(f => setTimeout(f, 50)); const there = b.isConnected; b.click(); return there }}"), "the button was replaced before the click of a touch"
         expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
         # An answer that came first is handled first, also when the end of the press before was missing.
-        page.evaluate("window.order = []")
+        page.evaluate("window.order = []; " + PRESSED)
         for action in ("tags", "most_recalled"):
-            hold(action, start=f"void request('{action}', {{project: ''}}).finally(() => order.push('{action}'))")
+            hold(action, start=f"void request('{action}', {{project: ''}}).finally(() => {{ order.push('{action}'); took = performance.now() - pressed }})")
             page.locator("h1").first.evaluate(touch, "pointerdown")
             arrive()
         page.locator("h1").first.evaluate(touch, "pointerup")
-        page.wait_for_timeout(600)
+        becomes(page, "order.length > 1")
         assert page.evaluate("order") == ["tags", "most_recalled"], page.evaluate("order")
+        assert page.evaluate("took") < 2900, "only the limit ended the press"
         # A press whose end never comes holds nothing back for ever.
         key[0] = "stuck"
         point(box.locator("h3").first)
@@ -4128,8 +4146,8 @@ def open_lists(page):
     assert page.evaluate(f"{options}.mark") == 1, "the list was drawn again"
     send = lambda target, kind, buttons=0: page.evaluate(
         "([target, kind, buttons]) => document.querySelector(target).dispatchEvent(new PointerEvent(kind, {bubbles: true, pointerId: 1, pointerType: 'mouse', buttons}))", [target, kind, buttons])
-    page.evaluate("window.came = 0")
-    ask = lambda: page.evaluate("void request('tags').then(() => came++)")
+    page.evaluate("window.came = 0; " + PRESSED)
+    ask = lambda: page.evaluate("void request('tags').then(() => { came++; took = performance.now() - pressed })")
     for kind in ("pointermove", "contextmenu"):
         page.evaluate("came = 0")
         send("h1", "pointerdown", 1)
@@ -4138,13 +4156,14 @@ def open_lists(page):
         page.wait_for_timeout(500)
         assert page.evaluate("came") == 0, kind
         send("h1", kind)
-        page.wait_for_timeout(200)
-        assert page.evaluate("came") == 1, kind
+        becomes(page, "came === 1")
+        assert page.evaluate("took") < 2900, "only the limit ended the press"
     page.evaluate("came = 0")
     send("#in-project", "pointerdown", 1)
     ask()
-    page.wait_for_timeout(500)
-    assert page.evaluate("came") == 1, "a select holds answers back"
+    # A select holds no answers back.
+    becomes(page, "came === 1")
+    assert page.evaluate("took") < 2900, "only the limit ended the press"
 
 
 def week_proposals(page):
@@ -4600,7 +4619,7 @@ def korean(page):
     page.click("nav a[href='#trash']")
     page.locator("#trash").get_by_role("button", name="영구 삭제").click()
     page.locator("#retention select").select_option("30")
-    page.wait_for_timeout(500)
+    happens(page, lambda: len(asked) > 1)
     assert len(asked) == 2 and all("되돌릴 수 없으며" in m and "Git 기록" in m and "백업" in m for m in asked), asked
     page.click("nav a[href='#settings']")
     page.locator("#language").select_option("en")
@@ -5120,7 +5139,8 @@ def overview_after_window(page):
     page.keyboard.press("Escape")
     expect(item).to_be_focused()
     page.wait_for_function("!document.getElementById('detail').open")
-    assert held, "the changes are not read again"
+    # The message comes before the page is read again, and only that answer asks for the changes.
+    happens(page, lambda: held)
     for route in held:
         route.continue_()
     page.unroute("**/api")
@@ -6151,8 +6171,8 @@ def outcome_behind_silence(page):
     send.click()
     expect(send).to_have_text("Saving…")
     for action in ("append", "resolve"):
-        page.wait_for_timeout(300)
-        assert hung[-1] == action, hung
+        # The clock of the page goes on meanwhile, so a limit that is some seconds too long would pass after a longer wait.
+        happens(page, lambda: hung[-1:] == [action], 2.5)
         page.clock.fast_forward(121_000)
     expect(send).to_have_text("Save outcome")
     expect(words).to_have_value("It held")
@@ -6192,6 +6212,8 @@ def hanging_import(page):
     page.locator("#capture .primary").click()
     for number in range(1, 7):
         page.clock.fast_forward(31_000)
+        # Not longer, because the clock of the page goes on meanwhile.
+        happens(page, lambda: len(asked) >= number, 2.5)
         page.wait_for_timeout(200)
         assert len(asked) == number, len(asked)
     expect(page.locator("#capture .primary")).to_have_text("Saving…")
@@ -6410,8 +6432,11 @@ def all_settings(page):
     page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
     versions.fill("12")
     days.get_by_role("button", name="Save").click()
-    page.wait_for_timeout(500)
+    happens(page, lambda: asked)
     assert len(asked) == 1 and "removes older versions" in asked[0] and store.versions_kept() == 50, asked
+    # Enter held down on the button would ask in the field again and again.
+    expect(days.get_by_role("button", name="Save")).to_be_enabled()
+    expect(versions).not_to_be_focused()
     agree[0] = True
     days.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Saved.")
@@ -6482,7 +6507,7 @@ def all_settings(page):
     agree[0] = False
     others.get_by_role("checkbox").check()
     others.get_by_role("button", name="Save").click()
-    page.wait_for_timeout(500)
+    happens(page, lambda: len(asked) > 3)
     assert "other people" in asked[-1] and not excluded.include_others(), asked
     # An entry that was added elsewhere after the page was read stays.
     left = box.locator("form").filter(has_text="session hooks leave out")
