@@ -4,7 +4,7 @@ Deleting a note for good leaves its text in the Git history of your notes reposi
 
 **Read this first:**
 
-- **A password, token or key: change it at its provider now.** Removing the text does not undo a leak. Once the secret no longer works, [GitHub advises](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) against a rewrite. This guide is for what you cannot change, such as personal data.
+- **A password, token or key: change it at its provider now.** Removing the text does not undo a leak. Once the secret no longer works, you [generally do not need](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) a rewrite. This guide is for what you cannot change, such as personal data.
 - **Notes can be lost without a message.** GitHub's guide ends with `git push --force --mirror`. A note that another computer saves between your download and that push is gone, and the program does not tell you. The push [below](#5-send-it-to-github) is refused in that case.
 - **Do not remove the file of a note from the history** (`--invert-paths`), as most guides do. The program then no longer knows that you deleted the note. The next import from Obsidian offers it as new, and a captured session that goes on is saved again without a question. The steps below empty the file and keep its name.
 - **Waiting captures bring the text back.** A session that waits on any computer is sent at the next start, also after the rewrite.
@@ -24,7 +24,7 @@ The commit messages of this program hold no note text, and the name of a note fi
 
 ## The steps
 
-You need Git, and [git-filter-repo](https://github.com/newren/git-filter-repo) 2.47 or newer. The commands are for a shell on macOS or Linux. Replace `OWNER/REPO` with your notes repository, and `main` if your branch has another name. Git must be able to sign in to GitHub with the account that owns the repository.
+The commands are for a shell on macOS or Linux. You need Git, Python 3 and [git-filter-repo](https://github.com/newren/git-filter-repo) 2.47 or newer: `brew install git-filter-repo` or `uv tool install git-filter-repo`. `gh auth setup-git` lets Git sign in with the active account of the GitHub CLI, which must be able to write to your notes repository. Replace `OWNER/REPO` with that repository, and `main` if your branch has another name.
 
 ### 1. Get everything in, then stop
 
@@ -46,11 +46,12 @@ Then move the note to the trash and [delete it for good](cli.md#empty-the-trash)
 ### 2. Make a backup
 
 ```sh
-mkdir ~/erase && cd ~/erase
-git clone --mirror https://github.com/OWNER/REPO.git before.git
-git clone https://github.com/OWNER/REPO.git notes
-cd notes
+mkdir ~/erase && cd ~/erase &&
+git clone --mirror https://github.com/OWNER/REPO.git before.git &&
+git clone https://github.com/OWNER/REPO.git notes && cd notes
 ```
+
+If `~/erase` is there from an earlier time, move it to the trash first.
 
 `before.git` is the backup with the whole old history. It holds the text, so delete it when all is done. Until then this brings everything back as it was, without what was saved since:
 
@@ -60,48 +61,73 @@ git -C ~/erase/before.git push --force https://github.com/OWNER/REPO.git main
 
 ### 3. Find the text
 
+Run this line alone, then type some words of the note and press Enter. So they do not get into the history of your shell, and may hold a `'`.
+
 ```sh
-git log --all --oneline --name-only -S'some words of the note'
+read -r W
 ```
 
-This lists the commits that added or removed these words, and the files. Repeat it for the title, names, numbers and other parts that must go. Search for a part of one line without quotation marks or backslashes, because the files store those and line breaks in another form. Capitals count.
+```sh
+git log --all --oneline --name-only -S"$W"
+```
 
-Write two files in `~/erase`:
+This lists the commits that added or removed these words, and the files. Repeat both for the title, names, numbers and other parts that must go. Capitals count.
 
-- **`notes.txt`** has the files of the notes you deleted, one for each line. They are emptied in every commit. This command writes them for one search:
+Now make two files in `~/erase`:
+
+- **`notes.txt`** has the files of the notes you deleted. They are emptied in every commit. This adds those with the words that you typed last, so run it for each of your searches:
 
   ```sh
-  git log --all --diff-filter=D --name-only --format= -S'some words of the note' | sort -u >> ../notes.txt
+  git log --all --diff-filter=D --name-only --format= -S"$W" | sort -u >> ../notes.txt
   ```
 
-  Run it again for other words: it adds to the list, and a file may be there twice. Read the list. A note that you want to keep must not be in it. This must print nothing:
+  Read the list. A file may be there twice. A note that you want to keep must not be in it. This must print nothing:
 
   ```sh
   git ls-files | grep -F -x -f ../notes.txt
   ```
 
-- **`words.txt`** has the words to replace everywhere else, one phrase for each line. Each becomes `***REMOVED***`. Use long phrases, no single short word or number.
+- **`words.txt`** you write with an editor. It has what to replace everywhere else, and the words of the deleted notes too, one phrase for each line. Each becomes `***REMOVED***`. Use parts of **one line** of the note, **without quotation marks or backslashes**, because the files store those in another form. Use long phrases, no single short word or number.
+
+Check that each phrase is found:
+
+```sh
+git cat-file --batch-all-objects --batch > ../all.txt
+while IFS= read -r w || [ -n "$w" ]; do echo "$(LC_ALL=C grep -a -c -F -e "$w" ../all.txt)  $w"; done < ../words.txt
+```
+
+**Each line must start with a number above 0.** With 0 the files hold these words in another form, and they would stay. Correct `words.txt` and check again.
+
+This makes `both.txt`, which also has the second form of Korean and accented letters. It looks the same, and comes for example from file names on a Mac:
+
+```sh
+python3 -c 'import unicodedata as u; t = [w for w in open("../words.txt", encoding="utf-8").read().split("\n") if w.strip()]; open("../both.txt", "w", encoding="utf-8").write("\n".join(t + [u.normalize(f, w) for w in t for f in ("NFC", "NFD")]) + "\n")'
+```
 
 ### 4. Rewrite and check
 
 ```sh
-git filter-repo --sensitive-data-removal --file-info-callback 'return (filename, mode, value.insert_file_with_contents(b"{}\n") if filename in open("../notes.txt", "rb").read().split() else blob_id)'
-git filter-repo --sensitive-data-removal --replace-text ../words.txt
+git filter-repo --sensitive-data-removal --file-info-callback 'return (filename, mode, value.insert_file_with_contents(b"{}\n") if filename in open("../notes.txt", "rb").read().split() else blob_id)' &&
+git filter-repo --sensitive-data-removal --replace-text ../both.txt --replace-message ../both.txt
 ```
 
-Leave out the first command if you have no `notes.txt`. Ignore the `git push --force --mirror origin` that git-filter-repo names at the end.
+Ignore the `git push --force --mirror origin` that git-filter-repo names at the end.
+
+**Start again** if a command stops with an error, such as `Aborting: Refusing to destructively overwrite`, or a check fails. Do not add `--force`. Move the folders `notes` and `after.git` in `~/erase` to the trash, get a new copy and go on from step 3. Your text files can stay.
+
+```sh
+cd ~/erase && git clone https://github.com/OWNER/REPO.git notes && cd notes
+```
 
 Now look at the result. Nothing has changed on GitHub yet.
 
 ```sh
 git grep -n -F '***REMOVED***'
-git cat-file --batch-all-objects --batch | grep -a -c -F -f ../words.txt
+git cat-file --batch-all-objects --batch | LC_ALL=C grep -a -c -F -f ../both.txt
 ```
 
 - The first command shows each changed line in your current notes. Only text may have changed, never an `"id"` or a name in front of a colon. A [standing instruction](decisions.md#standing-instructions) in this list is switched off by the change, because you approved other words. Resume it afterwards.
-- The second one counts the lines with your words in all commits, and must print `0`. An empty line in `words.txt` counts everything, so remove it.
-
-If something is wrong, move the folder `notes` to the trash, clone it again and go back to step 3. Do not repeat the rewrite in a folder into which you fetched again: git-filter-repo then stopped halfway in our test.
+- The second one counts the lines with your words in all commits, and must print `0`. Keep `LC_ALL=C`: without it the `grep` of macOS can print `0` for Korean words that are still there.
 
 ### 5. Send it to GitHub
 
@@ -110,14 +136,14 @@ OLD=$(awk '$3 == "refs/heads/main" {print $1}' .git/filter-repo/ref-map)
 git push --force-with-lease=main:$OLD origin main
 ```
 
-**`rejected (stale info)`** means that something was saved since your download. Do not force it. Move the folder `notes` to the trash, clone it again and repeat from step 3 with the same two files.
+**`rejected (stale info)`** means that something was saved since your download. Do not force it, [start again](#4-rewrite-and-check).
 
 Then check what GitHub gives to a new clone. The first command must list no branch of a proposal, and the last one must print `0`. It checks the branches only. Old [pull requests](#what-stays-anyway) can still hold the text.
 
 ```sh
 git ls-remote --heads origin
 git clone --bare https://github.com/OWNER/REPO.git ../after.git
-git -C ../after.git cat-file --batch-all-objects --batch | grep -a -c -F -f ../words.txt
+git -C ../after.git cat-file --batch-all-objects --batch | LC_ALL=C grep -a -c -F -f ../both.txt
 ```
 
 ### 6. Every computer
@@ -130,22 +156,22 @@ git -C ../after.git cat-file --batch-all-objects --batch | grep -a -c -F -f ../w
    ```
 
    The first command replaces the local copy of the notes, which still held the text.
-2. Look for the text in the folders of the program:
+2. Look for the text in the folders of the program, again with `read -r W` first. Some files there write Korean and accented letters as `\u` and a number, so this looks for both:
 
    ```sh
-   grep -r -l -F 'some words of the note' ~/.cache/second-brain-github ~/.second-brain-github
+   LC_ALL=C grep -r -l -F -e "$W" -e "$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1])[1:-1])' "$W")" ~/.cache/second-brain-github ~/.second-brain-github
    ```
 
-   The undo file of an Obsidian import can still hold it. Delete that file. Search with English letters or digits: some of these files store other letters in another form.
+   Delete an undo file of an Obsidian import (in a folder `obsidian`) that it names. Without it, that import can no longer be rolled back.
 3. **If you cloned the repository yourself, delete that clone and clone again.** A `git pull` with a merge and then `git push` put the whole old history back on GitHub in our test.
 4. Delete old exports, or make new ones. Importing an old export brings the note back.
 
-At the end delete `~/erase`.
+At the end delete `~/erase`. All of it holds the text, also `all.txt`.
 
 ## What stays anyway
 
 - **GitHub still serves the old commits** to everybody who can read the repository and knows their ID. If you ever had a pull request, such as a proposal, no ID is needed: `git clone --mirror` still gets the old history that it was made from, also after it was closed. You cannot change that yourself. Only GitHub Support removes them, and [only for sensitive data that you cannot make harmless](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository#fully-removing-the-data-from-github) in another way. They ask for the "First Changed Commit", which is in `.git/filter-repo/first-changed-commits`, and the number of pull requests: `grep -c '^refs/pull/.*/head$' .git/filter-repo/changed-refs`. Do this before you delete `~/erase`. Do not put the text into the request.
-- **Issues and descriptions of pull requests.** [Reminders as issues](reminders.md#while-the-computer-is-off) also quote notes. [Delete the issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/deleting-an-issue). Edit the description, then [delete the earlier version from its edit history](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment). Mails that GitHub sent stay.
+- **Issues and descriptions of pull requests.** [Delete the issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/deleting-an-issue). You can edit a description, but its earlier version may stay in its edit history. GitHub describes how to [delete such a version](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment) for comments only. Mails that GitHub sent stay.
 - **Clones and forks** of other people, **backups** of your computers, exports, and what an AI service received.
 
 Nobody can promise that the text is gone everywhere.
@@ -160,8 +186,6 @@ We tried this on made-up notes with two computers and a local Git repository in 
 | A note saved between download and push | Lost with `--mirror`, without a message. Refused with the command above. |
 | `undo` and `history` of other notes | They work, because each note holds its own earlier versions. Replaced words show as `***REMOVED***`, also after an `undo`. |
 | Import from Obsidian | The deleted note stays away: `deleted_before`. With the file removed from the history it was offered as new. Notion, mail and calendar files use the same check. They were not tried. |
-| A captured session that goes on | It waits for your decision. With the file removed from the history it was saved again at once. |
+| A captured session that goes on | On a computer with a record of it, only the new messages are saved, as `Later messages`. On another one it waits for your decision. With the file removed from the history it was saved there again at once. |
 | Search by words | It no longer finds the removed text. Search by meaning was not tried. |
-| An old export | It offers the deleted note as new, as it does without a rewrite. |
 | A standing instruction with a replaced word | It is switched off, without a message, until you resume it with `set_standing_instruction ID resume`. |
-| Commit IDs | All change from the first affected commit on. |
