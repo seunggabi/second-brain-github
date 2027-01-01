@@ -847,7 +847,7 @@ class ActionTest(RepositoryTest):
 
     def test_the_page_speaks_korean_only_when_asked(self):
         source, words = dashboard.PAGE.read_text("utf-8"), json.loads(dashboard.PAGE.with_name("korean.json").read_text("utf-8"))
-        english = self.client.get("/", headers={"Accept-Language": "ko"}).text
+        english = self.client.get("/", headers={"Accept-Language": "fr"}).text
         self.assertIn(">Save memory<", english)
         self.assertNotIn("기억 저장", english)
         self.client.cookies.set("brain_lang", "ko")
@@ -898,6 +898,21 @@ class ActionTest(RepositoryTest):
             for cookie, shown in (("ko", "ko"), ("es", "es"), ("fr", "en"), ("../es", "en"), ("spanish", "en"), ("", "en")):
                 self.client.cookies.set("brain_lang", cookie)
                 self.assertEqual(self.client.get("/").text, f'<html lang="{shown}">', cookie)
+
+    def test_the_first_visit_follows_the_browser(self):
+        for header, shown in (("es-ES,es;q=0.9,en;q=0.8", "es"), ("es-MX", "es"), ("KO-kr", "ko"), ("fr, ko ; q=0.5", "ko"),
+                              ("en,ko;q=0.9", "en"), ("en;q=0.5,ko;q=0.9", "ko"), ("es;q=0.8,ko;q=0.8", "es"), ("ko;q=0,es;q=0.1", "es"),
+                              ("ko;q=0", "en"), ("fr-FR,de", "en"), ("*", "en"), ("", "en"), ("kok", "en"), ("ko;q=abc", "en"),
+                              ("ko;q=nan", "en"), ("ko;q=inf", "en"), ("ko;q=2", "en"), ("ko;q=-1", "en"), (";;;,,,=q", "en"),
+                              ("ko\xff\x01", "en"), ("ko," * 40000, "en")):
+            page = self.client.get("/", headers={"Accept-Language": header.encode("latin-1")}).text
+            self.assertIn(f'<html lang="{shown}">', page, header[:40])
+
+    def test_a_chosen_language_wins_over_the_browser(self):
+        for cookie, header, shown in (("en", "ko", "en"), ("es", "ko", "es"), ("ko", "en", "ko"), ("fr", "ko", "ko")):
+            self.client.cookies.set("brain_lang", cookie)
+            for path in ("/", "/clip"):
+                self.assertIn(f'<html lang="{shown}">', self.client.get(path, headers={"Accept-Language": header}).text, (cookie, path))
 
     def test_spanish_has_every_text_that_korean_has(self):
         # The Korean checks find what is missing or no longer in the page, so Spanish only has to match them.
