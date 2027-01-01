@@ -1370,7 +1370,7 @@ def waits_in_doubt(file):
     return False
 
 
-def held(file, item, why):
+def hold_back(file, item, why):
     """Keep a session that waits for a reason: it does not go for its age or number, and the log says why once."""
     if item.get("held") != why:
         note(file, held=why)
@@ -1524,10 +1524,10 @@ def may_send(file, item):
         # Of one that was sent, save() first finds out whether it arrived, and then asks.
         # None: it also does not go for its age.
         if doubt and doubt != "reused":
-            return held(file, item, dict(unfinished="the rename of its project has not ended",
+            return hold_back(file, item, dict(unfinished="the rename of its project has not ended",
                                          unreadable="note files cannot be read")[doubt])
         if renamed_here(snapshot, project) and not renamed_here(snapshot, project, sure_settings()):
-            return held(file, item, "an earlier name of its project is excluded only in doubt")
+            return hold_back(file, item, "an earlier name of its project is excluded only in doubt")
         if project != item["project"]:
             about = brain.about_projects(snapshot)
             names = (project, *other_names(project, about))
@@ -1536,9 +1536,9 @@ def may_send(file, item):
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
             if left_out(project, about):
-                return held(file, item, "a folder in an exclusion may hold its project under the new name")
+                return hold_back(file, item, "a folder in an exclusion may hold its project under the new name")
             if about.get(project, {}).get("archived"):
-                return held(file, item, "its project is archived under the new name")
+                return hold_back(file, item, "its project is archived under the new name")
             item["project"] = project
             if not allowed():
                 file.unlink(missing_ok=True)
