@@ -501,12 +501,12 @@ TABLE = [
           ("another name is", dict(exclude=["acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("another folder is", dict(exclude=["~/work/acme"]), (), "waits, then saved", "deleted", UNKNOWN, "unread"),
           ("its name is, only in doubt", dict(exclude=["tools"]), (("own", {}), ("record", ["tools"])), "waits", "waits", STAYS, "excluded"))),
-    # ODD: nobody knows where the link leads, and still the folder behind it is not left out (#282).
+    # Nobody knows where the link leads, so the list is not valid, or the session waits (#282).
     Row("an entry is a link that cannot be read", dict(exclude=["~/way"]), {
-        ("recall", "clients/zeta"): "yes", ("capture", "clients/zeta"): "yes", ("hidden", "zeta"): "shown", ("list",): "~/way"}, steps=(("blur", "way"),)),
-    Row("an entry leads through a link that cannot be read", dict(exclude=["~/way/docs"]), {("capture", "clients/zeta"): "yes", ("list",): "~/way/docs"}, steps=(("blur", "way"),)),
+        ("recall", "clients/zeta"): "error", ("capture", "clients/zeta"): "error", ("hidden", "zeta"): "unknown", ("list",): "broken"}, steps=(("blur", "way"),)),
+    Row("an entry leads through a link that cannot be read", dict(exclude=["~/way/docs"]), {("capture", "clients/zeta"): "error", ("list",): "broken"}, steps=(("blur", "way"),)),
     Row("a session is in a folder behind a link that cannot be read", dict(exclude=["~/clients/zeta"]), {
-        ("recall", "way"): "yes", ("capture", "way"): "yes", ("goes_on", "cursor", "work/tools", "way"): "saved", ("capture", "clients/zeta"): "no"}, steps=(("blur", "way"),)),
+        ("recall", "way"): "error", ("capture", "way"): "error", ("goes_on", "cursor", "work/tools", "way"): "waits", ("capture", "clients/zeta"): "no"}, steps=(("blur", "way"),)),
     # Profiles: the shared list counts too, and what a profile took out of it can come into doubt.
     Row("a profile without a list", dict(exclude=["acme"]), short("no", "no", "hidden", "deleted", "excluded", "acme") | {("hidden", "tools"): "shown", ("add", "acme"): "taken", ("add", "new"): "taken"}, profile=True),
     Row("a list of the profile adds to the shared one", dict(exclude=["acme"]), short("no", "no", "hidden", "deleted", "excluded", "tools acme") | {("hidden", "tools"): "hidden", ("waiting", "tools"): "deleted"},
@@ -606,7 +606,7 @@ ENTRIES = {"barn": (False, False), "~/clients": (True, True), "/clients": (True,
 
 # What other modules take from hook.py and excluded.py to find out what is excluded, or to change it.
 ASKED = dict(
-    SEARCHED_FOR_A_MOVE="brain", Waits="organize", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
+    SEARCHED_FOR_A_MOVE="brain", Waits="dashboard organize preferences", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
     folded="feed projects sources", hidden_projects="brain organize", is_path="brain dashboard", left_out="feed weekly", name_excluded="brain projects",
     parsed="preferences", project_exclusion="brain organize", raw_settings="dashboard preferences", read_once="weekly", search_limit="dashboard",
     settings="brain feed projects", settle="dashboard", shared_note="dashboard preferences", unusable="brain sources", waiting="dashboard",

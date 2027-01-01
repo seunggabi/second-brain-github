@@ -16,10 +16,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import brain
+import dashboard
 import feed
 import excluded
 import hook
 import organize
+import preferences
 import projects
 import store
 import trash
@@ -356,10 +358,37 @@ class RecallTest(HookTest):
             self.assertEqual((found["cwd"][0], "zeta" in found, unknown, cut), (link, True, False, True))
             self.assertIn("hold a folder that cannot be read", excluded.search_limit())
             self.assertEqual([excluded.project_exclusion(n) for n in ("cwd", "zeta", "other")], [{True}, {True}, set()])
-            # An entry that is such a link itself allows nothing.
-            self.config(json.dumps(dict(exclude=[str(link)])))
-            with self.assertRaisesRegex(RuntimeError, "not valid"):
-                excluded.folder_excluded(str(self.project))
+        # An entry that is such a link itself, or leads through one, allows nothing. Python 3.13 and later raise no error for it.
+        for name, found in (("before 3.13", realpath), ("since", lambda path, **way: str(path) if Path(path).is_relative_to(link) else real(path, **way))):
+            with self.subTest(name), patch.object(os.path, "realpath", found):
+                for entry in (link, *([link / "docs"] if name == "since" else [])):
+                    self.config(json.dumps(dict(exclude=[str(entry)])))
+                    with self.assertRaisesRegex(RuntimeError, f"The entry {entry} of hooks.json is not valid, because it leads through a link"):
+                        excluded.folder_excluded(str(self.project))
+                    # An AI client does not get the path.
+                    writer = store.WRITER.set(store.CLIENT)
+                    try:
+                        with self.assertRaisesRegex(RuntimeError, "^hooks.json is not valid"):
+                            excluded.settings()
+                    finally:
+                        store.WRITER.reset(writer)
+                self.config("{}")
+                for change in (lambda: dashboard.configure(dict(exclude=str(link))), lambda: preferences.change("excluded", add=[str(link)], apply=True)):
+                    with self.assertRaisesRegex(ValueError, "leads through a link that cannot be read"):
+                        change()
+                self.assertEqual(excluded.raw_settings(), {})
+                # In PATH such a link may lead into the project, so it goes and the others stay.
+                with patch.dict(os.environ, PATH=os.pathsep.join([str(link), str(self.home)])):
+                    hook.protect_path([str(self.project)])
+                    self.assertEqual(os.environ["PATH"], str(self.home))
+
+    @unittest.skipUnless(sys.platform == "darwin", "only macOS has links with permissions of their own")
+    def test_an_entry_that_is_a_link_without_permission_is_refused(self):
+        (self.home / "way").symlink_to(self.project)
+        os.chmod(self.home / "way", 0, follow_symlinks=False)
+        self.config('{"exclude": ["~/way"]}')
+        with self.assertRaisesRegex(RuntimeError, "The entry ~/way of hooks.json is not valid"):
+            excluded.folder_excluded(str(self.project))
 
     def test_a_folder_that_cannot_be_read_does_not_stop_the_feed(self):
         brain.remember("mine", "acme")

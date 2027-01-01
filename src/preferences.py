@@ -88,6 +88,8 @@ def configure(key):
 def check_excluded(value):
     try:
         missing = excluded.parsed(json.dumps(dict(exclude=value)))[3]
+    except excluded.Waits as error:
+        raise ValueError(str(error)) from None
     except RuntimeError:
         raise ValueError("excluded takes project names, or full paths that start with / or ~, without patterns. Nothing was changed.") from None
     if set(missing) - set(excluded.raw_settings().get("exclude", [])):

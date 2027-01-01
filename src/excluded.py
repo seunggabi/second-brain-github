@@ -100,9 +100,17 @@ def once(read):
 
 
 @once
+def resolved(path):
+    """Follow every link in a path, or fail at one that cannot be read. Python 3.13 and later stop there without a word."""
+    path = Path(path).resolve()
+    if left := next((p for p in (path, *path.parents) if os.path.islink(p)), None):
+        raise PermissionError(errno.EACCES, "This link cannot be read", str(left))
+    return path
+
+
 def locate(folder):
     """Return (repository root or folder, project name). A linked worktree counts as its main repository."""
-    folder, user_home = Path(folder).resolve(), Path.home().resolve()
+    folder, user_home = resolved(folder), Path.home().resolve()
     root = folder
     for parent in (folder, *folder.parents):
         # Dotfiles repositories would otherwise turn every unrelated folder into one project.
@@ -158,7 +166,10 @@ def full_path(text):
     # Real folders can have brackets in their names. Without such a folder, the text was meant as a pattern.
     if not path.is_absolute() or re.search(r"[*?]", text) or SPECIAL.search(text) and not path.exists():
         raise ValueError
-    return path.resolve()
+    try:
+        return resolved(path)
+    except PermissionError:
+        raise PermissionError(errno.EACCES, "This entry leads through a link that cannot be read", text.strip()) from None
 
 
 def project_key(path):
@@ -183,7 +194,7 @@ def settings_file():
 
 
 class Waits(RuntimeError):
-    """The shared hooks.json stops a profile. The message names that file, and callers must not replace it."""
+    """The shared hooks.json stops a profile, or an entry leads nowhere. The message names it, and callers must not replace it."""
 
 
 def usable(file):
@@ -333,7 +344,11 @@ def parsed(text):
         return (names, [same_case(p) for p in folders],
                 unique([(project_key(full_path(k)), composed(v.strip())) for k, v in projects.items()]),
                 [p for p in paths if not os.path.exists(Path(p.strip()).expanduser())], folders)
-    except (OSError, ValueError, AttributeError, RuntimeError):
+    except (OSError, ValueError, AttributeError, RuntimeError) as error:
+        # An AI client does not get a path on this computer.
+        if isinstance(error, PermissionError) and store.WRITER.get() != store.CLIENT:
+            raise Waits(f"The entry {error.filename} of hooks.json is not valid, because it leads through a link that cannot be read, so nobody knows "
+                        "which folder it means. Let this program read the link, or enter the folder itself.") from None
         # A setting that cannot be used must not turn into "nothing is excluded".
         raise RuntimeError(
             'hooks.json is not valid, so nothing was recalled or saved. It must look like {"exclude": ["project-name", '
@@ -416,7 +431,7 @@ def folder_excluded(folder, listed=None):
     # What cannot be read is no reason to hold back a session when nothing is left out.
     if not names and not targets:
         return False
-    given, folder, (root, project) = Path(folder), Path(folder).resolve(), locate(folder)
+    given, folder, (root, project) = Path(folder), resolved(folder), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
     places = [same_case(p) for p in (folder, *roots)]
     # A folder opened through a symbolic link also goes by the name of the link.

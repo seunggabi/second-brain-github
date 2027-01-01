@@ -178,14 +178,19 @@ def is_folder(path):
 
 
 def protect_path(folders):
-    """Drop PATH entries that are relative or lead into a workspace, so that `gh` always resolves outside of it."""
-    roots = {p for f in folders for p in (Path(f).resolve(), *excluded.repositories(Path(f).resolve()))}
+    """Drop PATH entries that are relative or may lead into a workspace, so that `gh` always resolves outside of it."""
+    roots = {p for f in folders for p in (excluded.resolved(f), *excluded.repositories(excluded.resolved(f)))}
     # Whoever can write to the home folder or to the folder of this program needs no planted gh.
     roots = [excluded.same_case(r) for r in roots if r != Path.home().resolve() and not Path(HERE).is_relative_to(r)]
-    kept = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(entry)
-            and not any(excluded.same_case(p.resolve()).is_relative_to(root)
-                        for p in (Path(entry), Path(entry) / "gh") for root in roots)]
-    os.environ["PATH"] = os.pathsep.join(kept)
+
+    def outside(entry):
+        try:
+            places = [excluded.same_case(excluded.resolved(p)) for p in (Path(entry), Path(entry) / "gh")]
+        except (OSError, RuntimeError):
+            # Nobody knows where this link leads, and the other entries are enough.
+            return False
+        return not any(p.is_relative_to(root) for p in places for root in roots)
+    os.environ["PATH"] = os.pathsep.join(e for e in os.environ.get("PATH", os.defpath).split(os.pathsep) if os.path.isabs(e) and outside(e))
 
 
 # ---- start ----

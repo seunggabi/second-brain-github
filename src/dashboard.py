@@ -602,6 +602,8 @@ def configure(data):
         raise ValueError(captures()["problem"])
     try:
         excluded.configure(**{k: v for k, v in data.items() if k in ("exclude", "include", "review")})
+    except excluded.Waits as error:
+        raise ValueError(str(error)) from None
     except RuntimeError:
         raise ValueError("Enter a project name, or the full path of a folder that starts with / or ~.") from None
     if data.get("exclude"):
