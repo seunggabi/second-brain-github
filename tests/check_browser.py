@@ -845,6 +845,15 @@ def theme(page):
     assert color() == light
 
 
+def happens(page, test):
+    """Wait until this is true here, for example that a question was asked. An answer of the server can take longer than a fixed wait."""
+    for _ in range(100):
+        if test():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("it does not happen")
+
+
 def becomes(page, test):
     """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
     for _ in range(30):
@@ -1001,6 +1010,10 @@ def small_screen(page):
         toast.locator("span").focus()
         page.keyboard.press("End")
         becomes(page, "(s => s.scrollTop + s.clientHeight >= s.scrollHeight - 1)(document.querySelector('#toast span'))")
+        # A newer message takes over the focus of the one that is read.
+        page.evaluate("say('Saved.')")
+        expect(toast.locator("span")).to_be_focused()
+        text.focus()
         page.evaluate("say('Saved.')")
         expect(toast.locator("span")).not_to_have_attribute("tabindex", "0")
         page.evaluate("say('')")
@@ -3868,7 +3881,7 @@ def pressed_while_answering(page):
             page.locator("h1").first.evaluate(touch, "pointerdown")
             arrive()
         page.locator("h1").first.evaluate(touch, "pointerup")
-        page.wait_for_timeout(600)
+        becomes(page, "order.length > 1")
         assert page.evaluate("order") == ["tags", "most_recalled"], page.evaluate("order")
         # A press whose end never comes holds nothing back for ever.
         key[0] = "stuck"
@@ -4133,13 +4146,12 @@ def open_lists(page):
         page.wait_for_timeout(500)
         assert page.evaluate("came") == 0, kind
         send("h1", kind)
-        page.wait_for_timeout(200)
-        assert page.evaluate("came") == 1, kind
+        becomes(page, "came === 1")
     page.evaluate("came = 0")
     send("#in-project", "pointerdown", 1)
     ask()
-    page.wait_for_timeout(500)
-    assert page.evaluate("came") == 1, "a select holds answers back"
+    # A select holds no answers back.
+    becomes(page, "came === 1")
 
 
 def week_proposals(page):
@@ -4595,7 +4607,7 @@ def korean(page):
     page.click("nav a[href='#trash']")
     page.locator("#trash").get_by_role("button", name="영구 삭제").click()
     page.locator("#retention select").select_option("30")
-    page.wait_for_timeout(500)
+    happens(page, lambda: len(asked) > 1)
     assert len(asked) == 2 and all("되돌릴 수 없으며" in m and "Git 기록" in m and "백업" in m for m in asked), asked
     page.click("nav a[href='#settings']")
     page.locator("#language").select_option("en")
@@ -6146,8 +6158,7 @@ def outcome_behind_silence(page):
     send.click()
     expect(send).to_have_text("Saving…")
     for action in ("append", "resolve"):
-        page.wait_for_timeout(300)
-        assert hung[-1] == action, hung
+        happens(page, lambda: hung[-1:] == [action])
         page.clock.fast_forward(121_000)
     expect(send).to_have_text("Save outcome")
     expect(words).to_have_value("It held")
@@ -6187,6 +6198,7 @@ def hanging_import(page):
     page.locator("#capture .primary").click()
     for number in range(1, 7):
         page.clock.fast_forward(31_000)
+        happens(page, lambda: len(asked) >= number)
         page.wait_for_timeout(200)
         assert len(asked) == number, len(asked)
     expect(page.locator("#capture .primary")).to_have_text("Saving…")
@@ -6405,8 +6417,11 @@ def all_settings(page):
     page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
     versions.fill("12")
     days.get_by_role("button", name="Save").click()
-    page.wait_for_timeout(500)
+    happens(page, lambda: asked)
     assert len(asked) == 1 and "removes older versions" in asked[0] and store.versions_kept() == 50, asked
+    # Enter held down on the button would ask in the field again and again.
+    expect(days.get_by_role("button", name="Save")).to_be_enabled()
+    expect(versions).not_to_be_focused()
     agree[0] = True
     days.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Saved.")
@@ -6477,7 +6492,7 @@ def all_settings(page):
     agree[0] = False
     others.get_by_role("checkbox").check()
     others.get_by_role("button", name="Save").click()
-    page.wait_for_timeout(500)
+    happens(page, lambda: len(asked) > 3)
     assert "other people" in asked[-1] and not excluded.include_others(), asked
     # An entry that was added elsewhere after the page was read stays.
     left = box.locator("form").filter(has_text="session hooks leave out")

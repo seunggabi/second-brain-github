@@ -857,13 +857,14 @@ function say(text, undo) {
   // A modal dialog makes everything outside it unreachable, so the message moves inside.
   if (toast.parentNode !== home) home.append(toast)
   toast.querySelectorAll('button').forEach(b => b.remove())
-  toast.firstElementChild.textContent = text
-  toast.firstElementChild.removeAttribute('tabindex')
+  const words = toast.firstElementChild
+  words.textContent = text
+  // Without it the one who reads the message loses the focus to the page.
+  if (!text || document.activeElement !== words) words.removeAttribute('tabindex')
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
   // Safari gives a box that scrolls no place in the Tab order.
-  const words = toast.firstElementChild
   if (words.scrollHeight > words.clientHeight) words.tabIndex = 0
   // Only for a field, because a button that moves could be missed by the next press.
   if (document.activeElement.matches('textarea,input:not([type=checkbox])')) uncover()
@@ -2621,7 +2622,7 @@ async function preferred(given) {
         let done = await write('set_setting', {name, seen, ...fields})
         if (!done.applied) {
           const warning = SETTING_WARNINGS[name]?.(done.new, seen, done) || done.note && worded(done.note)
-          if (warning && !confirm(warning)) return
+          if (warning && !confirm(warning)) return box.last = null
           done = await write('set_setting', {name, seen, ...fields, apply:true})
         }
         form.key = null

@@ -229,6 +229,7 @@ Intended differences from the first four tools:
 - The demo shows a change by an AI client that you can take back, and a captured session that waits for your review. It says that it matches words only, and it starts also when `BRAIN_PROFILE` is set. The dashboard says that the search model is being downloaded only while it is, and shows the hint about whole questions once the model is ready. (#338)
 - The Overview reads **Changed by AI tools** again after you change a note in its window, such as with **Restore this version**. It showed the old text and its **Undo** until the next refresh. A preview of a project delete that names notes in the way is read again after such a change, too.
 - Notes and search results start higher on the page: an empty task box takes one line, the small tools below the search share their rows, and on a phone the filters take less room. After a search the page shows the first result, or that there is none, together with the search field.
+- Enter held down on the Save button of a setting asks a question that was cancelled only once, and a newer notice keeps the focus of somebody who reads the older one.
 
 ### Security
 
