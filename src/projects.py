@@ -594,8 +594,10 @@ def undelete(undo):
                 changed[key] = brain.with_marks(brain.stepped(row), old)
         # The description first, for the same reason.
         changed = dict(sorted(changed.items(), key=lambda pair: not brain.names_project(pair[1])))
-        changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
+        changed = {**changed, **brain.closing(snapshot, target)}
+        total, changed = len(changed), portability.first_batch(changed, store.FILES_PER_COMMIT)
         if changed:
+            changed = brain.opened(changed) if len(changed) < total else changed
             note(back, snapshot, changed)
             # Taking this undo back does not switch them on again, and has to say so.
             back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]

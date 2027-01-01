@@ -1439,7 +1439,7 @@ class TakeBackTest(ProjectsCase):
             return made
         with patch.object(store, "FILES_PER_COMMIT", 1), patch.object(store, "commit", commit):
             projects.rename("a", "new", True)
-        self.assertEqual(len(count), 4)
+        self.assertEqual(len(count), 5)
 
     def test_a_rename_that_a_version_before_began_keeps_the_archive(self):
         self.in_archive("a")
@@ -1452,6 +1452,54 @@ class TakeBackTest(ProjectsCase):
         brain.remember("of new", "new")
         projects.rename("a", "new", True)
         self.assertFalse(brain.about_projects(store.load())["new"]["archived"])
+
+    def shown(self):
+        return {r["text"].partition(" [")[0] for r in brain.unarchived(store.load(), brain.live(store.load()))}
+
+    def test_old_notes_that_come_under_the_old_name_after_the_rename_are_visible(self):
+        for size in (1, 2, 500):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as folder:
+                type(self).setUp(self)
+                file, old = Path(folder, "notes.json"), "2020-01-01T00:00:00+00:00"
+                dated = lambda text: {**store.new_entry(text, "a"), "created_at": old, "updated_at": old}
+                saved = dated("from a backup")
+                store.mutate(lambda snapshot: (None, {saved["id"]: saved}))
+                portability.export_notes(file)
+                self.in_archive("a")
+                first = next(k for k, r in store.load().entries.items() if r["text"] == "first of a")
+                with patch.object(store, "FILES_PER_COMMIT", size):
+                    self.assertEqual(projects.rename("a", "new", True)["notes"], 7)
+                # A backup with its own dates, and a vault or a mail, whose notes have no history.
+                portability.import_notes(file, True)
+                vault = dated("from a vault")
+                store.mutate(lambda snapshot: (None, {vault["id"]: vault}))
+                self.assertEqual(self.shown(), {"from a backup", "from a vault"})
+                self.assertFalse(brain.about_projects(store.load()).get("a", {}).get("archived"))
+                # Somebody takes one note back alone, and that one is out of the archive by this choice.
+                brain.undo(first, apply=True)
+                self.assertEqual(self.shown(), {"from a backup", "from a vault", "first of a"})
+
+    def test_a_note_left_behind_stays_hidden_whatever_happens_to_it_before_the_rename_goes_on(self):
+        for what in ("edit", "tag", "trash", "cut"):
+            with self.subTest(what), patch.object(store, "versions_kept", lambda: 10):
+                self.in_archive("a")
+                with patch.object(store, "FILES_PER_COMMIT", 1), self.commits("ok", "lost"), self.assertRaises(RuntimeError):
+                    projects.rename("a", "new", True)
+                left = [k for k, r in store.load().entries.items() if r["project"] == "a" and not r.get("deleted_at") and not digest.is_digest(r)]
+                self.assertEqual(len(left), 3)
+                for key in left:
+                    if what == "tag":
+                        brain.update(key, tags=["new"])
+                    elif what == "trash":
+                        brain.forget(key)
+                        brain.undo(key, apply=True)
+                    for n in range(dict(edit=1, cut=12).get(what, 0)):
+                        brain.append(key, str(n))
+                self.assertEqual(self.shown(), set())
+                projects.rename("a", "new", True)
+                self.assertEqual(self.shown(), set())
+                brain.remember("a new start", "a")
+                self.assertEqual(self.shown(), {"a new start"})
 
     def test_a_name_that_somebody_took_since_the_preview_does_not_open_the_archive(self):
         self.in_archive("a")
