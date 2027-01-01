@@ -1320,6 +1320,36 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
 
+    def test_a_stop_on_the_way_to_the_review_saves_nothing_by_itself(self):
+        real = Path.write_text
+
+        def stopped(path, text, *more, **way):
+            if text == "waiting":
+                raise hook.Deadline
+            return real(path, text, *more, **way)
+        for way in ("lost answer", "turned on", "end"):
+            with self.subTest(way):
+                if way != "end":
+                    self.offline(way)
+                if way == "lost answer":
+                    self.lose()
+                    self.purge()
+                else:
+                    self.config('{"review": true}')
+                with patch.object(Path, "write_text", stopped):
+                    self.offline(way) if way == "end" else self.call("claude", "unsent", b"")
+                self.config("{}")
+                self.assertEqual(len(hook.waiting()), 1)
+                # A kill leaves the claim too, and a copy that waits.
+                [review] = self.folder.glob("*.review")
+                review.with_suffix(".unsent").write_text(json.dumps(dict(
+                    json.loads(review.read_text("utf-8")), folders=[str(self.project)], **hook.destination())))
+                path = self.transcript("claude", claude(ONE + TWO), name=f"{way}.jsonl")
+                self.finish("claude", session_id=way, transcript_path=path)
+                hook.send_unsent()
+                self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+                hook.settle(review.stem)
+
     def test_nothing_of_an_excluded_project_stays_here(self):
         for prepare in (lambda: self.hooked("start"), lambda: os.environ.update(BRAIN_REPO="user/other"), lambda: None):
             for remove in (hook.send_unsent, hook.discard_excluded):

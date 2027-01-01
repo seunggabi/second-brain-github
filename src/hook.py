@@ -911,6 +911,8 @@ def stop(client, payload, folders):
 
 def end(client, payload, folders):
     key, remembered, claim = session_files(client, payload)
+    if with_user(claim):
+        return
     if claim.exists():
         if claim.read_text("utf-8") or time.time() - claim.stat().st_mtime < ABANDONED:
             return
@@ -1079,6 +1081,11 @@ def to_review(file):
     file.with_suffix(".saved").write_text("waiting", "utf-8")
 
 
+def with_user(file):
+    """Tell whether the user decides on this session, also when a stop came before "waiting" was written."""
+    return any(f.is_file() and not f.is_symlink() for f in map(file.with_suffix, (".review", ".saving")))
+
+
 def kept_out(item):
     """Tell whether an exclusion or a secret format, which can be newer than the session, forbids to keep it."""
     return bool(guard.find(item["text"]) or guard.find(item["project"]) or name_excluded(item["project"])
@@ -1152,11 +1159,11 @@ def may_send(file, item):
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
         return False
+    if with_user(file) or claim.exists() and claim.read_text("utf-8"):
+        # Saved, or the user decides on it.
+        file.unlink(missing_ok=True)
+        return False
     if claim.exists():
-        if claim.read_text("utf-8"):
-            # Saved, or the user decided on it.
-            file.unlink(missing_ok=True)
-            return False
         if time.time() - claim.stat().st_mtime < ABANDONED:
             return False
         claim.unlink(missing_ok=True)
