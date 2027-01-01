@@ -24,13 +24,13 @@ The commit messages of this program hold no note text, and the name of a note fi
 
 ## The steps
 
-You need Git, and [git-filter-repo](https://github.com/newren/git-filter-repo) 2.47 or newer. The commands are for a shell on macOS or Linux. Replace `OWNER/REPO` with your notes repository, and `main` if your branch has another name. If Git asks for a password, run `gh auth setup-git` once.
+You need Git, and [git-filter-repo](https://github.com/newren/git-filter-repo) 2.47 or newer. The commands are for a shell on macOS or Linux. Replace `OWNER/REPO` with your notes repository, and `main` if your branch has another name. Git must be able to sign in to GitHub with the account that owns the repository.
 
 ### 1. Get everything in, then stop
 
 On **every** computer:
 
-1. Start your AI client once with a connection, so that waiting sessions are sent. Save or discard the sessions that wait for review in the dashboard.
+1. Start your AI client once with a connection, so that waiting sessions are sent. Decide in the dashboard about the sessions that wait for review, and discard those with the text.
 2. Look for files that still wait. This must list nothing:
 
    ```sh
@@ -71,10 +71,10 @@ Write two files in `~/erase`:
 - **`notes.txt`** has the files of the notes you deleted, one for each line. They are emptied in every commit. This command writes them for one search:
 
   ```sh
-  git log --all --diff-filter=D --name-only --format= -S'some words of the note' | sort -u > ../notes.txt
+  git log --all --diff-filter=D --name-only --format= -S'some words of the note' | sort -u >> ../notes.txt
   ```
 
-  Read the list. A note that you want to keep must not be in it. This must print nothing:
+  Run it again for other words: it adds to the list, and a file may be there twice. Read the list. A note that you want to keep must not be in it. This must print nothing:
 
   ```sh
   git ls-files | grep -F -x -f ../notes.txt
@@ -112,7 +112,7 @@ git push --force-with-lease=main:$OLD origin main
 
 **`rejected (stale info)`** means that something was saved since your download. Do not force it. Move the folder `notes` to the trash, clone it again and repeat from step 3 with the same two files.
 
-Then check what GitHub gives to a new clone. The first command must list no branch of a proposal, and the last one must print `0`:
+Then check what GitHub gives to a new clone. The first command must list no branch of a proposal, and the last one must print `0`. It checks the branches only. Old [pull requests](#what-stays-anyway) can still hold the text.
 
 ```sh
 git ls-remote --heads origin
@@ -122,7 +122,14 @@ git -C ../after.git cat-file --batch-all-objects --batch | grep -a -c -F -f ../w
 
 ### 6. Every computer
 
-1. Read your notes once, for example with `list_recent`. This replaces the local copy of the notes, which still held the text.
+1. Read your notes once, then clear the vectors of the search by meaning, which are made from the text:
+
+   ```sh
+   .venv/bin/python src/cli.py list_recent
+   .venv/bin/python src/cli.py disk --clear --apply
+   ```
+
+   The first command replaces the local copy of the notes, which still held the text.
 2. Look for the text in the folders of the program:
 
    ```sh
@@ -137,8 +144,8 @@ At the end delete `~/erase`.
 
 ## What stays anyway
 
-- **GitHub still serves the old commits** to everybody who can read the repository and knows their ID, and shows them in pull requests. Only GitHub Support removes them, and [only for sensitive data that you cannot make harmless](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository#fully-removing-the-data-from-github) in another way. They ask for the "First Changed Commit", which is in `.git/filter-repo/first-changed-commits`, and the number of pull requests: `grep -c '^refs/pull/.*/head$' .git/filter-repo/changed-refs`. Do this before you delete `~/erase`. Do not put the text into the request.
-- **Issues and descriptions of pull requests.** [Delete the issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/deleting-an-issue). Edit the description, then [delete the earlier version from its edit history](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment). Mails that GitHub sent stay.
+- **GitHub still serves the old commits** to everybody who can read the repository and knows their ID. If you ever had a pull request, such as a proposal, no ID is needed: `git clone --mirror` still gets the old history that it was made from, also after it was closed. You cannot change that yourself. Only GitHub Support removes them, and [only for sensitive data that you cannot make harmless](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository#fully-removing-the-data-from-github) in another way. They ask for the "First Changed Commit", which is in `.git/filter-repo/first-changed-commits`, and the number of pull requests: `grep -c '^refs/pull/.*/head$' .git/filter-repo/changed-refs`. Do this before you delete `~/erase`. Do not put the text into the request.
+- **Issues and descriptions of pull requests.** [Reminders as issues](reminders.md#while-the-computer-is-off) also quote notes. [Delete the issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/deleting-an-issue). Edit the description, then [delete the earlier version from its edit history](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment). Mails that GitHub sent stay.
 - **Clones and forks** of other people, **backups** of your computers, exports, and what an AI service received.
 
 Nobody can promise that the text is gone everywhere.
@@ -154,6 +161,7 @@ We tried this on made-up notes with two computers and a local Git repository in 
 | `undo` and `history` of other notes | They work, because each note holds its own earlier versions. Replaced words show as `***REMOVED***`, also after an `undo`. |
 | Import from Obsidian | The deleted note stays away: `deleted_before`. With the file removed from the history it was offered as new. Notion, mail and calendar files use the same check. They were not tried. |
 | A captured session that goes on | It waits for your decision. With the file removed from the history it was saved again at once. |
+| Search by words | It no longer finds the removed text. Search by meaning was not tried. |
 | An old export | It offers the deleted note as new, as it does without a rewrite. |
 | A standing instruction with a replaced word | It is switched off without a message, because you approved other words. Resume it. |
 | Commit IDs | All change from the first affected commit on. |
