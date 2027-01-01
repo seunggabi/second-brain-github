@@ -57,6 +57,13 @@ class FakeGitHub:
     def head(self):
         return f"head{self.commits}"
 
+    def forget_entries(self):
+        """Become a repository that never held a note: no file and no commit of one."""
+        for path in [p for p in self.files if p.startswith("entries/")]:
+            del self.files[path]
+        self.written = {p for p in self.written if not p.startswith("entries/")}
+        self.commits += 1
+
     def api(self, path, payload=None):
         if "/git/trees/" in path:
             files = self.trees.get(path.split("/git/trees/")[1].split("?")[0], self.files)

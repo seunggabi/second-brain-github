@@ -5680,7 +5680,8 @@ def date_set_at_save(page):
         page.click("nav a[href='#tasks']")
         page.locator(".add textarea, .add input").first.fill(f"Paint the fence by {year}-04-02")
         page.locator(".add button").first.click()
-        expect(page.locator("#toast")).to_contain_text("Undo removes only this date.")
+        # The toast of the first note is still there and ends the same way, so wait for the day of this note.
+        expect(page.locator("#toast")).to_contain_text(f"Apr 2, {year}, from the text. Undo removes only this date.")
         page.locator("#toast").get_by_role("button", name="Undo").click()
         expect(page.locator("#toast")).to_contain_text("The earlier version is back")
         [task] = [r for r in store.load().entries.values() if r["text"].startswith("Paint the fence")]

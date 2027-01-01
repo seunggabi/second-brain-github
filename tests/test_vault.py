@@ -11,6 +11,7 @@ import obsidian
 import portability
 import store
 import tasks
+import trash
 import vault
 from tests.test_organize import BulkCase
 
@@ -31,9 +32,16 @@ class VaultTest(BulkCase):
 
     def empty(self):
         """Start over with a repository that holds no note."""
-        for path in [p for p in self.github.files if p.startswith("entries/")]:
-            del self.github.files[path]
-        self.github.commits += 1
+        self.github.forget_entries()
+
+    def test_notes_purged_in_this_repository_are_only_named(self):
+        key = self.note("Buy slates")
+        self.export()
+        brain.forget(key)
+        trash.purge([brain.Source(id=key, revision=store.load().entries[key]["revision"])], True)
+        report = obsidian.import_vault(self.root / "vault", apply=True)
+        self.assertEqual((len(report["deleted_before"]), store.load().entries), (1, {}))
+        self.assertEqual(obsidian.import_vault(self.root / "vault", apply=True, include_deleted=True)["imported"], 1)
 
     def rows(self):
         return {k: {f: v for f, v in r.items() if f not in ("history", "revision", "updated_at")}
