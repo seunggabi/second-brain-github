@@ -3722,6 +3722,129 @@ def dragged_cards(page):
     expect(toast).to_contain_text("Moved to In progress", timeout=1000)
 
 
+def steady_settings(page):
+    """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
+    page.click("nav a[href='#settings']")
+    field = lambda name: page.locator(f"#set-{name}")
+    expect(field("search_least_letters")).to_have_value(re.compile("."))
+    field("versions_kept").fill("40")
+    field("search_least_letters").fill("50")
+    world.delay = 0.3
+    field("search_least_letters").press("Enter")
+    # The next field is filled while the first one is being saved.
+    field("search_least_meaning").fill("3")
+    expect(page.locator("#toast button")).to_be_visible(timeout=20000)
+    world.delay = 0
+    answered(page)
+    page.keyboard.type("5")
+    for name, value in (("search_least_letters", "50"), ("versions_kept", "40")):
+        expect(field(name)).to_have_value(value)
+    expect(field("search_least_meaning")).to_have_value("35")
+    expect(field("search_least_meaning")).to_be_focused()
+    # A value that changed elsewhere is not written over by what was typed before. The others show what is stored.
+    import preferences
+    preferences.change("versions_kept", 30, apply=True)
+    preferences.change("search_least_letters", 60, apply=True)
+    page.evaluate("load()")
+    expect(field("search_least_letters")).to_have_value("60")
+    expect(field("versions_kept")).to_have_value("40")
+    field("versions_kept").press("Enter")
+    expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
+    expect(field("versions_kept")).to_have_value("40")
+
+
+def summary_order(page):
+    """Of two summaries of one project the one that was asked for last stays, also when it comes first."""
+    import projects
+    brain.remember("Order the slates", "barn")
+    page.reload()
+    page.click("nav a[href='#settings']")
+    page.click("#projectbook summary")
+    box = page.locator("#projectbook")
+    box.locator("select").first.select_option("barn")
+    expect(box.get_by_role("button", name="Move all notes to the trash")).to_be_visible()
+    held = []
+    page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "project_summary" else route.continue_())
+    for _ in "12":
+        page.evaluate("void projectSummary('barn', document.querySelector('#projectbook [data-project]'))")
+    for _ in range(100):
+        if len(held) == 2:
+            break
+        page.wait_for_timeout(50)
+    answer = lambda text: dict(summary=dict(text=text, from_others=False), digest=None)
+    held[1].fulfill(json=answer("The newer one"))
+    expect(box).to_contain_text("The newer one")
+    held[0].fulfill(json=answer("The older one"))
+    page.wait_for_timeout(300)
+    expect(box).to_contain_text("The newer one")
+    page.unroute("**/api")
+
+
+def unfolded_lists(page):
+    """A refresh leaves a list as far open as the reader opened it, and in the weekly review the focus where it was."""
+    import weekly
+    fill_library(1000)
+    page.reload()
+    shut = []
+    for view, name in (("library", "#about"), ("today", "#plan"), ("decisions", "#decided"), ("trash", "#bin")):
+        page.click(f"nav a[href='#{view}']")
+        if view == "library":
+            page.click("#about summary")
+        more = page.locator(f"{name} .more").first
+        rows = more.locator("xpath=..").locator("xpath=./*[not(contains(@class, 'more'))]")
+        before = rows.count()
+        box = more.locator("xpath=..").element_handle()
+        place = page.evaluate("([box, name]) => [...document.querySelector(name).querySelectorAll('*')].filter(n => n.dataset.shown).indexOf(box)", [box, name])
+        count = "([name, place]) => { const root = document.querySelector(name); return place < 0 ? +root.dataset.shown : +[...root.querySelectorAll('*')].filter(n => n.dataset.shown)[place].dataset.shown }"
+        more.click()
+        assert page.evaluate(count, [name, place]) > before
+        page.evaluate("load()")
+        if page.evaluate(count, [name, place]) <= before:
+            shut.append(view)
+    assert not shut, shut
+    digests = [dict(project=f"project {n}", changed=7, last="", start="2026-12-01", end="2026-12-31", key=f"k{n}") for n in range(15)]
+    real = weekly.week
+    with patch.object(weekly, "week", lambda *a: {**real(*a), "digests": digests}):
+        page.click("nav a[href='#library']")
+        page.click("#week summary")
+        box = page.locator("#week")
+        box.locator("h3").filter(has_text="Projects that need a digest").locator("xpath=following-sibling::*[1]").locator(".more").click()
+        button = box.locator("article").filter(has_text="project 13:").get_by_role("button", name="Dismiss")
+        button.focus()
+        # The one above goes, so another button takes the place.
+        del digests[12]
+        page.evaluate("week()")
+        expect(box.locator("article").filter(has_text="project 12:")).to_have_count(0)
+        expect(button).to_be_focused()
+
+
+def open_lists(page):
+    """A list that can be open is not drawn again while it holds the same, and a press whose end is not told ends."""
+    options = "document.querySelector('#in-project').options[1]"
+    page.evaluate(f"{options}.mark = 1")
+    page.evaluate("load()")
+    assert page.evaluate(f"{options}.mark") == 1, "the list was drawn again"
+    send = lambda target, kind, buttons=0: page.evaluate(
+        "([target, kind, buttons]) => document.querySelector(target).dispatchEvent(new PointerEvent(kind, {bubbles: true, pointerId: 1, pointerType: 'mouse', buttons}))", [target, kind, buttons])
+    page.evaluate("window.came = 0")
+    ask = lambda: page.evaluate("void request('tags').then(() => came++)")
+    for kind in ("pointermove", "contextmenu"):
+        page.evaluate("came = 0")
+        send("h1", "pointerdown", 1)
+        send("h1", "pointermove", 1)
+        ask()
+        page.wait_for_timeout(500)
+        assert page.evaluate("came") == 0, kind
+        send("h1", kind)
+        page.wait_for_timeout(200)
+        assert page.evaluate("came") == 1, kind
+    page.evaluate("came = 0")
+    send("#in-project", "pointerdown", 1)
+    ask()
+    page.wait_for_timeout(500)
+    assert page.evaluate("came") == 1, "a select holds answers back"
+
+
 def week_proposals(page):
     """An older note, dates without a due date, digests to write and the count of the daily check, each with Dismiss."""
     import weekly
@@ -6073,7 +6196,7 @@ CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit,
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
