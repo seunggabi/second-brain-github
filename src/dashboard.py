@@ -62,6 +62,8 @@ BODY_LIMIT = 2 * 1024 * 1024
 RUNNING, LOCK = set(), threading.Lock()
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 RELEASE = "https://api.github.com/repos/seunggabi/second-brain-github/releases/latest"
+# The file is chosen from this table, never named after what a cookie says.
+LANGUAGES = {"ko": "korean.json", "es": "spanish.json"}
 
 
 def whats_new():
@@ -74,25 +76,27 @@ def whats_new():
                  if line.strip() and not line.startswith("#")), "")
 
 
-def in_korean(page):
-    """Return the page with Korean words. Only its source changes, never a note, and what korean.json does not list stays English."""
+def translated(page, language):
+    """Return the page in the language. Only its source changes, never a note, and what the file does not list stays English."""
+    if language not in LANGUAGES:
+        return page
+    name = LANGUAGES[language]
     try:
-        words = json.loads(PAGE.with_name("korean.json").read_text("utf-8"))
+        words = json.loads(PAGE.with_name(name).read_text("utf-8"))
         said = "const SAID = " + json.dumps(dict(words["server"]), ensure_ascii=False)
         # Longest first, so that a sentence wins over a word at its start.
         listed = "|".join(map(re.escape, sorted(words["page"], key=len, reverse=True)))
         return re.sub(listed, lambda found: words["page"][found[0]], page).replace("const SAID = {}", said) if listed else page
     except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
         # Without its words the page still has to open, or nobody could change the language back.
-        logging.getLogger(__name__).warning("korean.json cannot be used, so the page is in English: %s", type(error).__name__)
+        logging.getLogger(__name__).warning("%s cannot be used, so the page is in English: %s", name, type(error).__name__)
         return page
 
 
 async def index(request):
     # /clip is the small page that the bookmark opens.
     page = (PAGE.with_name("clip.html") if request.url.path == "/clip" else PAGE).read_text("utf-8")
-    if request.cookies.get("brain_lang") == "ko":
-        page = in_korean(page)
+    page = translated(page, request.cookies.get("brain_lang"))
     page = page.replace("__NEW__", html.escape(whats_new())).replace("__MIGRATE__", html.escape(store.MIGRATE)).replace("__VERSION__", html.escape(VERSION))
     return HTMLResponse(page.replace("__NONCE__", request.state.nonce))
 

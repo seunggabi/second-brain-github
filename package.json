@@ -72,6 +72,7 @@
     "src/webpage.py",
     "src/index.html",
     "src/korean.json",
+    "src/spanish.json",
     "pyproject.toml",
     "uv.lock"
   ],

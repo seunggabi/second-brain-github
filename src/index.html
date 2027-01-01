@@ -34,6 +34,8 @@ code{font:.92em ui-monospace,monospace;background:var(--tint);color:var(--tint-i
 input,textarea,select,button,summary,nav a{min-height:44px;font:inherit;color:inherit;border-radius:8px}
 button{min-width:44px}
 :lang(ko){word-break:keep-all}
+/* Spanish words are longer, so each filter gets room for them. */
+:lang(es) #filters{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}:lang(es) #filters input{grid-column:1/-1}:lang(es) #filters button{grid-row:auto;grid-column:auto}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
 textarea{resize:vertical;display:block}
 ::placeholder{color:var(--muted);opacity:1}
@@ -405,7 +407,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <h1 tabindex="-1">Settings</h1>
 <section aria-labelledby="page-title"><h2 id="page-title">This page</h2>
 <div class="fields"><label>Theme<select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-<label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option></select></label></div>
+<label>Language (언어)<select id="language"><option value="en">English</option><option value="ko" lang="ko">한국어</option><option value="es" lang="es">Español</option></select></label></div>
 <div id="draft-setting"></div>
 <p class="hint">These are kept in this browser. The start of your day is set under Today.</p></section>
 <section aria-labelledby="all-title"><h2 id="all-title">All settings</h2>
@@ -2009,7 +2011,7 @@ async function week() {
     ...part('Links to consider', links, 'No pair of notes looks related.', p => el('article', {}, ...[p.source, p.target].flatMap(n => [item(n), n.from_others && el('small', {}, 'Written by someone else')]),
       el('small', {}, [p.project, `Confidence ${p.confidence}% ${BY[p.by]}`, p.shared_words.length && `both have the words ${p.shared_words.join(', ')}`].filter(Boolean).join(' · ')),
       el('div', {className:'row'}, button('Link them', accept([p])), dismiss(p),
-        links.length > 1 && el('label', {}, el('input', {type:'checkbox', checked:chosenPairs.has(p.key), aria:{label:`Choose ${title(p.source)} and ${title(p.target)}`}, onchange:event => event.target.checked ? chosenPairs.add(p.key) : chosenPairs.delete(p.key)}), ' Choose')))),
+        links.length > 1 && el('label', {className:'check'}, el('input', {type:'checkbox', checked:chosenPairs.has(p.key), aria:{label:`Choose ${title(p.source)} and ${title(p.target)}`}, onchange:event => event.target.checked ? chosenPairs.add(p.key) : chosenPairs.delete(p.key)}), ' Choose')))),
     ...links.length > 1 ? [button('Link the chosen pairs', event => picked().length ? accept(picked())(event) : say('Choose at least one pair.'))] : [],
     el('h3', {tabIndex:-1}, 'Maintenance'), el('ul', {},
       found.night !== undefined && el('li', {}, night(found.night)),
@@ -4022,7 +4024,7 @@ $('detail').oncancel = event => { event.preventDefault(); close(event) }
 // The server puts the words of the chosen language into the page. A cookie reaches it, and holds for each port of the dashboard.
 $('language').value = document.documentElement.lang
 $('language').onchange = event => {
-  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Strict`
+  document.cookie = `brain_lang=${event.target.value}; Path=/; Max-Age=31536000; SameSite=Lax`
   location.reload()
   // The reader can still choose to stay on the page as it is.
   event.target.value = document.documentElement.lang

@@ -121,7 +121,7 @@ node bin/second-brain-github.js --yes --account YOUR_LOGIN --no-capture
 
 The **Today** view of the dashboard lists open tasks and due notes. Choose when your day starts, pick priorities and put them in order. The order stays in your browser, for each account and repository. A priority that you do not finish stays for the next day, and a snooze never changes the due date.
 
-The dashboard speaks English. Choose Korean under **Settings**, and this browser remembers it. Your notes are never translated. A few messages of the server stay English.
+The dashboard speaks English. Choose Korean or Spanish under **Settings**, and this browser remembers it. Your notes are never translated. A few messages of the server stay English.
 
 **Ask** in the dashboard takes a question about one project and shows the notes that may answer it, each with its ID, or says that there is none. No model writes an answer, and nothing leaves your computer. It also shows notes of projects that you excluded from the session hooks, because this is your own page.
 
