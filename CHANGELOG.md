@@ -214,6 +214,7 @@ Intended differences from the first four tools:
 - Before you choose a language under **Settings**, the dashboard follows the language of your browser: Korean, Spanish or English.
 - The dashboard no longer loses a click because an answer draws the page while you press. **Change projects** shows a project that arrives while it is open, and saving or discarding one captured session keeps what you shortened in the others.
 - Lists outside the search come in the same order in every run: what stays after an import is taken back, the projects that a move names, and the reason why a proposal is refused. A list that is cut names the same notes each time. (#307)
+- `recall` tells your AI client to search again in other words, or in the other language of your notes, when nothing fits: on 60 made-up questions in another language than the note, a translated second search found 50 in the first 5 results instead of 11, but that is the best case, and no real client was tested ([numbers](docs/search.md#searching-a-second-time)).
 
 ### Security
 
