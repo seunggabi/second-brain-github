@@ -118,9 +118,8 @@ def signed(snapshot, since):
     until, found = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(), []
     for row in snapshot.entries.values():
         made = [(-1, dict(at=row["created_at"], by="hook"))] if captured(row) else []
-        # Not by updated_at, which a move of the project leaves as it was.
-        edits = enumerate(row["history"]) if row["history"] and row["history"][-1]["at"] >= since else ()
-        for i, h in (*made, *edits):
+        # Every entry, and not updated_at: a move leaves that as it was, and a time can be set back on the branch of a proposal.
+        for i, h in (*made, *enumerate(row["history"])):
             if isinstance(h.get("by"), str) and h["by"] in AI_TOOLS and since <= h["at"] <= until and store.is_signature(h):
                 try:
                     if written(h).tzinfo:
