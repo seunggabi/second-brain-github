@@ -3,19 +3,23 @@
 Usage: uv run --locked python scripts/record_demo.py [FILE]
 It needs ffmpeg and the Chromium of Playwright (`uv run playwright install chromium`).
 
-It starts src/demo.py, so it uses made-up notes only. A small MCP client in this file makes the change through the real
-server, and no model runs. The pointer is drawn by this file. Waits are cut: each frame is shown as long as it takes to
-read it, so the recording says nothing about speed.
+It shows src/demo.py, so the notes and the change are made up. The pointer and the bar with the captions are drawn by this
+file. Waits are cut: each frame is shown as long as it takes to read it, so the recording says nothing about speed.
 """
-import asyncio
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BEFORE = "Water the tomatoes in the morning, not at noon"
-AFTER = "Water the tomatoes at noon"
+sys.path.insert(0, str(ROOT / "src"))
+
+import demo  # noqa: E402
+
+CAPTIONS = ("An AI client changed your note. It said “in the morning, not at noon”.",
+            "The note keeps who changed it and the text before.",
+            "One click brings your text back.")
+BAR = """<body style="margin:0;background:#111;color:#fff;font:600 26px/56px system-ui;text-align:center">"""
 LIMIT = 3_000_000
 
 # A popover is drawn above the dialog of the page, which hides everything else.
@@ -46,48 +50,15 @@ POINTER = """() => {
 }"""
 
 
-async def change():
-    import brain
-    from mcp.shared.memory import create_connected_server_and_client_session
-    from mcp.types import Implementation
-
-    client = Implementation(name="claude-code", version="1")
-    async with create_connected_server_and_client_session(brain.server._mcp_server, client_info=client) as session:
-        found = await session.call_tool("search_memories", dict(query="tomatoes"))
-        note = found.structuredContent or {}
-        note = note.get("result", note)
-        note = note[0] if isinstance(note, list) else note
-        changed = await session.call_tool("update_memory", dict(
-            memory_id=note["id"], text=AFTER, project=note["project"], expected_text=BEFORE,
-            expected_project=note["project"]))
-        if changed.isError or not changed.structuredContent["result"]:
-            raise SystemExit("The note was not changed.")
-
-
-def serve():
-    sys.path.insert(0, str(ROOT / "src"))
-    import demo
-    import uvicorn
-
-    run = uvicorn.Server.run
-
-    def change_and_run(server):
-        asyncio.run(change())
-        run(server)
-
-    uvicorn.Server.run = change_and_run
-    demo.main()
-
-
 class Recorder:
     def __init__(self, page, folder):
-        self.page, self.folder, self.frames, self.at = page, folder, [], (1010, 640)
+        self.page, self.folder, self.frames, self.at, self.caption = page, folder, [], (1010, 640), 0
 
     def frame(self, seconds, pressed=False):
         self.page.evaluate("([x, y, pressed]) => point(x, y, pressed)", [*self.at, pressed])
         path = self.folder / f"{len(self.frames):04}.png"
         self.page.screenshot(path=path)
-        self.frames.append((path, seconds))
+        self.frames.append((path, seconds, self.folder / f"caption{self.caption}.png"))
 
     def click(self, target):
         target.wait_for()
@@ -111,7 +82,7 @@ class Recorder:
 def story(page, address, folder):
     page.goto(address)
     page.get_by_role("navigation").get_by_text("Overview", exact=True).click()
-    note = page.locator("main").get_by_text(AFTER, exact=True).locator("visible=true").first
+    note = page.locator("main").get_by_text(demo.CHANGE, exact=True).locator("visible=true").first
     note.wait_for()
     page.get_by_role("heading", name="Overview").evaluate("e => scrollBy({top: e.getBoundingClientRect().top - 24, behavior: 'instant'})")
     page.evaluate(POINTER)
@@ -123,6 +94,7 @@ def story(page, address, folder):
     history = dialog.get_by_text("History (1)")
     history.wait_for()
     page.wait_for_timeout(500)
+    film.caption = 1
     film.frame(2)
 
     film.scroll(dialog, 420)
@@ -134,46 +106,54 @@ def story(page, address, folder):
 
     film.click(restore)
     page.get_by_text("The earlier version is back").wait_for()
-    dialog.get_by_text(BEFORE, exact=True).first.wait_for()
+    dialog.get_by_text(demo.CHANGED[0], exact=True).first.wait_for()
     page.wait_for_timeout(500)
+    film.caption = 2
     film.frame(4)
     return film.frames
 
 
 def save(frames, folder, target):
-    # The last file is named twice because ffmpeg ignores the duration of the last entry.
-    lines = [f"file '{path}'\nduration {seconds}\n" for path, seconds in frames] + [f"file '{frames[-1][0]}'\n"]
-    (folder / "frames.txt").write_text("".join(lines), "utf-8")
+    inputs = []
+    for name, column in (("captions", 2), ("page", 0)):
+        # The last file is named twice because ffmpeg ignores the duration of the last entry.
+        lines = [f"file '{frame[column]}'\nduration {frame[1]}\n" for frame in frames] + [f"file '{frames[-1][column]}'\n"]
+        (folder / f"{name}.txt").write_text("".join(lines), "utf-8")
+        inputs += ["-f", "concat", "-safe", "0", "-i", str(folder / f"{name}.txt")]
     target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(folder / "frames.txt"),
-                    "-filter_complex", "split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex",
+                    "vstack,split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
                     "-fps_mode", "passthrough", str(target)], check=True)
     size = target.stat().st_size
     if size > LIMIT:
         raise SystemExit(f"{target} has {size} bytes, more than {LIMIT}.")
-    print(f"{target}: {size} bytes, {len(frames)} frames, {sum(s for _, s in frames):.1f} seconds")
+    print(f"{target}: {size} bytes, {len(frames)} frames, {sum(frame[1] for frame in frames):.1f} seconds")
 
 
 def main():
     from playwright.sync_api import sync_playwright
 
     target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs/images/demo.gif"
-    demo = subprocess.Popen([sys.executable, __file__, "--serve"], stdout=subprocess.PIPE, text=True)
+    server = subprocess.Popen([sys.executable, demo.__file__], stdout=subprocess.PIPE, text=True)
     try:
-        address = next((line.split()[1] for line in demo.stdout if line.startswith("Open ")), None)
+        address = next((line.split()[1] for line in server.stdout if line.startswith("Open ")), None)
         if not address:
             raise SystemExit("The demo did not start.")
         with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
             browser = playwright.chromium.launch()
+            bar = browser.new_page(viewport=dict(width=1200, height=56))
+            for i, caption in enumerate(CAPTIONS):
+                bar.set_content(BAR + caption)
+                bar.screenshot(path=f"{folder}/caption{i}.png")
             page = browser.new_page(viewport=dict(width=1200, height=750), locale="en-US", timezone_id="UTC",
                                     color_scheme="light", reduced_motion="reduce")
             frames = story(page, address, Path(folder))
             browser.close()
             save(frames, Path(folder), target)
     finally:
-        demo.terminate()
-        demo.wait()
+        server.terminate()
+        server.wait()
 
 
 if __name__ == "__main__":
-    serve() if sys.argv[1:] == ["--serve"] else main()
+    main()
