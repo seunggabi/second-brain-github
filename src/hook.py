@@ -1370,7 +1370,8 @@ def add_to_question(file):
     for review in file.parent.glob("*.review") if item.get("had") and not item.get("sent") else ():
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
             shown = json.loads(review.read_text("utf-8"))
-            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client", "why")):
+            if shown.get("sent") or any(shown.get(k) != item.get(k) for k in ("had", "project", "client")) \
+                    or item.get("why") not in (shown.get("why"), "review" if shown.get("why") == "goes_on" else shown.get("why")):
                 continue
             # A program that stopped in the middle adds the same part again.
             new = [m for m in split(item["text"])[1] if m not in split(shown["text"])[1]]

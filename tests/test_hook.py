@@ -3651,13 +3651,14 @@ class UnsentTest(HookTest):
         """The question says that some of it may be saved already, and a click saves only what no note holds."""
         app = self.repository("app")
         self.config('{"review": true}')
-        for turns in (1, 2):
+        for name in (1, 2):
+            turns = name
             with self.subTest(turns=turns):
-                typed = [f"session {turns} message {n} " + "x" * 120 for n in range(turns)]
+                typed = [f"session {name} message {n} " + "x" * 120 for n in range(turns)]
 
                 def end(count):
-                    path = self.transcript("cursor", *map(cursor, typed[:count]), name=f"{turns}.jsonl")
-                    given = dict(conversation_id=f"c{turns}", workspace_roots=[app], transcript_path=path)
+                    path = self.transcript("cursor", *map(cursor, typed[:count]), name=f"{name}.jsonl")
+                    given = dict(conversation_id=f"c{name}", workspace_roots=[app], transcript_path=path)
                     self.call("cursor", "stop", self.payload("cursor", **given))
                     self.finish("cursor", **given)
                     return hook.waiting()
@@ -3669,8 +3670,13 @@ class UnsentTest(HookTest):
                 before = len(self.saved())
                 [again] = end(turns)
                 self.assertEqual(again["why"], "goes_on")
+                # It goes on while that question is open, which stays one and keeps its warning.
+                typed.append(f"session {name} message {turns} " + "x" * 120)
+                turns += 1
+                [again] = end(turns)
+                self.assertEqual((again["why"], [m in again["text"] for m in typed]), ("goes_on", [True] * turns))
                 hook.settle(again["key"], again["text"])
-                self.assertEqual((len(self.saved()) - before, [sum(m in r["text"] for r in self.saved()) for m in typed]), (turns - 1, [1] * turns))
+                self.assertEqual((len(self.saved()) - before, [sum(m in r["text"] for r in self.saved()) for m in typed]), (1, [1] * turns))
                 for file in self.folder.glob("*.*"):
                     file.unlink()
 
