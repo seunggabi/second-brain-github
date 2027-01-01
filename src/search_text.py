@@ -116,7 +116,8 @@ def grams(query):
 def compared(query):
     """Return the grams to look up, or none for a query so long that looking them up would take seconds."""
     found = grams(query)
-    return list(found) if len(found) <= MAX_GRAMS else []
+    # Sorted, because a set changes its order from run to run and the weights of the grams are added in this order.
+    return sorted(found) if len(found) <= MAX_GRAMS else []
 
 
 def shared(query, texts):
