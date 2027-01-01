@@ -6,6 +6,14 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
+// Nothing here may read or change the home folder of the person who runs the tests.
+const OWN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "second-brain-home-"));
+process.on("exit", () => fs.rmSync(OWN_HOME, { recursive: true, force: true }));
+for (const name of Object.keys(process.env)) {
+  if (/^(BRAIN_|CLAUDE_CONFIG_DIR$|CODEX_HOME$|COPILOT_HOME$|XDG_CONFIG_HOME$|GH_CONFIG_DIR$)/.test(name)) delete process.env[name];
+}
+Object.assign(process.env, { HOME: OWN_HOME, USERPROFILE: OWN_HOME });
+
 const REPO = path.join(__dirname, "..");
 const VENV = path.join(REPO, ".venv");
 // FAKE_CLIENTS=1 runs the tests as on a computer without Claude Code and Codex.
