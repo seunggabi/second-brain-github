@@ -67,7 +67,8 @@ class MaintenanceTest(RepositoryTest):
                     self.assertEqual((reminders.main(["--maintain"]), run.call_count), (0, runs))
         self.assertIn("--maintain", reminders.schedule(maintain=True))
         self.assertNotIn("--maintain", reminders.schedule())
-        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders.profiles, "chosen", return_value="work"):
+        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders.profiles, "chosen", return_value="work"), \
+                patch.object(reminders, "TASK_LENGTH", 9999):
             self.assertRegex(reminders.schedule(maintain=True), "--maintain --profile work")
 
     def test_a_notification_that_fails_does_not_stop_it(self):

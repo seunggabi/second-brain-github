@@ -264,7 +264,9 @@ class ReminderTest(RepositoryTest):
                 self.assertIn(os.path.abspath("relative-dir"), reminders.schedule())
 
     def test_a_windows_task_of_a_profile_names_its_cache_folder(self):
-        with patch.object(reminders.sys, "platform", "win32"), patch.dict(os.environ, BRAIN_PROFILE="work"):
+        # The folder of this clone may be long.
+        with patch.object(reminders.sys, "platform", "win32"), patch.dict(os.environ, BRAIN_PROFILE="work"), \
+                patch.object(reminders, "TASK_LENGTH", 9999):
             with patch.dict(os.environ, BRAIN_CACHE_DIR="/my notes/profiles/work"):
                 text = reminders.schedule()
                 self.assertIn(f'--profile work --cache \\"{os.path.abspath("/my notes/profiles/work")}\\"', text)
@@ -275,7 +277,22 @@ class ReminderTest(RepositoryTest):
                     reminders.schedule()
             usual = Path.home() / ".cache" / "second-brain-github" / "profiles" / "work"
             with patch.dict(os.environ, BRAIN_CACHE_DIR=str(usual)):
-                self.assertNotIn("--cache", reminders.schedule())
+                # Another schedule can change BRAIN_CACHE_DIR for every task, so the usual folder is named too.
+                self.assertIn(f"--profile work --cache {usual}", reminders.schedule())
+
+    def test_a_windows_task_that_is_too_long_is_refused(self):
+        script = str(Path("/app/reminders.py").resolve())
+        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders.sys, "executable", "C:/python.exe"), \
+                patch.object(reminders, "__file__", script):
+            self.assertIn(f"C:/python.exe {script}", reminders.schedule())
+            for length, fits in ((261, True), (262, False)):
+                folder = "C:/" + "a" * (length - len(f"C:/python.exe {script} --profile work --cache C:/"))
+                with self.subTest(length), patch.dict(os.environ, BRAIN_PROFILE="work", BRAIN_CACHE_DIR=folder), \
+                        patch.object(reminders.os.path, "abspath", lambda path: path):
+                    if fits:
+                        self.assertIn(folder, reminders.schedule())
+                    else:
+                        self.assertRaisesRegex(ValueError, "262 characters", reminders.schedule)
 
     def test_a_task_uses_the_cache_folder_that_it_names(self):
         with tempfile.TemporaryDirectory() as home:
@@ -296,7 +313,8 @@ class ReminderTest(RepositoryTest):
         for system in ("darwin", "linux", "win32"):
             texts = []
             for name in ("", "work", "home"):
-                with patch.object(reminders.sys, "platform", system), patch.dict(os.environ, BRAIN_PROFILE=name):
+                with patch.object(reminders.sys, "platform", system), patch.dict(os.environ, BRAIN_PROFILE=name), \
+                        patch.object(reminders, "TASK_LENGTH", 9999):
                     texts.append(reminders.schedule())
             with self.subTest(system):
                 if system == "darwin":

@@ -1223,7 +1223,8 @@ test("our hook written with other quotes is replaced and removed, and the hooks 
   const setup = ["--yes", "--recall", "--recall-in", "gemini"];
   box.ok(setup);
   const versions = box.file(".second-brain-github", "versions");
-  const mine = [`/usr/bin/env BRAIN_REPO=a/b my-tool --log ${versions}/x`, `echo "${versions}/x"`];
+  const mine = [`/usr/bin/env BRAIN_REPO=a/b my-tool --log ${versions}/x`, `echo "${versions}/x"`,
+    `'${versions}/0.1.0/.venv/bin/python' '${box.file("hook.py")}' --client cursor --event start`];
   const change = (file, event, rewrite) => {
     const data = json(file), item = data.hooks[event][0], hook = item.hooks ? item.hooks[0] : item;
     hook.command = rewrite(hook.command);
@@ -1236,7 +1237,7 @@ test("our hook written with other quotes is replaced and removed, and the hooks 
   change(gemini, "SessionStart", (command) => command.replaceAll("'", '"').replace("--client gemini", '"--client" "gemini"'));
   box.ok(setup);
   assert.deepEqual(commands(cursor, "sessionStart"), [...mine, wanted]);
-  assert.equal(commands(gemini, "SessionStart").length, 3);
+  assert.equal(commands(gemini, "SessionStart").length, mine.length + 1);
   const quoted = JSON.stringify(json(gemini)).replaceAll("--client gemini", "'--client' 'gemini'");
   fs.writeFileSync(gemini, quoted);
   box.ok(["uninstall", "--yes"]);
@@ -1253,7 +1254,7 @@ test("a comment with the words of our hook stops nothing, and a real hook beside
   fs.writeFileSync(gemini, comment("gemini"));
   for (const command of ["setup", "repair"]) box.ok([command, "--yes"]);
   fs.writeFileSync(cursor, comment("cursor"));
-  const real = `{\n  // mine\n  "x": "'${folder}/x' --client gemini --event start"\n}\n`;
+  const real = `{\n  // mine\n  "x": "'${folder}/x/hook.py' --client gemini --event start"\n}\n`;
   fs.writeFileSync(gemini, real);
   const result = box.run(["uninstall", "--yes"]);
   assert.equal(result.code, 1);
@@ -1318,4 +1319,66 @@ test("a hook folder that is a link to a missing folder is named before the first
     assert.equal(code, 1, text);
     for (const folder of [claude, gemini]) assert(text.includes(`${folder} is a link to a folder that does not exist`), `${args}: ${text}`);
   }
+});
+
+test("our hook with variables or blanks that the user added is still ours", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const hooks = box.file(".cursor", "hooks.json");
+  const forms = {
+    "another variable": (command) => command.replace("env ", "env GH_CONFIG_DIR=/x HTTPS_PROXY=http://proxy:1 "),
+    "a value with a blank": (command) => command.replace(" BRAIN_GH_USER", ` PATH='/a b:/bin' NOTE="c d" OTHER=e\\ f BRAIN_GH_USER`),
+    "two blanks": (command) => command.replace("env ", "env  ").replace(" BRAIN_GH_USER", "  BRAIN_GH_USER"),
+    "other order": (command) => command.replace(/(--client \w+) (--event \w+)/, "$2 $1"),
+  };
+  for (const [name, form] of Object.entries(forms)) {
+    const change = () => {
+      const data = json(hooks);
+      for (const hook of Object.values(data.hooks).flat()) {
+        assert.notEqual(form(hook.command), hook.command);
+        hook.command = form(hook.command);
+      }
+      fs.writeFileSync(hooks, JSON.stringify(data, null, 2));
+    };
+    const count = () => Object.fromEntries(Object.entries(json(hooks).hooks).map(([event, items]) => [event, items.length]));
+    box.ok(["--yes", "--recall", "--capture"]);
+    change();
+    assert.match(box.ok(["doctor"]), /Cursor: connected, recall on, capture on/, name);
+    box.ok(["--yes", "--no-capture"]);
+    assert.deepEqual(count(), { sessionStart: 1 }, name);
+    change();
+    box.ok(["--yes", "--capture"]);
+    assert.deepEqual(count(), { sessionStart: 1, stop: 1, sessionEnd: 1 }, name);
+    change();
+    box.ok(["uninstall", "--yes"]);
+    assert(!fs.existsSync(hooks), name);
+  }
+});
+
+test("a broken link of Cursor stops only somebody who uses Cursor", (t) => {
+  const box = sandbox(t, { clients: ["claude"] });
+  const cursor = box.file(".cursor"), message = `${cursor} is a link to a folder that does not exist`;
+  fs.symlinkSync(box.file("gone"), cursor);
+  for (const args of [["--dry-run"], ["--yes"], ["doctor"]]) assert(box.ok(args).includes(message), args[0]);
+  const named = box.run(["--yes", "--clients", "cursor"]);
+  assert.equal(named.code, 1);
+  assert(named.text.includes(message), named.text);
+  fs.writeFileSync(path.join(box.bin, "cursor"), "#!/bin/sh\n", { mode: 0o755 });
+  for (const args of [["--yes"], ["doctor"]]) assert.equal(box.run(args).code, 1, args[0]);
+  const saved = box.file("profile.json");
+  assert(box.ok(["profile", "--output", saved]).includes(message));
+  assert.deepEqual(json(saved).clients, ["claude"]);
+});
+
+test("doctor fails for broken hook settings only when they hold our hook", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const hooks = box.file(".cursor", "hooks.json");
+  box.ok(["--yes", "--recall"]);
+  const ours = read(hooks);
+  fs.writeFileSync(hooks, "{broken");
+  assert.match(box.ok(["doctor"]), /ok +Cursor: connected\. Note: .*not valid JSON/);
+  fs.writeFileSync(hooks, `// mine\n${ours}`);
+  assert.equal(box.run(["doctor"]).code, 1);
+  fs.rmSync(hooks);
+  fs.symlinkSync(box.file("gone.json"), hooks);
+  assert.match(box.ok(["doctor"]), /ok +Cursor: connected\. Note: .*is a link to a file that does not exist/);
 });
