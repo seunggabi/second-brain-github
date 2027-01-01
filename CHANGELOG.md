@@ -243,6 +243,7 @@ Intended differences from the first four tools:
 - A switch in Settings keeps its place and the focus when it is changed. Undo says that a note is in the trash also when the answer to an earlier Undo was lost.
 - What you type in the review of captured sessions, or in the list of projects to leave out, stays when an answer comes meanwhile, with the cursor and with Korean that is being composed.
 - Who types on while a note, an update, a task or a project is being saved keeps that text in the field. Only what was sent is saved, and after an error the message says whether the first part was saved. (#371)
+- A part of a search that you are changing stays when the answer to another change arrives. (#371)
 
 ### Security
 

@@ -2954,6 +2954,36 @@ def filter_chips(page):
     expect(chips).to_have_count(0)
 
 
+def chips_typed(page):
+    """A part of a search that is being changed stays while the answer to another change comes."""
+    chips = page.locator("#chips li input")
+    page.fill("#query", 'project:home -tag:garage "card"')
+    page.press("#query", "Enter")
+    expect(chips).to_have_count(3)
+    page.evaluate("""() => { const real = window.fetch
+      window.fetch = async (...given) => { const answer = await real(...given); await new Promise(done => setTimeout(done, 500)); return answer } }""")
+    chips.nth(1).fill("-tag:wheels")
+    chips.nth(1).press("Enter")
+    last = chips.nth(2)
+    last.evaluate("n => { n.focus(); n.setSelectionRange(5, 5) }")
+    page.keyboard.type(" of the library", delay=40)
+    answered(page)
+    expect(page.locator("#query")).to_have_value('project:home -tag:wheels "card"')
+    expect(last).to_have_value('"card of the library"')
+    assert last.evaluate("n => [n === document.activeElement, n.selectionStart]") == [True, 20]
+    # The part that has the focus gets its new name too.
+    last.press("Enter")
+    answered(page)
+    expect(last).to_be_focused()
+    expect(page.get_by_role("button", name='Remove "card of the library"')).to_have_count(1)
+    # A part that was changed counts, although another one is taken out before its answer.
+    chips.nth(1).fill("-tag:walks")
+    page.locator("#chips li").nth(2).get_by_role("button").click()
+    answered(page)
+    expect(page.locator("#query")).to_have_value("project:home -tag:walks")
+    expect(chips).to_have_count(2)
+
+
 def many_notes(page):
     page.select_option("#in-project", "home")
     expect(page.locator("#status")).to_have_text("3 of 42 memories")
@@ -7305,7 +7335,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, typed_on=typed_on, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, typed_on=typed_on, chips_typed=chips_typed, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

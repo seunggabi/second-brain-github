@@ -1869,14 +1869,26 @@ function chips() {
   // An unchanged search is not drawn again, because a part may be half edited.
   if (box.dataset.key === key && data.filters.length) return
   box.dataset.key = key
-  const join = (at, text) => {
-    $('query').value = parts.map((p, i) => i === at ? text : p.text).filter(Boolean).join(' ')
+  // The fields say what is searched, also a part that was changed a moment ago and is not answered yet.
+  const join = () => {
+    const fields = [...box.querySelectorAll('input')]
+    for (const f of fields) f.defaultValue = f.value.trim()
+    $('query').value = fields.map(f => f.defaultValue).filter(Boolean).join(' ')
     load()
   }
-  box.replaceChildren(...parts.map((p, i) => el('li', {data:{row:i}},
-    el('input', {defaultValue:p.text, data:{press:'edit'}, aria:{label:`${p.exclude ? 'Leave out' : 'Search for'} ${p.field} ${p.value}`},
-      onchange:event => join(i, event.target.value.trim())}),
-    el('button', {type:'button', data:{press:'remove'}, aria:{label:'Remove ' + p.text}, onclick:() => join(i, '')}, '×'))))
+  // The part that the reader is in stays, with what was typed since the last search.
+  const held = box.contains(document.activeElement) && document.activeElement.closest('li'), at = held ? parts.findIndex(p => p.text === held.querySelector('input').defaultValue) : -1
+  around(box, parts.map((p, i) => {
+    const part = i === at ? held : el('li', {}, el('input', {defaultValue:p.text, data:{press:'edit'}, onchange:join}),
+      el('button', {type:'button', data:{press:'remove'}, onclick:() => {
+        part.firstChild.value = ''
+        join()
+      }}, '×'))
+    part.dataset.row = i
+    part.firstChild.setAttribute('aria-label', `${p.exclude ? 'Leave out' : 'Search for'} ${p.field} ${p.value}`)
+    part.lastChild.setAttribute('aria-label', 'Remove ' + p.text)
+    return part
+  }))
 }
 
 function clear() { for (const id of ['query', 'in-project', 'in-tag', 'in-kind']) $(id).value = '' }
