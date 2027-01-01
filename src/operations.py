@@ -36,7 +36,7 @@ def drop_spare():
     with contextlib.suppress(OSError):
         if spare().exists():
             with store.locked(spare()):
-                if not records(spare()):
+                if not records(spare(), strict=True):
                     spare().unlink()
 
 
@@ -55,11 +55,16 @@ def spare():
     return hook.home() / "operations" / path().name
 
 
-def records(file):
+def records(file, strict=False):
     since = (datetime.now(timezone.utc) - timedelta(hours=HOURS)).isoformat()
     try:
         return {k: v for k, v in json.loads(file.read_text("utf-8")).items() if v["at"] > since}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except OSError:
+        # strict: the caller deletes the file when it has nothing, and a file that was not read may still have something.
+        if strict:
+            raise
+        return {}
+    except (ValueError, TypeError, KeyError, AttributeError):
         return {}
 
 

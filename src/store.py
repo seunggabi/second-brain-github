@@ -134,7 +134,7 @@ def dump(data):
 def locked(path, wait=True):
     """Let one process at a time read and rewrite a small local state file. Without wait, yield False if it is taken."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(path.with_suffix(".lock"), "a") as file:
+    with open(path.with_suffix(".lock"), "a", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
         # Windows has no fcntl. There two commands at the same moment can still cross.
         with contextlib.suppress(ImportError):
             import fcntl

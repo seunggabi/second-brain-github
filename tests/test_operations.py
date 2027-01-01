@@ -243,6 +243,28 @@ class OperationTest(RepositoryTest):
         care.disk_use(clear=True, apply=True)
         self.assertFalse(operations.path().exists())
 
+    def test_the_spare_file_stays_after_a_read_error_and_goes_when_it_is_surely_broken(self):
+        spare = operations.spare()
+        spare.parent.mkdir(parents=True)
+        self.call("a", "save_memory", text="The zebra", project="p")
+        spare.write_text(operations.path().read_text())
+        real = Path.read_text
+
+        def failing(file, *args, **kwargs):
+            if file == spare:
+                raise OSError("for a moment")
+            return real(file, *args, **kwargs)
+        with patch.object(Path, "read_text", failing):
+            operations.drop_spare()
+            self.assertEqual(operations.records(spare), {})
+        self.assertTrue(spare.exists())
+        for broken in (b"{", b"\xff", b"[]"):
+            spare.write_bytes(broken)
+            operations.drop_spare()
+            self.assertFalse(spare.exists(), broken)
+        # The lock stays behind, and is private like the records.
+        self.assertEqual(spare.with_suffix(".lock").stat().st_mode & 0o777, 0o600)
+
     def test_no_caller_chooses_the_account(self):
         given = dict(text="new", project="p")
         self.assertFalse(self.call(None, "save_memory", **given, actor="someone", account="someone", owner="someone")[0])
