@@ -350,7 +350,36 @@ def about_projects(snapshot):
             item["aliases"] += [a for a in aliases if a not in item["aliases"]]
             if PROFILE in row["tags"] and not item["profile"]:
                 item.update(profile=row, archived=ARCHIVED in row["tags"])
+    for name in half_moved(snapshot):
+        item = found.setdefault(name, dict(profile=None, aliases=[], archived=False))
+        item["archived"] = item["archived"] or not item["profile"]
     return found
+
+
+def half_moved(snapshot):
+    """Return the projects whose description left them for another name while they were archived, and that still hold notes from before."""
+    left = {}
+    for row in snapshot.entries.values():
+        # A merge takes the tag of the description away and leaves an alias.
+        if PROFILE in row["tags"] or any(t.startswith(ALIAS) for t in row["tags"]):
+            for h in row["history"]:
+                if h["action"] == "move" and h["before"]["project"] != row["project"] and {PROFILE, ARCHIVED} <= {*h["before"]["tags"]}:
+                    left[h["before"]["project"]] = h["at"]
+    if not left:
+        return set()
+    found = set()
+    for row in snapshot.entries.values():
+        for name in {*projects_of(row)} & left.keys() - found:
+            # One that was saved, moved or added there since then begins a project of its own.
+            came = next((h["at"] for h in reversed(row["history"]) if name not in projects_of(h["before"])), row["created_at"])
+            if not later(came, left[name]):
+                found.add(name)
+    return found
+
+
+def later(at, than):
+    at, than = read_time(at), read_time(than)
+    return bool(at and than and at > than)
 
 
 def named_project(snapshot, name):
@@ -1501,9 +1530,16 @@ def carried(snapshot, source, target, stays=(), joins=""):
     joins: the project to which notes of others that were added to source belong then, or "" for only their own.
     """
     follow, spoilt = remarked(snapshot, source, target, stays)
+    about = {k for k, r in snapshot.entries.items() if r["project"] == source and PROFILE in r["tags"] and not r.get("deleted_at")}
     # What must stay outdated goes before the sources. The other digests go after them, but before those in the trash,
     # whose history does not show the move.
-    order = lambda r: 0 if r["id"] in spoilt else 2 if digests.is_digest(r) else 3 if r.get("deleted_at") else 1
+    def order(r):
+        # The description goes first, because half_moved reads in it that the notes left behind are archived.
+        if r["id"] in about:
+            return 1
+        if r["id"] in spoilt:
+            return 0 if about & {*digests.drawn_from(r)} else 2
+        return 4 if digests.is_digest(r) else 5 if r.get("deleted_at") else 3
     out = {}
     for key, row in sorted(snapshot.entries.items(), key=lambda pair: order(pair[1])):
         if key in stays:
@@ -1527,7 +1563,9 @@ def moved(snapshot, row, source, target):
         # The old name and, after a merge, the old project ID keep leading to these notes.
         about = about_projects(snapshot).get(target)
         merged = bool(about and about["profile"])
-        exists = any(r["project"] == target for r in snapshot.entries.values())
+        # Notes that an earlier commit of this move took there make no other project of it.
+        exists = any(r["project"] == target and not ((how := arrived(r)) and how["action"] == "move" and how["before"]["project"] == source
+                                                     and later(how["at"], row["created_at"])) for r in snapshot.entries.values())
         drop = {f"{ALIAS}{target}", *([PROFILE] if merged else []), *([ARCHIVED] if exists else [])}
         new = [f"{ALIAS}{source}"] if len(source) <= 128 - len(ALIAS) else []
         out["tags"] = clean_tags([t for t in out["tags"] if store.composed(t) not in drop] + new

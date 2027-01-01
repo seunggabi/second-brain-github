@@ -527,7 +527,7 @@ def permitted(snapshot, undo, changed):
     now, then = (brain.about_projects(s) for s in (snapshot, replace(snapshot, entries={**snapshot.entries, **back, **changed})))
     about = then.get(name) or dict(profile=None, archived=False)
     # Its own description, back without the mark, was taken out of the archive by the user since then.
-    if undo["archived"] and not about["archived"] and not (about["profile"] and about["profile"]["id"] in {*undo["notes"], *ids}):
+    if undo["archived"] and not (about["profile"] and (about["archived"] or about["profile"]["id"] in {*undo["notes"], *ids})):
         raise ValueError(f"{name} was archived, and its description did not come back, so its notes stay where they are.")
     # Each note where it is and where it goes, and not only the two names of the change.
     hidden = (organize.left_out(snapshot) | organize.excluded({name, target})) - ({target} if undo["widened"] else set())
@@ -573,7 +573,7 @@ def undelete(undo):
     back = begun("back", target, name, snapshot, opposite(undo.get("key") or secrets.token_hex(16)))
     # Of the other project only what goes back now counts, and that is archived by its description alone.
     if back["archived"] and not one(back["key"]):
-        back["archived"] = brain.about_projects(snapshot)[target]["profile"]["id"] in tags
+        back["archived"] = (brain.about_projects(snapshot)[target]["profile"] or {}).get("id") in tags
 
     def described(items):
         if items:
@@ -823,7 +823,8 @@ def take_back(key, apply=False):
         more = dict(opens=permitted(snapshot, record, changed), switched_off=len(switched_off(snapshot.entries, changed, record)))
         about = restored(record["about"], snapshot.entries)
         going = [*changed, *(i["id"] for i in about[0])]
-        if apply and going:
+        # All notes can be back while the marks of a digest, which come last, are not.
+        if apply and (going or (one(opposite(key)) or {}).get("stopped")):
             judged(record, snapshot.entries)
             done = undelete(record)
             if "stopped" in done:
