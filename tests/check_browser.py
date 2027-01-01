@@ -895,7 +895,7 @@ def first_of_each(page):
 
 def ask_project(page):
     """Ask has the only project chosen. Among several it does not guess, and says itself what is missing."""
-    chosen, told, words = page.locator("#ask-project"), page.locator("#ask-state"), page.locator("#ask-words")
+    chosen, told, words = page.locator("#ask-project"), page.locator("#question .error"), page.locator("#ask-words")
     refresh = page.get_by_role("button", name="Refresh", exact=True)
     world.github = FakeGitHub()
     page.reload()
@@ -940,6 +940,8 @@ def ask_project(page):
         words.press("Enter")
         expect(told).to_contain_text(text)
         expect(chosen).to_be_in_viewport(ratio=1)
+        expect(told).to_be_in_viewport(ratio=1)
+        expect(chosen).to_be_focused()
         fits(page)
 
 
@@ -1362,6 +1364,22 @@ def one_review(page):
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("1 memory changed back.")
     assert not note_with("Zinc pipes do not").get("deleted_at")
+    # The first one moved the note, but its answer was lost.
+    save(page, "Zinc tubes do not either")
+    expect(toast).to_contain_text("Saved. Project: garden.")
+    def lose(route):
+        if route.request.post_data_json["action"] != "undo_changes":
+            return route.continue_()
+        route.fetch()
+        route.abort()
+    page.route("**/api", lose)
+    buttons.nth(1).click()
+    happens(page, lambda: note_with("Zinc tubes").get("deleted_at"))
+    expect(toast).to_contain_text("It may have been saved.")
+    page.unroute("**/api")
+    buttons.nth(1).click()
+    expect(toast).to_contain_text("Moved to trash.")
+    expect(toast).not_to_contain_text("Nothing was changed back")
     save(page, "Meet the painter on 2099-03-04")
     expect(box).to_contain_text("It names a date, but has no due date.")
     expect(box).not_to_contain_text("garden")
@@ -3558,42 +3576,99 @@ def kept_for_later(page):
 
 
 def capture_off(page):
-    """Settings say whether a client has the hook that captures, and never that it is on when nobody can tell."""
+    """Settings say which client has the hook that captures, and never that it is on when nobody can tell."""
     import hook
     folder = Path(tempfile.mkdtemp(dir=hook.home()))
+    place = lambda client: folder / client / ("plugins/x.js" if client == "opencode" else "x.json")
+    def uses(client, text=None):
+        place(client).parent.mkdir(parents=True, exist_ok=True)
+        if text:
+            place(client).write_text(text)
     box, refresh = page.locator("#capture-settings"), page.get_by_role("button", name="Refresh", exact=True)
-    with patch.object(hook, "capture_file", lambda client: folder / client):
+    setup = "node bin/second-brain-github.js "
+    with patch.object(hook, "capture_file", place):
         page.click("nav a[href='#settings']")
         refresh.click()
-        expect(box).to_contain_text("Capture is off")
-        expect(box.locator("code")).to_have_text("node bin/second-brain-github.js --capture")
+        expect(box).to_contain_text("Capture is off: no AI client")
+        expect(box.locator("code")).to_have_text([setup + "--capture"])
         expect(box).not_to_contain_text("is set up in")
         page.get_by_label("Review captured sessions in Library").check()
         expect(page.locator("#toast")).to_contain_text("it waits in Library for your yes")
-        # The longest state in every language, with the wider font of other systems.
-        (folder / "cursor").mkdir()
+        # Setup turns capture on in these two only by their names.
+        uses("devin"), uses("opencode")
+        refresh.click()
+        expect(box.locator("code")).to_have_text([setup + "setup --capture-in devin,opencode"])
+        expect(box).to_contain_text("Capture is off: no AI client")
+        uses("claude", '{"hooks": "hook.py --client claude --event end"}')
+        refresh.click()
+        expect(box).to_contain_text("is set up in: Claude Code.")
+        expect(box).to_contain_text("Capture is off in: Devin, OpenCode.")
+        expect(box).not_to_contain_text("Cursor")
+        expect(box).not_to_contain_text("/hooks")
+        # A hook of Codex can still wait for the user's approval there. A file that cannot be read says nothing.
+        uses("codex", '{"hooks": "hook.py --client codex --event end"}')
+        place("cursor").mkdir(parents=True)
+        refresh.click()
+        expect(box).to_contain_text("is set up in: Claude Code, Codex.")
+        expect(box).to_contain_text("approved it there with /hooks")
+        expect(box).to_contain_text("Nobody can tell whether capture is on in: Cursor")
+        # Nearly everything at once in every language, with the wider font of other systems.
+        place("codex").unlink()
         page.set_viewport_size(dict(width=320, height=256))
-        for language, words in ("ko", "알 수 없는 곳: Cursor"), ("es", "No se puede saber"), ("en", "Nobody can tell whether capture is on in: Cursor"):
+        for language, words in ("ko", "수집이 꺼진 곳: Codex, Devin, OpenCode"), ("es", "La captura está desactivada en: Codex"), ("en", "Capture is off in: Codex, Devin, OpenCode."):
             page.evaluate("l => { document.cookie = `brain_lang=${l}; Path=/` }", language)
             page.reload()
             expect(box).to_contain_text(words)
             page.evaluate("() => { const s = new CSSStyleSheet(); s.replaceSync('* { font-family: Verdana !important }'); document.adoptedStyleSheets = [s] }")
             fits(page)
-        expect(box).not_to_contain_text("Capture is off")
-        expect(box).not_to_contain_text("is set up in")
-        expect(box.locator("code")).to_be_visible()
-        page.set_viewport_size(dict(width=1280, height=900))
-        (folder / "claude").write_text('{"hooks": "hook.py --client claude --event end"}')
-        refresh.click()
-        expect(box).to_contain_text("is set up in: Claude Code.")
-        expect(box).to_contain_text("Nobody can tell whether capture is on in: Cursor")
-        expect(box.locator("code")).to_have_count(0)
-        expect(box).not_to_contain_text("/hooks")
-        # A hook of Codex can still wait for the user's approval there.
-        (folder / "codex").write_text('{"hooks": "hook.py --client codex --event end"}')
-        refresh.click()
-        expect(box).to_contain_text("is set up in: Claude Code, Codex.")
-        expect(box).to_contain_text("approved it there with /hooks")
+        expect(box.locator("code")).to_have_text([setup + "--capture", setup + "setup --capture-in devin,opencode"])
+
+
+def settings_place(page):
+    """A switch that is drawn again keeps its place and the focus, also after a late answer or an error."""
+    page.click("nav a[href='#settings']")
+    page.on("dialog", lambda d: d.accept())
+    for label in "Review captured sessions in Library", "Review bulk edits, merges":
+        switch = page.get_by_label(label)
+        expect(switch).to_be_visible()
+        answered(page)
+        for way in "late", "error", "moved on":
+            def answer(route):
+                if route.request.post_data_json["action"] not in ("configure_hooks", "review_proposals"):
+                    return route.continue_()
+                page.wait_for_timeout(700)
+                route.abort() if way == "error" else route.continue_()
+            page.route("**/api", answer)
+            switch.evaluate("n => { n.scrollIntoView({block:'center'}); n.focus() }")
+            at, was = switch.bounding_box()["y"], switch.is_checked()
+            page.keyboard.press("Space")
+            if way == "moved on":
+                page.keyboard.press(TAB)
+                gone = page.evaluate("document.activeElement.id || document.activeElement.textContent")
+            expect(page.locator("#toast")).to_contain_text("It may have been saved." if way == "error" else re.compile("."))
+            page.wait_for_timeout(1500)
+            page.unroute("**/api")
+            switch = page.get_by_label(label)
+            assert abs(switch.bounding_box()["y"] - at) < 2, (label, way, at, switch.bounding_box())
+            assert switch.is_checked() == (was if way == "error" else not was), (label, way)
+            if way != "moved on":
+                expect(switch).to_be_focused()
+            page.locator("#toast").get_by_role("button", name="Dismiss").click()
+    # What is typed beside a switch stays. After a project is left out, the field is ready for the next one.
+    entry = page.get_by_label("Project name, or full path of a folder")
+    entry.fill("secret-client")
+    review = page.get_by_label("Review captured sessions in Library")
+    review.press("Space")
+    expect(page.locator("#toast")).to_contain_text(re.compile("."))
+    expect(review).to_be_focused()
+    expect(entry).to_have_value("secret-client")
+    entry.press("Enter")
+    expect(page.locator("#capture-settings li")).to_contain_text("secret-client")
+    expect(entry).to_be_focused()
+    expect(entry).to_have_value("")
+    page.locator("#capture-settings li").get_by_role("button", name="Remove").press("Enter")
+    expect(page.locator("#capture-settings li")).to_have_count(0)
+    expect(entry).to_be_focused()
 
 
 def captured_sessions(page):
@@ -3659,6 +3734,8 @@ def captured_sessions(page):
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")
+        # The list is read and drawn again after a refusal, and a field that is just being replaced would take the text with it.
+        answered(page)
         one.locator("textarea").fill("Only this")
         one.get_by_role("button", name="Save as a draft").click()
         expect(page.locator("#toast")).to_contain_text("Saved as a draft.")
@@ -4625,7 +4702,8 @@ def evidence(page):
     page.fill("#ask-words", " ")
     page.keyboard.press("Enter")
     page.wait_for_timeout(1200)
-    expect(told).to_have_text("Enter a question.")
+    expect(page.locator("#question .error")).to_have_text("Enter a question.")
+    expect(told).to_be_empty()
     expect(box.locator("li")).to_have_count(0)
     page.fill("#ask-words", "submarine")
     page.keyboard.press("Enter")
@@ -6878,7 +6956,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

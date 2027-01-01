@@ -202,6 +202,7 @@
   "`The hook that captures sessions is set up in: ${on.join(', ')}.`": "`세션을 수집하는 훅이 설정된 곳: ${on.join(', ')}.`",
   "'Codex runs it only after you approved it there with /hooks. This page cannot see that.'": "'Codex 는 그 안에서 /hooks 로 승인해야 이 훅을 실행합니다. 승인했는지는 이 화면에서 알 수 없습니다.'",
   "`Nobody can tell whether capture is on in: ${unknown.join(', ')}. Its settings file cannot be read.`": "`수집이 켜져 있는지 알 수 없는 곳: ${unknown.join(', ')}. 설정 파일을 읽을 수 없습니다.`",
+  "`Capture is off in: ${off.join(', ')}.`": "`수집이 꺼진 곳: ${off.join(', ')}.`",
   "'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'": "'수집이 꺼져 있습니다. 이 컴퓨터의 AI 클라이언트에 수집 훅이 없어서 보관함에 세션이 오지 않습니다.'",
   "'To turn it on, run this in your second-brain-github folder, then restart the client: '": "'켜려면 second-brain-github 폴더에서 이 명령을 실행하고 클라이언트를 다시 시작하세요: '",
   "'The session hooks recall and capture nothing in these projects:'": "'세션 훅은 다음 프로젝트에서 회상도 저장도 하지 않습니다.'",

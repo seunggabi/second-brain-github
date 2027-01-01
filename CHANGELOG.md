@@ -240,6 +240,7 @@ Intended differences from the first four tools:
 - Undo right after a save says that the note went to the trash. An Undo that failed can be tried again from the same message.
 - Settings say whether an AI client has the hook that captures sessions, and how to turn capture on. They name Library as the place where the sessions wait.
 - Ask has the project chosen when there is only one. Without a project it says itself what is missing, and why.
+- A switch in Settings keeps its place and the focus when it is changed. Undo says that a note is in the trash also when the answer to an earlier Undo was lost.
 
 ### Security
 

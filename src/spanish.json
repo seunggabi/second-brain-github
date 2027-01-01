@@ -204,6 +204,7 @@
   "`The hook that captures sessions is set up in: ${on.join(', ')}.`": "`El hook que captura sesiones está configurado en: ${on.join(', ')}.`",
   "'Codex runs it only after you approved it there with /hooks. This page cannot see that.'": "'Codex solo lo ejecuta después de que lo apruebes allí con /hooks. Esta página no puede verlo.'",
   "`Nobody can tell whether capture is on in: ${unknown.join(', ')}. Its settings file cannot be read.`": "`No se puede saber si la captura está activada en: ${unknown.join(', ')}. No se puede leer su archivo de configuración.`",
+  "`Capture is off in: ${off.join(', ')}.`": "`La captura está desactivada en: ${off.join(', ')}.`",
   "'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'": "'La captura está desactivada: ningún cliente de IA de este equipo tiene su hook. Por eso no llega ninguna sesión a la Biblioteca.'",
   "'To turn it on, run this in your second-brain-github folder, then restart the client: '": "'Para activarla, ejecuta esto en tu carpeta second-brain-github y reinicia el cliente: '",
   "'The session hooks recall and capture nothing in these projects:'": "'Los hooks de sesión no recuperan ni capturan nada en estos proyectos:'",

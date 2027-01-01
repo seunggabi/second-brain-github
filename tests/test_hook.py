@@ -1324,23 +1324,24 @@ class UnsentTest(HookTest):
 
     def test_the_state_of_capture_in_each_client(self):
         file = self.home / ".claude" / "settings.json"
-        file.unlink()
+        shutil.rmtree(file.parent)
         files = dict(claude=(".claude/settings.json", "CLAUDE_CONFIG_DIR"), codex=(".codex/hooks.json", "CODEX_HOME"), cursor=(".cursor/hooks.json", None),
                      devin=(".config/devin/config.json", None), opencode=(".config/opencode/plugins/second-brain.js", "XDG_CONFIG_HOME"))
         held = lambda client, event: f'const EVENTS = ["{event}"]\n// sk-private' if client == "opencode" else json.dumps(
             dict(env=dict(KEY="sk-private"), hooks=f"python hook.py --client {client} --event {event}"))
         def look(client):
             states = dashboard.capturing()
-            self.assertEqual({states[name] for other, name in hook.CLIENTS.items() if other != client and name in states}, {"off"})
-            self.assertEqual(len(states), 5)
+            # No other client is used here.
+            self.assertLessEqual(set(states), {hook.CLIENTS[client]})
             shown = json.dumps(dashboard.captures())
             self.assertFalse([part for part in ("sk-private", str(self.home), files[client][0]) if part in shown])
-            return hook.capture_on(client), states[hook.CLIENTS[client]]
+            return hook.capture_on(client), states.get(hook.CLIENTS[client])
         for client, (name, variable) in files.items():
             with self.subTest(client):
                 file = self.home / name
-                self.assertEqual(look(client), (False, "off"))
+                self.assertEqual(look(client), (False, None))
                 file.parent.mkdir(parents=True, exist_ok=True)
+                self.assertEqual(look(client), (False, "off"))
                 file.write_text(held(client, "start"))
                 self.assertEqual(look(client), (False, "off"))
                 file.write_text(held(client, "end"))
@@ -1363,7 +1364,8 @@ class UnsentTest(HookTest):
                     other.write_text(held(client, "end"))
                     with patch.dict(os.environ, {variable: str(self.home / "elsewhere")}):
                         self.assertEqual(look(client), (True, "on"))
-                    other.unlink()
+                    shutil.rmtree(self.home / "elsewhere")
+                shutil.rmtree(file.parents[client == "opencode"])
 
     def saved(self):
         return [r for r in store.load().entries.values() if "auto-capture" in r["tags"]]

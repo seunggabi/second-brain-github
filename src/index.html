@@ -360,7 +360,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <p>Ask one project. You see the notes that may answer, each with its ID. No model writes an answer, and your question stays on this computer.</p>
 <form id="question" novalidate><div class="fields"><label>Project<select id="ask-project" required><option value="">Choose a project</option></select></label>
 <label>Question<input id="ask-words" type="search" required></label></div>
-<button class="primary">Find evidence</button></form>
+<p class="error" role="alert"></p><button class="primary">Find evidence</button></form>
 <p id="ask-state" role="status"></p>
 <div id="evidence"></div>
 </section>
@@ -928,6 +928,14 @@ function refocus() {
 
 const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetParent)
 
+/* After a setting was written and drawn again, give the focus back to its control, unless the reader went on by now. The page does not scroll for it. */
+function back(rules, pressed) {
+  if (document.activeElement !== document.body && !document.activeElement.disabled) return
+  const next = rules.querySelector(pressed.type === 'checkbox' ? 'input[type=checkbox]' : 'form input') || rules.querySelector('button')
+  next?.focus({preventScroll:true})
+  uncover()
+}
+
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
 
@@ -1157,19 +1165,25 @@ async function captured(given) {
   box.key = key
   if (given) preferred()
   const {waiting, exclude, review, problem, limit, notice, capturing = {}} = found
-  const [on, unknown] = ['on', 'unknown'].map(state => Object.keys(capturing).filter(name => capturing[name] === state))
+  const [on, off, unknown] = ['on', 'off', 'unknown'].map(state => Object.keys(capturing).filter(name => capturing[name] === state))
+  // Setup connects the first three, and gives the others only hooks, by their names.
+  const named = off.filter(name => ['Devin', 'OpenCode'].includes(name)), none = !Object.keys(capturing).length
+  const commands = [(none || off.length > named.length) && '--capture', named.length > 0 && `setup --capture-in ${named.join(',').toLowerCase()}`].filter(Boolean)
   const change = (action, fields, message) => async event => {
     event.preventDefault()
-    const form = event.target.closest('li,form'), told = form?.querySelector('.error')
+    const pressed = event.target, here = rules.contains(pressed), form = pressed.closest('li,form'), told = form?.querySelector('.error')
     if (told) told.textContent = ''
     event.target.disabled = true
     try {
       const {accepted, ...now} = await write(action, typeof fields === 'function' ? fields() : fields)
+      // Only the form that was sent starts empty again.
+      pressed.reset?.()
       await captured(now)
-      heading().focus()
+      if (!here) heading().focus()
       if (accepted === undefined) say(message)
       else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
       else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, () => unsave(accepted.id, accepted.revision))
+      if (here) back(rules, pressed)
       load()
     } catch (error) {
       event.target.disabled = false
@@ -1184,7 +1198,8 @@ async function captured(given) {
       say(failed('changed', error))
       // A switch shows the new value already, so the stored one is read again.
       box.key = null
-      captured()
+      await captured()
+      if (here) back(rules, pressed)
     }
   }
   const told = () => el('p', {className:'error', role:'alert'})
@@ -1217,6 +1232,8 @@ async function captured(given) {
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
+  // A switch beside it must not take what is typed here.
+  entry.value = rules.querySelector('form input')?.value || ''
   // The answer to one session must not undo the trimming of another.
   const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value, f.defaultValue])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
@@ -1231,7 +1248,8 @@ async function captured(given) {
       on.includes('Codex') && el('p', {}, 'Codex runs it only after you approved it there with /hooks. This page cannot see that.'),
       unknown.length > 0 && el('p', {}, `Nobody can tell whether capture is on in: ${unknown.join(', ')}. Its settings file cannot be read.`),
       !on.length && !unknown.length && el('p', {}, 'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'),
-      !on.length && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', el('code', {}, 'node bin/second-brain-github.js --capture')),
+      off.length > 0 && on.length + unknown.length > 0 && el('p', {}, `Capture is off in: ${off.join(', ')}.`),
+      commands.length > 0 && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', commands.flatMap(c => [el('code', {}, 'node bin/second-brain-github.js ' + c), ' '])),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'When a session is captured, it waits in Library for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions in Library before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
@@ -1296,17 +1314,20 @@ async function proposed(given) {
   if (given) preferred()
   const {on, items, problem} = found
   const change = (action, fields, message) => async event => {
-    event.target.disabled = true
+    const pressed = event.target, here = rules.contains(pressed)
+    pressed.disabled = true
     try {
       const now = await write(action, fields)
       await proposed(now)
-      heading().focus()
+      if (!here) heading().focus()
       say(typeof message === 'function' ? message(now) : message)
+      if (here) back(rules, pressed)
     } catch (error) {
       say(failed('changed', error))
       // A switch shows the new value already, so the stored one is read again.
       box.key = null
-      proposed()
+      await proposed()
+      if (here) back(rules, pressed)
     }
   }
   const remade = now => !now.closed ? 'Nothing changed: this proposal still fits your notes.' : `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
@@ -2544,9 +2565,12 @@ $('question').onsubmit = event => {
   $('evidence').key = null
   $('evidence').replaceChildren()
   const missing = data && !data.projects.length ? 'Your library is empty' : !asked.project ? 'Choose a project first. A question searches the notes of one project only.' : !asked.question && 'Enter a question.'
-  $('ask-state').textContent = missing || 'Looking for evidence…'
+  const told = event.target.querySelector('.error')
+  told.textContent = missing || ''
+  $('ask-state').textContent = missing ? '' : 'Looking for evidence…'
   if (!missing) return evidence()
   $(asked.project ? 'ask-words' : 'ask-project').focus()
+  told.scrollIntoView({block:'nearest'})
   asked = null
 }
 
@@ -2775,7 +2799,9 @@ async function revert(items, pressed, action = 'undo_changes', saved = false) {
     const made = await write(action, {items, apply:true})
     const [first] = made.kept
     if (made.left) say((made.count ? `${notes(made.count)} changed back. ` : '') + `${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`, () => revert(made.left, null, action))
-    else say((!made.count ? 'Nothing was changed back.' : saved ? 'Moved to trash. Git history also keeps it.' : `${notes(made.count)} changed back.`)
+    // Also by an earlier Undo whose answer was lost.
+    else if (saved && (made.count || first?.why === 'It was moved to the trash since then.')) say('Moved to trash. Git history also keeps it.', made.count && (() => revert(made.undo, null, action)))
+    else say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
       made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
