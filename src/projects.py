@@ -838,7 +838,7 @@ def take_back(key, apply=False):
         items, stays = restored(record["items"], snapshot.entries)
         if record["kind"] == "reimport":
             used = portability.needed(snapshot, {i["id"]: i for i in items})
-            items, stays = [i for i in items if i["id"] not in used], {**stays, **dict.fromkeys(used, portability.LINKED)}
+            items, stays = [i for i in items if i["id"] not in used], {**stays, **dict.fromkeys(sorted(used), portability.LINKED)}
         going = [i["id"] for i in items]
         if apply and items:
             done, back = restore(items), one(opposite(key)) or dict(items=[])

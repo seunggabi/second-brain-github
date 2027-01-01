@@ -439,8 +439,7 @@ def needed(snapshot, doomed):
     while more := {e["target"] for key, row in snapshot.entries.items()
                    if (key not in doomed or key in found) and not row.get("deleted_at") for e in row["links"]} & (set(doomed) - found):
         found |= more
-    # In one order in every run: a caller lists what stays and cuts that list.
-    return sorted(found)
+    return found
 
 
 def rollback_import(path, apply=False, run=""):
@@ -472,7 +471,7 @@ def rollback_import(path, apply=False, run=""):
                 doomed[key] = row
             else:
                 kept[key] = "changed since the import"
-        for key in needed(snapshot, doomed):
+        for key in sorted(needed(snapshot, doomed)):
             del doomed[key]
             kept[key] = LINKED
         # Read here, because the rollback itself can move a source to the trash.

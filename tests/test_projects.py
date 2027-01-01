@@ -1801,6 +1801,18 @@ class TakeBackTest(ProjectsCase):
             self.assertEqual((made["count"], {n["id"]: n["why"] for n in made["kept"]}), (3, {keys[0]: portability.LINKED}))
         self.assertIn(keys[0], self.in_use())
 
+    def test_a_record_saved_in_another_order_is_read_and_not_written_again(self):
+        brain.remember("one", "a")
+        record = dict(key="0" * 32, kind="delete", at=store.now(), project="a", target="default", stopped=False, archived=False,
+                      widened=False, notes={}, added={}, about=[], marks=[], last=[], count=0, off=["b" * 32, "a" * 32])
+        projects.keep(record)
+        path = projects.record_path(record["key"])
+        saved, commits = path.read_bytes(), self.github.commits
+        self.assertEqual(projects.one(record["key"])["off"], record["off"])
+        projects.large_changes()
+        projects.take_back(record["key"])
+        self.assertEqual((path.read_bytes(), self.github.commits), (saved, commits))
+
     def test_a_record_of_a_wrong_shape_or_of_another_repository_stops_nothing(self):
         brain.remember("one", "a")
         projects.rename("a", "b", True)
