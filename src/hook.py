@@ -1359,7 +1359,8 @@ def may_send(file, item):
             return None
         discard(file, item)
         return False
-    if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
+    # The user is asked also without the hook that captures. Until then each end writes over the one before.
+    if {k: item[k] for k in destination()} != destination() or found != "gone" and not capture_on(item["client"]):
         return False
     if with_user(file) or claim.exists() and claim.read_text("utf-8"):
         # Saved, or the user decides on it.

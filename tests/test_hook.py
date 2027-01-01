@@ -2285,11 +2285,12 @@ class UnsentTest(HookTest):
 
     def test_no_message_is_lost_while_nobody_can_judge_a_session_that_goes_on(self):
         for client in ("devin", "opencode", "claude", "codex"):
-            for full in (False, True):
-                with self.subTest(client, full=full), patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(self.project)) if client == "devin" else {}), \
-                        patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent", lambda _: hook.send_unsent()):
+            for full, on in ((False, True), (True, True), (False, False)):
+                # on: whether the settings of the client still hold the hook that captures.
+                with self.subTest(client, full=full, on=on), patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(self.project)) if client == "devin" else {}), \
+                        patch.object(hook, "capture_on", return_value=on), patch.object(hook, "retry_unsent", lambda _: hook.send_unsent()):
                     self.config("{}")
-                    typed, name, replace = [f"{client} {full} {letter} " + letter * 110 for letter in "abcd"], f"{client}-{full}", hook.replace
+                    typed, name, replace = [f"{client} {full} {on} {letter} " + letter * 110 for letter in "abcd"], f"{client}-{full}-{on}", hook.replace
                     turn = dict(type="turn_context", payload=dict(cwd=str(self.project)))
                     for number, text in enumerate(typed):
                         rows, given = [dict(claude(t), cwd=str(self.project)) for t in typed[:number + 1]], self.payload(client, session_id=name)
