@@ -3952,10 +3952,54 @@ def typed_on(page):
     assert (row["project"], row["tags"], row["due"][:10], bool(row["task"])) == ("garden", ["plants"], "2099-01-02", True), row
     assert [page.locator(i).input_value() for i in ("#text", "#project", "#tags", "#due")] == ["", "shed", "tools", ""]
     expect(page.locator("#task")).not_to_be_checked()
+    # The same values chosen again are for the next note too, also with a press in between that sends nothing.
+    def choose():
+        for field, value in ("#tags", "plants"), ("#due", "2099-01-02"), ("#due-time", "09:30"):
+            page.fill(field, "")
+            page.fill(field, value)
+        page.uncheck("#task")
+        page.check("#task")
+    held = lambda: [page.locator(i).input_value() for i in ("#tags", "#due", "#due-time")] + [page.locator("#task").is_checked()]
+    choose()
+    text.fill("Prune the roses")
+    text.press("ControlOrMeta+Enter")
+    choose()
+    text.press("ControlOrMeta+Enter")
+    answered(page)
+    expect(text).to_have_value("")
+    assert held() == ["plants", "2099-01-02", "09:30", True], held()
+    world.offline = True
+    text.fill("Tie the roses")
+    text.press("ControlOrMeta+Enter")
+    choose()
+    answered(page)
+    page.get_by_role("button", name="Keep in this browser and send later").click()
+    expect(text).to_have_value("")
+    assert held() == ["plants", "2099-01-02", "09:30", True], held()
+    world.offline = False
+    # What nobody touched goes with the note, and a template that is used again counts as chosen.
+    text.fill("Feed the roses")
+    text.press("ControlOrMeta+Enter")
+    answered(page)
+    assert held() == ["", "", "", False], held()
+    page.get_by_text("Start from a template").click()
+    box = page.locator("#templates")
+    for n, reason in enumerate(("It is near", "It is cheap")):
+        box.locator("[data-field]").nth(0).fill(f"Choice {n}")
+        box.locator("[data-field]").nth(1).fill(reason)
+        box.locator("[data-field]").nth(3).fill("2099-01-02")
+        box.get_by_role("button", name="Put it in the box").click()
+        if not n:
+            expect(page.locator("#tags")).to_have_value("decision")
+            text.press("ControlOrMeta+Enter")
+    answered(page)
+    expect(text).to_have_value(re.compile("It is cheap"))
+    assert held()[:2] == ["decision", "2099-01-02"], held()
     # When the saved words themselves are changed, nobody knows which part is new, so all of it stays.
     text.fill("Oil the hinges")
     text.press("ControlOrMeta+Enter")
     text.fill("Oil all hinges")
+    answered(page)
     expect(toast).to_contain_text("What you changed in the text meanwhile is still there")
     expect(text).to_have_value("Oil all hinges")
     # Kept in this browser is only what was sent.

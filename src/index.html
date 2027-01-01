@@ -1563,6 +1563,7 @@ function templates(chosen) {
       put($('due-time'), '')
       put($('due'), inputs.find(f => f.type === 'due')?.node.value || '')
       $('task').checked = one.task
+      for (const id of ['tags', 'due', 'due-time', 'task']) anew.add(id)
       $('capture').querySelector('details').open = true
       templates(one.name)
       $('text').focus()
@@ -4306,6 +4307,7 @@ async function capsule() {
   const others = n => n.from_others && el('small', {}, 'Written by someone else')
   const fill = slot => el('button', {type:'button', aria:{label:`Write this note: ${SLOTS[slot]}`}, onclick:() => {
     $('tags').value = [...split($('tags').value).filter(t => !/^capsule(-slot)?:/.test(t)), 'capsule:core', 'capsule-slot:' + slot].join(', ')
+    anew.add('tags')
     $('capture').querySelector('details').open = true
     say('The tags are set. Save the note, then open it and set its status to Confirmed.')
     $('text').focus()
@@ -4339,10 +4341,14 @@ function route() {
   }
 }
 
-/* sent: what the fields held when the form was sent. What was changed since belongs to the next note. */
+// Fields that were set since the last save was sent. The same value again is an answer for the next note too.
+const anew = new Set()
+$('capture').addEventListener('input', event => anew.add(event.target.id))
+
+/* sent: what the fields held when the form was sent. What was set since belongs to the next note. */
 function emptied(sent) {
-  for (const id of ['tags', 'due', 'due-time']) if (!sent || $(id).value === sent[id]) put($(id), '')
-  if (!sent || $('task').checked === sent.task) $('task').checked = false
+  for (const id of ['tags', 'due', 'due-time']) if (!sent || $(id).value === sent[id] && !anew.has(id)) put($(id), '')
+  if (!sent || $('task').checked === sent.task && !anew.has('task')) $('task').checked = false
   const all = !sent || take($('text'), sent.text)
   if (!sent) put($('text'), '')
   $('capture-error').textContent = ''
@@ -4373,6 +4379,7 @@ $('capture').onsubmit = async event => {
   const typed = JSON.stringify([...$('capture').elements].map(c => c.value))
   let result
   const saved = await submit($('capture'), async () => {
+    anew.clear()
     const sent = {text:$('text').value, project:$('project').value.trim() || 'default',
       tags:split($('tags').value), due:$('due').value, due_time:clock($('due-time').value), task:$('task').checked}
     try { result = await write('save', sent) } catch (error) {
