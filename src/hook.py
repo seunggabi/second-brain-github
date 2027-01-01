@@ -321,32 +321,36 @@ def stamp(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def texts(entries):
+    return [e for e in entries if isinstance(e, str)]
+
+
 def copied_record():
     """Return (stamp of the hooks.json that it was written with, list) from copied_file(), else (None, [])."""
     try:
         found = json.loads(copied_file().read_text("utf-8"))
         # The form of the version before: a list, with no stamp of the file that it was written with.
         if isinstance(found, list):
-            return None, found, []
+            return None, texts(found), []
         if isinstance(found["shared"], list):
-            return found["hooks"], found["shared"], found.get("doubt", [])
+            return found["hooks"], texts(found["shared"]), texts(found.get("doubt", []))
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return None, [], []
 
 
-def taken_over():
+def taken_over(text):
     """Return what copied_file() lists, but only while hooks.json is still the text that was written with it."""
     written, shared, _ = copied_record()
     # A file that somebody wrote or changed by hand has taken nothing out, as far as anybody knows.
-    return shared if written == stamp(content(home() / "hooks.json")) else []
+    return shared if written == stamp(text) else []
 
 
-def added_since():
+def added_since(text=None):
     """Return the shared exclusions that this profile neither took over nor took out at its last change."""
     if not present(home() / "hooks.json"):
         return []
-    copied = taken_over()
+    copied = taken_over(content(home() / "hooks.json") if text is None else text)
     return [e for e in shared_exclusions() or () if e not in copied]
 
 
@@ -373,11 +377,7 @@ def content(file):
 @once
 def all_settings():
     """Return settings and the excluded folders as they are spelled on disk."""
-    file = settings_file()
-    if not present(file):
-        return set(), [], {}, [], []
-    found = usable(file)
-    return parsed(json.dumps(raw_settings())) if added_since() else found
+    return parsed(json.dumps(raw_settings()))
 
 
 def parsed(text):
@@ -410,8 +410,10 @@ def raw_settings():
     if not present(file):
         return {}
     usable(file)
-    data = json.loads(file.read_text("utf-8"))
-    if later := [e for e in added_since() if e not in data.get("exclude", [])]:
+    # The text that is parsed is the one that is compared with the record, whatever is written meanwhile.
+    text = file.read_text("utf-8")
+    data = json.loads(text)
+    if later := [e for e in added_since(text) if e not in data.get("exclude", [])]:
         data["exclude"] = [*data.get("exclude", []), *later]
     return data
 
@@ -468,7 +470,7 @@ def write_settings(exclude, include, review, others, excluded):
         first = not present(home() / "hooks.json")
         # A shared file that is away for a moment must not make the program forget what was taken out.
         if not first and not present(profiles.base() / "hooks.json"):
-            shared = taken_over()
+            shared = taken_over(content(home() / "hooks.json"))
         # First, because hooks.json then does not match it until it is written too, and all shared entries count.
         replace(copied_file(), json.dumps(dict(hooks=stamp(text), shared=shared,
                                               doubt=sorted(doubt & set(data.get("exclude", [])))), ensure_ascii=False) + "\n")

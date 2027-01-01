@@ -276,6 +276,7 @@ test("doctor says that a profile waits for a broken shared hooks.json", (t) => {
   fs.mkdirSync(box.file(".second-brain-github", "profiles", "Old Copy"));
   fs.writeFileSync(box.file(".second-brain-github", "profiles", ".DS_Store"), "x");
   fs.symlinkSync(box.file("gone"), box.file(".second-brain-github", "profiles", "moved"));
+  fs.symlinkSync("loop", box.file(".second-brain-github", "profiles", "loop"));
   assert.doesNotMatch(box.run(["doctor"]).text, /profile (Old Copy|\.DS_Store)/);
   assert.match(box.run(["doctor"]).text, /FAIL {2}profile work: The shared file .*hooks\.json is not valid, so the profile work waits/);
 });

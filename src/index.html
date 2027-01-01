@@ -1085,7 +1085,7 @@ async function captured(given) {
   const renamed = found.exclude.map(e => {
     // Without the notes, which the first load may not have read, nobody knows the earlier names.
     const now = data && nowCalled(e)
-    return now && now !== e && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.includes(now) ? [e, now] : null
+    return now && now.toLowerCase() !== e.toLowerCase() && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.some(x => x.toLowerCase() === now.toLowerCase()) ? [e, now] : null
   }).filter(Boolean)
   const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))
   if (!given && box.key === key) return void folderNotes(found.exclude)
