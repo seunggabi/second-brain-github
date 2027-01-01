@@ -611,8 +611,8 @@ def goes_on(earlier, real, texts, project, more):
 def stop(client, payload, folders):
     if client != "cursor":
         return
-    _, remembered, claim = session_files(client, payload)
-    if blocked(client, payload).exists() or claim.exists() and claim.read_text("utf-8"):
+    _, remembered, _ = session_files(client, payload)
+    if blocked(client, payload).exists():
         return
     project, path = common_project(folders), payload.get("transcript_path")
     if not project or not path:
@@ -682,7 +682,7 @@ def untell(item):
 
 def end(client, payload, folders, before, unknown):
     # Two ends of one session at the same moment would both take the same messages.
-    with store.locked(home() / "hooks" / "had") if client != "cursor" else contextlib.nullcontext():
+    with store.locked(home() / "hooks" / "had"):
         take(client, payload, folders, before, unknown)
 
 
@@ -804,10 +804,10 @@ def facts_of(folders):
 def take(client, payload, folders, before, unknown):
     """Take what a session holds and save it. before: noted() of its folders, asked before anything else."""
     key, remembered, claim = session_files(client, payload)
-    # A session can go on after its end. .had names the messages that an earlier end took. Cursor shows no folder then.
+    # A session can go on after its end. .had names the messages that an earlier end took. stop() notes the folders of Cursor also then.
     had = claim.with_suffix(".had")
     # Of other clients than OpenCode, a first part that is not saved yet is taken anew with what came since.
-    later = client != "cursor" and (client == "opencode" and had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
+    later = client == "opencode" and had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8"))
     if not later and taken(claim):
         return
     project = common_project(folders)
@@ -840,29 +840,28 @@ def take(client, payload, folders, before, unknown):
     # Messages can come from other folders than the last one.
     seen = [f for f in dict.fromkeys(seen) if f not in folders]
     told, forked, size, known, earlier_files = set(), [], 0, False, [claim.with_suffix(".was")]
-    if client != "cursor":
-        told = told_in(had) if later or client == "opencode" else set()
-        if told is None and later and messages:
-            if with_user(claim) or not claim.exists() or claim.read_text("utf-8") != "saved":
-                # The user decides or has decided on it. Nothing tells which of these were in it, so this end only notes them.
-                write_log(client, "end", "The record of a session that you decide on or discarded is gone. What it holds now is not saved.")
-                return keep_told(had, map(digest_of, messages))
-            # .had is damaged or went for its age. save() compares the messages with the notes.
-            later, known = False, True
-        told = told or set()
-        for origin in origins(client, payload, real):
-            file = session_files(client, dict(session_id=origin))[2].with_suffix(".had")
-            # A message of it that was not taken yet comes from the folders that it had then.
-            earlier_files.append(file.with_suffix(".was"))
-            # A fork starts with the messages of the session that it came from.
-            if not later:
-                if (marks := told_in(file)) is None:
-                    forked.append(file.stem)
-                told |= marks or set()
+    told = told_in(had) if later or client == "opencode" else set()
+    if told is None and later and messages:
+        if with_user(claim) or not claim.exists() or claim.read_text("utf-8") != "saved":
+            # The user decides or has decided on it. Nothing tells which of these were in it, so this end only notes them.
+            write_log(client, "end", "The record of a session that you decide on or discarded is gone. What it holds now is not saved.")
+            return keep_told(had, map(digest_of, messages))
+        # .had is damaged or went for its age. save() compares the messages with the notes.
+        later, known = False, True
+    told = told or set()
+    for origin in origins(client, payload, real):
+        file = session_files(client, dict(session_id=origin))[2].with_suffix(".had")
+        # A message of it that was not taken yet comes from the folders that it had then.
+        earlier_files.append(file.with_suffix(".was"))
+        # A fork starts with the messages of the session that it came from.
         if not later:
-            # A short message in a fork counts together with what it came after.
-            size = sum(map(len, messages))
-        messages = [m for m in messages if digest_of(m) not in told]
+            if (marks := told_in(file)) is None:
+                forked.append(file.stem)
+            told |= marks or set()
+    if not later:
+        # A short message in a fork counts together with what it came after.
+        size = sum(map(len, messages))
+    messages = [m for m in messages if digest_of(m) not in told]
     # Checked after reading, so that a message that arrives in between is noticed too.
     if client == "cursor" and not goes_on(earlier, real, all_typed(real), project, 0):
         return block(client, payload)
@@ -932,8 +931,7 @@ def take(client, payload, folders, before, unknown):
         if excluded.raw_settings().get("review"):
             replace(unsent, json.dumps(dict(kept, folders=folders, why="review")), follow=False)
             to_review(unsent)
-            if client != "cursor":
-                keep_told(had, taken_now)
+            keep_told(had, taken_now)
             return
         # What the folders were can leave it out, or nobody can tell. Then may_send() decides, not save().
         asks = True
@@ -949,8 +947,7 @@ def take(client, payload, folders, before, unknown):
                 raise
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
-        if client != "cursor":
-            keep_told(had, taken_now)
+        keep_told(had, taken_now)
         # After that, because it can take marks of this session out again.
         try:
             drop_unsent()
@@ -1188,8 +1185,7 @@ def save(client, job, accepted=False):
             claim.unlink(missing_ok=True)
             return "excluded"
         claim.write_text("saved", "utf-8")
-        for kept in (".path", ".unsent"):
-            claim.with_suffix(kept).unlink(missing_ok=True)
+        claim.with_suffix(".unsent").unlink(missing_ok=True)
         drop_prompts(claim)
         return result
     except BaseException as error:
