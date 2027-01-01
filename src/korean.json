@@ -476,6 +476,7 @@
   "`Undid a change: notes went from ${c.project} to ${c.target}`": "`되돌리기: 기억을 ${c.project} 에서 ${c.target} 로 옮김`",
   "`Undid an import of ${notes(c.count)}`": "`가져오기 되돌리기: ${notes(c.count)}`",
   "`Brought back an import of ${notes(c.count)}`": "`되돌린 가져오기를 다시 살리기: ${notes(c.count)}`",
+  "` ${n} standing instruction${n === 1 ? ' is' : 's are'} then off in this project until you resume ${n === 1 ? 'it' : 'them'}.`": "` 이 프로젝트에서 상시 지침 ${n}개는 꺼진 채로 돌아오며, 다시 켤 때까지 쓰이지 않습니다.`",
   "` ${notes(n)} leave an archived project, so searches and AI clients find them again.`": "` ${notes(n)}가 사용 종료된 프로젝트에서 나오므로 검색과 AI 클라이언트에 다시 나옵니다.`",
   "`Not named here, because a project of it is archived, left out or not chosen: ${not_shown}.`": "`프로젝트가 사용 종료되었거나, 제외되었거나, 고른 것이 아니라서 여기에 이름이 없는 변경: ${not_shown}개.`",
   "`${notes(report.count)} would come back from the trash.`": "`${notes(report.count)}가 휴지통에서 돌아옵니다.`",

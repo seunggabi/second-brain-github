@@ -1757,18 +1757,19 @@ async function deleteProject(name, target, box) {
 async function undelete(name, all) {
   say('Undoing…')
   const left = [...all]
-  let count = 0, kept = 0, opens = 0, stopped, again
+  let count = 0, kept = 0, opens = 0, off = 0, stopped, again
   try {
     // The last run first, because it holds the description.
     while (left.length && !stopped) {
       const made = await write('undelete_project', {undo:left.at(-1)})
       opens += made.opens || 0
+      off += made.switched_off || 0
       if (stopped = made.stopped) break
       left.pop(); count += made.count; kept += made.kept; again = made.undo
     }
     delete halves[name]
-    if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.` + opened(opens), () => undelete(name, left))
-    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again, are gone or no longer show the move in their history.` : '') + opened(opens), again && (() => takeLarge(again)))
+    if (stopped) say(`The project is only partly back. ${worded(stopped)} Undo goes on with it.` + opened(opens) + switchedOff(off), () => undelete(name, left))
+    else say(`The project ${name} is back with ${notes(count)}.` + (kept ? ` ${notes(kept)} stayed, because they moved again, are gone or no longer show the move in their history.` : '') + opened(opens) + switchedOff(off), again && (() => takeLarge(again)))
   } catch (error) { say(failed('changed', error), () => undelete(name, left)) }
   await load()
   refocus()
@@ -2573,6 +2574,7 @@ const LARGE = {
   unimport:c => `Undid an import of ${notes(c.count)}`,
   reimport:c => `Brought back an import of ${notes(c.count)}`
 }
+const switchedOff = n => n ? ` ${n} standing instruction${n === 1 ? ' is' : 's are'} then off in this project until you resume ${n === 1 ? 'it' : 'them'}.` : ''
 const opened = n => n ? ` ${notes(n)} leave an archived project, so searches and AI clients find them again.` : ''
 function largeChanges({changes: rows, not_shown}) {
   const others = not_shown > 0 && el('p', {className:'hint'}, `Not named here, because a project of it is archived, left out or not chosen: ${not_shown}.`)
@@ -2587,6 +2589,7 @@ function largeChanges({changes: rows, not_shown}) {
         const report = await request('take_back', {key:change.key}), apply = button(`Undo in ${notes(report.count)}`, () => takeLarge(change.key, apply), 'primary')
         plan.replaceChildren(...[el('p', {}, !report.count ? 'Nothing would change.' : change.kind === 'unimport' ? `${notes(report.count)} would come back from the trash.` : !change.target ? `${notes(report.count)} would go to the trash.` : `${notes(report.count)} would go back to ${change.project}.`),
           report.opens > 0 && el('p', {}, opened(report.opens).trim()),
+          report.switched_off > 0 && el('p', {}, switchedOff(report.switched_off).trim()),
           list('Notes that change back', report.notes, report.count, n => el('li', {}, n.title)),
           list('Notes that stay as they are', report.kept, report.kept_count, n => el('li', {}, `Stays as it is: ${n.title} `, el('small', {}, named(n.why)))),
           report.count > 0 && el('div', {className:'row'}, apply, button('Cancel', () => { plan.replaceChildren(); preview.focus() }))].filter(Boolean))
@@ -2601,9 +2604,9 @@ async function takeLarge(key, pressed) {
   say('Undoing…')
   try {
     const made = await write('take_back', {key, apply:true})
-    if (made.stopped) say(`Only a part is undone. ${worded(made.stopped)} Undo goes on with it.` + opened(made.opens), () => takeLarge(key))
+    if (made.stopped) say(`Only a part is undone. ${worded(made.stopped)} Undo goes on with it.` + opened(made.opens) + switchedOff(made.switched_off), () => takeLarge(key))
     else say((!made.count ? 'Nothing was changed back.' : made.target || made.kind === 'unimport' ? `${notes(made.count)} changed back.` : `${notes(made.count)} moved to the trash.`)
-      + (made.kept_count ? ` ${notes(made.kept_count)} stayed: ${named(made.why)}` : '') + opened(made.opens), made.undo && (() => takeLarge(made.undo)))
+      + (made.kept_count ? ` ${notes(made.kept_count)} stayed: ${named(made.why)}` : '') + opened(made.opens) + switchedOff(made.switched_off), made.undo && (() => takeLarge(made.undo)))
     // The filter follows the name back, or the library would look empty.
     if (made.count && $('in-project').value === made.target && ['rename', 'back'].includes(made.kind)) { $('in-project').append(new Option(made.project, made.project)); $('in-project').value = made.project }
   } catch (error) {

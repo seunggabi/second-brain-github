@@ -818,6 +818,102 @@ class TakeBackTest(ProjectsCase):
         rows = store.load().entries
         self.assertEqual((store.in_force(rows[old]), store.in_force(rows[new])), (True, False))
 
+    def test_one_common_trigger_does_not_stop_the_undo_of_default(self):
+        plain = brain.remember("A plain note", "default")["id"]
+        good = decisions.add_standing_instruction("Be short", "default", triggers=["reports"])["id"]
+        # An earlier version took such a trigger.
+        with patch.object(decisions, "refuse_common"):
+            common = decisions.add_standing_instruction("Be kind", "default", triggers=["what"])["id"]
+        for act in (lambda: projects.rename("default", "b", True)["undo"], lambda: self.deleted("default", "b")["undo"]["key"]):
+            brain.remember("other", "b")
+            with patch.object(decisions, "refuse_common"):
+                if not store.in_force(store.load().entries[common]):
+                    decisions.set_standing_instruction(common, "resume")
+            key = act()
+            self.assertTrue(store.in_force(store.load().entries[common]))
+            for apply in (False, True):
+                found = projects.take_back(key, apply)
+                self.assertEqual((found["switched_off"], found["kept"]), (1, []))
+            rows = store.load().entries
+            self.assertEqual([rows[k]["project"] for k in (plain, good, common)], ["default"] * 3)
+            self.assertEqual([store.in_force(rows[k]) for k in (good, common)], [True, False])
+            self.assertNotIn("standing_instruction", brain.recall("what is this"))
+
+    def test_an_approval_with_a_common_trigger_still_stops_a_move_to_default(self):
+        key = decisions.add_standing_instruction("Be kind", "b", triggers=["what"])["id"]
+        for writer in (store.USER, store.CLIENT):
+            with self.subTest(writer), self.assertRaisesRegex(ValueError, "nearly every question"):
+                store.mutate(lambda snapshot: (None, {key: brain.moved(snapshot, snapshot.entries[key], "b", "default")}), owns=brain.MOVED, writer=writer)
+        self.assertEqual(store.load().entries[key]["project"], "b")
+
+    def test_an_added_note_from_the_trash_keeps_its_place_through_two_undos(self):
+        # The trash before which step, and back before which one, or never.
+        for tags in (["in-project:c"], ["in-project:c", "in-project:d"]):
+            for gone, back in ((0, 1), (0, 2), (0, None), (1, 2), (1, 3)):
+                with self.subTest(tags=tags, gone=gone, back=back):
+                    type(self).setUp(self)
+                    brain.remember("of c", "c")
+                    brain.remember("of d", "d")
+                    note, keys = brain.remember("of a", "a", tags=tags)["id"], []
+                    for step in range(4):
+                        if step == gone:
+                            brain.forget(note)
+                        if step == back:
+                            brain.undo(note, apply=True)
+                        if step < 2:
+                            keys.append(projects.rename("cd"[step], "de"[step], True)["undo"])
+                            continue
+                        if step == 2 and len(tags) == 1:
+                            # The earlier one has to wait for the later one.
+                            before = store.load().entries[note]["tags"]
+                            projects.take_back(keys[0], True)
+                            self.assertEqual(store.load().entries[note]["tags"], before)
+                        projects.take_back(keys.pop(), True)
+                    row = store.load().entries[note]
+                    self.assertEqual((row["project"], sorted(row["tags"])), ("a", tags))
+
+    def test_an_added_note_that_somebody_took_out_and_added_again_stays(self):
+        note = brain.remember("of a", "a", tags=["in-project:c"])["id"]
+        brain.remember("of c", "c")
+        key = projects.rename("c", "d", True)["undo"]
+        for tags in ([], ["in-project:d"]):
+            store.mutate(lambda snapshot: (None, {note: store.revise(snapshot.entries[note], "update", tags=tags)}), owns=brain.MOVED)
+        projects.take_back(key, True)
+        self.assertEqual(store.load().entries[note]["tags"], ["in-project:d"])
+
+    def test_a_failed_rename_without_github_leaves_no_note_from_the_trash_in_its_record(self):
+        for landed in (False, True):
+            with self.subTest(landed=landed):
+                type(self).setUp(self)
+                keys = [brain.remember(f"note {n}", "a")["id"] for n in range(3)]
+                added = brain.remember("of b", "b", tags=["in-project:a"])["id"]
+                for key in (*keys[1:], added):
+                    brain.forget(key)
+                real, load, sent = store.commit, store.load, []
+
+                def commit(*args):
+                    if len(sent) == int(landed):
+                        sent.append("lost")
+                        raise store.Unconfirmed("no answer")
+                    sent.append("ok")
+                    return real(*args)
+
+                def read():
+                    if "lost" in sent:
+                        raise store.Offline("offline")
+                    return load()
+                with patch.object(store, "FILES_PER_COMMIT", 2), patch.object(store, "commit", commit), patch.object(store, "load", read), self.assertRaises(RuntimeError):
+                    projects.rename("a", "new", True)
+                record, moved = projects.records()[0], {k for k, r in load().entries.items() if "new" in brain.projects_of(r)}
+                # What an earlier commit moved stays in the record.
+                in_trash = {k for part in ("notes", "added") for k, i in record[part].items() if "at" not in i}
+                self.assertEqual((in_trash, len(moved)), (moved - {keys[0]}, 2 * landed))
+                # Another computer does the same rename for the rest.
+                brain.move_project("a", "new", True)
+                projects.take_back(record["key"], True)
+                rows = load().entries
+                self.assertEqual({k for k in rows if "new" in brain.projects_of(rows[k])}, {*keys, added} - moved)
+
     def test_the_record_holds_no_text_and_a_broken_one_stops_nothing(self):
         brain.remember("a very private sentence", "a")
         projects.rename("a", "b", True)
