@@ -440,7 +440,7 @@ def facts(folder):
     roots = [root, *repositories(folder), *repositories(root)]
     # A folder opened through a symbolic link also goes by the name of the link.
     links = [p for p in (given, *given.parents) if p.is_symlink()]
-    return [str(same_case(p)) for p in (folder, *roots)], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})
+    return [[str(same_case(p)) for p in (folder, *roots)], sorted({folded(name) for name in (project, *(p.name for p in (*roots, *links)))})]
 
 
 def matched(places, known, listed):

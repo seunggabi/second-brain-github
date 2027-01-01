@@ -2230,6 +2230,54 @@ class UnsentTest(HookTest):
                 self.assertEqual((self.saved(), [i["text"].count(ONE) for i in hook.waiting()]), ([], [1]))
                 hook.settle(hook.waiting()[0]["key"])
 
+    def test_damaged_facts_of_a_folder_count_as_not_known(self):
+        side, bare, away = (self.home / p for p in ("trees/side", "secret.git", "away"))
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        for number, damage in enumerate((None, {}, [], "ab", {str(side): "ab"}, {str(side): None}, {str(side): []}, {str(side): [[], []]}, {str(side): [["a"], []]}, {str(side): [["a"], [1]]}, {str(side): [["a"], "b"]})):
+            for gone in (True, False):
+                with self.subTest(damage=damage, gone=gone):
+                    self.config("{}")
+                    path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number} {gone}"), cwd=str(side)), name=f"{number}-{gone}.jsonl")
+                    with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                        self.call("claude", "end", self.payload("claude", session_id=f"{number} {gone}", cwd=str(side), transcript_path=path))
+                    [file] = self.kept()
+                    hook.note(file, was=damage)
+                    side.rename(away)
+                    if not gone:
+                        side.mkdir()
+                    self.config('{"exclude": ["secret"]}')
+                    hook.send_unsent()
+                    if not gone:
+                        side.rename(self.home / f"old-{number}")
+                    away.rename(side)
+                    self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], 1))
+                    hook.settle(hook.waiting()[0]["key"])
+
+    def test_a_session_that_goes_on_in_another_repository_at_the_same_place(self):
+        side, bare = self.home / "trees" / "side", self.home / "secret.git"
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        for number, damaged in enumerate((False, True)):
+            self.config("{}")
+            path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number}"), cwd=str(side)), name=f"{number}.jsonl")
+            given = self.payload("claude", session_id=str(number), cwd=str(side), transcript_path=path)
+            with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                self.call("claude", "end", given)
+                [file] = self.kept()
+                if damaged:
+                    file.write_text("{")
+                side.rename(self.home / "away")
+                (side / ".git").mkdir(parents=True)
+                (hook.home() / "hooks" / f"{file.stem}.had").unlink()
+                self.call("claude", "end", given)
+            self.assertEqual([json.loads(f.read_text())["project"] for f in self.kept()], ["side"])
+            self.config('{"exclude": ["secret"]}')
+            hook.send_unsent()
+            self.assertEqual((self.saved(), self.kept(), len(hook.waiting())), ([], [], int(damaged)))
+            side.rename(self.home / f"old-{number}")
+            (self.home / "away").rename(side)
+
     def test_every_client_and_a_session_of_the_version_before(self):
         inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
         self.repository("work/acme/inner")

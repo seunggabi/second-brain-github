@@ -667,12 +667,12 @@ def take(client, payload, folders):
         # Only the checked extract is written, never the transcript or a message with a secret.
         marks, after = {*map(digest_of, messages)}, noted(folders)
         # A folder that is being removed right now can have lost its .git before this.
-        was = {folder: facts if facts == before.get(folder) else None for folder, facts in after.items()}
+        unsent = claim.with_suffix(".unsent")
+        was = joined({folder: facts if facts == before.get(folder) else None for folder, facts in after.items()}, unsent)
         taken_now = told | marks
         kept = dict(text=text, project=project, client=client, folder=next(iter(was)), secrets=len(secrets), forked=forked, known=known,
                     had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was,
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
-        unsent = claim.with_suffix(".unsent")
         if excluded.raw_settings().get("review"):
             replace(claim.with_suffix(".review"), json.dumps(dict(kept, folders=folders, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
@@ -1345,7 +1345,23 @@ def places(item):
 
 def known(item):
     """Return the facts() of the folders of a waiting session. The version before kept none, so nobody knows what they were."""
-    return item["was"] if "was" in item else dict.fromkeys(places(item))
+    was = item.get("was")
+    if not isinstance(was, dict) or item["folder"] not in was:
+        return dict.fromkeys(places(item))
+    # A damaged file must not count as a folder that nothing leaves out.
+    sound = lambda facts: isinstance(facts, list) and len(facts) == 2 and all(f and isinstance(f, list) and all(isinstance(t, str) for t in f) for f in facts)
+    return {folder: facts if sound(facts) else None for folder, facts in was.items()}
+
+
+def joined(was, file):
+    """Add the facts() of a session that waits in this file already, because the same folder can be another repository by now."""
+    if not file.exists():
+        return was
+    earlier = dict.fromkeys(was)
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):
+        # One that is not named there came later.
+        earlier = {**was, **known(json.loads(file.read_text("utf-8")))}
+    return {folder: facts and earlier[folder] and [sorted({*a, *b}) for a, b in zip(facts, earlier[folder])] for folder, facts in was.items()}
 
 
 def waiting():
