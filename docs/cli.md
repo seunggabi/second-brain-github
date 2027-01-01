@@ -322,7 +322,7 @@ The first command shows every setting of this computer with its range and defaul
 
 Notes stay in the trash until you delete them for good. `purge` deletes the notes you name, and `retention` all that have been there for a number of days. Both only show the notes without `--apply`. The Trash view of the dashboard has the same, and says who deleted each note and, with a retention period, how many days it has left.
 
-**This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow GitHub's guide on [removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+**This does not erase text.** It removes the notes from the current files of your repository, and `undo` cannot bring them back. Their text stays in the Git history there, and in clones, exports, backups and open pull requests. If a secret was saved, revoke it. To erase history, follow [these steps](erase-history.md). GitHub's own guide can lose notes that another computer saves meanwhile, and lets a later import save the deleted note again.
 
 - The retention period is off until you set it, and `0` turns it off again. It belongs to this computer and this repository. It runs when the dashboard starts, and with `cli.py retention --apply`. It deletes nothing while the clock of the computer is more than a day ahead.
 - Only you can do this. AI clients and programs over HTTP have no tool or route for it.
