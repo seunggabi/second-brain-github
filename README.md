@@ -8,8 +8,6 @@ One shared memory for Claude Code, Claude Desktop, Codex and Cursor. Your notes 
 
 **Your AI client sends the notes it reads to its AI provider**, such as Anthropic or OpenAI. With automatic recall on, this happens at the start of every session.
 
-<img src="docs/images/demo.gif" width="800" alt="The local web page of Second Brain. The overview shows that the AI client claude-code changed a note to “Water the tomatoes at noon”. The note is opened, and its history shows the text before the change, “Water the tomatoes in the morning, not at noon”. A click on “Restore this version” brings that text back.">
-
 ## Install
 
 ```sh
