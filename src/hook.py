@@ -55,7 +55,7 @@ INSPECT = 100_000
 ABANDONED = 120
 # Devin reports no end after a crash, so its kept messages go after a week.
 PROMPT_DAYS = 7
-# So many sessions that could not be saved stay here. The oldest go first.
+# So many sessions that could not be saved stay here, and as many of which nobody can tell whether they are excluded. The oldest go first.
 UNSENT = 20
 # After so many days one that cannot be saved goes too, but only after another look at it. hooks.log names each.
 UNSENT_DAYS = 180
@@ -1079,10 +1079,14 @@ def unsent_files():
 
 
 def waits_in_doubt(file):
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+    """Tell whether a session waits only in doubt, or return None when nobody can tell now whether it is excluded."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         item = json.loads(file.read_text("utf-8"))
-        found = left_out(item)
-        return found == "doubt" or not found and excluded.name_in_doubt()
+        try:
+            found = left_out(item)
+            return found == "doubt" or not found and excluded.name_in_doubt()
+        except (RuntimeError, OSError):
+            return None
     return False
 
 
@@ -1100,13 +1104,23 @@ def is_held(file):
 
 
 def drop_unsent():
-    files = unsent_files()
-    if len(files) > UNSENT:
-        # What waits only in doubt or for a reason is neither counted nor deleted.
-        files = [f for f in files if not (is_held(f) or waits_in_doubt(f))]
-    for file in files[:-UNSENT]:
-        if not being_saved(file):
-            give_up(file, f"more than {UNSENT} wait")
+    files, unknown = unsent_files(), []
+    # These came to the review only because nobody can tell whether they are excluded.
+    for file in (home() / "hooks").glob("*.review"):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if json.loads(file.read_text("utf-8")).get("why") == "gone":
+                unknown.append(file)
+    if len(files) + len(unknown) > UNSENT:
+        # What waits only in doubt or for a reason is neither counted nor deleted. What nobody can judge is counted apart,
+        # so that it takes no place of a session that can be sent, and the other way round.
+        judged = [(f, waits_in_doubt(f)) for f in files if not is_held(f)]
+        files = [f for f, doubt in judged if doubt is False]
+        unknown += [f for f, doubt in judged if doubt is None]
+    unknown.sort(key=lambda f: f.stat().st_mtime_ns)
+    for some, which in (files, ""), (unknown, " of which nobody can tell whether they are excluded"):
+        for file in some[:-UNSENT]:
+            if not being_saved(file):
+                give_up(file, f"more than {UNSENT} wait{which}")
 
 
 def being_saved(file):
@@ -1130,6 +1144,9 @@ def give_up(file, why):
     # First, so that no session goes without a word.
     write_log(client, "save", f"A session of {day} that could not be saved was removed, because {why}.")
     file.unlink(missing_ok=True)
+    if file.suffix == ".review":
+        # Else the session would count as one that the user decides on.
+        file.with_suffix(".saved").unlink(missing_ok=True)
 
 
 def capture_on(client):

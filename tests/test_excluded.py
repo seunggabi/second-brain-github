@@ -420,10 +420,11 @@ STAYS = "listed without save: review; stays: send discard crowd turn away"
 UNREAD = "deleted: crowd; not listed: review; stays: send discard turn away"
 
 FREE = "listed with save: review; sent: send approve; stays: discard"
-ASKS = "asks the user: send; deleted: crowd; stays: discard turn away review"
+ASKS = "asks the user: send; stays: discard crowd turn away review"
 ASKS_SECOND = "asks the user: send; listed with save: review; sent: approve; stays: discard"
 OUT_SECOND = "deleted: send discard; listed without save: review; stays: approve"
-UNKNOWN = "deleted: crowd; listed without save: review; stays: send discard turn away"
+# One that nobody can judge is counted apart from those that can be sent (#296).
+UNKNOWN = "listed without save: review; stays: send discard crowd turn away"
 
 
 def short(*answers):

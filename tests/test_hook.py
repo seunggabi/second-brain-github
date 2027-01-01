@@ -2180,6 +2180,43 @@ class UnsentTest(HookTest):
                         (self.home / f"away-{folder.name}").rename(folder)
                 self.assertEqual((len(self.saved()) - count, file.exists(), hook.waiting()), (saved, False, []))
 
+    def test_sessions_that_nobody_can_judge_are_counted_apart(self):
+        broken = self.home / "broken"
+        broken.mkdir()
+        (broken / ".git").write_text("gitdir: ../nowhere")
+        self.config('{"exclude": ["client"]}')
+        gone, at = str(self.home / "gone"), "2026-01-01T00:00:00+00:00"
+
+        def wait(name, folder, turn, **more):
+            file = self.folder / f"{name}.unsent"
+            self.folder.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(dict(text=f"{ONE} {TWO} {name}", project="acme", client="claude", folder=str(folder), folders=[str(folder)], secrets=0, at=at,
+                                            had=f"{name}.had", marks=[name], first=True, forked=[], **hook.destination(), **more)))
+            os.utime(file, (turn, turn))
+            return file
+        left = lambda ending: sorted(f.stem for f in self.folder.glob("*" + ending))
+        with patch.object(hook, "UNSENT", 2), patch.object(hook, "UNSENT_DAYS", 100_000):
+            # Older and newer ones of both kinds: neither takes a place of the other.
+            for turn, (name, folder) in enumerate((("a1", broken), ("b1", self.project), ("a2", gone), ("b2", self.project), ("b3", self.project)), 1):
+                wait(name, folder, turn)
+            hook.drop_unsent()
+            self.assertEqual(left(".unsent"), ["a1", "a2", "b2", "b3"])
+            # The user is asked about the one whose folder is gone, and it still counts.
+            with patch.object(hook, "capture_on", return_value=True), patch.object(hook, "save", side_effect=store.Offline("No answer.")):
+                hook.send_unsent()
+            self.assertEqual((left(".unsent"), [(i["key"], i["gone"], i["unread"]) for i in hook.waiting()]), (["a1", "b2", "b3"], [("a2", "~/gone", "")]))
+            (self.folder / "a2.had").write_text('["a2"]')
+            wait("a3", broken, 6)
+            wait("a4", gone, 7)
+            hook.drop_unsent()
+            self.assertEqual((left(".unsent"), left(".review"), "a2" in left(".saved"), left(".had")), (["a3", "a4", "b2", "b3"], [], False, []))
+            self.assertIn("was removed, because more than 2 wait of which nobody can tell whether they are excluded", self.log())
+            (self.folder / "b2.saved").unlink()
+            # Without an exclusion all can be sent, and all count together.
+            self.config("{}")
+            hook.drop_unsent()
+            self.assertEqual(left(".unsent"), ["a3", "a4"])
+
     def test_a_session_waits_while_an_earlier_name_is_excluded_only_in_doubt(self):
         # A folder that has nothing to do with either name, so that only the note says where it was.
         self.project = self.home / "work" / "tools"
