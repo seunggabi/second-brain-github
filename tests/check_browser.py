@@ -3445,8 +3445,10 @@ def project_summary(page):
     asked, agree = [], [False]
     page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
     commits, count = world.github.commits, alive()
-    box.get_by_role("button", name="Move all notes to the trash").click()
-    answered(page)
+    move_all = box.get_by_role("button", name="Move all notes to the trash")
+    move_all.click()
+    # The button is off from the press until the question is answered, however long the server counts.
+    expect(move_all).to_be_enabled()
     assert world.github.commits == commits and asked[-1] == f"Move {count} memories of barn to the trash? This includes 1 held for review. They stay there until you delete them for good.", asked
     agree[0] = True
     box.get_by_role("button", name="Move all notes to the trash").click()
@@ -3493,8 +3495,12 @@ def project_summary(page):
         box.get_by_role("button", name="Move all notes to the trash").click()
         expect(toast).to_contain_text(f"{count + 1} memories moved to the trash.")
     assert asked[-1].startswith(f"Nothing was moved, because the project has other notes now. Move {count + 1} memories"), asked
+    shown = move_all.element_handle()
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text(f"{count + 1} memories changed back.")
+    # The Undo ends with a new summary. One that is read after the merge below says that the project is gone, and has no button.
+    shown.wait_for_element_state("hidden")
+    expect(move_all).to_be_visible()
     # The project that was shown is merged into another one.
     brain.remember("Stays where it is", "farm")
     organize.set_project("barn", description="The barn", apply=True)
@@ -3557,6 +3563,99 @@ def proposed_links(page):
     page.click("nav a[href='#library']")
     open_note(page, texts[0])
     expect(page.locator("#sheet li").filter(has_text="Proposed by the program, accepted by you · Confidence 100% by meaning")).to_have_count(1)
+
+
+def pressed_while_answering(page):
+    """An answer that comes in the middle of a press does not take the click, and a list that comes late leaves an open form alone."""
+    held, names = [], []
+
+    def keep_back(route):
+        held.append(route) if route.request.post_data_json["action"] in names else route.continue_()
+    page.route("**/api", keep_back)
+
+    def hold(*actions, start=None):
+        names[:] = actions
+        if start:
+            page.evaluate(start)
+        for _ in range(100):
+            if len(held) >= len(actions):
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(f"not asked for: {actions}, {held}")
+
+    def arrive():
+        names.clear()
+        while held:
+            route = held.pop(0)
+            with page.expect_response(lambda r: r.request == route.request) as answer:
+                route.continue_()
+            answer.value.finished()
+        # Long enough to draw an answer that nothing holds back.
+        page.wait_for_timeout(300)
+
+    def point(target):
+        target.scroll_into_view_if_needed()
+        area = target.bounding_box()
+        page.mouse.move(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2)
+        return area
+
+    box = page.locator("#week")
+    brain.remember("Old words about tea", "journal")
+    import weekly
+    real, key = weekly.week, ["one"]
+    older = lambda: dict(id=note_with("about tea")["id"], text="Tea of long ago", project="journal", on="2026-01-02", key=key[0])
+    with patch.object(weekly, "week", lambda *a: {**real(*a), "older": older()}):
+        page.click("#week summary")
+        dismiss = box.locator("article").filter(has_text="Tea of long ago").get_by_role("button", name="Dismiss")
+        for key[0], down, up in (("mouse", page.mouse.down, page.mouse.up),
+                                 ("space", lambda: page.keyboard.down(" "), lambda: page.keyboard.up(" "))):
+            page.evaluate("week()")
+            expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
+            hold("week", start="void week()")
+            dismiss.focus()
+            point(dismiss)
+            button = dismiss.element_handle()
+            down()
+            arrive()
+            assert button.evaluate("b => b.isConnected"), f"{key[0]}: the button was replaced while it was pressed"
+            up()
+            expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
+        # A press whose end never comes holds nothing back for ever.
+        key[0] = "stuck"
+        point(box.locator("h3").first)
+        page.mouse.down()
+        page.evaluate("void week()")
+        expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
+        page.mouse.up()
+    # The parts above the map grow while its line is pressed.
+    names[:] = ["ai_changes", "statistics"]
+    page.click("nav a[href='#overview']")
+    hold("ai_changes", "statistics")
+    line = page.get_by_text("Show the map")
+    place = point(line)
+    page.mouse.down()
+    arrive()
+    assert line.bounding_box() == place, "the line moved while it was pressed"
+    page.mouse.up()
+    expect(page.locator("#map")).to_have_attribute("open", "")
+    expect(page.locator("#numbers")).not_to_contain_text("Loading…")
+    # The projects were opened before the list with a new one came.
+    page.click("nav a[href='#settings']")
+    brain.remember("Came from the phone", "attic")
+    hold("load", start="void load()")
+    page.click("#projectbook summary")
+    form = page.locator("#projectbook")
+    pick, into, words = form.locator("select").first, form.locator("select").last, form.locator("textarea")
+    pick.select_option("travel")
+    words.fill("half typed")
+    into.select_option("home")
+    arrive()
+    for choice, value in ((pick, "travel"), (into, "home")):
+        expect(choice.locator("option[value=attic]")).to_have_count(1)
+        expect(choice).to_have_value(value)
+    expect(into.locator("option[value=travel]")).to_have_count(0)
+    expect(words).to_have_value("half typed")
+    page.unroute("**/api")
 
 
 def week_proposals(page):
@@ -4972,6 +5071,8 @@ def library_map(page):
     near = shown()
     assert near[0] < middle[0], (middle, near)
     assert unnamed(page) == []
+    # The places for the mouse hold only once the parts above the map are filled.
+    expect(page.locator("#overview").get_by_text("Loading…")).to_have_count(0)
     # A finger moves the map and not the page.
     assert box.locator("svg").evaluate("map => getComputedStyle(map).touchAction") == "none"
     box.locator("svg").scroll_into_view_if_needed()
@@ -5875,7 +5976,7 @@ def what_is_new(page):
     expect(line).to_be_empty()
 
 
-CHECKS = dict(spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, pressed_while_answering=pressed_while_answering, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

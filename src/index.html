@@ -714,6 +714,20 @@ const importing = async (file, fields) => {
   return send('/import?' + new URLSearchParams({repo:data.repo, ...fields}), bytes)
 }
 importing.marks = new WeakMap()
+/* The press that is under way. An answer waits for its click, because drawing the page would replace or move what is pressed. */
+let hold = null
+function startHold() {
+  let end
+  const mine = hold = new Promise(done => end = done)
+  mine.end = () => { end(); if (hold === mine) hold = null }
+  // The end of a press can be missing, as after a list of choices, so no answer waits for longer.
+  setTimeout(mine.end, 3000)
+}
+addEventListener('pointerdown', event => event.button || startHold(), true)
+addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(), true)
+// The work of a click comes first. A touch has its click a little after the finger is up, and a drag has none.
+for (const [name, after] of Object.entries({click:0, change:0, pointercancel:0, pointerup:300, keyup:300}))
+  addEventListener(name, () => hold && setTimeout(hold.end, after), true)
 async function send(address, body, limited) {
   const stop = new AbortController(), silent = () => stop.abort()
   // A long action has no limit of its own. But the server answers others meanwhile, and all later saves wait for this one.
@@ -733,6 +747,7 @@ async function send(address, body, limited) {
   } finally {
     answered = true
     clearTimeout(timer)
+    while (hold) await hold
   }
   // Another tab removed it, so the lists here are old.
   if (['trashed', 'gone'].includes(result.kind)) load()
@@ -1414,7 +1429,7 @@ async function load(message = '') {
 function fill(select, first, names, label = n => n) {
   const value = select.value
   // The chosen filter stays visible even when its last note is gone.
-  select.replaceChildren(new Option(first, ''), ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n)))
+  select.replaceChildren(...first ? [new Option(first, '')] : [], ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n)))
   select.value = value
 }
 
@@ -1426,6 +1441,12 @@ function render(query, mode, message) {
   fill($('in-project'), 'All projects', data.projects, p => data.about[p]?.archived ? p + ' (archived)' : p)
   aboutProjects()
   $('projectbook').hidden = !upgraded() || !data.projects.length
+  // What is chosen and typed there stays. Only the lists get the projects that are new.
+  const [pick, into] = $('projectbook').querySelectorAll('select')
+  if (pick) {
+    fill(pick, '', data.projects)
+    fill(into, '', ['default', ...data.projects].filter(p => p !== pick.value))
+  }
   heldNotes()
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
