@@ -1342,6 +1342,7 @@ test("our hook with variables or blanks that the user added is still ours", (t) 
     "two blanks": (command) => command.replace("env ", "env  ").replace(" BRAIN_GH_USER", "  BRAIN_GH_USER"),
     "a variable that is quoted as a whole": (command) => command.replace("env ", 'env "PATH=/a b:/bin" '),
     "another program in front": (command) => `nice -n 5 ${command}`,
+    "a line that goes on": (command) => command.replace(" --client", " \\\n  --client"),
     "other order": (command) => command.replace(/(--client \w+) (--event \w+)/, "$2 $1"),
   };
   for (const [name, form] of Object.entries(forms)) {
@@ -1366,6 +1367,28 @@ test("our hook with variables or blanks that the user added is still ours", (t) 
     box.ok(["uninstall", "--yes"]);
     assert(!fs.existsSync(hooks), name);
   }
+});
+
+test("a hook that also holds something of the user is named with its copy, and never printed", (t) => {
+  const box = sandbox(t, { hook: true, clients: ["cursor"] });
+  const file = box.file(".cursor", "hooks.json"), setup = ["--yes", "--recall"], secret = "tok-PLANTED";
+  const said = /^Cursor: 1 hook held more than our command and was replaced or removed\. The file from before is (.*)$/m;
+  const check = (args, command) => {
+    const data = json(file);
+    data.hooks.sessionStart[0].command = command;
+    fs.writeFileSync(file, JSON.stringify(data));
+    const text = box.ok(args), copy = said.exec(text)?.[1];
+    assert(copy, text);
+    assert(!text.includes(secret), text);
+    assert.equal(json(copy).hooks.sessionStart[0].command, command);
+  };
+  assert.doesNotMatch(box.ok(setup), said);
+  const ours = json(file).hooks.sessionStart[0].command;
+  for (const command of [`my-tool ${secret} && ${ours}`, `${ours} ; my-tool ${secret}`, `${ours} || my-tool ${secret}`, `${ours} | tee ${secret}`,
+    `echo "${ours}" >> ${secret}`, `my-tool ${secret} # ${ours}`]) check(setup, command);
+  assert.equal(json(file).hooks.sessionStart[0].command, ours);
+  check(["uninstall", "--yes"], `my-tool ${secret} && ${ours}`);
+  assert(!fs.existsSync(file), "setup made this file");
 });
 
 test("our hook is found with the paths of Windows and a blank in the home folder", (t) => {
