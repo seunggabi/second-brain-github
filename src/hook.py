@@ -17,6 +17,7 @@ if __name__ == "__main__":
                            and os.path.realpath(p).startswith(tuple(installed)))]
 
 import contextlib
+import functools
 import hashlib
 import json
 import re
@@ -545,10 +546,10 @@ def untell(item):
             keep_told(file, left)
 
 
-def end(client, payload, folders):
+def end(client, payload, folders, before):
     # Two ends of one session at the same moment would both take the same messages.
     with store.locked(home() / "hooks" / "had") if client != "cursor" else contextlib.nullcontext():
-        take(client, payload, folders)
+        take(client, payload, folders, before)
 
 
 def origins(client, payload, path):
@@ -581,7 +582,8 @@ def noted(folders):
     return found
 
 
-def take(client, payload, folders):
+def take(client, payload, folders, before):
+    """Take what a session holds and save it. before: noted() of its folders, asked before anything else."""
     key, remembered, claim = session_files(client, payload)
     # A session can go on after its end. .had names the messages that an earlier end took. Cursor shows no folder then.
     had = claim.with_suffix(".had")
@@ -589,7 +591,7 @@ def take(client, payload, folders):
     later = client != "cursor" and (client == "opencode" and had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
     if not later and taken(claim):
         return
-    before, project = noted(folders), common_project(folders)
+    project = common_project(folders)
     path = payload.get("transcript_path")
     if client == "cursor":
         if blocked(client, payload).exists():
@@ -680,6 +682,10 @@ def take(client, payload, folders):
                 keep_told(had, taken_now)
             unsent.unlink(missing_ok=True)
             return
+        # What the folders were can leave it out, or nobody can tell. Then it is not sent now, and the next start decides.
+        asks = True
+        with contextlib.suppress(RuntimeError, ValueError, OSError):
+            asks = bool(left_out(dict(kept, folders=folders)))
         # Before the save, so that a computer that is shut down in the middle loses nothing. save() removes it.
         try:
             # An earlier text of this session may have arrived, so the mark stays.
@@ -687,6 +693,8 @@ def take(client, payload, folders):
         except OSError as error:
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
+            if asks:
+                return claim.unlink(missing_ok=True)
         if client != "cursor":
             keep_told(had, taken_now)
         # After that, because it can take marks of this session out again.
@@ -694,6 +702,8 @@ def take(client, payload, folders):
             drop_unsent()
         except OSError as error:
             try_record(client, "end", error)
+        if asks:
+            return claim.unlink(missing_ok=True)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -716,9 +726,9 @@ def drop_prompts(claim):
     file.unlink(missing_ok=True)
 
 
-def end_devin(client, payload, folders):
+def end_devin(client, payload, folders, before):
     """Drop the kept messages unless a worker is saving them. After a failure they stay for the next end."""
-    end(client, payload, folders)
+    end(client, payload, folders, before)
     claim = session_files(client, payload)[2]
     if not claim.exists():
         prompts(client, payload).unlink(missing_ok=True)
@@ -1518,9 +1528,13 @@ def run(client, event, stream):
             payload = dict(payload, cwd=os.environ.get("DEVIN_PROJECT_DIR"))
         if not any(payload.get(key) for key in ("session_id", "conversation_id", "sessionId")):
             return None
-        folders = ()
+        folders, before = (), {}
         try:
             folders = workspaces(client, payload)
+            if event == "end" and folders:
+                # First, because the folder can be on its way out. What fails here counts as not known.
+                with contextlib.suppress(RuntimeError, ValueError, OSError):
+                    before = noted(folders)
             # Before the session in a stopped folder is turned away, so that it leaves a line too.
             if event == "start":
                 # First, because it says how to repair a broken hooks.json.
@@ -1542,7 +1556,7 @@ def run(client, event, stream):
         if event == "start" and (limit := excluded.search_limit()):
             write_log(client, event, limit)
         protect_path(folders)
-        ends = end_devin if client == "devin" else end
+        ends = functools.partial(end_devin if client == "devin" else end, before=before)
         try:
             return dict(start=start, again=again, compact=compact, prompt=prompt, end=ends)[event](client, payload, folders)
         finally:

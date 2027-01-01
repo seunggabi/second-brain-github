@@ -2230,6 +2230,42 @@ class UnsentTest(HookTest):
                 self.assertEqual((self.saved(), [i["text"].count(ONE) for i in hook.waiting()]), ([], [1]))
                 hook.settle(hook.waiting()[0]["key"])
 
+    def test_the_first_try_does_not_send_what_nobody_can_judge(self):
+        side, bare, away = (self.home / p for p in ("trees/side", "secret.git", "away"))
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        real, some = hook.subprocess.Popen, '{"exclude": ["other"]}'
+        # protect_path() is asked before anything of the session is read.
+        for number, (config, goes, when, sent) in enumerate(((some, side, "extract", 0), (some, side / ".git", "extract", 0), (some, side / ".git", "protect_path", 0), ("{}", side, "extract", 1), (some, None, "extract", 1))):
+            with self.subTest(config=config, goes=goes and goes.name, when=when):
+                asked = getattr(hook, when)
+                self.config(config)
+                path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number}"), cwd=str(side)), name=f"{number}.jsonl")
+                workers = []
+
+                def goes_now(*given):
+                    found = asked(*given)
+                    if goes:
+                        goes.rename(away)
+                    return found
+
+                def start(*given, **more):
+                    # The worker itself runs. It fails at the first request, because there is no gh on its PATH.
+                    workers.append(real(*given, **dict(more, env=dict(os.environ, PATH=str(self.home)))))
+                    return workers[-1]
+                with patch.object(hook, when, goes_now), patch.object(hook.subprocess, "Popen", start):
+                    self.call("claude", "end", self.payload("claude", session_id=str(number), cwd=str(side), transcript_path=path))
+                for worker in workers:
+                    worker.wait(30)
+                if goes:
+                    away.rename(goes)
+                [file] = self.kept()
+                # The worker came as far as GitHub, or there was none.
+                self.assertEqual((len(workers), "claude save" in self.log()), (sent, bool(sent)))
+                self.assertFalse(file.with_suffix(".saved").exists())
+                file.unlink()
+                (hook.home() / "hooks.log").unlink(missing_ok=True)
+
     def test_damaged_facts_of_a_folder_count_as_not_known(self):
         side, bare, away = (self.home / p for p in ("trees/side", "secret.git", "away"))
         self.worktree(side, "side", bare)
@@ -2271,6 +2307,12 @@ class UnsentTest(HookTest):
                 (side / ".git").mkdir(parents=True)
                 (hook.home() / "hooks" / f"{file.stem}.had").unlink()
                 self.call("claude", "end", given)
+            # Excluded before the second end: that one starts no worker, which would not look at what the folder was.
+            self.config('{"exclude": ["secret"]}')
+            (hook.home() / "hooks" / f"{file.stem}.had").unlink()
+            with patch.object(hook.subprocess, "Popen") as worker:
+                self.call("claude", "end", given)
+            worker.assert_not_called()
             self.assertEqual([json.loads(f.read_text())["project"] for f in self.kept()], ["side"])
             self.config('{"exclude": ["secret"]}')
             hook.send_unsent()
