@@ -3115,13 +3115,15 @@ def captured_sessions(page):
         places[name] = Path(tempfile.mkdtemp(dir=hook.home())).resolve()
         (folder / f"{name}.saved").write_text("waiting")
         (folder / f"{name}.review").write_text(json.dumps(dict(text=f"Said in {name} <b>x</b>\nsecond line", project=name, client="claude",
-            folder=str(places[name]), secrets=int(name == "one"), at=f"2026-01-01T00:00:0{len(name)}+00:00")))
+            folder=str(places[name]), secrets=int(name == "one"), sent=name == "two", at=f"2026-01-01T00:00:0{len(name)}+00:00")))
     try:
         page.reload()
         box = page.locator("#captured")
         expect(box.locator("h2")).to_contain_text("(3)")
         one, two, three = (box.locator("section li").filter(has=page.get_by_label(f"Captured from {n}")) for n in places)
         expect(one).to_contain_text("[A message with a possible secret left out]")
+        expect(box.get_by_text("GitHub did not confirm an earlier save")).to_have_count(1)
+        expect(two).to_contain_text("Save it only if you still want it.")
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")

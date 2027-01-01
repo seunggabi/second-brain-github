@@ -58,6 +58,12 @@ ABANDONED = 120
 PROMPT_DAYS = 7
 # So many sessions that could not be saved stay here. The oldest go first.
 UNSENT = 20
+# After so many days one that cannot be saved goes too, but only after another look at it. hooks.log names each.
+UNSENT_DAYS = 180
+# After so many refused commits in a row GitHub may refuse all of them.
+REFUSALS = 3
+# No write takes a day, so a temporary file of that age is from a program that was stopped.
+TEMPORARY_DAYS = 1
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 MARKUP = re.compile(r"</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>")
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
@@ -838,11 +844,14 @@ def prompts(client, payload):
 
 def drop_old_files():
     # A .blocked file stays for good: a conversation can go on at any time, and nothing else says where its text came from.
-    for kind in ("prompts", "compacted"):
-        for old in (home() / "hooks").glob(f"*.{kind}"):
-            with contextlib.suppress(FileNotFoundError):
-                if time.time() - old.stat().st_mtime > PROMPT_DAYS * 86400:
-                    old.unlink()
+    with contextlib.suppress(FileNotFoundError), os.scandir(home() / "hooks") as files:
+        for old in files:
+            # The names that tempfile gives. Every other name here is a hash or ends in .lock.
+            days = TEMPORARY_DAYS if re.fullmatch(r"tmp\w{8}", old.name) else PROMPT_DAYS if old.name.endswith((".prompts", ".compacted")) else None
+            # Also a folder with such a name. What cannot be removed must not cost the recall.
+            with contextlib.suppress(OSError):
+                if days and time.time() - old.stat(follow_symlinks=False).st_mtime > days * 86400:
+                    os.unlink(old)
 
 
 def prompt(client, payload, folders):
@@ -911,6 +920,8 @@ def stop(client, payload, folders):
 
 def end(client, payload, folders):
     key, remembered, claim = session_files(client, payload)
+    if with_user(claim):
+        return
     if claim.exists():
         if claim.read_text("utf-8") or time.time() - claim.stat().st_mtime < ABANDONED:
             return
@@ -1002,13 +1013,21 @@ def save(client, job):
     claim = home() / "hooks" / f"{job['key']}.saved"
     unsent = claim.with_suffix(".unsent")
     # Read once: a commit that is refused and tried again in this run did not arrive.
-    sent = was_sent(unsent)
+    sent, saving = was_sent(unsent), claim.with_suffix(".saving")
+    lost = was_sent(saving)
+    # The name that the project had at the end of the session. Another session can be saved under it.
+    names = {job["project"]}
+    for file in map(claim.with_suffix, (".unsent", ".saving")):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            names.add(json.loads(file.read_text("utf-8"))["project"])
 
     def sending(*_):
         # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
         # When it cannot be written, nothing is sent, and the file waits for the next start.
-        if unsent.exists():
-            replace(unsent, json.dumps(dict(json.loads(unsent.read_text("utf-8")), sent=True)), follow=False)
+        note(unsent, sent=True)
+        # Of one that the user saves from the review it only tells the reason, so a full disk does not stop the save.
+        with contextlib.suppress(OSError):
+            note(saving, sent=True)
 
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
@@ -1016,7 +1035,7 @@ def save(client, job):
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
         # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
-        if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] == job["project"]
+        if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
         if renamed_here(snapshot, job["project"]):
@@ -1040,12 +1059,23 @@ def save(client, job):
         claim.write_text("saved", "utf-8")
         for kept in (".path", ".prompts", ".unsent"):
             claim.with_suffix(kept).unlink(missing_ok=True)
-    except BaseException:
-        claim.unlink(missing_ok=True)
+    except BaseException as error:
+        try:
+            # GitHub surely saved nothing, so the next try needs no decision of the user. If this cannot be written, it does.
+            if type(error) in REFUSED and not sent:
+                with contextlib.suppress(OSError, ValueError):
+                    note(unsent, sent=False)
+                    note(saving, sent=lost)
+        finally:
+            claim.unlink(missing_ok=True)
         raise
 
 
 # ---- sessions that could not be saved ----
+
+# The exact types, because Unconfirmed is a RuntimeError too. Offline comes only from a read, here after a conflict.
+REFUSED = (RuntimeError, limits.RateLimited, store.Conflict, store.Offline)
+
 
 def destination():
     """Name the repository and the account that a session was meant for. It must never go to another one."""
@@ -1059,10 +1089,35 @@ def was_sent(file):
     return False
 
 
+def refused_at(file):
+    """Return when this session was refused last, or 0."""
+    with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+        return float(json.loads(file.read_text("utf-8")).get("refused", 0))
+    return 0
+
+
+def note(file, **fields):
+    """Change a waiting session. Its time stays, because the oldest go first."""
+    if file.exists():
+        before = file.stat()
+        replace(file, json.dumps(dict(json.loads(file.read_text("utf-8")), **fields)), follow=False)
+        os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+
+def name_now(item):
+    """Return the name that hooks.json gives to the project by now, else the one that it had."""
+    return settings()[2].get(project_key(item["folder"])) or item["project"]
+
+
 def to_review(file):
     """Let the user decide on a session that is not saved yet."""
     os.replace(file, file.with_suffix(".review"))
     file.with_suffix(".saved").write_text("waiting", "utf-8")
+
+
+def with_user(file):
+    """Tell whether the user decides on this session, also when a stop came before "waiting" was written."""
+    return any(f.is_file() and not f.is_symlink() for f in map(file.with_suffix, (".review", ".saving")))
 
 
 def kept_out(item):
@@ -1086,7 +1141,30 @@ def unsent_files():
 
 def drop_unsent():
     for file in unsent_files()[:-UNSENT]:
-        file.unlink(missing_ok=True)
+        if not being_saved(file):
+            give_up(file, f"more than {UNSENT} wait")
+
+
+def being_saved(file):
+    """Tell whether a worker may be saving this session right now."""
+    claim = file.with_suffix(".saved")
+    with contextlib.suppress(FileNotFoundError):
+        return not claim.read_text("utf-8") and time.time() - claim.stat().st_mtime < ABANDONED
+    return False
+
+
+def kept_since(item):
+    return date.fromisoformat(item["at"][:10])
+
+
+def give_up(file, why):
+    client, day = "unknown", "an unknown day"
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        item = json.loads(file.read_text("utf-8"))
+        client, day = item["client"], kept_since(item)
+    # First, so that no session goes without a word.
+    write_log(client, "save", f"A session of {day} that could not be saved was removed, because {why}.")
+    file.unlink(missing_ok=True)
 
 
 def capture_on(client):
@@ -1113,36 +1191,70 @@ def retry_unsent(client):
 
 def send_unsent():
     """Save the sessions that could not be saved before. Everything that end() asked is asked again."""
+    drop_old_files()
     with store.locked(home() / "hooks" / "unsent", wait=False) as free:
-        for file in unsent_files() if free else ():
-            client, saving = "unknown", False
+        refusals, told = 0, set()
+        # One that was refused before comes last, the longest ago first, so that it holds up no other.
+        for file in sorted(unsent_files(), key=refused_at) if free else ():
+            client, saving, tried = "unknown", False, []
+            token = store.SENT.set(tried)
             try:
                 item = json.loads(file.read_text("utf-8"))
                 client = item["client"]
                 if may_send(file, item):
                     saving = True
                     save(client, dict(text=item["text"], project=item["project"], key=file.stem))
+                    refusals = 0
             except Exception as error:
-                record(client, "save", error)
-                # One bad file must not stop the others. Without GitHub they would all fail.
-                if saving and not isinstance(error, ValueError):
+                # Once for all sessions, because the log starts again when it is full, and then what was removed is forgotten.
+                if (line := (client, described(error))) not in told:
+                    told.add(line)
+                    write_log(client, "save", line[1])
+                # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
+                # when it refuses the read, they would all fail.
+                whole = isinstance(error, store.NotFound) or any(
+                    f.name in ("load", "repository") for f in traceback.extract_tb(error.__traceback__))
+                own = isinstance(error, ValueError) and not whole or type(error) is RuntimeError and tried
+                if saving and not own:
                     return
+                if not saving:
+                    # Settings that cannot be read are no try, so it stays, however old it is.
+                    continue
+                refusals += 1
+                with contextlib.suppress(OSError, ValueError):
+                    note(file, refused=time.time())
+            finally:
+                store.SENT.reset(token)
+            # Not when GitHub could not be reached: then this was no real try.
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                age = date.today() - kept_since(json.loads(file.read_text("utf-8")))
+                if age.days > UNSENT_DAYS and not being_saved(file):
+                    give_up(file, f"it waited longer than {UNSENT_DAYS} days")
+            if refusals == REFUSALS:
+                return
 
 
 def may_send(file, item):
     """Claim a session that may be saved now. One that may never be saved is removed, and any other one stays."""
     claim, review = file.with_suffix(".saved"), raw_settings().get("review")
-    # First, because such a text may not stay here either, whatever it waits for.
-    if kept_out(item) or not sources.allowed(item["client"], item["project"], sources.rules()):
+    # First, because such a text may not stay here either, whatever it waits for. Either name can forbid it.
+    def refused():
+        return kept_out(item) or not sources.allowed(item["client"], item["project"], sources.rules())
+    out = refused()
+    if (project := name_now(item)) != item["project"]:
+        # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
+        item["project"] = project
+        out = out or refused()
+    if out:
         file.unlink(missing_ok=True)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
         return False
+    if with_user(file) or claim.exists() and claim.read_text("utf-8"):
+        # Saved, or the user decides on it.
+        file.unlink(missing_ok=True)
+        return False
     if claim.exists():
-        if claim.read_text("utf-8"):
-            # Saved, or the user decided on it.
-            file.unlink(missing_ok=True)
-            return False
         if time.time() - claim.stat().st_mtime < ABANDONED:
             return False
         claim.unlink(missing_ok=True)
@@ -1170,8 +1282,8 @@ def waiting():
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
-            found.append(dict({k: item[k] for k in ("text", "project", "client", "folder", "secrets", "at")}, key=file.stem,
-                              excluded=excluded(item["folder"]) or name_excluded(item["project"])))
+            found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
+                              excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
@@ -1215,14 +1327,18 @@ def settle(key, text=None):
 
 # ---- entry point ----
 
-def record(client, event, error):
-    """Log where a failure happened. Only messages written in this project are kept, since others may quote input."""
+def described(error):
+    """Say where a failure happened. Only messages written in this project are kept, since others may quote input."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
     where = Path(frame.filename).name
     ours = (type(error) in (RuntimeError, ValueError, store.Conflict, store.Offline, limits.RateLimited)
             and where in ("hook.py", "store.py", "limits.py", "guard.py", "sources.py"))
     detail = f": {error}" if ours else ""
-    write_log(client, event, f"{type(error).__name__} at {where}:{frame.lineno}{detail}")
+    return f"{type(error).__name__} at {where}:{frame.lineno}{detail}"
+
+
+def record(client, event, error):
+    write_log(client, event, described(error))
 
 
 def try_record(client, event, error):

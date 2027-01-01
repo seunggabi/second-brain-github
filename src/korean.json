@@ -171,6 +171,7 @@
   "'Discarded.'": "'버렸습니다.'",
   "`Captured from ${c.project}`": "`${c.project} 에서 모은 내용`",
   "`[${c.secrets === 1 ? 'A message' : c.secrets + ' messages'} with a possible secret left out]`": "`[비밀 정보가 있을 수 있는 메시지 ${c.secrets}개를 뺐습니다]`",
+  "'GitHub did not confirm an earlier save of this session, and the note is not there. Either it never arrived, or you deleted it for good. Save it only if you still want it.'": "'이 세션을 저장할 때 GitHub 의 확인을 받지 못했고, 지금 그 기억이 없습니다. 도착하지 않았거나 직접 완전히 삭제한 것입니다. 아직 필요할 때만 저장해 주세요.'",
   "'This project is excluded now, so this can only be discarded.'": "'이제 제외된 프로젝트라서 버리기만 할 수 있습니다.'",
   "'Save as a draft'": "'초안으로 저장'",
   "'Saved as a draft.'": "'초안으로 저장했습니다.'",
