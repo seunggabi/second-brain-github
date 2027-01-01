@@ -301,10 +301,11 @@ def recorded(record):
 
 
 def import_vault(vault, paths=None, project="default", exclude=None, apply=False, progress=None, folders=None,
-                 notion=False, refused_before=()):
+                 notion=False, refused_before=(), include_deleted=False):
     """Preview the notes a vault would add. Write them only when apply is set.
 
     Files that already have a note are never rewritten, so an import cannot undo edits.
+    A file whose note was deleted for good is only named, unless include_deleted is set.
     A file that was both renamed and edited looks new.
     notion: the folder is an unpacked export of Notion. refused_before: what unpacking it refused.
     """
@@ -320,7 +321,8 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     refused = [*refused_before, *refused]
     pages = {m[1]: name for name in files if (m := PAGE.search(name))} if notion else {}
     mapped = folder_projects(vault, folders, importable)
-    entries = store.load().entries
+    snapshot = store.load()
+    entries = snapshot.entries
 
     def project_of(name):
         inside = [f for f in mapped if name.casefold().startswith(f + "/")]
@@ -397,6 +399,9 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
         same = given <= pairs(row["links"]) and kept <= given and all(
             (row.get(k) or None) == (note.get(k) or None) for k in ("text", *vaults.FIELDS) if k != "created_at")
         (unchanged if same else changed).append(names[key])
+    lost = set() if include_deleted else store.gone(snapshot, [note["id"] for note in notes])
+    deleted = [names.pop(note["id"]) for note in notes if note["id"] in lost]
+    notes = [note for note in notes if note["id"] not in lost]
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
         # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.
@@ -449,10 +454,14 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     changed += [names[r["id"]] for r in result["conflicting"]]
     summary = (f"{len(new)} new, {len(unchanged)} unchanged, {len(changed)} changed and left alone, "
                f"{len(missing)} no longer in the vault, {len(refused)} refused, {len(skipped)} skipped")
+    if deleted:
+        summary += f", {len(deleted)} deleted for good before and left out (--include-deleted saves them)"
     new, unchanged, changed = ([*map(listed, found)] for found in (new, unchanged, changed))
     refused, skipped = ([dict(item, path=listed(item["path"])) for item in found] for found in (refused, skipped))
     report = dict(new=new, details=details, unchanged=unchanged, changed=changed, missing=missing, refused=refused,
                   skipped=skipped, summary=summary, imported=result["imported"], status=result["status"])
+    if deleted:
+        report["deleted_before"] = [*map(listed, deleted)]
     if result.get("dependency_cycles"):
         report["dependency_cycles"] = [listed(names[key]) for key in result["dependency_cycles"]]
     if result.get("held"):

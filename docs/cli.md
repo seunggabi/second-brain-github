@@ -433,6 +433,7 @@ The first command only lists what would happen, the text that would be saved and
 - An event with a broken line is left out and listed under `unsupported`, with the line number. Its title is shown only with `--include-private`, because the broken line may be the one that marks it private. A file that is no calendar, or whose `BEGIN` and `END` do not match, is refused.
 - A repeating event is one note on its next date in the window, with its rule shown as text. It does not repeat as a task. Run the command again to move it on. Rules that cannot be worked out exactly, such as `BYSETPOS` or `RDATE`, are listed under `unsupported`, and so are unknown time zones.
 - The same file again changes nothing. A changed event updates its note, and a cancelled one moves it to the trash. If that event is in a later file again, its note comes back, but not one that you put into the trash. A note whose text or date you changed is left alone (`conflicts`). An event that is deleted from the calendar or has left the window keeps its note (`not_in_selection`).
+- An event whose note you deleted for good is not saved again. The report names it under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository and keeps no record of the deleted text.
 - Saved are the title, date, time, place and description. Attendees, the organizer, alarms, attachments, links, e-mail addresses and phone numbers are left out, and so is each line of a place or description that holds a link, a number to call or an access code. Labels of access codes are known in English and Korean, so look through the preview for other ones. Names that are written in a title or description stay, so read the preview.
 - Events marked private or confidential are left out unless you pass `--include-private`.
 - Capture source rules apply as to any import (`import:PROJECT`).
@@ -695,6 +696,8 @@ The first command only shows what the file holds: the senders, the labels and th
 - A folder stands for the `.eml` and `.mbox` files in it. A message over 50 MB, one with headers over 256 KB, one with more than 500 KB of text and a thread over 100 KB are listed under `refused`. The other messages of a thread are still saved.
 - `--apply` names the `rollback` command that takes the new notes of this import back. A note that changed since then stays, and so do messages that were added to an older note: `undo` with its ID removes the latest ones. Importing the same mail again does not bring a rolled back note out of the trash; `undo` with its ID does. All notes from mail files have the tag `sync:mail-file:import`.
 
+A thread whose note you deleted for good is not saved again. It has the status `deleted before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository.
+
 ## GitHub issues and pull requests
 
 Save a thread that you choose as one note, with its address and the date of the revision that was read. Account names of authors are left out, but @names and email addresses written in the text stay. It is read with the same GitHub account as your notes.
@@ -936,6 +939,8 @@ The first command only shows what would happen. Name files or folders inside the
 - `--apply` saves the added notes to a file next to the local cache (`~/.cache/second-brain-github/obsidian/`) and reports the `rollback` command for it. The file holds note text and only your user account can read it. An import that stopped and was run again has one file per run. The rolled back notes are in the trash and stay in Git history; importing the vault again does not add them.
 - Vaults are told apart by their folder name. Two vaults with the same name share the notes for equal paths: give each its own `--project`.
 
+A file whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository.
+
 ## Notion
 
 In Notion, choose **Export** and the format **Markdown & CSV**. The file is read on this computer and no account is connected.
@@ -954,6 +959,8 @@ The first command only shows what would happen. Each page becomes a note, and ea
 - The field `Tags` of a page becomes the tags of the note, without tags that make this program do something. Other fields stay in the text.
 - Pictures and other files are only counted, under `other_files_left_out`. A page or a table over 100 KB, a link, and a path that leads outside the export are listed under `refused`.
 - Others may have written the pages, so [automatic recall](hooks.md) leaves the notes out and search marks them. Text that reads like orders to an AI waits for your review, and the report shows `[withheld]` in place of the name of the page. The rule `import:PROJECT` in `sources` applies here too.
+
+A page whose note you deleted for good is not saved again. It is listed under `deleted_before`, and `--include-deleted` saves it. The program sees this in the Git history of your repository.
 
 ## Limits to know
 

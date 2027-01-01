@@ -161,10 +161,11 @@ def named(item):
     return str(key) if fine and not guard.find(str(key)) and not digests.waits(str(key)) else digests.NOT_SHOWN
 
 
-def plan(snapshot, name, state, items, earlier, refused=None):
+def plan(snapshot, name, state, items, earlier, refused=None, gone=()):
     """Return (counts, changed entries) for one page. Edits made here are never overwritten or removed.
 
     refused: a list that gets (place on the page, ID) of each refused item.
+    gone: IDs of notes that were deleted for good. Their items are counted as "deleted" and not saved.
     """
     counts, changed = dict.fromkeys(
         ("added", "updated", "trashed", "unchanged", "conflicts", "echoes", "refused", "out_of_scope", "held"), 0), {}
@@ -187,6 +188,9 @@ def plan(snapshot, name, state, items, earlier, refused=None):
         key = digest(source)[:32]
         row = entries.get(key)
         deleted = item.get("deleted")
+        if not row and not deleted and key in gone:
+            counts["deleted"] = counts.get("deleted", 0) + 1
+            continue
         back = left_there(row) if row and not deleted else None
         known = back or row and row.get("source_checksum")
         text = "" if deleted or not isinstance(item.get("text"), str) else item["text"].strip()

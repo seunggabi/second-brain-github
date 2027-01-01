@@ -315,6 +315,24 @@ def blob_batches(sizes):
     return list(filter(None, batches))
 
 
+def gone(snapshot, keys):
+    """Return those of these note IDs whose note was in the repository and was deleted for good.
+
+    Git still lists the commits of such a file, so no record of the note is needed. One request asks for 50 files.
+    """
+    # The original format has no file for each note.
+    missing = [] if snapshot.format == 1 else [k for k in dict.fromkeys(keys) if k not in snapshot.entries]
+    found = set()
+    for start in range(0, len(missing), 50):
+        batch = missing[start:start + 50]
+        owner, name = snapshot.repo.split("/")
+        fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(entry_path(k))}){{nodes{{oid}}}}" for i, k in enumerate(batch))
+        data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
+                       f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)["repository"]["object"]
+        found.update(k for i, k in enumerate(batch) if data[f"h{i}"]["nodes"])
+    return found
+
+
 def fetch_blobs(repo, sizes, found=None):
     """Read blobs in requests of at most 250 files or about 2 MB, because GitHub stops slow requests.
 
