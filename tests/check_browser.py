@@ -4011,6 +4011,8 @@ def spanish(page):
     expect(small.locator("h1")).to_have_text("Guardar desde una página")
     small.evaluate("say('Not saved: this looks like it contains a password. Remove it first. Git history would keep it permanently.')")
     expect(small.locator("[data-id=status]")).to_have_text(re.compile(r"^No se guardó: parece contener esto: contraseña\."))
+    small.evaluate("say('Project and source can hold up to 200 characters.')")
+    expect(small.locator("[data-id=status]")).to_have_text("El proyecto y la fuente admiten hasta 200 caracteres.")
     small.close()
     other.close()
     page.click("nav a[href='#settings']")

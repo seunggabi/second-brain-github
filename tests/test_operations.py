@@ -20,6 +20,34 @@ import store
 from tests.test_brain import RepositoryTest
 
 
+@contextlib.contextmanager
+def unreadable(*files):
+    """Make a read of these files fail. A patch, because root and Windows read a file without any permission."""
+    real = Path.read_text
+
+    def failing(file, *args, **kwargs):
+        if file in files:
+            raise PermissionError(13, "Permission denied", str(file))
+        return real(file, *args, **kwargs)
+    with patch.object(Path, "read_text", failing):
+        yield
+
+
+@contextlib.contextmanager
+def failing_once(owner, name, file, nth):
+    """Make only the nth read or write of this file fail, as with too many open files or a full disk."""
+    real, seen = getattr(owner, name), []
+
+    def failing(given, *args, **kwargs):
+        if given == file:
+            seen.append(given)
+            if len(seen) == nth:
+                raise OSError(24, "Too many open files")
+        return real(given, *args, **kwargs)
+    with patch.object(owner, name, failing):
+        yield
+
+
 class OperationTest(RepositoryTest):
     def call(self, key, name, **arguments):
         """Call a tool the way a client of the MCP server does, with the ID beside the arguments."""
@@ -242,6 +270,96 @@ class OperationTest(RepositoryTest):
         self.assertTrue(operations.path().exists())
         care.disk_use(clear=True, apply=True)
         self.assertFalse(operations.path().exists())
+
+    def test_the_spare_file_stays_after_a_read_error_and_goes_when_it_is_surely_broken(self):
+        spare = operations.spare()
+        spare.parent.mkdir(parents=True)
+        self.call("a", "save_memory", text="The zebra", project="p")
+        spare.write_text(operations.path().read_text())
+        with unreadable(spare):
+            operations.drop_spare()
+        self.assertTrue(spare.exists())
+        for broken in (b"{", b"\xff", b"[]"):
+            spare.write_bytes(broken)
+            operations.drop_spare()
+            self.assertFalse(spare.exists(), broken)
+        # The lock stays behind, and is private like the records.
+        self.assertEqual(spare.with_suffix(".lock").stat().st_mode & 0o777, 0o600)
+
+    def test_a_request_with_an_id_stops_while_the_records_cannot_be_read(self):
+        key = brain.remember("walk", "p")["id"]
+        first = self.call("a", "append", id=key, addition="once")
+        with unreadable(operations.path()):
+            # The same request again, and another one, which must not write the file anew.
+            for name, addition in (("a", "once"), ("b", "other")):
+                failed, text, _ = self.call(name, "append", id=key, addition=addition)
+                self.assertTrue(failed and str(operations.path()) in text, text)
+            with self.web() as web:
+                answer = web.post("/append", json=dict(id=key, addition="web"), headers={"Idempotency-Key": "k"})
+                self.assertEqual(answer.status_code, 400)
+                self.assertIn("cannot be read", answer.text)
+            # A tool that only reads has nothing to stop for.
+            self.assertFalse(self.call("r", "search_memories", query="walk")[0])
+            # Without an ID nobody asked for the record.
+            self.assertFalse(self.call(None, "append", id=key, addition="plain")[0])
+        self.assertEqual(self.call("a", "append", id=key, addition="once"), first)
+        # Requests with an ID write in the cache only, so the other place does not stop them.
+        with unreadable(operations.spare()):
+            self.assertFalse(self.call("c", "append", id=key, addition="more")[0])
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("once", "other", "web", "plain", "more")], [1, 0, 0, 1, 1])
+
+    def test_an_error_of_the_record_before_the_change_writes_nothing_and_after_it_is_no_error(self):
+        import hook
+
+        key = brain.remember("walk", "p")["id"]
+        # The reads are those of the first look, of begin and of finish. The writes are those of begin and of finish.
+        for owner, name, count, before_the_change in ((Path, "read_text", 2, True), (Path, "read_text", 3, False),
+                                                      (hook, "replace", 1, True), (hook, "replace", 2, False)):
+            with self.subTest(name=name, nth=count):
+                word = f"{name} {count}"
+                with self.web() as web:
+                    def post():
+                        return web.post("/append", json=dict(id=key, addition=f"web {word}"), headers={"Idempotency-Key": word})
+                    with failing_once(owner, name, operations.path(), count):
+                        first = post()
+                    second = post()
+                self.assertEqual((first.status_code, second.status_code), (400 if before_the_change else 200, 200), first.text)
+                if before_the_change:
+                    self.assertIn("same operation ID", first.text)
+                else:
+                    self.assertEqual(second.json(), first.json())
+                with failing_once(owner, name, operations.path(), count):
+                    failed, text, _ = self.call(word, "append", id=key, addition=f"mcp {word}")
+                self.assertEqual(failed, before_the_change, text)
+                failed, text, _ = self.call(word, "append", id=key, addition=f"mcp {word}")
+                # Without the result the record still says that it was saved.
+                self.assertTrue(not failed if before_the_change else "saved already" in text, text)
+                stored = brain.get(key)["text"]
+                self.assertEqual((stored.count(f"web {word}"), stored.count(f"mcp {word}")), (1, 1))
+
+    def test_a_read_error_does_not_drop_the_other_records(self):
+        key = brain.remember("walk", "p")["id"]
+        first = self.call("a", "append", id=key, addition="once")
+        with unreadable(operations.path()):
+            self.call("b", "append", id=key, addition="other")
+        self.assertEqual(self.call("a", "append", id=key, addition="once"), first)
+        self.assertEqual(brain.get(key)["text"].count("once"), 1)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "the file can be read without a permission")
+    def test_a_file_without_a_permission_stops_a_request_with_an_id(self):
+        key = brain.remember("walk", "p")["id"]
+        self.call("a", "append", id=key, addition="once")
+        self.addCleanup(operations.path().chmod, 0o600)
+        operations.path().chmod(0o000)
+        self.assertIn("cannot be read", self.call("a", "append", id=key, addition="once")[1])
+        self.assertEqual(brain.get(key)["text"].count("once"), 1)
+
+    def test_a_broken_file_of_records_is_written_anew(self):
+        # Nothing can be read from it any more, so keeping it would only stop every later change.
+        self.call("a", "save_memory", text="The zebra", project="p")
+        operations.path().write_bytes(b"{")
+        self.assertFalse(self.call("b", "save_memory", text="The roof", project="p")[0])
+        self.assertEqual(list(json.loads(operations.path().read_text())), [operations.Operation("b").key])
 
     def test_no_caller_chooses_the_account(self):
         given = dict(text="new", project="p")
