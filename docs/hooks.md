@@ -219,6 +219,7 @@ A Cursor conversation is saved only if `stop` ran after every message and every 
 
 - **It is allowed:** the session goes on being saved. Devin shows each prompt only once, so the prompt of that one event is missing.
 - **It is excluded, or for Cursor of another project:** nothing of the session is saved from then on, as above.
+- **The transcript of Cursor could not be read after a turn:** nobody knows which turn that was. So the dashboard asks you at the end if anything is excluded.
 - **Nobody knows at the end either:** the text [waits](#when-saving-fails) and `hooks.log` names the folder. When the folder can be read again, the dashboard asks you, because nobody knows what it was in between.
 
 If nobody can tell at the end itself, for example because `hooks.json` is still not valid, that end takes nothing, and the next end of the same session tries again. Devin's kept messages stay for a week.

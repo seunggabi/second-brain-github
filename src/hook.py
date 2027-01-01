@@ -491,11 +491,13 @@ def doubt(client, payload, folders, event):
             return
         kept = json.loads(file.read_text("utf-8")) if file.exists() else dict(path=payload.get("transcript_path"), project=None, count=0, digest="")
         if event == "stop":
-            # So many new messages are from turns in these folders. Any other one is from a turn without an event.
-            missed = kept.get("missed", 0) + 1
+            # So many new messages are from turns in these folders. A second event of one turn must not stand for a turn without one.
+            last, texts = kept.get("typed", kept["count"]), None
             with contextlib.suppress(OSError, ValueError, TypeError, RuntimeError):
-                missed = min(missed, max(0, len(all_typed(transcript(client, payload["transcript_path"]))) - kept["count"]))
-            kept["missed"] = missed
+                texts = len(all_typed(transcript(client, payload["transcript_path"])))
+            if texts is None or texts > last:
+                # Of one that cannot be read nobody knows which turn it is, so take() lets the user decide.
+                kept.update(missed=kept.get("missed", 0) + 1, typed=texts or last, unread=texts is None or kept.get("unread", False))
         replace(file, json.dumps(dict(kept, doubt=list(dict.fromkeys([*kept.get("doubt", ()), *folders])))), follow=False)
     except BaseException:
         # Without the note, a later event would take the folders for allowed ones.
@@ -611,7 +613,7 @@ def stop(client, payload, folders):
         return block(client, payload)
     # "x" fails when another first event was faster, which then blocks the conversation.
     with open(remembered, "x" if first else "w", encoding="utf-8") as file:
-        json.dump(dict(history(real, texts, project), doubt=earlier.get("doubt", [])), file)
+        json.dump(dict(history(real, texts, project), doubt=earlier.get("doubt", []), unread=earlier.get("unread", False)), file)
 
 
 def digest_of(text):
@@ -798,7 +800,7 @@ def take(client, payload, folders, before, unknown):
         earlier = json.loads(remembered.read_text("utf-8")) if remembered.exists() else {}
         if not project or earlier.get("project", "") not in (project, None):
             return block(client, payload)
-        path = path or earlier["path"]
+        path, unread = path or earlier["path"], earlier.get("unread")
     secrets = []
     if client == "devin":
         if blocked(client, payload).exists() or not prompts(client, payload).exists():
@@ -859,7 +861,7 @@ def take(client, payload, folders, before, unknown):
         earlier = joined(earlier, file)
         # Each on its own, because a damaged one makes the whole unknown.
         part = part or excluded_part(dict(earlier={f: facts for f, facts in (earlier_facts(file) or {}).items() if f in was}))
-    if not remember(client, payload, earlier):
+    if not remember(client, payload, earlier) or client == "cursor" and unread:
         # A later end would not know it. So nobody does, and the user is asked when anything is excluded.
         earlier = dict.fromkeys(was)
     was = {folder: facts if earlier[folder] else None for folder, facts in was.items()}

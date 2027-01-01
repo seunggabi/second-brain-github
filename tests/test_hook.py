@@ -3393,6 +3393,47 @@ class UnsentTest(HookTest):
                     for file in self.folder.glob("*.*"):
                         file.unlink()
 
+    def test_two_stops_of_one_turn_count_once(self):
+        """A second stop must not stand for a turn that had no event, which could be in an excluded folder."""
+        app, other = self.repository("app"), self.repository("b")
+        self.config(json.dumps(dict(exclude=[other])))
+        sound = (self.home / ".second-brain-github" / "hooks.json").read_text("utf-8")
+        readable = hook.all_typed
+        for trouble in ("hooks.json", "transcript", "both", "none"):
+            for silent in (True, False):
+                if silent and trouble == "none":
+                    # Without trouble the next stop sees two new messages.
+                    continue
+                with self.subTest(trouble=trouble, silent=silent):
+                    name = f"{trouble} {silent}"
+                    typed, before = [f"{name} message {n} " + "x" * 120 for n in range(3)], len(self.saved())
+
+                    def call(event, count):
+                        path = self.transcript("cursor", *map(cursor, typed[:count]), name=f"{name}.jsonl")
+                        given = dict(conversation_id=name, workspace_roots=[app], transcript_path=path)
+                        with patch.object(hook, "capture_on", return_value=True):
+                            if event == "end":
+                                self.finish("cursor", **given)
+                                return hook.send_unsent()
+                            self.call("cursor", "stop", self.payload("cursor", **given))
+                    if trouble in ("hooks.json", "both"):
+                        self.config("{")
+                    with patch.object(hook, "all_typed", side_effect=OSError("locked") if trouble in ("transcript", "both") else readable):
+                        # The second message was typed in the excluded folder when its turn had no event.
+                        for count in (1, 3, 3) if silent else (1, 1, 2, 2, 3, 3):
+                            call("stop", count)
+                    self.config(sound)
+                    call("end", 3)
+                    asked = [i for i in hook.waiting() if name in i["text"]]
+                    if silent:
+                        self.assertEqual(len(self.saved()), before)
+                    elif trouble in ("hooks.json", "none"):
+                        # It is allowed, and each turn had its events.
+                        self.assertEqual((len(self.saved()), asked), (before + 1, []))
+                    else:
+                        # Nobody knows which turns the events stood for.
+                        self.assertEqual((len(self.saved()), [all(m in i["text"] for m in typed) for i in asked]), (before, [True]))
+
 
 class FailureTest(HookTest):
     def test_bad_input(self):
