@@ -590,7 +590,7 @@ def captures(data=None):
         settings, waiting, names = hook.raw_settings(), hook.waiting(), (data or {}).get("names")
         return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
                     notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if names else [],
-                    refused=refused_names(waiting) if names and settings.get("exclude") else {})
+                    refused=refused_names(waiting) if names and waiting and settings.get("exclude") else {})
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 
