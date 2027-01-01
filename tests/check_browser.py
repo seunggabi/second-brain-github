@@ -725,17 +725,29 @@ def unbroken(page):
 
 def model(page):
     world.model = "missing"
-    page.fill("#query", "automobile")
+    # The demo never starts the download, and then the page must not wait for one.
+    with patch.object(brain, "download_model"):
+        page.fill("#query", "automobile")
+        page.press("#query", "Enter")
+        expect(page.locator("#search-state")).to_contain_text("is not being downloaded here")
+    # The model gets ready after the search by words and before the answer says how the model is.
+    with patch.object(brain, "download_model", lambda: setattr(world, "model", "ready")):
+        page.press("#query", "Enter")
+        expect(page.locator("#list article").first).to_contain_text("A car with four wheels")
+        expect(page.locator("#search-state")).to_be_empty()
+    world.model = "missing"
     page.press("#query", "Enter")
-    expect(page.locator("#search-state")).to_contain_text("exact word matches only")
+    expect(page.locator("#search-state")).to_contain_text("running in the background")
     expect(page.locator("#list")).to_contain_text("No memories match")
     page.fill("#text", "typing during the download")
     world.model = "failed"
     expect(page.locator("#search-state")).to_contain_text("could not be loaded")
     page.locator("#search-state").get_by_role("button", name="Try again").click()
     expect(page.locator("#search-state")).to_contain_text("running in the background")
+    expect(page.locator("[data-hint=search]")).to_be_hidden()
     world.model = "ready"
     expect(page.locator("#status")).to_contain_text("Search by meaning is ready")
+    expect(page.locator("[data-hint=search]")).to_be_visible()
     expect(page.locator("#list article").first).to_contain_text("A car with four wheels")
     expect(page.locator("#search-state")).to_be_empty()
     expect(page.locator("#text")).to_have_value("typing during the download")
@@ -978,6 +990,20 @@ def small_screen(page):
         page.evaluate("say('Saved.')")
         becomes(page, "!covered()")
         page.evaluate("say('')")
+    # A long message stays within the place that is kept free for it. The rest can be read with the keys, and its buttons stay in sight.
+    for text in (texts.first, texts.last):
+        text.focus()
+        page.evaluate("say('Not changed. ' + 'GitHub answered late, so nobody knows yet whether it was saved. '.repeat(5), () => {})")
+        becomes(page, "!covered()")
+        box = toast.bounding_box()
+        assert box["y"] >= 256 - 140, box
+        expect(toast.get_by_role("button", name="Dismiss")).to_be_in_viewport(ratio=1)
+        toast.locator("span").focus()
+        page.keyboard.press("End")
+        becomes(page, "(s => s.scrollTop + s.clientHeight >= s.scrollHeight - 1)(document.querySelector('#toast span'))")
+        page.evaluate("say('Saved.')")
+        expect(toast.locator("span")).not_to_have_attribute("tabindex", "0")
+        page.evaluate("say('')")
     for name in ("one", "two"):
         (folder / f"{name}.review").unlink()
     page.reload()
@@ -1002,6 +1028,92 @@ def small_screen(page):
     expect(page.locator("#detail")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator("#detail")).to_be_hidden()
+
+
+def results_in_view(page):
+    """After a search the first result, or that there is none, is in sight together with the search field. The page moves for nobody else."""
+    world.github = FakeGitHub()
+    for text in ("Return the library books", "The boiler code is on the shelf", "Green paint for the hallway", "The plumber comes from Oak Street", "Passport is in the drawer"):
+        brain.remember(text, "home")
+    query, first = page.locator("#query"), page.locator("#list > *").first
+    sight = "n => { const r = n.getBoundingClientRect(); return [r.top, innerHeight - r.top] }"
+
+    for language in ("en", "ko", "es"):
+        page.evaluate("l => { document.cookie = `brain_lang=${l}; Path=/` }", language)
+        for width, height in ((1200, 750), (390, 844)):
+            page.set_viewport_size(dict(width=width, height=height))
+            page.reload()
+            expect(page.locator("#list article")).to_have_count(5)
+            if width == 1200:
+                # Also with the wider fonts of other systems.
+                for font in ("", "* { font-family: Verdana !important }"):
+                    page.evaluate("t => { const s = new CSSStyleSheet(); s.replaceSync(t); document.adoptedStyleSheets = [s] }", font)
+                    top, left = first.evaluate(sight)
+                    assert left > 40, (language, font, left)
+                    fits(page)
+                page.evaluate("document.adoptedStyleSheets = []")
+            page.select_option("#mode", "keyword")
+            for words in ("boiler", "zebra"):
+                page.evaluate("scrollTo(0, 0)")
+                query.fill(words)
+                query.press("Enter")
+                expect(page.locator("#list article")).to_have_count(int(words == "boiler"))
+                page.wait_for_timeout(200)
+                top, left = first.evaluate(sight)
+                assert top >= 0 and left >= 100, (language, width, words, top, left)
+                expect(query).to_be_focused()
+                expect(query).to_be_in_viewport(ratio=1)
+            fits(page)
+    page.evaluate("document.cookie = 'brain_lang=en; Path=/'")
+    page.reload()
+    page.select_option("#mode", "keyword")
+    expect(page.locator("#list article")).to_have_count(5)
+    # Typing moves nothing, and neither does an answer that comes after the reader went on.
+    page.evaluate("scrollTo(0, 0)")
+    query.focus()
+    page.evaluate("scrollTo(0, 120)")
+    query.press_sequentially("boi")
+    page.wait_for_timeout(300)
+    assert page.evaluate("scrollY") == 120
+    for went_on in (lambda: query.press_sequentially("ler"), lambda: (page.mouse.wheel(0, 60), page.wait_for_timeout(100)), lambda: page.locator("#text").focus(),
+                    lambda: page.mouse.move(200, 300), lambda: page.dblclick("#home h2 >> nth=0", position=dict(x=10, y=10))):
+        page.mouse.move(5, 5)
+        query.focus()
+        page.evaluate("scrollTo(0, 0)")
+        world.delay = 0.3
+        query.press("Enter")
+        went_on()
+        at = page.evaluate("scrollY")
+        expect(page.locator("#list")).to_have_attribute("aria-busy", "false")
+        world.delay = 0
+        page.wait_for_timeout(200)
+        assert page.evaluate("scrollY") == at, at
+    # The small tools keep a distance from the filters also without the hint between them.
+    world.model = "missing"
+    page.reload()
+    expect(page.locator("#list article")).to_have_count(5)
+    gap = page.evaluate("$('tools').getBoundingClientRect().top - $('filters').getBoundingClientRect().bottom")
+    assert gap >= 8, gap
+    world.model = "ready"
+    page.reload()
+    expect(page.locator("#list article")).to_have_count(5)
+    page.select_option("#mode", "keyword")
+    # The block about this week, when it is open, does not push the results away. A press on the button that only trembles counts as waiting.
+    page.evaluate("scrollTo(0, 0)")
+    page.click("#week summary")
+    becomes(page, "$('week').offsetHeight > 400")
+    query.fill("boiler")
+    world.delay = 0.3
+    search = page.locator("#filters button")
+    search.click()
+    box = search.bounding_box()
+    page.mouse.move(box["x"] + 9, box["y"] + 9)
+    expect(page.locator("#list")).to_have_attribute("aria-busy", "false")
+    expect(page.locator("#list article")).to_have_count(1)
+    world.delay = 0
+    page.wait_for_timeout(200)
+    top, left = first.evaluate(sight)
+    assert top >= 0 and left >= 100, (top, left)
 
 
 def large_screen(page):
@@ -3343,6 +3455,13 @@ def captured_sessions(page):
         page.evaluate("captured()")
         expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
         expect(two).not_to_contain_text("Nobody can tell")
+        # The same folder was another one at an earlier end, and that one is excluded.
+        waits.write_text(json.dumps(dict(json.loads(whole), earlier={str(places["two"]): [["/elsewhere"], ["shed"]]})))
+        excluded.configure(exclude="shed")
+        page.evaluate("captured()")
+        expect(two).to_contain_text("Part of this may come from a place that you left out")
+        expect(two.get_by_role("button", name="Save as a draft")).to_be_enabled()
+        excluded.configure(include="shed")
         for name in ("one", "two"):
             hook.settle(f"later-{name}")
         excluded.configure(exclude="barn")
@@ -3475,7 +3594,7 @@ def project_summary(page):
     # When a click has to scroll right after the page was drawn, WebKit still aims at the place from before the scroll.
     # No hand does both within one frame, so point at it first.
     def press(name):
-        target = box.get_by_role("button", name=name)
+        target = box.get_by_role("button", name=name, exact=True)
         target.hover()
         target.click()
 
@@ -3513,13 +3632,32 @@ def project_summary(page):
     brain.undo(source)
     brain.forget(source)
     reopen()
-    expect(box).to_contain_text("A source is in the trash or missing, so recall leaves a digest out.")
+    made = projects.shown("barn")
+    assert made["left_out"]["start"] != first.isoformat()
+    expect(box).to_contain_text("so recall leaves out the digest {start} to {end}.".format(**made["left_out"]))
     # What is shown instead is not called the newest one. The one left out can be rejected, and that can be undone.
     expect(box).to_contain_text(f"An older digest, {first} to {last}")
+    # Neither "Reject" takes away what was confirmed elsewhere after the page was opened. The page then shows what it is now.
+    def confirmed_elsewhere(key, reject):
+        brain.set_status(key, "canonical")
+        press(reject)
+        expect(toast).to_contain_text("changed somewhere else")
+        expect(box.get_by_role("button", name=reject, exact=True)).to_have_count(0)
+        expect(box.get_by_role("heading", name="Summary")).to_be_focused()
+        assert not store.load().entries[key].get("deleted_at")
+        brain.undo(key)
+
+    confirmed_elsewhere(made["digest"]["id"], "Reject")
+    reopen()
+    # Only with its source back can the one left out be confirmed.
+    brain.undo(source)
+    confirmed_elsewhere(made["left_out"]["id"], "Reject the one left out")
+    brain.forget(source)
+    reopen()
     press("Reject the one left out")
     expect(toast).to_contain_text("Moved to trash.")
     expect(box).to_contain_text(f"Newest digest, {first} to {last}")
-    expect(box).not_to_contain_text("recall leaves a digest out")
+    expect(box).not_to_contain_text("recall leaves out")
     toast.get_by_role("button", name="Undo").click()
     expect(toast).to_contain_text("The earlier version is back.")
     brain.undo(source)
@@ -3843,6 +3981,10 @@ def steady_settings(page):
     field("versions_kept").press("Enter")
     expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
     expect(field("versions_kept")).to_have_value("40")
+    # A refusal after a click on the button loses the focus nowhere. WebKit on Linux leaves it on the button, and there it stays.
+    page.locator("#all-settings form").filter(has=field("versions_kept")).get_by_role("button", name="Save").click()
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    becomes(page, "$('set-versions_kept').form.contains(document.activeElement)")
     # Pressing again quickly does not get past the refusal. The page has to be loaded again, as it says.
     asked = []
     page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
@@ -4877,6 +5019,24 @@ def delete_project(page):
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     page.set_viewport_size(dict(width=320, height=900))
     fits(page)
+    # A change in the window of one of them shows in the list behind it, and the focus stays.
+    slates = stopping.get_by_role("button", name=re.compile("Order the slates"))
+    slates.focus()
+    page.keyboard.press("Enter")
+    page.get_by_label("Add an update").fill("From the window.")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text")).to_contain_text("From the window.")
+    answered(page)
+    page.keyboard.press("Escape")
+    expect(slates).to_be_focused()
+    slates.click()
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet").get_by_label("Project").fill("work")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    answered(page)
+    page.keyboard.press("Escape")
+    expect(stopping.locator("li")).to_have_count(4)
 
 
 def core_capsule(page):
@@ -4936,6 +5096,54 @@ def ai_changes_elsewhere(page):
     expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
     assert "laptop" not in store.load().entries[key]["text"]
     expect(group).to_contain_text("It is already as it was before.")
+
+
+def overview_after_window(page):
+    """A change in the window of a note opened from the changes by AI tools shows there, and the focus and place stay."""
+    as_ai(brain.append, note_with("library card")["id"], "by the client")
+    page.set_viewport_size(dict(width=1280, height=300))
+    page.click("nav a[href='#overview']")
+    group = page.locator("#ai-changes details")
+    item, undo = group.locator(".changed .item"), group.get_by_role("button", name=re.compile("^Undo: "))
+    expect(undo).to_have_count(1)
+    answered(page)
+    item.focus()
+    place = page.evaluate("scrollY")
+    assert place
+    page.keyboard.press("Enter")
+    page.locator("#sheet summary").filter(has_text="History").click()
+    # The list is read late, after the window is closed.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "ai_changes" else r.continue_())
+    page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    page.keyboard.press("Escape")
+    expect(item).to_be_focused()
+    page.wait_for_function("!document.getElementById('detail').open")
+    assert held, "the changes are not read again"
+    for route in held:
+        route.continue_()
+    page.unroute("**/api")
+    expect(group).to_contain_text("It is already as it was before.")
+    expect(undo).to_have_count(0)
+    expect(item).to_be_focused()
+    assert page.evaluate("scrollY") == place
+    # The usual order: the list is drawn anew while the window is still open.
+    as_ai(brain.append, note_with("tires")["id"], "by the client")
+    page.get_by_role("button", name="Refresh").click()
+    expect(undo).to_have_count(1)
+    answered(page)
+    item = group.locator(".changed .item").filter(has_text="tires")
+    item.focus()
+    place = page.evaluate("scrollY")
+    page.keyboard.press("Enter")
+    page.locator("#sheet summary").filter(has_text="History").click()
+    page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
+    expect(undo).to_have_count(0)
+    expect(page.locator("#detail")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(item).to_be_focused()
+    assert page.evaluate("scrollY") == place
 
 
 def ai_changes(page):
@@ -6346,7 +6554,7 @@ def first_language(page):
 CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
@@ -6361,7 +6569,7 @@ CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              results_in_view=results_in_view, outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

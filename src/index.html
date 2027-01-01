@@ -35,7 +35,7 @@ input,textarea,select,button,summary,nav a{min-height:44px;font:inherit;color:in
 button{min-width:44px}
 :lang(ko){word-break:keep-all}
 /* Spanish words are longer, so each filter gets room for them. */
-:lang(es) #filters{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}:lang(es) #filters input{grid-column:1/-1}:lang(es) #filters button{grid-row:auto;grid-column:auto}
+:lang(es) #filters{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}:lang(es) #filters input{grid-column:1/-1}:lang(es) #filters :is(button,select){grid-row:auto;grid-column:auto}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
 /* Fits above the message, for which html keeps 140px free below. */
 textarea{resize:vertical;display:block;max-height:calc(100vh - 150px)}
@@ -73,10 +73,10 @@ nav a{display:flex;align-items:center;padding:0 10px;color:var(--muted);text-dec
 nav a:hover{background:var(--hover)}
 nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);border-radius:8px 8px 0 0}
 
-#capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:14px 20px;margin-top:12px}
+#capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:10px 20px;margin-top:8px}
 #capture>label{font:22px/1.4 var(--serif);color:var(--ink)}
 #capture>label textarea{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;padding:6px 0;font:19px/1.5 var(--serif);field-sizing:content;max-height:min(50vh,100vh - 150px)}
-#capture .row{justify-content:space-between;margin-top:8px}
+#capture .row{justify-content:space-between;margin-top:4px}
 #capture .row:empty{margin:0}
 #capture details{flex:1 1 300px}
 #capture .row button{align-self:end}
@@ -91,11 +91,13 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #update a,#whats-new a,#evidence a{display:flex;align-items:center;min-height:44px;margin-top:8px;color:var(--green)}
 .notice code{background:var(--paper)}
 
-#home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#home{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:4px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 #home section{padding:14px 20px}
 #home section+section{border-left:1px solid var(--line)}
 #home section:first-child{padding-left:0}
 #home h2{display:flex;justify-content:space-between;gap:8px}
+#home .none{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding-top:6px;padding-bottom:6px}
+#home .none h2{font-size:17px}
 #home .late{color:var(--red)}
 #home .item{width:100%;padding:8px 0}
 
@@ -110,21 +112,24 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #needs{padding:14px 0;border-bottom:1px solid var(--line)}
 #needs .note:first-child{border-top:0}
 #needs .row{margin-top:8px}
-#filters{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,minmax(0,136px)) auto;gap:8px}
+#filters{scroll-margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) repeat(5,minmax(0,136px)) auto;gap:8px}
 #chips{display:flex;flex-wrap:wrap;gap:8px}
 #chips:not(:empty){margin-top:8px}
 #chips li{display:flex;margin:0;padding:0;border:0}
 #chips input{width:auto;field-sizing:content;min-width:4em;max-width:60vw;border-radius:8px 0 0 8px}
 #chips button{border-radius:0 8px 8px 0;border-left:0}
-#searches{display:flex;flex-wrap:wrap;gap:0 8px;margin-top:8px}
-#searches>button{margin-bottom:8px}
+#library-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;margin:10px 0 8px}
+#library-head h1{font-size:32px;margin:0}
+#tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;margin:8px 0}
+#week[open],#tools>details[open],#tools>:has(>details[open]),#bulk:not([data-on=no]){flex-basis:100%}
+#searches{display:flex;flex-wrap:wrap;gap:8px}
 #searches details[open]{flex-basis:100%}
 #searches form,#searches li{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:4px 0;border:0}
 #searches input{flex:1 1 180px;width:auto}
 #bulk>*+*,#tagbook>div>*+*,#tagbook form>*+*{margin-top:12px}
 #tagbook li+li{margin-top:0;padding-top:4px}
 #bulk .old,#tagbook .old,#backup .old{max-height:320px}
-#status{display:block;padding:18px 0 12px}
+#status{margin-left:auto;padding:4px 0}
 .note{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:4px 28px;border-top:1px solid var(--line);padding:16px 0}
 .note .item{font-size:18px;width:100%}
 .note .item span{-webkit-line-clamp:5}
@@ -242,9 +247,16 @@ li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 #toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
+@media(max-height:500px){#toast span{max-height:58px;overflow:auto}}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
+/* With a wide font the name of the repository takes two lines, not the whole header. */
+@media(min-width:1100px){header{flex-wrap:nowrap}header>:not(#repo){flex:none}}
+@media(min-width:901px){
+:lang(es) nav{gap:0}:lang(es) nav a{padding:0 6px;min-width:44px;justify-content:center}
+:lang(es) #filters{grid-template-columns:repeat(5,minmax(0,1fr))}:lang(es) #filters input{grid-column:1/5}:lang(es) #filters button{grid-row:1;grid-column:5}
+}
 @media(max-width:900px){
 #board{grid-template-columns:1fr}.column{min-height:0;padding-bottom:12px}
 #filters{grid-template-columns:repeat(5,minmax(0,1fr))}#filters input{grid-column:1/5}#filters button{grid-row:1;grid-column:5}
@@ -255,8 +267,8 @@ nav{order:1;width:100%}nav a{flex:1 0 auto;min-width:44px;justify-content:center
 #refresh{margin-left:auto}#repo{order:2}
 h1{margin-top:32px}
 nav{flex-wrap:wrap}
-#home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}
-#filters{grid-template-columns:1fr 1fr}#filters input{grid-column:1/-1}#filters button{grid-row:auto;grid-column:1/-1}
+#home{grid-template-columns:1fr}#home section{padding:12px 0}#home section+section{border-left:0;border-top:1px solid var(--line)}#home .none{padding:4px 0}#home .none+.none{border-top:0}
+#filters{grid-template-columns:repeat(6,minmax(0,1fr))}#filters input{grid-column:1/5}#filters button{grid-column:5/7}#filters select{grid-column:span 3}#filters #in-project{grid-column:1/-1}
 }
 /* Scrolling to a focused control stops above the message instead of under it. */
 html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-padding-bottom:140px}
@@ -306,8 +318,10 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <div id="home" hidden></div>
 <section id="held" aria-labelledby="held-title" hidden></section>
 <section id="needs" aria-labelledby="needs-title" hidden></section>
-<details id="week" hidden><summary>This week</summary><div></div></details>
+<div id="library-head">
 <h1 tabindex="-1">Library</h1>
+<details id="week" hidden><summary>This week</summary><div></div></details>
+</div>
 <form id="filters" role="search">
 <input id="query" type="search" aria-label="Search memories" placeholder="Search your memories…" title="Filters: project: tag: source: status: after: before:, a minus to leave out, quotes for a phrase">
 <select id="in-project" aria-label="Project"><option value="">All projects</option></select>
@@ -323,15 +337,17 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 </select>
 <button>Search</button>
 </form>
-<div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
+<div data-hint="search" hidden>Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
+<ul id="chips" aria-label="Parts of this search"></ul>
+<div id="tools">
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
-<ul id="chips" aria-label="Parts of this search"></ul>
 <div id="searches" role="group" aria-label="Saved searches"></div>
-<div id="search-state" role="status"></div>
 <div id="bulk"></div>
 <details id="tagbook" hidden><summary>Rename or merge tags</summary><div></div></details>
 <small id="status" role="status">Loading your notes from GitHub…</small>
+</div>
+<div id="search-state" role="status"></div>
 <div id="list"></div>
 </section>
 
@@ -797,7 +813,10 @@ const failed = (what, error) => (error.kind === 'unconfirmed' || error.error?.st
 const write = (action, fields) => queued(async () => {
   let seen = fields?.seen
   while (own.has(`${fields?.id} ${seen}`)) seen = own.get(`${fields.id} ${seen}`)
-  const result = await request(action, seen ? {...fields, seen} : fields)
+  // Also after an error, because only the answer can be lost.
+  const result = await request(action, seen ? {...fields, seen} : fields).finally(() => {
+    for (const id of ['ai-changes', 'large-changes', 'projectbook']) $(id).old = true
+  })
   if (fields?.id && result?.revision && result.changed !== false) own.set(`${fields.id} ${result.revision - 1}`, result.revision)
   return result
 })
@@ -845,9 +864,13 @@ function say(text, undo) {
   if (toast.parentNode !== home) home.append(toast)
   toast.querySelectorAll('button').forEach(b => b.remove())
   toast.firstElementChild.textContent = text
+  toast.firstElementChild.removeAttribute('tabindex')
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
+  // Safari gives a box that scrolls no place in the Tab order.
+  const words = toast.firstElementChild
+  if (words.scrollHeight > words.clientHeight) words.tabIndex = 0
   // Only for a field, because a button that moves could be missed by the next press.
   if (document.activeElement.matches('textarea,input:not([type=checkbox])')) uncover()
 }
@@ -1153,6 +1176,7 @@ async function captured(given) {
     text.setAttribute('aria-describedby', about)
     return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
+        c.part && el('p', {}, el('mark', {}, 'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.')),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
           : c.why === 'rules' ? el('p', {}, 'It was put here because your rules in sources.json allowed this project only under its new name.')
           : c.why === 'purged' ? el('p', {}, 'It was put here because the note of this session, or of the session it was forked from, had been deleted for good. Save it only if you still want it.')
@@ -1475,6 +1499,8 @@ function render(query, mode, message) {
     fill(pick, '', data.projects)
     fill(into, '', ['default', ...data.projects].filter(p => p !== pick.value))
   }
+  if ($('projectbook').old) $('projectbook').querySelector('[aria-label="Notes that stop the delete"]')?.redo()
+  $('projectbook').old = false
   heldNotes()
   fill($('in-tag'), 'All tags', data.tags)
   $('projects').replaceChildren(...data.projects.map(p => new Option(p, p)))
@@ -1695,14 +1721,18 @@ function chips() {
 function clear() { for (const id of ['query', 'in-project', 'in-tag', 'in-kind']) $(id).value = '' }
 
 function searchState(query, mode) {
-  const box = $('search-state'), limited = query && data.mode !== mode
+  const box = $('search-state'), limited = query && data.mode !== mode, hint = document.querySelector('[data-hint=search]')
+  // It promises what only the model can do.
+  if (hint) hint.hidden = data.model !== 'ready'
   if (!limited) return box.replaceChildren()
-  const failed = data.model === 'failed'
+  const failed = data.model === 'failed', missing = data.model === 'missing'
   box.replaceChildren(el('div', {className:'notice'}, failed
     ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '
+    : missing ? 'Showing exact word matches only. Search by meaning needs a model that is not being downloaded here. The demo never downloads it.'
     : 'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.',
     failed && el('div', {}, button('Try again', load))))
-  if (!failed) watch(turn)
+  // It can be ready by now, and then the results by meaning are one request away.
+  if (!failed && !missing) watch(turn)
 }
 
 async function watch(mine) {
@@ -1732,7 +1762,7 @@ function home() {
       const box = el('div', {data:{rows:title}}), notes = all.filter(n => !going.has(n.id))
       grow(box, notes, note => el('div', {data:{row:note.id}}, item(note), (note.due || owed(note)) && el('small', {}, [note.due && (isEvent(note) ? 'Event ' : '') + showDue(note), owed(note)].filter(Boolean).join(' · ')),
         upkeep(note, 'home')), 3, unfolded(title))
-      return el('section', {}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
+      return el('section', {className:notes.length ? '' : 'none'}, el('h2', {className:title === 'Overdue' && notes.length ? 'late' : ''}, title,
         el('span', {}, String(notes.length))), notes.length ? box : el('small', {}, none + where + '.'))
     }))
 }
@@ -1816,9 +1846,10 @@ function projectbook(chosen) {
 }
 /* Show what a delete would do, and make it after a click. A run that stopped halfway goes on, and one Undo covers all runs. */
 const halves = {}
-async function deleteProject(name, target, box) {
+async function deleteProject(name, target, box, quiet) {
   const turn = box.turn = {}
-  box.replaceChildren(el('p', {}, 'Checking…'))
+  // After a change the old preview stays until the new one is there.
+  if (!quiet) box.replaceChildren(el('p', {}, 'Checking…'))
   let r
   try { r = await request('delete_project', {project:name, target}) } catch (error) {
     return box.turn === turn && box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error)))
@@ -1870,10 +1901,15 @@ async function deleteProject(name, target, box) {
     refocus()
   }, 'primary')
   const blocking = r.blocking && el('ul', {aria:{label:'Notes that stop the delete'}})
-  if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))), 10)
+  if (blocking) grow(blocking, r.blocking, n => el('li', {}, item({id:n.id, text:n.title}), el('small', {}, n.id + (n.from_others ? ' · Written by someone else' : ''))),
+    10, Math.max(10, +box.querySelector('[data-shown]')?.dataset.shown || 0))
+  // The list stays while a note of it is changed in its window.
+  if (blocking) blocking.redo = () => deleteProject(name, target, box, true)
+  const old = box.contains(document.activeElement) && document.activeElement
   box.replaceChildren(...[el('ul', {}, lines.map(l => el('li', {}, l))), el('p', {className:'hint'}, 'Whoever saves with the old name, or with one of its other names, makes a new project: a session in a folder with this name, an AI client or you.'),
     el('p', {className:'hint'}, 'You can undo this later too, for 30 days on this computer: open the Overview and look under “Large changes made here”.'),
     r.exclusion_limit && el('p', {}, r.exclusion_limit), r.refused ? el('p', {className:'error', role:'alert'}, worded(r.refused)) : apply, blocking].filter(Boolean))
+  if (old) (old.dataset.id && box.querySelector(`[data-id="${CSS.escape(old.dataset.id)}"]`) || (box.tabIndex = -1, box)).focus()
 }
 async function undelete(name, all) {
   say('Undoing…')
@@ -1922,7 +1958,15 @@ async function projectSummary(name, box) {
       await load()
       await projectSummary(name, box)
       box.querySelector('h3').focus()
-    } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
+    } catch (error) {
+      event.target.disabled = false
+      say(failed('changed', error))
+      // Show what it is now, or each further press is refused as well.
+      if (error.kind === 'conflict') {
+        await projectSummary(name, box)
+        box.querySelector('h3')?.focus()
+      }
+    }
   }
   const empty = button('Move all notes to the trash', async event => {
     event.target.disabled = true
@@ -1949,11 +1993,11 @@ async function projectSummary(name, box) {
   })
   const outdated = digest?.source_changes.length
   box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), found.left_out && el('p', {}, 'A source is in the trash or missing, so recall leaves a digest out.'),
-    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id}, 'Moved to trash. Git history also keeps it.'))),
+    others(summary), found.left_out && el('p', {}, `A source is in the trash or missing, so recall leaves out the digest ${found.left_out.start} to ${found.left_out.end}.`),
+    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id, seen:found.left_out.revision}, 'Moved to trash. Git history also keeps it.'))),
     digest && el('p', {}, (found.left_out ? `An older digest, ${digest.start} to ${digest.end}` : `Newest digest, ${digest.start} to ${digest.end}`) + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), outdated && el('p', {}, digest.confirmed ? 'A source changed or is gone, so recall leaves this digest out.' : 'A source changed or is gone, so it cannot be confirmed.'),
-    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {seen:digest.revision}, 'Moved to trash. Git history also keeps it.'))),
     el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
     el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
@@ -1981,7 +2025,7 @@ function heldNote(note) {
       say(message, () => undo(saved))
       await load()
       // The changes by AI tools are not read again by a save.
-      if (!$('overview').hidden) overview()
+      if (!$('overview').hidden) overview(false)
       return
     } catch (error) {
       pressed.disabled = false
@@ -2594,10 +2638,12 @@ async function preferred(given) {
         if (form.contains(document.activeElement)) document.activeElement.blur()
         await load()
         await preferred()
-        // Of two that are saved one after the other, the last one.
-        if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
         say(done.note ? worded(done.note) : 'Saved.')
-      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
+      } catch (error) { told.textContent = sentence(error) } finally {
+        event.target.disabled = false
+        // Of two that are saved one after the other, the last one. After a refusal only to correct what was typed, because a form with the focus takes no newer value.
+        if (box.last === name && document.activeElement === document.body && (!told.textContent || form.changed())) $('set-' + name).focus()
+      }
     }
     const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
@@ -2630,6 +2676,7 @@ $('updates').onchange = event => {
 /* Read one part of the overview and draw it only when it is new, so that a refresh does not fold or move anything. */
 async function part(name, action, fields, render) {
   const box = $(name), mine = box.mine = {}
+  box.old = false
   if (!box.childElementCount) box.replaceChildren(el('p', {role:'status'}, 'Loading…'))
   let found
   try { found = await request(action, {project:$('overview-project').value, ...fields}) } catch (error) {
@@ -2650,10 +2697,11 @@ function drawPart(box, fields, found, render, again) {
   if (box.key === key && !(again && plans.length)) return
   box.key = key
   const old = box.contains(document.activeElement) && document.activeElement, inside = old && plans.find(p => p.contains(old))
-  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press
+  const open = plans.map(opener), focused = inside ? opener(inside) : old && old.dataset.press, id = old && old.dataset.id
   const find = press => press && box.querySelector(`[data-press="${press}"]`), label = n => n.getAttribute('aria-label') || n.className || n.textContent
   box.replaceChildren(...render(found).filter(Boolean))
-  if (old) (find(focused) || heading()).focus()
+  // The button that opens a note has no data-press, and the window gives the focus back to it.
+  if (old) (find(focused) || id && box.querySelector(`[data-id="${CSS.escape(id)}"]`) || heading()).focus()
   for (const preview of open.map(find).filter(Boolean)) preview.onclick().then(() => {
     // Back to the same control, unless the reader went on meanwhile.
     if (inside && preview.dataset.press === focused && document.activeElement === preview) [...preview.nextElementSibling.querySelectorAll('button,[tabindex]')].find(n => label(n) === label(old))?.focus()
@@ -2665,11 +2713,11 @@ function overview(opened = true) {
   if ($('overview').hidden || !data) return
   $('overview-old').hidden = upgraded()
   if (!upgraded()) return
-  // Reading every change is slow in a large library, so a save does not repeat it.
-  if (opened || !$('ai-changes').key) part('ai-changes', 'ai_changes', {}, aiChanges)
+  // Reading every change is slow in a large library, so only a write of this page reads it again.
+  if (opened || !$('ai-changes').key || $('ai-changes').old) part('ai-changes', 'ai_changes', {}, aiChanges)
   // An undo that the user looks at stays. The next answer draws what is new.
   else if (!$('ai-changes').querySelector('[data-plan] .primary')) $('ai-changes').draw()
-  if (opened || !$('large-changes').key) part('large-changes', 'large_changes', {}, largeChanges)
+  if (opened || !$('large-changes').key || $('large-changes').old) part('large-changes', 'large_changes', {}, largeChanges)
   part('numbers', 'statistics', {period}, numbers)
   part('recalled', 'most_recalled', {}, recalled)
   if ($('map').open) part('map-body', 'library_map', {}, libraryMap)
@@ -2698,7 +2746,8 @@ async function revert(items, pressed, action = 'undo_changes') {
     say(failed('changed', error), action === 'restore_project' && (() => revert(items, null, action)))
   }
   await load()
-  overview()
+  // Reads only what load() did not.
+  overview(false)
   refocus()
 }
 
@@ -2791,7 +2840,8 @@ async function takeLarge(key, pressed) {
     say(failed('changed', error), () => takeLarge(key))
   }
   await load()
-  overview()
+  // Reads only what load() did not.
+  overview(false)
   refocus()
 }
 
@@ -3277,7 +3327,7 @@ async function view(id, from = document.activeElement) {
   if (!$('detail').open) {
     // Following links inside the dialog keeps the first opener.
     // Safari does not focus a clicked button, so the pressed one is passed in.
-    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview,#capsule')?.id,
+    opener = {node:from, box:from.closest('#home,#needs,#list,#evidence,#plan,#owed,#board,#decided,#overview,#capsule,#projectbook')?.id,
       id:from.dataset.id || from.closest('[data-row]')?.dataset.row}
     say('')
     $('sheet').replaceChildren(el('h2', {id:'detail-title'}, 'Loading…'), button('Close', close))
@@ -4148,7 +4198,18 @@ const composing = event => event.isComposing || event.keyCode === 229
 $('text').onkeydown = event => {
   if (!composing(event) && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) $('capture').requestSubmit()
 }
-$('filters').onsubmit = event => { event.preventDefault(); load() }
+$('filters').onsubmit = async event => {
+  event.preventDefault()
+  // The page moves only for a reader who still waits at the search, and not under a pointer that is on its way to something else.
+  const signs = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input']
+  let left = false
+  const leave = ({target}) => { if (target !== event.submitter) left = true }
+  signs.forEach(name => addEventListener(name, leave, {passive:true}))
+  const drawn = await load()
+  signs.forEach(name => removeEventListener(name, leave))
+  const waits = drawn && !left && ($('filters').contains(document.activeElement) || document.activeElement === document.body)
+  if (waits && $('list').getBoundingClientRect().top > innerHeight - 120) $('filters').scrollIntoView()
+}
 $('in-project').onchange = $('in-tag').onchange = $('in-kind').onchange = $('mode').onchange = $('sort').onchange = $('explain').onchange = $('decision-project').onchange = load
 $('decision-state').onchange = () => data && decided()
 $('detail').onkeydown = event => {

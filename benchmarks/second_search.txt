@@ -1,0 +1,121 @@
+# Second questions for benchmarks/second_search.py, one for each. Written by a language model that saw only the first questions.
+q-ko02-01|월말 장부 결산 작업이 얼마나 오래 걸리나
+q-ko06-10|식물 흙에 생긴 해충 없애는 방법
+q-ko08-20|결혼식 축가 부를 사람
+q-ko02-15|회의를 생략해도 되는 기준
+q-ko02-08|배포 되돌리는 방법
+q-ko02-25|함수가 너무 길면 언제 쪼개나
+q-ko10-26|폭우 전에 마당과 외부에서 해 둘 일
+q-ko06-27|여행 영상 한 편 분량은 몇 분
+q-ko02-09|배포 파일 용량 제한
+q-ko08-10|마우스 포인터가 제멋대로 움직이는 원인
+q-ko06-21|음악회 관람 매너
+q-ko10-29|실내가 건조할 때 손쉬운 해결책
+q-ko06-19|바이올린 활 관리법
+q-ko04-16|식혜 냉장고에 며칠 두고 먹나
+q-ko02-20|불만 손님 대처 단계
+q-ko04-20|중국집 코스 요리 몇 명부터 주문 가능
+q-ko08-05|다크 모드 출시 예정일
+q-ko06-26|카메라 렌즈 닦을 때 주의사항
+q-ko04-05|팥소 끓이는 차례
+q-ko10-10|장학금 추천서는 언제까지 부탁해야 하나
+q-ko10-23|방탈출에서 안 풀릴 때 요령
+q-ko04-14|녹차 우릴 때 물 온도
+q-ko04-23|초밥집 창가 자리 잡는 방법
+q-ko10-16|내가 못 먹는 야채
+q-ko06-05|강아지 미용 중 전문가에게 맡기는 것
+q-ko02-13|회의 진행자 순번
+q-ko02-14|회의록은 누가 읽으라고 쓰는가
+q-ko02-17|화상회의 마이크 끄기 규칙
+q-ko04-25|달걀 살 때 무엇을 보고 고르나
+q-ko02-16|손님 오기 전 화이트보드 지우기
+q-en08-19|what taste is the wedding cake
+q-en06-04|where did the hamster escape from
+q-en06-09|preventing mildew on grapevines
+q-en04-20|sauce on the side
+q-en06-08|keeping slugs off the lettuce
+q-en04-23|service charge for large groups
+q-en04-14|how long to brew cold brew
+q-en06-28|background music for travel clips
+q-en08-15|offline maps for a Nordic trip
+q-en02-22|removing dormant dummy accounts
+q-en06-19|taking a violin on a plane
+q-en04-04|butter substitute in cake batter
+q-en08-08|which server hosts our films
+q-en02-02|who to call when the service goes down
+q-en02-15|attendee limit
+q-en04-08|resting meat before carving
+q-en04-10|soup turned out too sweet, how to correct it
+q-en10-08|deadline for the presentation proposal
+q-en02-13|how the weekly phone meeting runs
+q-en10-10|lifeguard certificate expiry
+q-en04-27|which veg to rescue from the fridge first
+q-en02-23|customer who pays in advance
+q-en02-25|reduce nested conditionals
+q-en10-05|using up the old letterhead and paper
+q-en08-09|silent keyboard for the office
+q-en10-27|pets scared of thunder
+q-en04-16|opening sparkling wine without accidents
+q-en06-10|hedge cutting ban season
+q-en06-26|ideal time of day for scenery photos
+q-en02-10|how to write release notes
+q-cross02-01|signs that it is time to reef the sail
+q-cross02-04|night watch rules on deck
+q-cross02-08|수채화 종이 울지 않게 하는 법
+q-cross04-15|who composed the theme music
+q-cross04-13|what time should show guests arrive
+q-cross04-20|한옥 마루 광내기
+q-cross02-15|where to buy eggs from a farm
+q-cross06-08|발표회 곡 길이
+q-cross02-13|milking time for the cows
+q-cross04-10|어느 모자가 머리에서 덜 벗겨지나
+q-cross06-23|슬로프 강습 저렴한 시간대
+q-cross06-04|checks before handing in a contract translation
+q-cross02-05|when to use the engine on the boat
+q-cross04-01|proper way to pick mushrooms
+q-cross06-21|손 시릴 때 벙어리장갑 고르기
+q-cross02-03|how long the anchor line should be
+q-cross02-09|붓 올바르게 말리는 법
+q-cross06-15|how long election posters may be put up
+q-cross04-04|container for carrying foraged finds
+q-cross04-11|자유형에서 내가 숨 쉬는 방향
+q-cross06-10|연습실 미끄러운 곳
+q-cross06-13|deadline for postal ballots to arrive
+q-cross04-07|평영 발차기 요령
+q-cross06-01|principle for translating jokes
+q-cross06-16|where I help count the votes
+q-cross02-23|합의금 지급 방식
+q-cross06-20|초보자용 리프트
+q-cross06-09|무용 인원이 홀수일 때 파트너
+q-cross04-22|문 창호지 갈아 붙이는 계절
+q-cross02-20|증인 진술서 요건
+q-cross02-22|항소 기한
+q-cross02-19|계약 분쟁 소송 전에 먼저 할 일
+q-cross04-17|order of reading listener stories on air
+q-cross02-02|month for checking the life jackets
+q-cross02-21|처음에 받는 무료 법률 상담
+q-cross06-03|rules for writing place names
+q-cross04-03|checks before eating wild mushrooms
+q-cross02-07|붓글씨 먹 갈기 준비
+q-cross06-05|translation subjects I turn down
+q-cross04-05|period when vehicles are barred from the forest road
+q-cross04-14|how long songs are played
+q-cross02-17|how to get hold of a harvester
+q-cross04-08|물안경 김 서림
+q-cross02-10|냄새 때문에 유화 그리는 장소
+q-cross06-11|무릎 보호대가 필요한 춤 종류
+q-cross02-11|전시 출품 그림 가로 최대 크기
+q-cross04-23|다른 손님과 방 같이 쓰기
+q-cross04-21|사찰 식사 예절
+q-cross06-19|스케이트 날 갈기
+q-cross06-17|outcome of the bridge construction agenda item
+q-cross04-02|where chanterelles grow plentifully
+q-cross04-19|절에서 기상 시간
+q-cross02-16|which side of the livestock fence is electrified
+q-cross02-14|why hay must be dried before storing
+q-cross04-16|when the microphone picks up noise
+q-cross06-22|빙판에서 안전하게 넘어지는 법
+q-cross06-14|where the council meets temporarily
+q-cross04-09|수술 때문에 내가 빼는 영법
+q-cross06-02|how the translation fee is calculated
+q-cross06-07|탱고 수업에 필요한 신발
