@@ -10,7 +10,7 @@ const { test } = require("node:test");
 const OWN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "second-brain-home-"));
 process.on("exit", () => fs.rmSync(OWN_HOME, { recursive: true, force: true }));
 for (const name of Object.keys(process.env)) {
-  if (/^(BRAIN_|CLAUDE_CONFIG_DIR$|CODEX_HOME$|COPILOT_HOME$|XDG_CONFIG_HOME$|GH_CONFIG_DIR$)/.test(name)) delete process.env[name];
+  if (/^(BRAIN_|CLAUDE_CONFIG_DIR$|CODEX_HOME$|COPILOT_HOME$|XDG_CONFIG_HOME$|XDG_DATA_HOME$|XDG_STATE_HOME$|GH_CONFIG_DIR$)/.test(name)) delete process.env[name];
 }
 Object.assign(process.env, { HOME: OWN_HOME, USERPROFILE: OWN_HOME });
 
@@ -275,6 +275,8 @@ test("doctor says that a profile waits for a broken shared hooks.json", (t) => {
   fs.writeFileSync(box.file(".second-brain-github", "hooks.json"), "{");
   fs.mkdirSync(box.file(".second-brain-github", "profiles", "Old Copy"));
   fs.writeFileSync(box.file(".second-brain-github", "profiles", ".DS_Store"), "x");
+  fs.symlinkSync(box.file("gone"), box.file(".second-brain-github", "profiles", "moved"));
+  fs.symlinkSync("loop", box.file(".second-brain-github", "profiles", "loop"));
   assert.doesNotMatch(box.run(["doctor"]).text, /profile (Old Copy|\.DS_Store)/);
   assert.match(box.run(["doctor"]).text, /FAIL {2}profile work: The shared file .*hooks\.json is not valid, so the profile work waits/);
 });

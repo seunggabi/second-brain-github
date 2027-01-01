@@ -1198,6 +1198,15 @@ class ActionTest(RepositoryTest):
         hook.configure(exclude="client")
         self.assertIn("leave this project out", self.call("set_project", 400, project="client", create=True, **fields)["error"])
 
+    def test_the_list_of_exclusions_does_not_wait_for_github(self):
+        with TemporaryDirectory() as folder:
+            hook.configure(exclude=folder)
+        with patch.object(store, "load", side_effect=store.Offline("no answer")) as asked:
+            self.assertEqual(self.call("captures")["exclude"], [folder])
+            asked.assert_not_called()
+            self.assertEqual(self.call("captures", names=True)["hidden"], [])
+            asked.assert_called_once()
+
     def test_undo_of_a_project_change_restores_a_project_without_a_description(self):
         self.save("fence", "b")
         before = self.load()["about"]["b"]

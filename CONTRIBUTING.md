@@ -9,6 +9,10 @@ uv run --locked python -m unittest -v
 
 Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`. Both run in a temporary home folder, so your own settings are not touched.
 
+A run that is stopped by a signal can leave its `second-brain-home-*` folder in the temporary folder of the system. You can delete it.
+
+The tests that call `npm pack` may fail with an npm from a version manager that reads from your home folder, because they get a temporary one.
+
 | Folder | What it holds |
 | --- | --- |
 | `src/` | The Python program and its pages. Setup copies these files next to each other, without `src/` |
