@@ -94,11 +94,11 @@ class UnconfirmedTest(StoreTest):
                                   (store.Unconfirmed, dict(stderr=b"error connecting to api.github.com")),
                                   (store.Unconfirmed, dict(stdout=b'{"message":"Server Error"}',
                                                            stderr=b"gh: Server Error (HTTP 502)")),
-                                  (store.Denied, dict(stderr=b"gh: Bad credentials (HTTP 401)")),
+                                  (RuntimeError, dict(stderr=b"gh: Bad credentials (HTTP 401)")),
                                   (RuntimeError, dict(stderr=b"error connecting", query="query")),
                                   (store.Unconfirmed, dict(stderr=b"gh: Request Timeout (HTTP 408)")),
                                   (store.Unconfirmed, dict(stdout=b'{"errors":[{"type":"INTERNAL"}]}')),
-                                  (store.Denied, dict(stdout=b'{"errors":[{"type":"FORBIDDEN"}]}'))):
+                                  (RuntimeError, dict(stdout=b'{"errors":[{"type":"FORBIDDEN"}]}'))):
             with self.subTest(options), self.assertRaises(expected) as caught:
                 fail(**options)
             self.assertIs(type(caught.exception), expected)

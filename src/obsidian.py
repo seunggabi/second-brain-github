@@ -402,13 +402,17 @@ def import_vault(vault, paths=None, project="default", exclude=None, apply=False
     lost = set() if include_deleted else store.gone(snapshot, [*(note["id"] for note in notes), *(key for _, key, _ in twins)])
     # Files with one text are one note here. A purge of any of their IDs is a purge of that text.
     erased = {pair for pair, key in queued.items() if key in lost} | {pair for _, key, pair in twins if key in lost}
-    deleted = [names.pop(note["id"]) for note in notes if (note["project"], note["text"]) in erased]
-    notes = [note for note in notes if (note["project"], note["text"]) not in erased]
-    for name, _, pair in twins:
-        if pair in erased:
+    deleted = [names.pop(note["id"]) for note in notes if note["id"] in lost]
+    # The purged text is not kept, so a file with the text that such a note has now is left out too, and said so.
+    unsure = "same text as a file whose note was deleted for good (--include-deleted saves it)"
+    skipped += [dict(path=shown(names.pop(note["id"])), reason=unsure) for note in notes
+                if note["id"] not in lost and (note["project"], note["text"]) in erased]
+    notes = [note for note in notes if note["id"] not in lost and (note["project"], note["text"]) not in erased]
+    for name, key, pair in twins:
+        if key in lost:
             deleted.append(name)
         else:
-            skipped.append(dict(path=shown(name), reason="same text as another file"))
+            skipped.append(dict(path=shown(name), reason=unsure if pair in erased else "same text as another file"))
     for note in notes:
         # Only notes of the same import can be named, as in an export file.
         # Pages of Notion keep their IDs, so there the notes of an earlier import can be named too, if they are still in the project.

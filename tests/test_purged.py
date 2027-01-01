@@ -187,7 +187,8 @@ class PurgedImportTest(RepositoryTest):
         for name in ("!.md", "z.md"):
             (vault / name).write_text("note 0\n")
             report = obsidian.import_vault(str(vault), apply=True)
-            self.assertEqual((sorted(report["deleted_before"]), report["skipped"]), (sorted(["0.md", name]), []), name)
+            self.assertEqual(report["deleted_before"], ["0.md"], name)
+            self.assertEqual([(s["path"], "deleted for good" in s["reason"]) for s in report["skipped"]], [(name, True)])
             self.assertEqual(store.load().entries, {})
             (vault / name).unlink()
 

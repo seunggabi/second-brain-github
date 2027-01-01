@@ -82,6 +82,16 @@ def cursor(text):
         type="text", text=f"<rules>RULE_MARK</rules>\n<user_query>\n{text}\n</user_query>")]))
 
 
+def refused_sign_in():
+    """Return the error that a refused sign-in gives."""
+    answer = subprocess.CompletedProcess([], 1, b"", b"gh: Bad credentials (HTTP 401)")
+    with patch.object(store.subprocess, "run", return_value=answer):
+        try:
+            REAL_API("graphql", dict(query="mutation"))
+        except RuntimeError as error:
+            return error
+
+
 class HookTest(RepositoryTest):
     def setUp(self):
         super().setUp()
@@ -1528,9 +1538,10 @@ class UnsentTest(HookTest):
         self.assertEqual((len(self.saved()), hook.waiting()), (1, []))
 
     def test_a_save_that_was_surely_refused_is_tried_again(self):
-        for error in (RuntimeError("refused"), store.Conflict("changed"), hook.limits.RateLimited(time.time() + 60)):
-            with self.subTest(type(error).__name__), patch.object(store, "RETRIES", 1):
-                self.offline(type(error).__name__)
+        for error in (RuntimeError("refused"), refused_sign_in(), store.Conflict("changed"), hook.limits.RateLimited(time.time() + 60)):
+            session = f"{type(error).__name__}-{len(self.saved())}"
+            with self.subTest(session), patch.object(store, "RETRIES", 1):
+                self.offline(session)
                 self.lose(error, arrives=False)
                 self.assertFalse(hook.was_sent(*self.kept()))
                 before = len(self.saved())
@@ -1662,12 +1673,15 @@ class UnsentTest(HookTest):
         def api(path, payload=None):
             if payload and payload["query"].startswith("mutation") and "wrong" in base64.b64decode(
                     payload["variables"]["input"]["fileChanges"]["additions"][0]["contents"]).decode():
-                raise RuntimeError("refused")
+                raise refused_sign_in()
             return real(path, payload)
         with patch.object(store, "api", api):
             hook.send_unsent()
         [left] = self.kept()
         self.assertEqual((len(self.saved()), json.loads(left.read_text())["text"].count("wrong")), (2, 1))
+
+    def test_the_log_keeps_why_a_sign_in_was_refused(self):
+        self.assertIn("GitHub request failed", hook.described(refused_sign_in()))
 
     def test_a_refused_read_costs_one_try(self):
         for session in ("s1", "s2"):

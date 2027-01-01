@@ -577,7 +577,7 @@ Standard error can also hold progress and model download messages, even when the
 | 0 | The command finished. |
 | 1 | The command failed. The message says why. |
 | 2 | The command or its options are wrong, or `--yes` is missing. |
-| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. |
+| 3 | `export`, `import`, `obsidian`, `notion`, `mail`, `calendar_import` or `phone_import` finished, but some notes or files are refused. They are listed under `refused`. Also when `obsidian`, `notion`, `mail` or `calendar_import` left a note out because you deleted it for good. |
 | 4 | The repository kept changing during the write. Run the command again. |
 | 130 | You pressed Ctrl+C. |
 

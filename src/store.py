@@ -60,10 +60,6 @@ class Unconfirmed(RuntimeError):
     """GitHub gave no clear answer to a write, so it may have been saved."""
 
 
-class Denied(RuntimeError):
-    """GitHub refused this account or request, whatever its size, so nothing was saved."""
-
-
 class NotFound(ValueError):
     """GitHub says that this account cannot see the repository."""
 
@@ -207,8 +203,11 @@ def api(path, payload=None):
         away = not result.stdout and UNREACHED.search(result.stderr or b"")
         denied = (any(e.get("type") in ("FORBIDDEN", "INSUFFICIENT_SCOPES") for e in errors)
                   or re.search(rb"HTTP 40[134]\b", result.stderr or b""))
-        raise (Denied if denied else RuntimeError if refused else unreached if away else unclear)(
+        failure = (RuntimeError if refused else unreached if away else unclear)(
             "GitHub request failed. Check gh authentication, permissions and your connection.")
+        # Refused whatever the size of the request. Not a class of its own, because callers ask for the exact type.
+        failure.denied = bool(denied)
+        raise failure
     try:
         return json.loads(result.stdout)
     except ValueError:
@@ -343,10 +342,12 @@ def gone(snapshot, keys):
                 raise TypeError
         except (KeyError, TypeError):
             raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
-        except (limits.RateLimited, Offline, Denied):
+        except (limits.RateLimited, Offline):
             # Smaller requests do not help here, and each could wait a minute.
             raise
         except RuntimeError as error:
+            if getattr(error, "denied", False):
+                raise
             # GitHub ends a request that takes too long, as one for many paths does in a long history.
             if len(batch) == 1:
                 raise RuntimeError(f"{error} The history of deleted notes could not be read, so nothing was imported. "
