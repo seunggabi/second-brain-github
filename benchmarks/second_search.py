@@ -4,6 +4,16 @@ usage: python benchmarks/second_search.py print    the questions alone, for a wr
        python benchmarks/second_search.py score    needs benchmarks/second_search.txt with one line ID|second question for each
 Only the open half of benchmarks/untuned is used: all questions across languages, and 30 Korean and 30 English ones, the
 first by the SHA-256 of their ID. This choice was made before any second question was written.
+
+What is reported, fixed before the second questions were there, and scored once:
+- For each group the recall of the first search and of the second in the first 5, of both together (in the first 5 of either),
+  and of the first search in the first 10. The last is the fair comparison: a client reads ten results in both cases.
+- Both together against those ten: questions found more, lost, and p of the exact two-sided sign test.
+- The sentence in `recall` has two halves. "In the other language" is judged on the questions across languages, "in other
+  words" on the Korean and English ones together. A half stays only if both together find more than the ten results with
+  p < 0.05, corrected for the two tests (Holm). Otherwise it goes, or becomes "ask for more results" if ten find more than five.
+- A language model wrote the second questions, without the notes. Every question gets a second search here, also those that
+  the first one answered. So this is the best case of a client that follows the sentence. No real client was tested.
 """
 import hashlib
 import os
@@ -33,10 +43,18 @@ def score():
     known = {n["id"]: n for n in notes}
     first = compare_upstream.score_here(known, questions)
     second = compare_upstream.score_here(known, [dict(q, text=written[q["id"]]) for q in questions])
-    for kind, name in untuned.NAMES.items():
-        rows = [(a["recall5"], a["recall10"], b["recall5"], max(a["recall5"], b["recall5"])) for a, b in zip(first, second, strict=True) if a["kind"] == kind]
-        one, ten, two, both = (sum(column) / len(rows) for column in zip(*rows))
-        print(f"{name} ({len(rows)}): first search {one:.3f}, second {two:.3f}, in the first 5 of one of them {both:.3f}. First 10 of the first search {ten:.3f}")
+    rows = [dict(kind=a["kind"], first=a["recall5"], ten=a["recall10"], second=b["recall5"], either=max(a["recall5"], b["recall5"]))
+            for a, b in zip(first, second, strict=True)]
+    halves = {"in the other language": ("cross",), "in other words": ("ko meaning", "en meaning")}
+    for name, kinds in {**{name: (kind,) for kind, name in untuned.NAMES.items()}, **halves}.items():
+        group = [r for r in rows if r["kind"] in kinds]
+        share = {key: sum(r[key] for r in group) / len(group) for key in ("first", "second", "either", "ten")}
+        wins, losses, p = compare_upstream.sign_test([r["either"] - r["ten"] for r in group])
+        print(f"{name} ({len(group)}): first search {share['first']:.3f}, second {share['second']:.3f}, either {share['either']:.3f}, "
+              f"first 10 of the first search {share['ten']:.3f}. Either against those 10: {wins} more, {losses} lost, p = {p:.4f}")
+        halves |= {name: p if share["either"] > share["ten"] else 1} if name in halves else {}
+    for (name, _), corrected in zip(halves.items(), untuned.holm(list(halves.values())), strict=True):
+        print(f"\"{name}\": corrected p = {corrected:.4f}, {'stays' if corrected < 0.05 else 'goes'}")
 
 
 if __name__ == "__main__":
