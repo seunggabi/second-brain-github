@@ -1088,7 +1088,7 @@ async function captured(given) {
     return now && now !== e && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.includes(now) ? [e, now] : null
   }).filter(Boolean)
   const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))
-  if (!given && box.key === key) return folderNotes(found.exclude)
+  if (!given && box.key === key) return void folderNotes(found.exclude)
   box.key = key
   if (given) preferred()
   const {waiting, exclude, review, problem, limit, notice} = found
@@ -1151,7 +1151,7 @@ async function folderNotes(exclude) {
   // Without the notes, which the first load may not have read, nobody knows the earlier names.
   if (!data || !paths.length) return
   const found = await request('captures', {names:true}).catch(() => null)
-  if (folderNotes.turn !== turn || !found) return
+  if (folderNotes.turn !== turn || !found?.hidden) return
   const hidden = found.hidden.map(n => n.toLowerCase())
   $('capture-settings').querySelector('.folder-names')?.replaceChildren(...paths.map(folder => {
     const name = folder.split(/[\/\\]/).filter(Boolean).pop(), now = nowCalled(name)

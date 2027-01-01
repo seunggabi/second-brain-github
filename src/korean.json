@@ -1082,6 +1082,7 @@
  },
  "server": {
   "The shared file {} is not valid. The profile {} goes on with the list of exclusions in it. Correct that file.": "공유 파일 {1} 이(가) 올바르지 않습니다. 프로필 {2} 은(는) 그 안의 제외 목록으로 계속 동작합니다. 그 파일을 고쳐 주세요.",
+  "The shared file {} excludes what you had taken out of the profile {}. It counts again, because the hooks.json of the profile was changed by hand. Take it out once more to allow it.": "공유 파일 {1} 은(는) 프로필 {2} 에서 뺐던 항목을 제외합니다. 프로필의 hooks.json 을 손으로 바꿨기 때문에 다시 적용됩니다. 허용하려면 한 번 더 빼 주세요.",
   "The shared file {} is not valid, so the profile {} waits for it and nothing was recalled or saved. Correct that file.": "공유 파일 {1} 이(가) 올바르지 않아 프로필 {2} 이(가) 이 파일을 기다립니다. 회상하거나 저장한 것이 없습니다. 그 파일을 고쳐 주세요.",
   "memory ID": "기억의 ID",
   "words as typed": "입력한 단어 그대로",

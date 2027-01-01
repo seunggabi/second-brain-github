@@ -105,6 +105,8 @@ class ProfileTest(unittest.TestCase):
             done = self.run_python("-c", f"import json, hook; {change}; print(json.dumps([hook.raw_settings(), sorted(hook.settings()[0])]))", BRAIN_PROFILE="work")
             self.assertEqual(done.returncode, 0, done.stderr)
             return json.loads(done.stdout)
+        def run_text(code):
+            return self.run_python("-c", code, BRAIN_PROFILE="work").stdout.strip()
         run("hook.configure(review=True)")
         shared.write_text('{"exclude": ["both", "later"]}')
         self.assertEqual(run(), [dict(exclude=["both", "later"], review=True), ["both", "later"]])
@@ -196,6 +198,14 @@ print(json.dumps([user, told()]))""", BRAIN_PROFILE="work")
         run("hook.configure(review=True)")
         (self.base / "away").rename(shared)
         self.assertEqual(run()[1], ["both", "mine"])
+        # The page, the settings, doctor and the log then say why it counts again.
+        told = "import hook; print(hook.shared_note())"
+        run("hook.configure(include='both')")
+        self.assertEqual(run_text(told), "")
+        own.write_text('{"exclude": ["mine", "more"]}')
+        self.assertIn(f"The shared file {shared} excludes what you had taken out of the profile work", run_text(told))
+        run("hook.configure(include='both'); hook.configure(include='more')")
+        self.assertEqual(run_text(told), "")
         # The record of the version before names no file, so it takes nothing out.
         run("hook.configure(include='both')")
         record.write_text('["both"]')

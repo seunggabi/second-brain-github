@@ -270,7 +270,10 @@ def usable(file):
 
 
 def shared_note():
-    """Say that a profile goes on with the list of a shared hooks.json that is wrong in another way, else return ''."""
+    """Say what a profile does with the shared hooks.json that its user may not expect, else return ''.
+
+    It goes on with the list of a file that is wrong in another way, or it counts again what was taken out before.
+    """
     file = profiles.base() / "hooks.json"
     if home() == profiles.base() or not present(home() / "hooks.json") or not present(file):
         return ""
@@ -281,6 +284,11 @@ def shared_note():
         shared_exclusions()
         return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
                 "in it. Correct that file.")
+    again = set(added_since()) & set(copied_record()[1])
+    # The list is read only now, so that a file that takes nothing back is not read twice.
+    if again and again - set(json.loads(content(home() / "hooks.json") or "{}").get("exclude", [])):
+        return (f"The shared file {file} excludes what you had taken out of the profile {profiles.chosen()}. It counts "
+                "again, because the hooks.json of the profile was changed by hand. Take it out once more to allow it.")
     return ""
 
 
@@ -311,20 +319,26 @@ def copied_file():
     return home() / "hooks.shared.json"
 
 
-def digest(text):
+def stamp(text):
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def copied_record():
+    """Return (stamp of the hooks.json that it was written with, list) from copied_file(), else (None, [])."""
+    try:
+        found = json.loads(copied_file().read_text("utf-8"))
+        if isinstance(found["shared"], list):
+            return found["hooks"], found["shared"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None, []
 
 
 def taken_over():
     """Return what copied_file() lists, but only while hooks.json is still the text that was written with it."""
-    try:
-        record = json.loads(copied_file().read_text("utf-8"))
-        # A file that somebody wrote or changed by hand has taken nothing out, as far as anybody knows.
-        if record["hooks"] == digest(content(home() / "hooks.json")) and isinstance(record["shared"], list):
-            return record["shared"]
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return []
+    written, shared = copied_record()
+    # A file that somebody wrote or changed by hand has taken nothing out, as far as anybody knows.
+    return shared if written == stamp(content(home() / "hooks.json")) else []
 
 
 def added_since():
@@ -435,7 +449,7 @@ def write_settings(exclude, include, review, others, excluded):
         if not first and not present(profiles.base() / "hooks.json"):
             shared = taken_over()
         # First, because hooks.json then does not match it until it is written too, and all shared entries count.
-        replace(copied_file(), json.dumps(dict(hooks=digest(text), shared=shared), ensure_ascii=False) + "\n")
+        replace(copied_file(), json.dumps(dict(hooks=stamp(text), shared=shared), ensure_ascii=False) + "\n")
     replace(home() / "hooks.json", text)
 
 
