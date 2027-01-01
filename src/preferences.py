@@ -251,6 +251,8 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
             old, unread = None, True
         if seen is not UNSEEN and seen != old:
             raise ValueError(CHANGED)
+        # As the list stores them, so that a doubt is settled also when a space came along.
+        add, remove = [e.strip() for e in add], [e.strip() for e in remove]
         if add or remove:
             wanted = edited(name, old, add, remove)
         else:

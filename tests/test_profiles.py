@@ -428,6 +428,11 @@ print('a' in hook.sure_settings()[0])"""), "False")
         # Without --apply nothing is settled, and the answer says so.
         code, said = self.cli("settings", "excluded", "--add", "a", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
         self.assertEqual((code, said["applied"], run("print(sorted(hook.doubted()))")), (0, False, "['a']"))
+        code, said = self.cli("settings", "excluded", "--add", " a ", "--apply", BRAIN_PROFILE="work", BRAIN_REPO="corp/notes")
+        self.assertEqual((code, said["applied"], run("print(sorted(hook.doubted()))")), (0, True, "[]"))
+        run("hook.configure(include='a')")
+        (self.base / "profiles/work/hooks.json").write_text("{}")
+        run("hook.configure(review=True)")
         # The notice holds also when the shared file lets go of the entry: it does not say that the file still has it.
         shared.write_text('{"exclude": []}')
         self.assertIn("has excluded what you had taken out", run("print(hook.shared_note())"))
