@@ -78,6 +78,10 @@ class World(test_hook.HookTest):
                 dashboard.configure(dict(include=value))
             elif step == "add":
                 preferences.change("excluded", add=[value], apply=True)
+            elif step == "leave out":
+                dashboard.configure(dict(exclude=value))
+            elif step == "dangle":
+                (dict(shared=self.base, own=hook.home())[value] / "hooks.json").symlink_to(self.home / "gone")
             elif step == "switch":
                 dashboard.configure(dict(review=value))
             elif step == "rename":
@@ -177,8 +181,7 @@ class World(test_hook.HookTest):
         out = {}
         for way in ("send", "discard", "crowd", "turn away", "review"):
             turn = self.turn()
-            item = dict(text=f"{SAID} {turn}", project=project, client="claude", folder=str(self.home / folder), folders=[str(self.home / folder)],
-                        secrets=0, at=YESTERDAY, **hook.destination())
+            item = self.item(turn, project, folder)
             waiting = hook.home() / "hooks"
             waiting.mkdir(exist_ok=True)
             file = waiting / f"{turn:024x}.unsent"
@@ -279,6 +282,57 @@ class World(test_hook.HookTest):
         return ("named" if found["settings"].get("excluded") else "unreadable" if "unreadable" in found["settings"] else "not named") + (
             ", refused" if found.get("refused") else "")
 
+    def ask_together(self, client, *folders):
+        """May a session of this client in these folders start, and what happens to what it has waiting?"""
+        turn, paths = self.turn(), [str(self.home / f) for f in folders]
+        ids = dict(conversation_id=f"c{turn}", workspace_roots=paths) if client == "cursor" else dict(session_id=f"c{turn}", cwd=paths[0])
+        file = hook.session_files(client, ids)[2].with_suffix(".unsent")
+        file.write_text(json.dumps(self.item(turn, "tools", "work/tools", client=client)))
+        self.note(Path(folders[0]).name, f"Known {turn}")
+        with patch.object(hook.subprocess, "Popen"):
+            shown = bool(self.context(client, **ids))
+        stays = file.exists()
+        file.unlink(missing_ok=True)
+        return f"{'yes' if shown else 'no'}, {'stays' if stays else 'deleted'}"
+
+    def ask_moved(self, before, now):
+        """Is a session saved that was in another folder before?"""
+        turn = self.turn()
+        typed = [dict(test_hook.claude(f"{SAID} {turn} {f}"), cwd=str(self.home / f)) for f in (before, now)]
+        rows = self.finish("claude", session_id=f"s{turn}", cwd=str(self.home / now), transcript_path=self.transcript("claude", *typed, name=f"{turn}.jsonl"))
+        return "yes" if any(f"{SAID} {turn}" in r["text"] for r in rows) else "no"
+
+    def ask_second_folder(self, first, second):
+        """What happens to a waiting Cursor session with two folders, by each way?"""
+        out, waiting = {}, hook.home() / "hooks"
+        waiting.mkdir(exist_ok=True)
+        (self.home / ".cursor").mkdir(exist_ok=True)
+        (self.home / ".cursor" / "hooks.json").write_text("hook.py --client cursor --event end")
+        for way in ("send", "discard", "review", "approve"):
+            turn = self.turn()
+            file = waiting / (f"{turn:024x}" + (".unsent" if way in ("send", "discard") else ".review"))
+            file.write_text(json.dumps(self.item(turn, "tools", first, second, client="cursor")))
+            if way == "send":
+                hook.send_unsent()
+            elif way == "discard":
+                hook.discard_excluded()
+            elif way == "review":
+                out[way] = "listed without save" if dashboard.captures()["waiting"][0]["excluded"] else "listed with save"
+            else:
+                try:
+                    dashboard.settle_capture(dict(key=file.stem, text=f"{SAID} {turn}"))
+                except ValueError:
+                    pass
+            sent = any(f"{SAID} {turn}" in r["text"] for r in store.load().entries.values())
+            out.setdefault(way, "sent" if sent else "stays" if file.exists() else "deleted")
+            file.unlink(missing_ok=True)
+        return grouped(out)
+
+    def item(self, turn, project, *folders, client="claude"):
+        """Return a session as it waits on this computer."""
+        paths = [str(self.home / folder) for folder in folders]
+        return dict(text=f"{SAID} {turn}", project=project, client=client, folder=paths[0], folders=paths, secrets=0, at=YESTERDAY, **hook.destination())
+
     def turn(self):
         self.turns += 1
         return self.turns
@@ -321,6 +375,19 @@ def short(*answers):
 
 # The version before wrote a record without the stamp of the list that it belongs to.
 DOUBT = (("take out", "acme"), ("record", ["acme"]))
+# What the rows of the review have in common.
+CRLF = '{\r\n  "exclude": []\r\n}\r\n'
+ONLY = "deleted: send discard crowd review; stays: turn away"
+NO, KEPT = ("no", "no", "hidden", "deleted", "excluded", "acme"), ("no", "no", "hidden", STAYS, "excluded", "acme, in doubt")
+YES = ("yes", "yes", "shown", GOES, "saved", "nothing")
+OUT, ACME = ("take out", "acme"), dict(exclude=["acme"])
+
+
+def in_profile(about, shared, asks, *steps):
+    return Row(about, shared, asks, profile=True, steps=steps)
+
+
+# The order of the questions in a row matters: an earlier question can make a note that a later one sees.
 TABLE = [
     Row("no file", None, {
         ("recall", "work/acme"): "yes", ("capture", "work/acme"): "yes", ("hidden", "acme"): "shown", ("waiting", "acme"): GOES,
@@ -407,6 +474,37 @@ TABLE = [
     Row("the shared file is wrong and the profile has no list", '{"exclude": ["acme"], "review": "yes"}', short("error", "error", "unknown", UNREAD, "error", "broken"), profile=True),
     Row("the list of the profile is wrong", dict(exclude=["acme"]), short("error", "error", "unknown", UNREAD, "error", "broken") | {("log", "work/acme"): "what to repair"}, profile=True, steps=(("own", "{"),)),
     Row("the shared file is gone", None, short("yes", "yes", "shown", GOES, "saved", "tools") | {("hidden", "tools"): "hidden"}, profile=True, steps=(("own", dict(exclude=["tools"])),)),
+    # Rows of the review: each caught a rule that could be broken without a failure.
+    in_profile("the list changed by hand, but nothing had been taken out", ACME, short(*KEPT), ("switch", False), ("own", {})),
+    in_profile("in doubt, then the list of the profile is gone", ACME, short(*NO), *DOUBT, ("switch", False), ("own", None)),
+    in_profile("the same, and another change", ACME, short(*NO), *DOUBT, ("switch", False), ("own", None), ("switch", False)),
+    in_profile("taken out, the shared file away during a change", ACME, short(*YES), OUT, ("shared", None), ("switch", False), ("shared", ACME)),
+    in_profile("in doubt, the shared file away during a change", ACME, short(*KEPT), OUT, ("own", {}), ("shared", None), ("switch", False), ("shared", ACME)),
+    in_profile("taken out, then removed from the shared file and added there again", ACME, short(*YES), OUT, ("shared", dict(exclude=[])), ("shared", ACME)),
+    in_profile("the same with a change of the profile in between", ACME, short(*NO), OUT, ("shared", dict(exclude=[])), ("switch", False), ("shared", ACME)),
+    in_profile("a stored doubt, and the shared file lets go", ACME, short(*KEPT), *DOUBT, ("switch", False), ("shared", dict(exclude=[]))),
+    in_profile("the record cannot be read", ACME, short(*NO), OUT, ("record", "{")),
+    in_profile("the record holds more than names", ACME, short(*KEPT), OUT, ("record", dict(hooks="q", shared=[["acme"], "acme"], doubt=[3]))),
+    in_profile("the list saved with other line ends", ACME, short(*YES), OUT, ("own", CRLF)),
+    in_profile("in doubt, then left out on the page", ACME, short(*NO), *DOUBT, ("leave out", "acme")),
+    in_profile("in doubt, then added in other letters", ACME, short("no", "no", "hidden", "deleted", "excluded", "acme ACME, in doubt"), *DOUBT, ("add", "ACME")),
+    in_profile("in doubt, then its folder is added", ACME, short("no", "no", "hidden", "deleted", "excluded", "acme ~/work/acme, in doubt") | {("waiting", "acme"): STAYS}, *DOUBT, ("add", "~/work/acme")),
+    in_profile("in doubt, and a new shared entry", ACME, short("no", "no", "hidden", STAYS, "excluded", "acme zeta, in doubt") | {("waiting", "zeta"): ONLY}, *DOUBT, ("shared", dict(exclude=["acme", "zeta"]))),
+    *(Row(f"broken too: {text!r}", text, {("recall", "work/tools"): "error", ("capture", "work/tools"): "error", ("hidden", "tools"): "unknown", ("waiting", "tools"): UNREAD,
+        ("approve", "tools"): "error", ("list",): "broken", ("add", "new"): "refused"}) for text in ("", "[]", "null", '{"exclude": "acme"}')),
+    Row("a folder with .git at the end", dict(exclude=["bare"]), {("recall", "work/bare.git"): "no", ("capture", "work/bare.git"): "no"}, repositories=("work/bare.git",)),
+    Row("the name of a link", dict(exclude=["short"]), {("recall", "short", "acme"): "no", ("capture", "short"): "no", ("recall", "work/acme"): "yes"}),
+    Row("only the first name of a waiting session", dict(exclude=["zeta"], projects={"~/work/tools": "open"}), {("waiting", "zeta", "work/tools"): "deleted: send discard crowd review; stays: turn away"}),
+    in_profile("the first name is left out, the later one only in doubt", dict(exclude=["open", "zeta"]), {("waiting", "zeta", "work/tools"): "deleted"},
+      ("own", dict(exclude=[], projects={"~/work/tools": "open"})), ("record", ["open"])),
+    Row("hooks.json is a link to a file that is gone", None, {("recall", "work/tools"): "error", ("capture", "work/tools"): "error", ("list",): "broken", ("waiting", "tools"): UNREAD}, steps=(("dangle", "shared"),)),
+    in_profile("the list of the profile is a link to a file that is gone", ACME, short("error", "error", "unknown", UNREAD, "error", "broken"), ("dangle", "own")),
+    # ODD: a session that waits for review can be saved although its second folder is left out.
+    Row("several folders and clients", ACME, {("together", "cursor", "work/tools", "work/acme"): "no, deleted", ("together", "cursor", "work/tools", "clients/zeta"): "yes, stays", ("together", "devin", "work/acme"): "no, deleted",
+        ("together", "devin", "work/tools"): "yes, stays", ("together", "codex", "work/acme"): "no, stays", ("together", "opencode", "work/acme"): "no, stays", ("moved", "work/acme", "work/tools"): "no", ("moved", "clients/zeta", "work/tools"): "yes",
+        ("second folder", "work/tools", "work/acme"): "deleted: send discard; listed with save: review; sent: approve"}),
+    in_profile("several clients in doubt", ACME, {("together", "cursor", "work/acme"): "no, stays", ("together", "devin", "work/acme"): "no, stays"}, *DOUBT),
+    Row("nobody uses the earlier name of a project that is left out", dict(exclude=["one"]), {("capture", "work/barn"): "yes"}, named=(("one", "barn"),), repositories=("work/barn",)),
 ]
 
 
@@ -421,7 +519,7 @@ class TableTest(World):
             self.begin(row)
             for (question, *given), expected in row.asks.items():
                 with self.subTest(row.about, question=question, given=given):
-                    self.assertEqual(getattr(self, f"ask_{question}")(*given), expected)
+                    self.assertEqual(getattr(self, "ask_" + question.replace(" ", "_"))(*given), expected)
 
 
 # The page says which earlier names an entry leaves out too. page, server: {(earlier name, name of now)}, as each of them finds it.
