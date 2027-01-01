@@ -7,7 +7,7 @@ uv sync --locked
 uv run --locked python -m unittest -v
 ```
 
-Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`.
+Run one file with `uv run --locked python -m unittest tests.test_store`, and the browser checks with `uv run python -m tests.check_browser`. Both run in a temporary home folder, so your own settings are not touched.
 
 | Folder | What it holds |
 | --- | --- |
