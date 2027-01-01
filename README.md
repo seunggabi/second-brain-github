@@ -156,7 +156,7 @@ A repository in the original format accepts plain notes only and has no trash, s
 ## Privacy and limits
 
 - Your data repository must be private. The server checks this on every read.
-- **A deleted note stays in Git history.** Anyone who can read the repository can read that history. The server rejects text that looks like a secret, but do not rely on it.
+- **A deleted note stays in Git history.** Anyone who can read the repository can read that history. To get its text out, follow [these steps](docs/erase-history.md). The server rejects text that looks like a secret, but do not rely on it.
 - Your AI client sends the notes it reads to its AI provider. Automatic recall does this at the start of every session.
 - A copy of your notes, and the vectors that the search model makes from them, are cached in `~/.cache/second-brain-github`. Uninstall removes both.
 - The dashboard keeps unsaved changes to a note in your browser for up to a day, so that a reload or crash does not lose them. Saving, cancelling or opening another repository or account deletes them. You can turn this off in the edit form or under **Settings**. Do not leave it on in a browser that others use.

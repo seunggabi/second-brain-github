@@ -46,6 +46,8 @@ os.environ["PATH"] = os.pathsep.join([str(Path(__file__).parent / "tools"), os.e
 # The same command as COMMAND in lib/cli.js. Change both once the npm package is published.
 MIGRATE = "node bin/second-brain-github.js migrate"
 MIGRATE_HINT = f"To preview the conversion, run this in your second-brain-github folder: {MIGRATE}"
+# An installed program has no docs folder.
+ERASE_GUIDE = "https://github.com/seunggabi/second-brain-github/blob/main/docs/erase-history.md"
 
 
 class Conflict(RuntimeError):
