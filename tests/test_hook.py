@@ -1448,6 +1448,32 @@ class UnsentTest(HookTest):
                 hook.send_unsent()
             self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
 
+    def test_a_project_that_was_renamed_since_gets_its_session(self):
+        names = {str(self.project): "acme-new"}
+        for review in (False, True):
+            self.offline(f"s{review}")
+            self.config(json.dumps(dict(projects=names, review=review)))
+            hook.send_unsent()
+        self.assertEqual([r["project"] for r in self.saved()], ["acme-new"])
+        # Also one that waits for the user.
+        self.config(json.dumps(dict(projects={str(self.project): "acme-third"})))
+        [item] = hook.waiting()
+        hook.settle(item["key"], item["text"])
+        self.assertEqual(sorted(r["project"] for r in self.saved()), ["acme-new", "acme-third"])
+        # Either name can be excluded.
+        for name in ("acme", "acme-new"):
+            self.config("{}")
+            self.offline(name)
+            self.config(json.dumps(dict(projects=names, exclude=[name])))
+            hook.send_unsent()
+            self.assertEqual((len(self.saved()), self.kept()), (2, []))
+
+    def test_a_try_does_not_change_which_one_is_the_oldest(self):
+        self.offline()
+        os.utime(*self.kept(), (5, 5))
+        self.lose(RuntimeError("refused"), arrives=False)
+        self.assertEqual(self.kept()[0].stat().st_mtime, 5)
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()

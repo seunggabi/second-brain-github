@@ -1009,7 +1009,7 @@ def save(client, job):
     def sending(*_):
         # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
         # When it cannot be written, nothing is sent, and the file waits for the next start.
-        mark_sent(unsent, True)
+        note(unsent, sent=True)
 
     def change(snapshot):
         # Covers a retry after a write that succeeded but was reported as failed, and two workers for one session:
@@ -1046,7 +1046,7 @@ def save(client, job):
             # GitHub surely saved nothing, so the next try needs no decision of the user. If this cannot be written, it does.
             if type(error) in REFUSED and not sent:
                 with contextlib.suppress(OSError, ValueError):
-                    mark_sent(unsent, False)
+                    note(unsent, sent=False)
         finally:
             claim.unlink(missing_ok=True)
         raise
@@ -1070,9 +1070,17 @@ def was_sent(file):
     return False
 
 
-def mark_sent(file, sent):
+def note(file, **fields):
+    """Change a waiting session. Its time stays, because the oldest go first."""
     if file.exists():
-        replace(file, json.dumps(dict(json.loads(file.read_text("utf-8")), sent=sent)), follow=False)
+        before = file.stat()
+        replace(file, json.dumps(dict(json.loads(file.read_text("utf-8")), **fields)), follow=False)
+        os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+
+def name_now(item):
+    """Return the name that hooks.json gives to the project by now, else the one that it had."""
+    return settings()[2].get(project_key(item["folder"])) or item["project"]
 
 
 def to_review(file):
@@ -1158,8 +1166,13 @@ def send_unsent():
 def may_send(file, item):
     """Claim a session that may be saved now. One that may never be saved is removed, and any other one stays."""
     claim, review = file.with_suffix(".saved"), raw_settings().get("review")
-    # First, because such a text may not stay here either, whatever it waits for.
-    if kept_out(item) or not sources.allowed(item["client"], item["project"], sources.rules()):
+    # First, because such a text may not stay here either, whatever it waits for. An exclusion of either name counts.
+    out = kept_out(item)
+    if (project := name_now(item)) != item["project"]:
+        item["project"] = project
+        out = out or kept_out(item)
+        note(file, project=project)
+    if out or not sources.allowed(item["client"], item["project"], sources.rules()):
         file.unlink(missing_ok=True)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
@@ -1196,8 +1209,8 @@ def waiting():
     for file in (home() / "hooks").glob("*.review"):
         try:
             item = json.loads(file.read_text("utf-8"))
-            found.append(dict({k: item[k] for k in ("text", "project", "client", "folder", "secrets", "at")}, key=file.stem,
-                              excluded=excluded(item["folder"]) or name_excluded(item["project"])))
+            found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item),
+                              excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
