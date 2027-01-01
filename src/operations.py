@@ -3,6 +3,7 @@
 The ID comes beside the arguments, from the MCP request or an HTTP header. The records stay on this computer, next to
 the local copy of the notes, and are for one repository.
 """
+import contextlib
 import contextvars
 import functools
 import hashlib
@@ -14,12 +15,29 @@ import store
 
 META = "second-brain-github/operation-id"
 KEPT, HOURS = 200, 24
+# The page notes each edit too, only to know its own one again. They must not push out the records that stop a second save.
+EDITS_KEPT = 50
 CURRENT = contextvars.ContextVar("operation", default=None)
 # The keys of changes that were saved without a record. An older record of the same key says nothing about them.
 UNRECORDED = set()
 
 
 NO_RECORD = "This request may have been saved already, but there is no record of it. Read the memories first."
+
+
+def newest(rows):
+    edits = [k for k, v in rows.items() if v.get("edit")]
+    gone = {*edits[:-EDITS_KEPT], *[k for k in rows if k not in edits][:-KEPT]}
+    return {k: v for k, v in rows.items() if k not in gone}
+
+
+def drop_spare():
+    """Remove the spare file once the cache takes records again and none of its own counts any more."""
+    with contextlib.suppress(OSError):
+        if spare().exists():
+            with store.locked(spare()):
+                if not records(spare()):
+                    spare().unlink()
 
 
 class Repeated(ValueError):
@@ -67,6 +85,8 @@ class Operation:
     optional = False
     # Set when an earlier try lost its answer. Without a record nobody can tell then whether this one is the second.
     again = False
+    # Set for an edit of the page, which is refused by its revision when it comes twice.
+    edit = False
 
     def __init__(self, key, *request):
         if not isinstance(key, str) or not 1 <= len(key) <= 200:
@@ -151,7 +171,8 @@ class Operation:
 
     def write(self, result):
         try:
-            return self.record(result, path())
+            self.record(result, path())
+            return drop_spare()
         except OSError:
             if not self.optional:
                 raise
@@ -171,5 +192,5 @@ class Operation:
         with store.locked(file):
             kept = {k: v for k, v in records(file).items() if k != self.key}
             kept[self.key] = dict(at=datetime.now(timezone.utc).isoformat(), request=self.request, tries=self.tries, result=result,
-                                  resumes=self.resumes, head=self.head)
-            hook.replace(file, json.dumps(dict(list(kept.items())[-KEPT:])))
+                                  resumes=self.resumes, head=self.head, edit=self.edit)
+            hook.replace(file, json.dumps(newest(kept)))

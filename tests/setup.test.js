@@ -545,7 +545,7 @@ test("uninstall keeps hook files unless the user agrees", (t) => {
   fs.mkdirSync(path.join(work, "hooks"), { recursive: true });
   fs.writeFileSync(path.join(work, "hooks", "session.json"), "{}");
   const said = box.ok(["uninstall", "--yes"]);
-  assert.match(said, /choices\.json[^]*hooks\.log[^]*links\.json[^]*operations[^]*kept/);
+  assert.match(said, /the records of changes \(operations\)[^]*choices\.json[^]*hooks\.log[^]*links\.json[^]*\/operations\n[^]*kept/);
   // The settings and unsaved sessions of a profile are named too.
   assert.match(said, / 1 files of automatic memory/);
   assert(said.includes(`\n  ${work}\n`), said);

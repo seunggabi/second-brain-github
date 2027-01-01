@@ -15,6 +15,7 @@ import brain
 import care
 import cli
 import memo
+import operations
 import portability
 import store
 from tests.test_organize import BulkCase
@@ -103,6 +104,26 @@ class DiskTest(BulkCase):
         report = care.disk_use()
         self.assertIn("cannot be measured", report["browser"])
         self.assertEqual(report["vectors"], 0)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
+    def test_the_spare_records_go_without_a_copy_and_from_beside_a_cache_that_cannot_be_written(self):
+        spare, copy = operations.spare(), store.cache_path(store.repository())
+        spare.parent.mkdir(parents=True)
+        for there in (False, True):
+            spare.write_text("{}", "utf-8")
+            if there:
+                brain.remember("a", project="p")
+            self.assertEqual(copy.exists(), there)
+            self.assertEqual(care.disk_use(clear=True)["cleared"], [copy.name] * there + [str(spare)])
+            if there:
+                self.addCleanup(copy.parent.chmod, 0o700)
+                copy.parent.chmod(0o500)
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                code = cli.main(["disk", "--clear", "--apply", "--json"])
+            out = json.loads(said.getvalue())
+            self.assertEqual((spare.exists(), copy.exists(), code), (False, there, 3 if there else 0))
+            self.assertEqual(out["cleared"], [str(spare)])
+            self.assertEqual(out.get("refused"), [dict(file=str(copy), reason="Permission denied")] if there else None)
 
     def test_links_and_a_lost_repository_stop_it(self):
         brain.remember("a", project="p")

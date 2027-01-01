@@ -258,7 +258,7 @@ class ActionTest(RepositoryTest):
             self.assertEqual(self.said(key, "a"), (True, True))
             self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
             self.assertNotIn("walk", operations.spare().read_text())
-            self.assertIn(operations.spare().name, care.disk_use(clear=True)["cleared"])
+            self.assertIn(str(operations.spare()), care.disk_use(clear=True)["cleared"])
         self.assertEqual(brain.get(key)["text"].count("ok"), 1)
         # Here no other folder takes the record either, so the first try is saved, and a retry of it is not.
         with patch.object(store, "commit", lost):
@@ -300,7 +300,27 @@ class ActionTest(RepositoryTest):
             self.assertEqual(len([p for p in (operations.path(), place) if operations.Operation("b").key in json.loads(p.read_text())]), 2)
             self.assertEqual(self.said(key, "b"), (True, True))
             self.assertEqual(self.call("append", 502, id=key, text="both", operation="b", again=True)["kind"], "unconfirmed")
+            # Once none of its records counts any more, the file goes.
+            self.assertTrue(place.exists())
+            place.write_text(json.dumps({k: dict(v, at="2020-01-01T00:00:00+00:00") for k, v in json.loads(place.read_text()).items()}))
+            self.call("append", id=key, text="last", operation="d")
+            self.assertFalse(place.exists())
         self.assertEqual([brain.get(key)["text"].count(w) for w in ("ok", "both")], [1, 1])
+
+    def test_edits_of_the_page_do_not_push_out_the_record_of_an_update(self):
+        key, real = brain.remember("walk", "p")["id"], store.commit
+
+        def lost(*args):
+            real(*args)
+            raise store.Unconfirmed("GitHub may or may not have saved it.")
+        with patch.object(operations, "KEPT", 5), patch.object(operations, "EDITS_KEPT", 5, create=True):
+            with patch.object(store, "commit", lost):
+                self.call("append", 502, id=key, text="ok", operation="a")
+            for i in range(7):
+                self.edit(brain.get(key), text=f"{brain.get(key)['text']} {i}", operation=f"edit {i}")
+            self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+            self.assertEqual(brain.get(key)["text"].count("ok"), 1)
+            self.assertEqual(set(operations.read()), {operations.Operation(k).key for k in ("a", *(f"edit {i}" for i in range(2, 7)))})
 
     def test_a_try_older_than_the_history_is_not_called_unsaved(self):
         key = brain.remember("walk", "p")["id"]

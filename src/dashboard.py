@@ -474,6 +474,7 @@ def perform(data):
         return ACTIONS[data["action"]](data)
     operation = operations.Operation(data["operation"], {k: v for k, v in data.items() if k not in ("operation", "again")})
     operation.optional, operation.again = True, data.get("again") is True
+    operation.edit = data["action"] == "edit"
     with LOCK:
         if operation.key in RUNNING:
             raise store.Unconfirmed("The first try is still running, so it may or may not have been saved. Try again in a moment.")
