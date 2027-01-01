@@ -1,4 +1,5 @@
 import base64
+import errno
 import io
 import json
 import os
@@ -2259,12 +2260,87 @@ class UnsentTest(HookTest):
                     worker.wait(30)
                 if goes:
                     away.rename(goes)
-                [file] = self.kept()
-                # The worker came as far as GitHub, or there was none.
-                self.assertEqual((len(workers), "claude save" in self.log()), (sent, bool(sent)))
-                self.assertFalse(file.with_suffix(".saved").exists())
-                file.unlink()
+                # The worker that saves came as far as GitHub. The other one only asks the user.
+                [worker] = workers
+                self.assertEqual((worker.args[-1], len(self.kept()), [i["gone"] != "" for i in hook.waiting()]), ("save", 1, []) if sent else ("unsent", 0, [True]))
+                self.assertEqual("claude save RuntimeError" in self.log(), bool(sent), self.log())
+                for file in hook.home().glob("hooks/*.*"):
+                    file.unlink()
                 (hook.home() / "hooks.log").unlink(missing_ok=True)
+
+    def test_no_message_is_lost_while_nobody_can_judge_a_session_that_goes_on(self):
+        for client in ("devin", "opencode", "claude", "codex"):
+            for full in (False, True):
+                with self.subTest(client, full=full), patch.dict(os.environ, dict(DEVIN_PROJECT_DIR=str(self.project)) if client == "devin" else {}), \
+                        patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent", lambda _: hook.send_unsent()):
+                    self.config("{}")
+                    typed, name, replace = [f"{client} {full} {letter} " + letter * 110 for letter in "abcd"], f"{client}-{full}", hook.replace
+                    turn = dict(type="turn_context", payload=dict(cwd=str(self.project)))
+                    for number, text in enumerate(typed):
+                        rows, given = [dict(claude(t), cwd=str(self.project)) for t in typed[:number + 1]], self.payload(client, session_id=name)
+                        if client == "devin":
+                            self.call(client, "prompt", dict(given, prompt=text))
+                        elif client == "opencode":
+                            given["messages"] = rows
+                        else:
+                            said = [r for t in typed[:number + 1] for r in (turn, dict(type="event_msg", payload=dict(type="user_message", message=t)))]
+                            given["transcript_path"] = self.transcript(client, *(rows if client == "claude" else [*said, turn]), name=f"{name}.jsonl")
+
+                        def write(file, *more, **how):
+                            if full and number == 1 and str(file).endswith(".unsent"):
+                                raise OSError(errno.ENOSPC, "No space left")
+                            return replace(file, *more, **how)
+                        with patch.object(hook, "replace", write), patch.object(store, "mutate", side_effect=store.Offline("No answer.")) if not number else patch.dict(os.environ, {}):
+                            self.finish(client, **given)
+                        if not number:
+                            # As the version before wrote it, and something else is excluded since.
+                            for file in self.kept():
+                                file.write_text(json.dumps({k: v for k, v in json.loads(file.read_text("utf-8")).items() if k != "was"}))
+                            self.config('{"exclude": ["other"]}')
+                    found = " ".join([*(r["text"] for r in self.saved()), *(i["text"] for i in hook.waiting()), *(f.read_text("utf-8") for f in self.kept())])
+                    self.assertEqual([t in found for t in typed], [True] * 4)
+                    for file in hook.home().glob("hooks/*.*"):
+                        file.unlink()
+
+    def test_devin_drops_its_messages_with_a_session_that_is_left_out(self):
+        side, bare = self.home / "trees" / "side", self.home / "secret.git"
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        self.config("{}")
+        given = self.payload("devin")
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(side)), patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent"):
+            self.call("devin", "prompt", dict(given, prompt=ONE + TWO))
+            with patch.object(store, "mutate", side_effect=store.Offline("No answer.")):
+                self.finish("devin")
+            self.assertEqual(len(self.kept()), 1)
+            # Another repository takes its place, and the session goes on.
+            side.rename(self.home / "away")
+            (side / ".git").mkdir(parents=True)
+            self.config('{"exclude": ["secret"]}')
+            for _ in range(2):
+                self.finish("devin")
+                # The worker comes after the end.
+                hook.send_unsent()
+        self.assertEqual((self.saved(), self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], [], []))
+
+    def test_devin_keeps_its_messages_when_nobody_can_judge_them_and_the_disk_is_full(self):
+        self.config('{"exclude": ["other"]}')
+        given, replace = self.payload("devin"), hook.replace
+
+        def write(file, *more, **how):
+            if str(file).endswith(".unsent"):
+                raise OSError(errno.ENOSPC, "No space left")
+            return replace(file, *more, **how)
+        with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(self.project)), patch.object(hook.subprocess, "Popen") as worker:
+            self.call("devin", "prompt", dict(given, prompt=ONE + TWO))
+            with patch.object(hook, "replace", write), patch.object(hook, "noted", side_effect=[{}, hook.noted([str(self.project)])]):
+                self.call("devin", "end", given)
+            worker.assert_not_called()
+            self.assertEqual((self.kept(), len(list(self.folder.glob("*.prompts"))), list(self.folder.glob("*.saved"))), ([], 1, []))
+            # The disk has room again.
+            self.call("devin", "end", given)
+        [file] = self.kept()
+        self.assertIn(ONE, file.read_text("utf-8"))
 
     def test_damaged_facts_of_a_folder_count_as_not_known(self):
         side, bare, away = (self.home / p for p in ("trees/side", "secret.git", "away"))
@@ -2307,12 +2383,12 @@ class UnsentTest(HookTest):
                 (side / ".git").mkdir(parents=True)
                 (hook.home() / "hooks" / f"{file.stem}.had").unlink()
                 self.call("claude", "end", given)
-            # Excluded before the second end: that one starts no worker, which would not look at what the folder was.
+            # Excluded before the second end: that one does not start the worker that saves, which would not look at what the folder was.
             self.config('{"exclude": ["secret"]}')
             (hook.home() / "hooks" / f"{file.stem}.had").unlink()
             with patch.object(hook.subprocess, "Popen") as worker:
                 self.call("claude", "end", given)
-            worker.assert_not_called()
+            self.assertEqual([call.args[0][-1] for call in worker.call_args_list], ["unsent"])
             self.assertEqual([json.loads(f.read_text())["project"] for f in self.kept()], ["side"])
             self.config('{"exclude": ["secret"]}')
             hook.send_unsent()

@@ -682,7 +682,7 @@ def take(client, payload, folders, before):
                 keep_told(had, taken_now)
             unsent.unlink(missing_ok=True)
             return
-        # What the folders were can leave it out, or nobody can tell. Then it is not sent now, and the next start decides.
+        # What the folders were can leave it out, or nobody can tell. Then may_send() decides, not save().
         asks = True
         with contextlib.suppress(RuntimeError, ValueError, OSError):
             asks = bool(left_out(dict(kept, folders=folders)))
@@ -691,10 +691,11 @@ def take(client, payload, folders, before):
             # An earlier text of this session may have arrived, so the mark stays.
             replace(unsent, json.dumps(dict(kept, folders=folders, sent=was_sent(unsent), **destination())), follow=False)
         except OSError as error:
+            if asks:
+                # Nothing is saved and nothing waits, so the kept messages of Devin must stay for the next end.
+                raise
             # A full disk must not stop the save itself.
             try_record(client, "end", error)
-            if asks:
-                return claim.unlink(missing_ok=True)
         if client != "cursor":
             keep_told(had, taken_now)
         # After that, because it can take marks of this session out again.
@@ -703,7 +704,9 @@ def take(client, payload, folders, before):
         except OSError as error:
             try_record(client, "end", error)
         if asks:
-            return claim.unlink(missing_ok=True)
+            claim.unlink(missing_ok=True)
+            # Now and not at the next start: until the user is asked, each end writes over the one before, with the last messages only.
+            return retry_unsent(client)
         # Clients allow as little as 1.5 seconds here. A new session keeps the worker alive after the client exits.
         worker = subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "hook.py"), "--client", client, "--event", "save"],
                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -731,7 +734,9 @@ def end_devin(client, payload, folders, before):
     end(client, payload, folders, before)
     claim = session_files(client, payload)[2]
     if not claim.exists():
-        prompts(client, payload).unlink(missing_ok=True)
+        # What waits without a worker is taken anew at the next end, together with what came since.
+        if not claim.with_suffix(".unsent").exists():
+            prompts(client, payload).unlink(missing_ok=True)
     elif claim.read_text("utf-8"):
         drop_prompts(claim)
 
@@ -1267,6 +1272,9 @@ def may_send(file, item):
         # Left out only in doubt: neither sent nor deleted, until the user decides.
         if allowed() and found == "doubt":
             return None
+        if found == "out":
+            # Else the next end of Devin takes the same messages again, and then nothing tells any more where they came from.
+            file.with_suffix(".prompts").unlink(missing_ok=True)
         file.unlink(missing_ok=True)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
