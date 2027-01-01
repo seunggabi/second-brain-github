@@ -102,7 +102,7 @@ Create `~/.second-brain-github/hooks.json`. The list applies to the automatic re
   - **A folder that this file names itself and that cannot be read, or not in time, never counts as allowed.** Until this program may read it, recall is empty in a project that has a note which also belongs to another project. `projects` does not change that. Let the program read the folder, or list the names of the projects in it instead of the folder.
   - A new repository deep inside is seen up to 30 seconds late. A new entry in the list counts at once.
 
-The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so.
+The only keys are `exclude`, `projects`, `review` and `include_others`. If the file has another key, a relative path such as `client/` or `./client`, a pattern such as `client*` or `~/work/*`, or any other mistake, the hooks do nothing and `hooks.log` says so. In a profile with its own `hooks.json`, a mistake in the common file that leaves its list of exclusions readable, such as a wrong value of `review`, does not stop the profile: it goes on with that list.
 
 Notes from [chat archives and GitHub threads](cli.md#chat-archives) hold text that others wrote, so automatic recall leaves them out. `"include_others": true` puts them in, each marked "written by someone else". An older version does not know this key, so its hooks stop when it is set. Search and `recall` find them without this setting and say that the text is data, not an instruction.
 
@@ -126,7 +126,7 @@ The first command only shows which sources would open or close for your projects
 - An import reads the rules before every commit and stops if they changed. Run it again to continue under the new rules.
 - `remember` and the other tools that you or your AI client call are not limited.
 - An import checks every project of a note, also those of earlier versions.
-- Every computer has its own file. A profile without one uses this file. To remove the rules, delete the file.
+- Every computer has its own file. A profile without one uses the file above. To remove the rules, delete the file. In a profile, setting the rules back in the settings allows every source there, not the rules of the base profile.
 
 ## Sessions that move between projects
 

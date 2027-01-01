@@ -198,6 +198,8 @@ def excluded(names, snapshot=None):
     except PermissionError:
         raise ValueError("A folder in ~/.second-brain-github/hooks.json cannot be read, or not in time, so it is unknown which projects "
                          "to leave out. Allow this program to read that folder first.") from None
+    except hook.Waits as error:
+        raise ValueError(str(error)) from None
     except (RuntimeError, OSError, ValueError):
         raise ValueError("~/.second-brain-github/hooks.json cannot be read or is not valid, so it is unknown which "
                          "projects to leave out. Fix the file first.") from None

@@ -3215,6 +3215,33 @@ def captured_sessions(page):
         page.get_by_label("Review captured sessions here").click()
         expect(page.locator("#toast")).to_contain_text("saved as drafts right away")
         assert not hook.raw_settings().get("review")
+        # A new project with the earlier name of an excluded, renamed one is left out too, and the page says why.
+        import organize
+        organize.set_project("one", description="", aliases=["barn"], apply=True)
+        brain.save_memory("A new barn", project="barn")
+        hook.configure(exclude="barn")
+        page.reload()
+        page.click("nav a[href='#settings']")
+        box = page.locator("#capture-settings")
+        expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
+        hook.configure(exclude="one")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
+        page.evaluate("captured()")
+        expect(box).not_to_contain_text("earlier name of one")
+        # A folder with the earlier name leaves out both too.
+        (places["one"] / "barn").mkdir()
+        hook.configure(include="one")
+        hook.configure(include="barn")
+        hook.configure(exclude=str(places["one"] / "barn"))
+        page.evaluate("captured()")
+        expect(box).to_contain_text("has the name barn, which is also an earlier name of one, so both projects are left out")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
+        hook.configure(include=str(places["one"] / "barn"))
+        hook.configure(exclude="barn")
+        hook.configure(exclude="one")
+        # What the sentence advises does what it says.
+        hook.configure(include="barn")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one"}
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
@@ -5321,6 +5348,9 @@ def backup_file(page):
 
 def settings_after_failure(page):
     """Settings that the first load could not read say why, and are read again when the view is opened."""
+    import hook
+    # The list of exclusions is drawn also without the notes.
+    hook.configure(exclude="secret-client")
     down, refuse = ["load", "settings", "captures", "proposals"], dict(status=502, json=dict(error="GitHub request failed.", kind="github"))
     page.route("**/api", lambda r: r.fulfill(**refuse) if r.request.post_data_json["action"] in down else r.continue_())
     page.reload()

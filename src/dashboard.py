@@ -552,11 +552,24 @@ def annotate(data):
     return store.mutate(change, "Note on a digest")
 
 
+def hidden_by_folders(exclude):
+    """Return the renamed projects and earlier names that are left out, for what the page says about an excluded folder."""
+    if not any(map(hook.is_path, exclude)):
+        return []
+    try:
+        snapshot = store.load()
+        names = {n for project, about in brain.about_projects(snapshot).items() if about["aliases"] for n in (project, *about["aliases"])}
+        return sorted(organize.excluded(names, snapshot))
+    except (RuntimeError, ValueError, OSError):
+        return []
+
+
 def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used."""
     try:
         settings = hook.raw_settings()
-        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit())
+        return dict(waiting=hook.waiting(), exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=hook.search_limit(),
+                    notice=hook.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])))
     except RuntimeError as error:
         return dict(waiting=[], exclude=[], review=False, problem=str(error))
 

@@ -4,6 +4,7 @@ HTTP programs may read them, without the lists that name projects or people.
 """
 import contextlib
 import json
+import os
 from typing import NamedTuple
 
 import brain
@@ -42,10 +43,12 @@ class Setting(NamedTuple):
 ALWAYS = lambda old, new: True
 TURNED_ON = lambda old, new: new is True
 TURNED_OFF = lambda old, new: new is False
-FALLS_BACK = "This profile has no rules of its own after this, so the rules of the base profile apply again."
+ALL_HERE = "The rules of the base profile do not apply in this profile after this, so every source is allowed here."
 CHANGED = "This setting changed since it was read. Load the page again. Nothing was written."
 UNREADABLE = "This setting cannot be read on this computer. Look at it in the dashboard or with cli.py settings."
 LOST = "The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their defaults."
+LOOSER = ("The file with this number cannot be read. Saving starts a new one, so the other numbers that you set in it go back to their "
+          "defaults. The number you give is also looser than the default.")
 UNSEEN = object()
 
 
@@ -58,19 +61,23 @@ def source_rules():
     return None if found is None else [f"{provider}:{project}" for provider, project in found]
 
 
+def over_base():
+    """Say whether this is a profile and the base profile has rules of its own."""
+    return profiles.home() != profiles.base() and os.path.lexists(profiles.base() / "sources.json")
+
+
 def check_sources(value):
     if value is not None:
         sources.parsed(value)
         return {}
-    base = profiles.base() / "sources.json"
-    return dict(note=FALLS_BACK) if profiles.home() != profiles.base() and base.is_file() else {}
+    return dict(note=ALL_HERE) if over_base() else {}
 
 
 def allow_sources(value):
-    if value is None:
+    if value is None and not over_base():
         (profiles.home() / "sources.json").unlink(missing_ok=True)
     else:
-        sources.write(sources.parsed(value))
+        sources.write(None if value is None else sources.parsed(value))
 
 
 def configure(key):
@@ -112,7 +119,10 @@ def number(name, default, about, looser=lambda old, new: False, file=choices.pat
         try:
             choices.load(file)
         except ValueError:
-            return dict(note=LOST)
+            # A folder cannot be replaced by a new file, so there is nothing to ask.
+            if os.path.isdir(file()):
+                raise
+            return dict(note=LOOSER if looser(default, value) else LOST)
         return {}
     # Without the stored value nobody knows whether the new one is looser.
     return Setting(default, f"{low} to {high}", read, lambda value: choices.write(file, ranges, name, value),
@@ -182,7 +192,9 @@ def shown(name):
     setting = TABLE[name]
     out = dict(name=name, default=setting.default, range=setting.range, **(dict(about=setting.about) if setting.about else {}))
     try:
-        return dict(out, value=setting.read())
+        value = setting.read()
+        note = name == "excluded" and hook.shared_note()
+        return dict(out, value=value, **(dict(note=note) if note else {}))
     except (ValueError, RuntimeError, OSError) as error:
         # One damaged file must not hide the other settings. The message can hold a path with the account name.
         return dict(out, value=None, problem=UNREADABLE if store.WRITER.get() == store.CLIENT else str(error))
@@ -229,13 +241,14 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
         raise ValueError(f"Unknown setting. Use: {', '.join(TABLE)}.")
     setting = TABLE[name]
     with store.locked(setting.lock()) if setting.lock else contextlib.nullcontext():
+        unread = False
         try:
             old = setting.read()
         except (ValueError, RuntimeError, OSError):
             if add or remove:
                 raise
             # A damaged file can be repaired by setting the value again.
-            old = None
+            old, unread = None, True
         if seen is not UNSEEN and seen != old:
             raise ValueError(CHANGED)
         if add or remove:
@@ -254,7 +267,8 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
         if is_list(name):
             found = dict(found, added=[e for e in wanted or () if e not in (old or ())],
                          removed=[e for e in old or () if e not in (wanted or ())])
-        done = apply or wanted == old or not setting.asks(old, wanted)
+        # None is also what a file that cannot be read looks like, and setting it back can open what that file closes.
+        done = apply or wanted == old and not unread or not setting.asks(old, wanted)
         if done:
             written = setting.write(wanted)
             # Only the trash says what it did.

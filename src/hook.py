@@ -249,13 +249,61 @@ def settings_file():
     return file if present(file) else profiles.base() / "hooks.json"
 
 
+class Waits(RuntimeError):
+    """The shared hooks.json stops a profile. The message names that file, and callers must not replace it."""
+
+
+def usable(file):
+    """Return what parsed() gives, and in a profile say which shared file it waits for."""
+    try:
+        return parsed(content(file))
+    except RuntimeError:
+        if home() == profiles.base() or file != profiles.base() / "hooks.json":
+            raise
+        import store
+
+        # An AI client gets neither the name of the account on this computer nor that of the profile.
+        if store.WRITER.get() == store.CLIENT:
+            raise
+        raise Waits(f"The shared file {file} is not valid, so the profile {profiles.chosen()} waits for it and nothing "
+                    "was recalled or saved. Correct that file.") from None
+
+
+def shared_note():
+    """Say that a profile goes on with the list of a shared hooks.json that is wrong in another way, else return ''."""
+    file = profiles.base() / "hooks.json"
+    if home() == profiles.base() or not present(home() / "hooks.json") or not present(file):
+        return ""
+    try:
+        usable(file)
+    except Waits:
+        # Raises when the list cannot be read either, and then the profile waits.
+        shared_exclusions()
+        return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
+                "in it. Correct that file.")
+    return ""
+
+
 def shared_exclusions():
     """Return the exclusions of the base profile for a profile with settings of its own, else None."""
     file = profiles.base() / "hooks.json"
     if home() == profiles.base() or not present(file):
         return None if home() == profiles.base() else []
-    parsed(content(file))
-    return json.loads(file.read_text("utf-8")).get("exclude", [])
+    text = content(file)
+    try:
+        usable(file)
+    except RuntimeError as broken:
+        # Go on only when the whole list of exclusions is still readable. A key that nobody knows could be a misspelled one.
+        try:
+            data = json.loads(text, object_pairs_hook=unique)
+            entries = data["exclude"]
+            if set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list):
+                raise broken
+            parsed(json.dumps(dict(exclude=entries)))
+        except (ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+            raise broken from None
+        return entries
+    return json.loads(text).get("exclude", [])
 
 
 def copied_file():
@@ -289,7 +337,7 @@ def all_settings():
     file = settings_file()
     if not present(file):
         return set(), [], {}, [], []
-    found = parsed(content(file))
+    found = usable(file)
     return parsed(json.dumps(raw_settings())) if added_since() else found
 
 
@@ -322,7 +370,7 @@ def raw_settings():
     file = settings_file()
     if not present(file):
         return {}
-    parsed(content(file))
+    usable(file)
     data = json.loads(file.read_text("utf-8"))
     if later := [e for e in added_since() if e not in data.get("exclude", [])]:
         data["exclude"] = [*data.get("exclude", []), *later]
@@ -369,8 +417,11 @@ def write_settings(exclude, include, review, others, excluded):
     # The missing paths come fourth. One that is already in the file does not stop another change.
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
+    # Without a list of its own, nothing of an earlier record holds.
+    first = not present(home() / "hooks.json")
     replace(home() / "hooks.json", text)
-    if shared is not None:
+    # A shared file that is away for a moment must not make the program forget what was taken out.
+    if shared is not None and (first or present(profiles.base() / "hooks.json")):
         # Last, because a run that stops before it leaves out more and not less.
         replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 
@@ -1423,7 +1474,7 @@ def run(client, event, stream):
         if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
-        if event == "start" and (limit := search_limit()):
+        if event == "start" and (limit := " ".join(filter(None, (shared_note(), search_limit())))):
             write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end
