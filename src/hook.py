@@ -1136,7 +1136,8 @@ def send_unsent():
     """Save the sessions that could not be saved before. Everything that end() asked is asked again."""
     with store.locked(home() / "hooks" / "unsent", wait=False) as free:
         for file in unsent_files() if free else ():
-            client, saving = "unknown", False
+            client, saving, tried = "unknown", False, []
+            token = store.SENT.set(tried)
             try:
                 item = json.loads(file.read_text("utf-8"))
                 client = item["client"]
@@ -1145,9 +1146,13 @@ def send_unsent():
                     save(client, dict(text=item["text"], project=item["project"], key=file.stem))
             except Exception as error:
                 record(client, "save", error)
-                # One bad file must not stop the others. Without GitHub they would all fail.
-                if saving and not isinstance(error, ValueError):
+                # One bad file must not stop the others, also when GitHub refuses only its commit. Without GitHub, or
+                # when it refuses the read, they would all fail.
+                own = isinstance(error, ValueError) and not isinstance(error, store.NotFound) or type(error) is RuntimeError and tried
+                if saving and not own:
                     return
+            finally:
+                store.SENT.reset(token)
 
 
 def may_send(file, item):

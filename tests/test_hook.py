@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -1423,6 +1424,29 @@ class UnsentTest(HookTest):
         with patch.object(store, "mutate", side_effect=store.Offline("no")) as tried:
             hook.send_unsent()
         self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
+
+    def test_a_file_that_github_always_refuses_does_not_hold_up_the_others(self):
+        for session in ("bad", "s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        real = store.api
+
+        def api(path, payload=None):
+            if payload and payload["query"].startswith("mutation") and "bad" in base64.b64decode(
+                    payload["variables"]["input"]["fileChanges"]["additions"][0]["contents"]).decode():
+                raise RuntimeError("refused")
+            return real(path, payload)
+        with patch.object(store, "api", api):
+            hook.send_unsent()
+        [left] = self.kept()
+        self.assertEqual((len(self.saved()), json.loads(left.read_text())["text"].count("bad")), (2, 1))
+
+    def test_a_refused_read_costs_one_try(self):
+        for session in ("s1", "s2"):
+            self.offline(session, session + ONE + TWO)
+        for error in (store.NotFound("no"), RuntimeError("refused")):
+            with patch.object(store, "load", side_effect=error) as tried:
+                hook.send_unsent()
+            self.assertEqual((tried.call_count, len(self.kept())), (1, 2))
 
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
