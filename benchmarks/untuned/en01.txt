@@ -1,5 +1,5 @@
 [relatives]
-Grandma naps from two until half past three and dislikes being called then|when not to phone my father's mother
+Grandma naps from two until half past three and dislikes being called then|afternoon hours when my mother's mother is asleep
 Uncle sold his boat and bought a small vineyard|which relative makes wine these days
 My niece collects stamps with birds on them|present idea for my sister's daughter
 Dad hums when he is nervous|how to tell that my father feels anxious
@@ -15,7 +15,7 @@ Zippers glide again after rubbing them with a candle|stuck fastener on a coat
 The tablecloth and the formal blouse belong to the theatre group
 
 [kitchen]
-Cast iron must be dried on the stove right after rinsing|prevent rust on the heavy skillet
+The big pot has no lid, use the pizza tray|covering the largest stew vessel
 Onions make fewer tears when they were chilled first|chopping without crying
 Garlic burns in seconds, so it goes into the pan after the carrots|order of adding vegetables when frying
 The smoke detector goes off whenever we toast bagels|what sets the alarm screaming at breakfast

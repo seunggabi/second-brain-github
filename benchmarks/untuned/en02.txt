@@ -1,7 +1,7 @@
 [operations]
 The nightly import takes ninety minutes since the archive grew|why the batch job became slow
 Page the second person if nobody answers within ten minutes|escalation during an outage
-Old log files move to cold storage after a quarter|where the history of server output ends up
+Core dumps land on the shared drive under crash|where to look for memory snapshots after a failure
 Rotate the signing key every January|yearly renewal of cryptographic secrets
 The proxy drops uploads above forty megabytes|biggest file that users can send
 The server room history is a slow read for a second job
@@ -24,7 +24,7 @@ The participants of the chess final agreed on a time limit
 
 [customers]
 Refunds above two hundred go through finance|approval for returning a large amount of money
-Angry callers first get an apology, then a fix|dealing with upset clients on the telephone
+Callers who speak Dutch are passed to the Antwerp desk|routing telephone clients by language
 Hotels are our fastest growing segment|which industry brings the most new business
 Trial accounts are wiped after sixty days of silence|deleting inactive test users
 The pharmacy chain pays in advance each June|client that settles the bill before delivery
@@ -32,7 +32,7 @@ A large business hotel lost the telephone bill of its clients
 
 [code]
 Functions return early instead of nesting conditions|avoid deep if blocks
-Comments explain reasons, never mechanics|what to write next to source lines
+Generated files are never edited by hand|changing the output of a build tool manually
 Money is stored in cents as whole numbers|data type for prices
 A failing test is fixed before anything else is merged|priority when the build turns red
 Retry network calls three times with growing pauses|handling flaky connections

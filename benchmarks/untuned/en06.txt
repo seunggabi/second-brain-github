@@ -1,8 +1,8 @@
 [pets]
-The cat hides in the wardrobe when the hoover comes out|what frightens our kitten
+The cat only drinks from the bathroom tap|how our kitten gets enough water
 Parrots must not eat avocado|dangerous food for the bird
-Change only a third of the aquarium water at once|cleaning the fish tank gently
-The hamster wheel squeaks, so it moved to the hallway|noisy rodent toy
+Snails in the aquarium eat the algae|keeping the fish tank clear naturally
+The hamster escaped through the gap beside the radiator|spot where the rodent got out
 Walk the dog before the postman comes at ten|keep the puppy from barking at deliveries
 A toy bird and a fish picture hang over the puppy basket
 
@@ -15,25 +15,25 @@ Compost needs a layer of dry cardboard now and then|heap is too wet and smells
 The flowers and the salad for the summer wedding come from a farm
 
 [books and study]
-Give up on a novel after fifty boring pages|when to abandon a story
-Vocabulary sticks best right before sleep|learning foreign words in the evening
-Underline in pencil only|marking passages in a text
+Poems are read aloud, never in silence|enjoying verse the right way
+Grammar drills happen on the train to work|where I practise foreign sentence rules
+Dog-eared corners are banned, use the ribbon|marking the page where I stopped
 The library lends audiobooks for three weeks|borrowing period for spoken titles
 Summarise each chapter in one sentence|condensing what I read
 The evening story about foreign titles was marked as sold
 
 [music]
-Loosen the cello bow after practice|care of string instrument gear
+The cello travels in its own seat on planes|flying with a string instrument
 The choir needs more low voices|singers wanted for bass
-Drums are allowed until eight in the evening|latest hour for percussion
-Hang blankets on the walls while recording|reduce echo in the home studio
+Drums live in the basement because of the vibration|room for percussion
+Use the small microphone for vocals at close range|recording singing in the home studio
 New guitar strings go out of tune for two days|instrument sounds wrong after replacing parts
 The studio wanted parts for a string of lamps
 
 [photos]
 Hold the camera at the height of the child's eyes|better portraits of kids
 Golden light lasts for twenty minutes after sunrise|best moment for landscape shots
-Raw files are copied to two separate drives|backup of original pictures
-Cut holiday clips to under three minutes|length of vacation videos
-Clean the lens with a brush first, then with a cloth|removing dust from the glass
+Pictures older than ten years were scanned at high resolution|digitising the paper prints
+Holiday clips get music from the free archive|soundtrack for vacation videos
+Charge both batteries the night before a shoot|preparing power for the camera job
 The pictures of landscape and glass art were shown to kids

@@ -1,7 +1,7 @@
 [baking]
-Let the dough rest overnight for a chewy crust|better texture for homemade pizza
-Egg whites will not whip in a greasy bowl|meringue stays liquid
-Take the cookies out while the middle is still soft|when are biscuits ready
+A stone in the oven gives the crust dark spots|better underside for homemade pizza
+Sugar syrup must reach 118 degrees for nougat|temperature for making chewy candy
+Puff pastry goes into the oven straight from the fridge|how to get croissant layers to rise
 Swap half the butter for yoghurt to get a moist cake|replacing fat in a sponge
 Dust raisins with flour so they do not sink|dried fruit collects at the bottom
 The pizza place puts dried fruit in a sponge dessert
@@ -16,7 +16,7 @@ Beef broth and salmon are on the list for the neighbours
 
 [drinks]
 Grind the beans coarse for the French press|coffee setting for the plunger pot
-Green leaves turn bitter above eighty degrees|temperature for brewing tea
+Cold brew stands for sixteen hours in the pantry|steeping time for iced coffee
 The office espresso machine is descaled on Fridays|removing limestone from the work coffee maker
 Sparkling wine is opened by turning the bottle, not the cork|uncorking champagne safely
 Lemonade gets mint instead of sugar at our house|sweetener we leave out of summer refreshments

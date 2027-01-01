@@ -1,5 +1,5 @@
 [home money]
-Six months of expenses sit in the separate savings account|size of our emergency cushion
+Coins from the change bowl pay for the cinema|small fund for watching films
 The mortgage rate is fixed until 2034|when could the home loan get more expensive
 We split bills by income, not in half|how the couple shares costs
 Cash back from the blue card goes to the holiday jar|what the credit reward is used for
@@ -15,9 +15,9 @@ Keep tax receipts for seven years|how long to archive proof for the revenue offi
 The office asked for the original location of the sport documents
 
 [investing]
-Never put more than a tenth into one company|limit to avoid concentration in a single stock
+Buy index funds on payday, whatever the news says|timing of regular stock purchases
 Rebalance the portfolio on the first of March|yearly adjustment of asset weights
-Dividends are reinvested without asking me|what happens to shareholder payouts
+The fund fee dropped to 0.2 percent this year|what the asset manager charges
 I sold the crypto coins to pay for the roof|funding the house repair
 Bonds should match my age in percent|share of safe securities
 The stock of house paint is safe in a single shed
@@ -25,13 +25,13 @@ The stock of house paint is safe in a single shed
 [renting]
 The landlord must announce a visit two days ahead|notice before somebody inspects the flat
 Holes in the wall are filled before we hand over the keys|repairs when moving out
-The neighbours below complain about the piano after nine|noise trouble in the building
+The cellar compartment has number fourteen|which storage space below the house is ours
 Our deposit equals three months of rent|security money paid to the owner
 Subletting is fine for up to eight weeks|letting a guest take over the apartment temporarily
 The owner of the building took a guest on a flat boat
 
 [energy]
-Turn the boiler down two degrees when nobody is home|saving on heating while away
+Heat the hall only when guests stay over|saving on warmth in the corridor
 The dishwasher runs at night on the cheap tariff|lower electricity price for appliances
 Solar panels feed the grid from eleven to three|hours when we sell power
 Foil behind the radiators cut the gas use|trick that reduced warmth lost through the wall
