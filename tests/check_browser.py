@@ -3575,6 +3575,127 @@ def kept_for_later(page):
     assert "Late thought" in texts() and store.load().entries[walks].get("deleted_at")
 
 
+def typed_late(page):
+    """Nothing that is typed while an answer is on its way is lost, in the same box, in another one and in Leave out."""
+    import json
+    import hook
+    folder, toast = hook.home() / "hooks", page.locator("#toast")
+    folder.mkdir(exist_ok=True)
+    names = ("one", "two", "three", "four", "five")
+    base = {name: f"The gutter of {name} leaks\nsecond line" for name in names}
+    for n, name in enumerate(names):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=base[name], project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at=f"2026-01-01T00:00:0{n}+00:00")))
+    page.reload()
+    row = lambda name: page.locator(f"#captured li[data-key={name}]")
+    field = lambda name: row(name).locator("textarea")
+    expect(field("five")).to_be_visible()
+    # Every answer that draws the boxes again is late, and an action can be made to fail.
+    page.evaluate("""() => { const real = window.fetch; window.fails = false
+      window.fetch = async (url, init) => { const action = JSON.parse(init?.body || '{}').action, mine = ['settle_capture', 'configure_hooks', 'captures'].includes(action)
+        if (mine && window.fails && action !== 'captures') { await new Promise(done => setTimeout(done, 400)); throw new TypeError('down') }
+        const answer = await real(url, init); if (mine) await new Promise(done => setTimeout(done, 400)); return answer } }""")
+    words = "every one of these letters has to be here later "
+    state = lambda box: box.evaluate("n => [n === document.activeElement, n.selectionStart, n.selectionEnd]")
+
+    moved = []
+
+    def types(box, at, press):
+        """Press something, go to the field and type there, one letter after the other, while the answer is late."""
+        before = box.input_value()
+        press()
+        box.evaluate("(n, at) => { n.focus(); n.setSelectionRange(at, at) }", at)
+        top = box.bounding_box()["y"]
+        page.keyboard.type(words, delay=35)
+        answered(page)
+        assert state(box) == [True, at + len(words)] + [at + len(words)], (state(box), at + len(words))
+        expect(box).to_be_in_viewport()
+        moved.append(box.bounding_box()["y"] - top)
+        return before[:at] + words + before[at:]
+
+    save = lambda name: row(name).get_by_role("button", name="Save as a draft").click()
+    # Refused, and the session went on meanwhile: the new part is added behind what is typed.
+    hook.note(folder / "one.review", text=base["one"] + "\n- Said later")
+    wanted = types(field("one"), 4, lambda: save("one"))
+    expect(field("one")).to_have_value(wanted + "\n- Said later")
+    expect(row("one").locator(".error")).to_contain_text("This session went on")
+    # Failed, and typed in another box.
+    page.evaluate("window.fails = true")
+    wanted = types(field("two"), 7, lambda: save("one"))
+    expect(field("two")).to_have_value(wanted)
+    page.evaluate("window.fails = false")
+    # Another one above it is saved, and its box goes. The line that is being read stays where it is.
+    page.set_viewport_size(dict(width=1280, height=500))
+    page.evaluate("scrollBy(0, 700)")
+    wanted = types(field("two"), 9, lambda: save("one"))
+    assert abs(moved[-1]) < 2, moved
+    page.set_viewport_size(dict(width=1280, height=900))
+    expect(field("two")).to_have_value(wanted)
+    expect(row("one")).to_have_count(0)
+    # A selection stays too.
+    save("three")
+    field("two").evaluate("n => { n.focus(); n.setSelectionRange(3, 12) }")
+    expect(row("three")).to_have_count(0)
+    answered(page)
+    assert state(field("two")) == [True, 3, 12], state(field("two"))
+    # The box that was saved itself: what was typed after the press was not sent, so it stays to be copied.
+    wanted = types(field("four"), 0, lambda: save("four"))
+    expect(field("four")).to_have_value(wanted)
+    expect(row("four")).to_contain_text("This was saved without what you typed")
+    assert note_with("gutter of four")["text"] == base["four"]
+    expect(page.locator("#captured h2")).to_contain_text("(2)")
+    row("four").get_by_role("button", name="Close").click()
+    expect(row("four")).to_have_count(0)
+    # Without a field of his own the reader goes to the heading, as before.
+    save("five")
+    expect(row("five")).to_have_count(0)
+    expect(page.locator("#library h1")).to_be_focused()
+    save("two")
+    expect(page.locator("#captured section")).to_have_count(0)
+    if page.context.browser.browser_type.name == "chromium":
+        # Korean is composed letter by letter. Neither a new part nor the box beside it may end that.
+        for name in ("six", "seven"):
+            (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The gutter of {name} leaks", project=name, client="claude",
+                folder=str(hook.home()), secrets=0, sent=False, at="2026-01-02T00:00:00+00:00")))
+        page.evaluate("captured()")
+        expect(field("seven")).to_be_visible()
+        page.evaluate("() => { window.ended = []; addEventListener('compositionend', event => ended.push(event.data), true) }")
+        ime = page.context.new_cdp_session(page)
+        hook.note(folder / "six.review", text="The gutter of six leaks\n- Said later")
+        row("six").get_by_role("button", name="Save as a draft").click()
+        field("six").evaluate("n => { n.focus(); n.setSelectionRange(4, 4) }")
+        for part in "ㅎ", "하", "한", "한", "한", "한", "한":
+            ime.send("Input.imeSetComposition", dict(text=part, selectionStart=1, selectionEnd=1))
+            page.wait_for_timeout(250)
+        assert page.evaluate("ended") == [], page.evaluate("ended")
+        expect(row("six").locator(".error")).to_contain_text("This session went on")
+        ime.send("Input.insertText", dict(text="한"))
+        expect(field("six")).to_have_value("The 한gutter of six leaks\n- Said later")
+        assert state(field("six")) == [True, 5, 5], state(field("six"))
+        row("six").get_by_role("button", name="Discard", exact=True).click()
+        row("seven").get_by_role("button", name="Discard", exact=True).click()
+        expect(page.locator("#captured section")).to_have_count(0)
+    # Leave out: the next folder is typed before the answer to the first one, or to the switch beside it.
+    page.click("nav a[href='#settings']")
+    entry, box = page.get_by_label("Project name, or full path of a folder"), page.locator("#capture-settings")
+    entry.fill("secret-client")
+    page.keyboard.press("Enter")
+    entry.press("ControlOrMeta+a")
+    page.keyboard.type(words, delay=35)
+    answered(page)
+    expect(box.locator("li")).to_contain_text("secret-client")
+    expect(entry).to_have_value(words)
+    assert state(entry) == [True, len(words), len(words)], state(entry)
+    wanted = types(entry, 5, lambda: page.get_by_label("Review captured sessions in Library").check())
+    expect(entry).to_have_value(wanted)
+    expect(toast).to_contain_text("it waits in Library")
+    entry.fill("other-client")
+    page.keyboard.press("Enter")
+    expect(box.locator("li")).to_have_count(2)
+    expect(entry).to_have_value("")
+    expect(entry).to_be_focused()
+
+
 def capture_off(page):
     """Settings say which client has the hook that captures, and never that it is on when nobody can tell."""
     import hook
@@ -3734,8 +3855,6 @@ def captured_sessions(page):
         one.locator("textarea").fill("password: abcd1234")
         one.get_by_role("button", name="Save as a draft").click()
         expect(one.locator(".error")).to_contain_text("looks like it contains")
-        # The list is read and drawn again after a refusal, and a field that is just being replaced would take the text with it.
-        answered(page)
         one.locator("textarea").fill("Only this")
         one.get_by_role("button", name="Save as a draft").click()
         expect(page.locator("#toast")).to_contain_text("Saved as a draft.")
@@ -6956,7 +7075,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,
