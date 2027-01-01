@@ -3621,12 +3621,13 @@ def pressed_while_answering(page):
     with patch.object(weekly, "week", lambda *a: {**real(*a), "older": older()}):
         page.click("#week summary")
         dismiss = box.locator("article").filter(has_text="Tea of long ago").get_by_role("button", name="Dismiss")
-        for key[0], down, up in (("mouse", page.mouse.down, page.mouse.up),
-                                 ("space", lambda: page.keyboard.down(" "), lambda: page.keyboard.up(" "))):
+        # The mouse also takes the focus from a field that was typed in, which then says that it changed.
+        for key[0], first, down, up in (("mouse", lambda: page.locator("#query").press_sequentially("tea"), page.mouse.down, page.mouse.up),
+                                        ("space", dismiss.focus, lambda: page.keyboard.down(" "), lambda: page.keyboard.up(" "))):
             page.evaluate("week()")
             expect(box.get_by_role("heading", name="An older note (1)")).to_have_count(1)
             hold("week", start="void week()")
-            dismiss.focus()
+            first()
             point(dismiss)
             button = dismiss.element_handle()
             down()

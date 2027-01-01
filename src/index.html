@@ -726,8 +726,9 @@ function startHold() {
 addEventListener('pointerdown', event => event.button || startHold(), true)
 addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(), true)
 // The work of a click comes first. A touch has its click a little after the finger is up, and a drag has none.
+// A text field also says that it changed when a press elsewhere takes its focus, and that press is not over.
 for (const [name, after] of Object.entries({click:0, change:0, pointercancel:0, pointerup:300, keyup:300}))
-  addEventListener(name, () => hold && setTimeout(hold.end, after), true)
+  addEventListener(name, event => hold && (name !== 'change' || event.target.matches('select')) && setTimeout(hold.end, after), true)
 async function send(address, body, limited) {
   const stop = new AbortController(), silent = () => stop.abort()
   // A long action has no limit of its own. But the server answers others meanwhile, and all later saves wait for this one.
