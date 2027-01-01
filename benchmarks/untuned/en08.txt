@@ -1,0 +1,39 @@
+[side project]
+The recipe app stores everything on the phone, no account needed|does my cooking program require signing up
+Dark green is the brand colour and the logo is a leaf|foliage symbol for our product
+Support for tablets waits until someone asks twice|larger screens postponed
+The domain was bought for five years|how far ahead the web address is paid
+Beta testers get the paid tier free forever|thanks for early volunteers
+I watched a cooking contest on television last night
+
+[computers]
+The scanner saves to the folder called inbox|where digitised documents land
+An old laptop serves films to the living room|where the movies are streamed from
+The keyboard with brown switches goes to the office|quieter typing device for work
+Browser tabs are closed every Friday afternoon|weekly tidying of open pages
+The external drive makes clicking sounds, replace it|failing hard disk
+The movie poster in the hallway is from 1962
+
+[phone]
+The bank app breaks when the system language is not English|money program crashes because of a locale
+Voicemail is switched off, people should write|leaving me a spoken message
+Maps for Norway are saved offline|navigating Scandinavia without a signal
+The spare charger is in the glove compartment|power cable inside the vehicle
+Work mail does not exist on my private handset|reading company messages after hours
+The power company sent a fridge magnet
+
+[celebrations]
+The wedding cake is lemon with elderflower|flavour of the dessert at the marriage
+Grandpa wants no speeches at his eightieth|what to avoid at the birthday of the old man
+The office party is paid by the founders, not the team fund|who covers the staff celebration
+Graduation photos are taken by the fountain at noon|meeting point for pictures after the ceremony
+Gifts under fifteen euros for the secret exchange|price cap for the December surprise
+The dessert at the school fair was sold out early
+
+[neighbourhood]
+Bulky waste is collected only after a phone request|getting rid of an old sofa
+The playground gate is locked at dusk|until when can kids use the swings
+The postman leaves letters for number nine with us by mistake|mail of somebody else in our box
+The street fair blocks the garage on the second Sunday of May|day we cannot drive out
+Snow must be cleared from the pavement before seven|winter duty of residents
+The sofa in the waiting room of the vet is green

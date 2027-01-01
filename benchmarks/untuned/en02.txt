@@ -1,0 +1,39 @@
+[operations]
+The nightly import takes ninety minutes since the archive grew|why the batch job became slow
+Page the second person if nobody answers within ten minutes|escalation during an outage
+Core dumps land on the shared drive under crash|where to look for memory snapshots after a failure
+Rotate the signing key every January|yearly renewal of cryptographic secrets
+The proxy drops uploads above forty megabytes|biggest file that users can send
+The batch of new server racks arrived on Thursday
+
+[releases]
+We freeze merges on the day before a launch|when is changing the main branch forbidden
+Every flag gets an owner and an end date|rules for feature toggles
+A release that fails twice goes back to the drawing board|what happens after repeated broken deployments
+Changelog lines start with what the customer notices|style of the version notes
+Translations are pulled in on Monday evenings|schedule for updating other languages
+My colleague collects dictionaries of rare languages
+
+[meetings]
+Nobody presents slides during the Tuesday sync|format of our weekly call
+Decisions are written down before people leave the room|how agreements from a discussion get recorded
+Invite at most seven|maximum number of participants
+Whoever arrives last takes the notes|penalty for being late
+Interviews of candidates are never longer than fifty minutes|time limit when talking to applicants
+The weekly newspaper wrote two lines about our company
+
+[customers]
+Refunds above two hundred go through finance|approval for returning a large amount of money
+Callers who speak Dutch are passed to the Antwerp desk|routing telephone clients by language
+Hotels are our fastest growing segment|which industry brings the most new business
+Trial accounts are wiped after sixty days of silence|deleting inactive test users
+The pharmacy chain pays in advance each June|client that settles the bill before delivery
+Our clients got a calendar with mountain photographs
+
+[code]
+Functions return early instead of nesting conditions|avoid deep if blocks
+Generated files are never edited by hand|changing the output of a build tool manually
+Money is stored in cents as whole numbers|data type for prices
+A failing test is fixed before anything else is merged|priority when the build turns red
+Feature branches live for two days at most|how long work may stay apart from the main line
+The office printer is out of blue ink, a new build of the driver did not help
