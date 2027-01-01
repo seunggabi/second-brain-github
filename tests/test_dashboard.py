@@ -265,8 +265,42 @@ class ActionTest(RepositoryTest):
             self.call("append", 502, id=key, text="full", operation="b")
         operations.UNRECORDED.clear()
         self.assertEqual(self.said(key, "b"), (None, False))
-        self.assertIn("Read the note", self.call("append", 502, id=key, text="full", operation="b", again=True)["error"])
+        refused = self.call("append", 502, id=key, text="full", operation="b", again=True)["error"]
+        self.assertIn("Read the note. If the text is missing, close the note, open it again and add it there.", refused)
         self.assertEqual(brain.get(key)["text"].count("full"), 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write in every folder")
+    def test_the_second_place_for_a_record_is_private_and_still_counts_when_the_cache_can_be_written_again(self):
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        key, folder = brain.remember("walk", "p")["id"], operations.path().parent
+        lost = patch.object(store, "commit", side_effect=store.Unconfirmed("GitHub may or may not have saved it."))
+        self.addCleanup(folder.chmod, 0o700)
+        with patch("hook.home", hook.profiles.home), patch.dict(os.environ, HOME=home.name):
+            folder.chmod(0o500)
+            self.call("append", id=key, text="ok", operation="a")
+            with lost:
+                self.call("append", 502, id=key, text="both", operation="b")
+            place = operations.spare()
+            self.assertEqual([os.stat(p).st_mode & 0o777 for p in (place.parent, place)], [0o700, 0o600])
+            old = json.loads(place.read_text())
+            old["old"] = dict(next(iter(old.values())), at="2020-01-01T00:00:00+00:00")
+            place.write_text(json.dumps(old))
+            self.edit(brain.get(key), text=brain.get(key)["text"] + " more", operation="c")
+            self.assertEqual(set(json.loads(place.read_text())), {operations.Operation(k).key for k in "abc"})
+            # Another profile has a folder of its own, and knows none of these tries.
+            with patch.dict(os.environ, BRAIN_PROFILE="work"):
+                self.assertEqual(operations.spare().parent, Path(home.name, ".second-brain-github", "profiles", "work", "operations"))
+                self.assertEqual(operations.records(operations.spare()), {})
+            folder.chmod(0o700)
+            self.assertEqual(self.said(key, "a"), (True, False))
+            self.assertEqual(self.call("append", 502, id=key, text="ok", operation="a", again=True)["kind"], "unconfirmed")
+            # This one did not arrive. Its retry is noted in the cache, so both places hold it, and the newer record counts.
+            self.call("append", id=key, text="both", operation="b", again=True)
+            self.assertEqual(len([p for p in (operations.path(), place) if operations.Operation("b").key in json.loads(p.read_text())]), 2)
+            self.assertEqual(self.said(key, "b"), (True, True))
+            self.assertEqual(self.call("append", 502, id=key, text="both", operation="b", again=True)["kind"], "unconfirmed")
+        self.assertEqual([brain.get(key)["text"].count(w) for w in ("ok", "both")], [1, 1])
 
     def test_a_try_older_than_the_history_is_not_called_unsaved(self):
         key = brain.remember("walk", "p")["id"]
