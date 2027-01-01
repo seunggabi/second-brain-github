@@ -3850,6 +3850,17 @@ def phone_tabs(page):
     tab("tasks")
     expect(form).to_be_visible()
     expect(line).to_be_hidden()
+    # The window gets low while the reader is in the empty form. A press beside it does not fold it away.
+    page.fill("#tags", "")
+    tab("today")
+    text.click()
+    page.set_viewport_size(dict(width=844, height=390))
+    expect(form).to_be_visible()
+    page.locator("#today h1").click()
+    expect(text).not_to_be_focused()
+    expect(form).to_be_visible()
+    tab("tasks")
+    expect(form).to_be_hidden()
 
 
 def session_time(page):
