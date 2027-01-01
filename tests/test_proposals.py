@@ -1011,6 +1011,19 @@ class MergeTest(ProposalTest):
             with self.subTest(name):
                 self.refused("cannot be accepted", self.alone(change))
 
+    def test_an_undo_that_brings_a_link_back_twice_is_refused(self):
+        link = dict(target="f" * 32, type="relates_to")
+
+        def change(tree, keys):
+            had = store.revise(store.revise(self.row(keys[0]), "link", links=[link]), "unlink", links=[])
+            self.github.files[store.entry_path(keys[0])] = store.dump(had)
+            self.github.commits += 1
+            self.github.trees[self.github.head] = dict(self.github.files)
+            row = store.revise(had, "undo", links=[link, link])
+            row["history"][-1]["by"] = "brain"
+            tree[store.entry_path(keys[0])] = store.dump(row)
+        self.refused("cannot be accepted", self.alone(change))
+
     def test_a_null_that_a_note_already_holds_stops_nothing(self):
         def change(tree, keys):
             path = store.entry_path(keys[0])
