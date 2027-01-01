@@ -125,9 +125,9 @@ class SettingsTest(HistoryCase):
         with patch.dict(os.environ, BRAIN_PROFILE="work"):
             sources.write([("codex", "work")])
             asked = preferences.change("source_rules", reset=True)
-            self.assertEqual((asked["applied"], asked["note"]), (False, preferences.ALL_HERE))
             done = preferences.change("source_rules", reset=True, apply=True)
             self.assertEqual((done["value"], sources.rules()), (None, None))
+            self.assertEqual((asked["applied"], asked["note"]), (False, preferences.ALL_HERE))
             # A damaged file of the profile is not set back without the question.
             (profiles.home() / "sources.json").write_text("{")
             self.assertFalse(preferences.change("source_rules", reset=True)["applied"])

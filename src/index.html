@@ -1081,7 +1081,8 @@ async function captured(given) {
   // The answer comes after the redraw of the page, when a reader may be on a control in here.
   // A name in the list also leaves out the project that had it before, which can be another one by now.
   const renamed = found.exclude.map(e => {
-    const now = nowCalled(e)
+    // Without the notes, which the first load may not have read, nobody knows the earlier names.
+    const now = data && nowCalled(e)
     return now && now !== e && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.includes(now) ? [e, now] : null
   }).filter(Boolean)
   const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))

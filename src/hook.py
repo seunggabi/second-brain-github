@@ -383,7 +383,8 @@ def write_settings(exclude, include, review, others, excluded):
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
     replace(home() / "hooks.json", text)
-    if shared is not None:
+    # A shared file that is away for a moment must not make the program forget what was taken out.
+    if shared is not None and present(profiles.base() / "hooks.json"):
         # Last, because a run that stops before it leaves out more and not less.
         replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 

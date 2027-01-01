@@ -3181,6 +3181,9 @@ def captured_sessions(page):
         hook.configure(exclude="one")
         page.evaluate("captured()")
         expect(box).not_to_contain_text("earlier name of one")
+        # What the sentence advises does what it says.
+        hook.configure(include="barn")
+        assert organize.excluded({"one", "barn"}, store.load()) == {"one"}
     finally:
         (hook.home() / "hooks.json").unlink(missing_ok=True)
 
@@ -5190,6 +5193,9 @@ def backup_file(page):
 
 def settings_after_failure(page):
     """Settings that the first load could not read say why, and are read again when the view is opened."""
+    import hook
+    # The list of exclusions is drawn also without the notes.
+    hook.configure(exclude="secret-client")
     down, refuse = ["load", "settings", "captures", "proposals"], dict(status=502, json=dict(error="GitHub request failed.", kind="github"))
     page.route("**/api", lambda r: r.fulfill(**refuse) if r.request.post_data_json["action"] in down else r.continue_())
     page.reload()
