@@ -609,6 +609,24 @@ def refused_names(waiting):
     return found
 
 
+def capturing():
+    """Return the clients whose settings hold the hook that captures, and those whose settings cannot be read."""
+    on, unread = [], []
+    for client, name in hook.CLIENTS.items():
+        if client in hook.RECALL_ONLY:
+            continue
+        if hook.capture_on(client):
+            on.append(name)
+            continue
+        try:
+            hook.capture_file(client).read_text("utf-8")
+        except FileNotFoundError:
+            pass
+        except (OSError, UnicodeError):
+            unread.append(name)
+    return dict(on=on, unread=unread)
+
+
 def captures(data=None):
     """Return what waits for review and what the hooks leave out, or why hooks.json cannot be used.
 
@@ -616,7 +634,7 @@ def captures(data=None):
     """
     try:
         settings, waiting, names = excluded.raw_settings(), hook.waiting(), (data or {}).get("names")
-        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=excluded.search_limit(),
+        return dict(waiting=waiting, exclude=settings.get("exclude", []), review=settings.get("review", False), problem="", limit=excluded.search_limit(), capturing=capturing(),
                     notice=excluded.shared_note(), hidden=hidden_by_folders(settings.get("exclude", [])) if names else [],
                     refused=refused_names(waiting) if names and waiting and settings.get("exclude") else {})
     except RuntimeError as error:

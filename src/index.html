@@ -1156,7 +1156,7 @@ async function captured(given) {
   if (!given && box.key === key) return void otherNames(found)
   box.key = key
   if (given) preferred()
-  const {waiting, exclude, review, problem, limit, notice} = found
+  const {waiting, exclude, review, problem, limit, notice, capturing} = found
   const change = (action, fields, message) => async event => {
     event.preventDefault()
     const form = event.target.closest('li,form'), told = form?.querySelector('.error')
@@ -1226,8 +1226,13 @@ async function captured(given) {
     if (field) field.value = text + (field.defaultValue.startsWith(before) ? field.defaultValue.slice(before.length) : '')
   }
   rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
+      capturing.on.length > 0 && el('p', {}, `The hook that captures sessions is set up in: ${capturing.on.join(', ')}.`),
+      capturing.on.includes('Codex') && el('p', {}, 'Codex runs it only after you approved it there with /hooks. This page cannot see that.'),
+      capturing.unread.length > 0 && el('p', {}, `Nobody can tell whether capture is on in: ${capturing.unread.join(', ')}. Its settings file cannot be read.`),
+      !capturing.on.length && !capturing.unread.length && el('p', {}, 'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'),
+      !capturing.on.length && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', el('code', {}, 'node bin/second-brain-github.js --capture')),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
-        agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
+        agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'When a session is captured, it waits in Library for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions in Library before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
       exclude.length ? el('ul', {}, exclude.map(e => el('li', {}, e + ' ', button('Remove', event =>
         confirm(`Allow recall and capture for ${e} again?`) && change('configure_hooks', {include:e}, 'Removed from the list.')(event), 'link')))) : el('p', {}, 'None.'),

@@ -1500,15 +1500,19 @@ def give_up(file, why):
         file.with_suffix(".saved").unlink(missing_ok=True)
 
 
-def capture_on(client):
-    """Tell whether the settings of the client still hold the hook that captures. The same files as in lib/clients.js."""
+def capture_file(client):
+    """Return the settings file that holds the hook that captures. The same files as in lib/clients.js."""
     user, found = Path.home(), os.environ.get
-    file = dict(claude=Path(found("CLAUDE_CONFIG_DIR") or user / ".claude") / "settings.json",
+    return dict(claude=Path(found("CLAUDE_CONFIG_DIR") or user / ".claude") / "settings.json",
                 codex=Path(found("CODEX_HOME") or user / ".codex") / "hooks.json",
                 cursor=user / ".cursor" / "hooks.json",
                 devin=user / ".config" / "devin" / "config.json",
                 opencode=Path(found("XDG_CONFIG_HOME") or user / ".config") / "opencode" / "plugins" / "second-brain.js")[client]
-    text = excluded.content(file)
+
+
+def capture_on(client):
+    """Tell whether the settings of the client still hold the hook that captures."""
+    text = excluded.content(capture_file(client))
     if client == "opencode":
         return bool(re.search(r'^const EVENTS = .*"end"', text, re.MULTILINE))
     return f"--client {client} --event end" in text
