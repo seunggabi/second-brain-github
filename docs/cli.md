@@ -162,7 +162,7 @@ All of this is stored as tags, so older versions keep it, but they show it as or
 .venv/bin/python src/cli.py recall "holiday" --as_of 2023-05-01
 ```
 
-The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day. `update TARGET_ID --valid_until none` removes the end date, and `--valid_from none` the start date. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
+The new note then answers for today and the old one for days before June 2023. Without a `valid_until`, a replaced note is not found for any day, and neither is one that you also set to `deprecated`, because that says it was wrong. `update TARGET_ID --valid_until none` removes the end date, and `--valid_from none` the start date. To take changes back, use `undo` for one note, `undo_bulk` for a group and `rollback` for an import. Each adds a new version, and none removes an earlier one from the Git history.
 
 ## Review held notes
 

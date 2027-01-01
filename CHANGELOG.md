@@ -182,6 +182,9 @@ Intended differences from the first four tools:
 - Setup recognizes its own hook when it is written with other quotes or with variables or a program that you put in front, and says where the file from before is when such a hook also held another command. A comment with the same words no longer stops setup or uninstall. A settings file on one line stays on one line, and a Cursor hooks file that was `{}` is `{}` again after uninstall. A folder that is a link to a missing folder is named for each client, also in `doctor` and the dry run. It stops setup only for a client that you use. `profile` leaves out recall and capture when it cannot read them, and setup then keeps the choice of that computer.
 - On Windows, the reminder command that `reminders.py setup` prints for a profile names its cache folder. A command above 261 characters, which Windows may not take, leaves out the usual folder and is refused when it is still too long. Not tried on Windows yet.
 - In a profile, setting the source rules back in the settings gives the default, every source, and no longer the rules of the base profile. A mistake in the common `hooks.json` beside a readable list of exclusions no longer stops a profile that has its own. The settings say why a project with an earlier name of another one is left out, name a folder in the place of `choices.json` or `search.json`, and say when a new number is looser than the default while its file cannot be read.
+- An OpenCode session that goes on after it was saved no longer drops what came later: it goes into a second note that starts with `Later messages`.
+- A note that you kept from **Needs a look** or with `keep` stays kept after an undo of a later change, a restore from the trash and more changes than the history holds.
+- `recall` with `as_of` no longer returns a replaced note that you also deprecated.
 
 ### Security
 

@@ -224,7 +224,9 @@ def cut(text):
 def differences(before, after):
     """Return a line for each field other than the text that changes."""
     lines, shown = [], lambda value: "none" if value in (None, "", []) else str(value)
-    for key in sorted((set(before) | set(after)) - {*DERIVED, "text", "tags", "links"}):
+    if before.get("kept_as") != after.get("kept_as"):
+        lines.append("This note is marked to stay as it is." if after.get("kept_as") else "It is no longer marked to stay as it is.")
+    for key in sorted((set(before) | set(after)) - {*DERIVED, "text", "tags", "links", "kept_as"}):
         if before.get(key) != after.get(key):
             lines.append(f"{key}: {shown(before.get(key))} -> {shown(after.get(key))}")
     for key, name in (("tags", str), ("links", lambda e: f"{e['type']} {e['target']}")):
@@ -472,6 +474,9 @@ def replay(before, proposed, now):
         return None, "a note with this ID exists by now"
     if not now or now.get("deleted_at"):
         return None, "it was moved to the trash"
+    if proposed["history"][-1]["action"] == "keep" and now["text"] != proposed["text"]:
+        # The user kept other words, not these.
+        return None, "its text changed too"
     fields = {}
     for key in (set(before) | set(proposed)) - set(DERIVED):
         old, new, current = (row.get(key) for row in (before, proposed, now))

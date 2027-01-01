@@ -673,8 +673,17 @@ def is_fact(row):
     return volatility(row) == "durable" or bool(GUESSED["durable"].search(row["text"])) and holds_for(row) == "durable"
 
 
+def text_mark(text):
+    """Letters only, as in fingerprint, because guard reads some runs of digits as a card number."""
+    number = int(hashlib.sha256(text.encode("utf-8", "replace")).hexdigest(), 16)
+    return "".join(chr(97 + number // 26 ** i % 26) for i in range(24))
+
+
 def kept_as_it_is(row):
     """Tell whether the user said that this text is still true. A guess from its words must not ask again then."""
+    # kept_as outlives the history, which an undo, a restore and the limit of versions change. A new text does not match it.
+    if row.get("kept_as") and row["kept_as"] == text_mark(row["text"]):
+        return True
     last = next((h for h in reversed(row["history"]) if h["action"] in ("keep", "undo")), None)
     return bool(last) and last["action"] == "keep" and last["before"].get("text") == row["text"]
 
@@ -795,6 +804,8 @@ def keep_fields(snapshot, row, on):
         for a in unsupported(row):
             text = annotated(dict(text=text), on, "Checked", a["claim"], a["source"], "")
         fields["text"] = text
+    else:
+        fields["kept_as"] = text_mark(row["text"])
     return fields
 
 
