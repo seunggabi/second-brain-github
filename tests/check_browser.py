@@ -3575,6 +3575,79 @@ def kept_for_later(page):
     assert "Late thought" in texts() and store.load().entries[walks].get("deleted_at")
 
 
+def asked_again(page):
+    """A button answers only for the text that the reader was shown, and a question that is gone takes no typed text with it."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+
+    def waits(name, text):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=text, project=name, client="claude", folder=str(hook.home()),
+            secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+
+    row = lambda name: page.locator(f"#captured li[data-key={name}]")
+    field = lambda name: row(name).locator("textarea")
+    press = lambda name, button: row(name).get_by_role("button", name=button).click()
+    aside = page.locator("#captured li", has=page.get_by_role("button", name="Close"))
+    notes = lambda words: [n for n in store.load().entries.values() if words in n["text"]]
+    for name in ("again", "lost"):
+        waits(name, f"The valve of {name} drips")
+    page.reload()
+    expect(field("lost")).to_be_visible()
+    # The answer to a save is late, and it can be lost after the server did its work.
+    page.evaluate("""() => { const real = window.fetch; window.loses = false
+      window.fetch = async (url, init) => { const answer = await real(url, init)
+        if (JSON.parse(init?.body || '{}').action !== 'settle_capture') return answer
+        await new Promise(done => setTimeout(done, 400)); if (window.loses) throw new TypeError('down'); return answer } }""")
+
+    def late(name, words):
+        press(name, "Save as a draft")
+        field(name).evaluate("n => { n.focus(); n.setSelectionRange(n.value.length, n.value.length) }")
+        page.keyboard.type(words)
+        answered(page)
+
+    # Saved without the last words, and then the session asks again, with its new part only.
+    late("again", " LATE")
+    expect(aside.locator("textarea")).to_have_value("The valve of again drips LATE")
+    waits("again", "The new part of again")
+    page.evaluate("captured()")
+    expect(field("again")).to_have_value("The new part of again")
+    expect(aside.locator("textarea")).to_have_value("The valve of again drips LATE")
+    press("again", "Save and accept")
+    expect(row("again")).to_have_count(0)
+    assert len(notes("The new part of again")) == 1 and len(notes("The valve of again")) == 1, [n["text"] for n in notes("again")]
+    aside.get_by_role("button", name="Close").click()
+    expect(aside).to_have_count(0)
+    # Saved, but the answer is lost.
+    page.evaluate("window.loses = true")
+    late("lost", " LATE")
+    page.evaluate("window.loses = false")
+    assert len(notes("The valve of lost")) == 1
+    expect(aside.locator("textarea")).to_have_value("The valve of lost drips LATE")
+    expect(aside).to_contain_text("Nothing here can be saved any more")
+    aside.get_by_role("button", name="Close").click()
+    expect(aside).to_have_count(0)
+    if page.context.browser.browser_type.name != "chromium":
+        return
+    # A new part comes while one composes. The press that ends the composing is the one that would accept it unseen.
+    waits("composed", "The valve of composed drips")
+    page.evaluate("captured()")
+    expect(field("composed")).to_be_visible()
+    field("composed").evaluate("n => { n.focus(); n.setSelectionRange(4, 4) }")
+    page.context.new_cdp_session(page).send("Input.imeSetComposition", dict(text="한", selectionStart=1, selectionEnd=1))
+    hook.note(folder / "composed.review", text="The valve of composed drips\n- Not seen yet")
+    page.evaluate("request('captures').then(captured)")
+    expect(field("composed")).to_have_value("The 한valve of composed drips")
+    press("composed", "Save and accept")
+    expect(row("composed").locator(".error")).to_contain_text("This session went on")
+    expect(field("composed")).to_have_value("The 한valve of composed drips\n- Not seen yet")
+    assert not notes("Not seen yet")
+    press("composed", "Save and accept")
+    expect(row("composed")).to_have_count(0)
+    assert len(notes("Not seen yet")) == 1
+
+
 def typed_late(page):
     """Nothing that is typed while an answer is on its way is lost, in the same box, in another one and in Leave out."""
     import json
@@ -3639,13 +3712,15 @@ def typed_late(page):
     answered(page)
     assert state(field("two")) == [True, 3, 12], state(field("two"))
     # The box that was saved itself: what was typed after the press was not sent, so it stays to be copied.
-    wanted = types(field("four"), 0, lambda: save("four"))
-    expect(field("four")).to_have_value(wanted)
-    expect(row("four")).to_contain_text("This was saved without what you typed")
+    four = page.get_by_label("Captured from four")
+    wanted = types(four, 0, lambda: save("four"))
+    expect(four).to_have_value(wanted)
+    aside = page.locator("#captured li", has=four)
+    expect(aside).to_contain_text("Nothing here can be saved any more")
     assert note_with("gutter of four")["text"] == base["four"]
     expect(page.locator("#captured h2")).to_contain_text("(2)")
-    row("four").get_by_role("button", name="Close").click()
-    expect(row("four")).to_have_count(0)
+    aside.get_by_role("button", name="Close").click()
+    expect(four).to_have_count(0)
     # Without a field of his own the reader goes to the heading, as before.
     save("five")
     expect(row("five")).to_have_count(0)
@@ -3672,7 +3747,12 @@ def typed_late(page):
         ime.send("Input.insertText", dict(text="한"))
         expect(field("six")).to_have_value("The 한gutter of six leaks\n- Said later")
         assert state(field("six")) == [True, 5, 5], state(field("six"))
+        # The part came while he composed, so the first press after that is refused, and the next one counts.
+        row("six").locator(".error").evaluate("n => n.textContent = ''")
         row("six").get_by_role("button", name="Discard", exact=True).click()
+        expect(row("six").locator(".error")).to_contain_text("This session went on")
+        row("six").get_by_role("button", name="Discard", exact=True).click()
+        expect(row("six")).to_have_count(0)
         row("seven").get_by_role("button", name="Discard", exact=True).click()
         expect(page.locator("#captured section")).to_have_count(0)
     # Leave out: the next folder is typed before the answer to the first one, or to the switch beside it.
@@ -5988,7 +6068,7 @@ def focus_after_refresh(page):
     excluded.configure(exclude="client")
     page.evaluate("load()")
     expect(box).to_contain_text("client")
-    expect(box.locator("input").first).to_be_focused()
+    expect(box.get_by_role("button", name="Leave out")).to_be_focused()
 
 
 def refresh(page):
@@ -7075,7 +7155,7 @@ CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_lang
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
-              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, settings_place=settings_place, kept_for_later=kept_for_later,
+              waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, capture_off=capture_off, typed_late=typed_late, asked_again=asked_again, settings_place=settings_place, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
               three_versions=three_versions, try_instructions=try_instructions, repeating_task=repeating_task,
               review_sent_again=review_sent_again, damaged_storage=damaged_storage, keyboard=keyboard, scan=scan,

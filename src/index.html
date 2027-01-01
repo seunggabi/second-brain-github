@@ -1152,30 +1152,49 @@ let composed = null
 addEventListener('compositionstart', event => composed = event.target, true)
 addEventListener('compositionend', () => composed = null, true)
 
-/* Give a field the text of the server. What the reader changed stays, and a part that came at the end is added there. The cursor stays. */
-function renew(field, text) {
+// Fields in which someone composes, and the text that waits for the end of that.
+const unshown = new Map()
+
+/* Give a field the text of the server. What the reader changed stays, and a part that came at the end is added there. The cursor stays.
+   False when the two cannot be joined. field.dataset.seen names the text that the reader was shown, and an answer counts only for that. */
+function renew(field, text, seen) {
+  if (composed === field) {
+    // Added when the composing ends. A press can be what ends it, so that part does not count as shown until the next redraw.
+    if (!unshown.has(field)) field.addEventListener('compositionend', () => {
+      const late = unshown.get(field)
+      unshown.delete(field)
+      renew(field, late)
+    }, {once:true})
+    unshown.set(field, text)
+    return true
+  }
   const shown = field.value, before = field.defaultValue, touched = !same(field)
-  const wanted = !touched ? text : text.startsWith(before) ? shown + text.slice(before.length) : shown
-  const at = [field.selectionStart, field.selectionEnd, field.selectionDirection], top = field.scrollTop
+  if (touched && !text.startsWith(before)) return false
+  // Read only for a text that changed: each of these makes the browser lay out the page.
+  const at = !touched && text !== before && [field.selectionStart, field.selectionEnd, field.selectionDirection], top = at && field.scrollTop
   field.defaultValue = text
-  if (wanted === shown) return
-  const write = () => {
-    if (touched) return field.setRangeText(wanted.slice(shown.length), field.value.length, field.value.length, 'preserve')
-    field.value = wanted
+  if (seen) field.dataset.seen = seen
+  if (touched) field.setRangeText(text.slice(before.length), shown.length, shown.length, 'preserve')
+  else if (at) {
+    field.value = text
     field.setSelectionRange(...at)
     field.scrollTop = top
   }
-  composed === field ? field.addEventListener('compositionend', write, {once:true}) : write()
+  return true
 }
 
-// Sessions that were saved while the reader typed on in their box.
-const late = new Map()
+// Boxes whose question is gone or was asked anew, with text that is nowhere else, and their sessions.
+const aside = new Map()
+const putAside = (row, c) => {
+  delete row.dataset.key
+  aside.set(row, c)
+}
 
 /* Sessions that the hooks captured and that wait for a yes, and the projects that the hooks leave out. */
 async function captured(given) {
   const box = $('captured'), rules = $('capture-settings')
   // Text that is being trimmed is not replaced by a refresh.
-  const typing = () => !given && [...box.querySelectorAll('textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
+  const typing = () => !given && [...box.querySelectorAll('[data-key] textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
   if (typing()) return
   let found
   // An answer that was asked for before a change must not take the change back.
@@ -1203,15 +1222,15 @@ async function captured(given) {
   // Setup connects the first three, and gives the others only hooks, by their names.
   const named = off.filter(name => ['Devin', 'OpenCode'].includes(name)), none = !Object.keys(capturing).length
   const commands = [(none || off.length > named.length) && '--capture', named.length > 0 && `setup --capture-in ${named.join(',').toLowerCase()}`].filter(Boolean)
-  const change = (action, fields, message, c) => async event => {
+  const change = (action, fields, message) => async event => {
     event.preventDefault()
     const pressed = event.target, here = rules.contains(pressed), form = pressed.closest('li,form'), told = form?.querySelector('.error')
+    const of = form?.dataset.key, text = of && form.querySelector('textarea')
     if (told) told.textContent = ''
+    if (text) text.dataset.sent = text.value
     event.target.disabled = true
     try {
       const sent = typeof fields === 'function' ? fields() : fields, {accepted, ...now} = await write(action, sent)
-      // What was typed since the press was not sent.
-      if (sent.text !== undefined && form.querySelector('textarea').value !== sent.text) late.set(c.key, c)
       if (pressed === form && entry.value.trim() === sent.exclude) form.reset()
       await captured(now)
       if (!here) refocus()
@@ -1225,9 +1244,10 @@ async function captured(given) {
       if (told) {
         told.textContent = failed('saved', error)
         // A session that went on shows its new part, and the error stays with it.
-        if (form.dataset.key) await request('captures').then(captured, () => {})
-        const again = !told.isConnected && box.querySelector(`li[data-key="${CSS.escape(form.dataset.key)}"] .error`)
-        if (again) again.textContent = told.textContent
+        if (of) await request('captures').then(captured, () => {})
+        if (text) delete text.dataset.sent
+        const again = told.isConnected ? told : box.querySelector(`li[data-key="${CSS.escape(of)}"] .error`)
+        again ? again.textContent = told.textContent : say(told.textContent)
         if (document.activeElement === document.body) [...form.querySelectorAll('button')].find(b => b.textContent === pressed.textContent)?.focus({preventScroll:true})
         return
       }
@@ -1239,15 +1259,15 @@ async function captured(given) {
     }
   }
   const told = () => el('p', {className:'error', role:'alert'})
+  const drawn = new Map([...box.querySelectorAll('li[data-key]')].map(row => [row.dataset.key, row]))
   const session = c => {
-    const row = box.querySelector(`li[data-key="${CSS.escape(c.key)}"]`) || el('li', {data:{key:c.key}}), old = row.querySelector('textarea')
-    const text = old || el('textarea', {rows:6, defaultValue:c.text, aria:{label:`Captured from ${c.project}`}})
-    if (late.get(c.key) === c) {
-      around(row, el('p', {}, `${c.project} · ${moment(c.at)}`), text, el('p', {}, 'This was saved without what you typed after you pressed the button. Copy what you still need before you close it.'),
-        button('Close', () => { late.delete(c.key); row.remove(); box.key = null; refocus(); captured() }))
-      return row
+    let row = drawn.get(c.key), text = row?.querySelector('textarea')
+    if (text && !renew(text, c.text, c.seen)) {
+      putAside(row, c)
+      row = text = null
     }
-    if (old) renew(old, c.text)
+    row ||= el('li', {data:{key:c.key}})
+    text ||= el('textarea', {rows:6, defaultValue:c.text, data:{seen:c.seen}, aria:{label:`Captured from ${c.project}`}})
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
     around(row, el('p', {}, `${c.project} · ${moment(c.at)}`),
@@ -1266,11 +1286,11 @@ async function captured(given) {
         : c.unread ? el('p', {}, `It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-        onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value}), 'Saved as a draft.', c)}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
+        onclick:change('settle_capture', () => ({key:c.key, seen:text.dataset.seen, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
         // Whoever read the text here has reviewed it.
         !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-          onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value, accepted:true}), 'Saved and accepted.', c)}, 'Save and accept'),
-        button('Discard', change('settle_capture', {key:c.key, seen:c.seen}, 'Discarded.')),
+          onclick:change('settle_capture', () => ({key:c.key, seen:text.dataset.seen, text:text.value, accepted:true}), 'Saved and accepted.')}, 'Save and accept'),
+        button('Discard', change('settle_capture', () => ({key:c.key, seen:text.dataset.seen}), 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
     return row
@@ -1280,9 +1300,21 @@ async function captured(given) {
   const leave = rules.querySelector('form') || el('form', {onsubmit:event => change('configure_hooks', () => ({exclude:entry.value.trim()}), 'The hooks leave this project out from now on.')(event)},
     el('label', {}, 'Project name, or full path of a folder', el('input', {required:true, placeholder:'~/work/client'})), told(), el('button', {}, 'Leave out'))
   const entry = leave.querySelector('input'), shown = leave.parentNode || el('div')
-  for (const c of waiting) late.delete(c.key)
-  const rows = [...waiting, ...late.values()]
-  around(list, rows.map(session))
+  const asked = new Set(waiting.map(c => c.key))
+  for (const [key, row] of drawn) {
+    const text = row.querySelector('textarea')
+    if (!asked.has(key) && text && !same(text) && text.value !== text.dataset.sent) putAside(row, {key, head:row.firstElementChild.textContent})
+  }
+  const rows = waiting.map(session)
+  // Beside the new question, if there is one.
+  for (const [row, c] of aside) {
+    around(row, el('p', {}, c.head || `${c.project} · ${moment(c.at)}`), row.querySelector('textarea'),
+      el('p', {}, 'Nothing here can be saved any more: the session was saved or discarded, or it asks again with another text. Copy what you still need before you close this box.'),
+      button('Close', () => { aside.delete(row); row.remove(); box.key = null; refocus(); captured() }))
+    const at = rows.findIndex(r => r.dataset.key === c.key)
+    rows.splice(at < 0 ? rows.length : at + 1, 0, row)
+  }
+  around(list, rows)
   around(section, el('h2', {}, `Captured sessions to review (${waiting.length})`),
     el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it. A draft waits under "Needs a look" until you accept it.'), list)
   around(box, rows.length > 0 && section)
