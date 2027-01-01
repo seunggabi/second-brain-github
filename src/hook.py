@@ -717,10 +717,12 @@ def take(client, payload, folders, before):
     folders = [*folders, *seen]
     # A folder that is being removed right now can have lost its .git before this.
     was = {folder: facts if folder in seen or facts == before.get(folder) else None for folder, facts in noted(folders).items()}
-    earlier = was
+    earlier, part = was, False
     # What waits from the version before has no record of its own.
     for file in earlier_files if later else (claim.with_suffix(".unsent"), *earlier_files):
         earlier = joined(earlier, file)
+        # Each on its own, because a damaged one makes the whole unknown.
+        part = part or excluded_part(dict(earlier={f: facts for f, facts in (earlier_facts(file) or {}).items() if f in was}))
     try:
         remember(client, payload, earlier)
     except OSError as error:
@@ -728,13 +730,22 @@ def take(client, payload, folders, before):
         try_record(client, "end", error)
         earlier = dict.fromkeys(was)
     was = {folder: facts if earlier[folder] else None for folder, facts in was.items()}
-    if not later and excluded_part(dict(earlier=earlier)):
+    if not later and part:
         # An earlier end took these from the excluded folder. Nobody can tell where the others were typed.
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+        held, waits = set(), claim.with_suffix(".unsent")
+        try:
             # Unless they still wait for the question, because this end writes over them.
-            waits = claim.with_suffix(".unsent")
-            if not waits.exists() or left_out(json.loads(waits.read_text("utf-8"))) == "out":
-                told |= told_in(had) or set()
+            item = json.loads(waits.read_text("utf-8"))
+            held = {*map(digest_of, split(item["text"])[1])}
+            if left_out(item) == "out":
+                held = set()
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+            # An item that nobody can judge keeps its messages.
+            if not held:
+                write_log(client, "end", "A session that waited could not be read, so what it held is not kept.")
+        told |= (told_in(had) or set()) - held
         messages = [m for m in messages if digest_of(m) not in told]
         if sum(map(len, messages)) < SESSION_MINIMUM:
             return

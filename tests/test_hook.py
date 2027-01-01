@@ -2701,6 +2701,40 @@ class UnsentTest(HookTest):
                     hook.settle(item["key"], f"{case} approved")
                     self.assertIn(f"{case} approved", [r["text"] for r in saved()])
 
+    def test_a_message_that_was_discarded_does_not_come_back_with_the_next_ones(self):
+        for case in ("waits", "no answer", "damaged"):
+            with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
+                side, bare = self.home / "trees" / case, self.home / "secret.git"
+                if not bare.exists():
+                    (bare / "worktrees").mkdir(parents=True)
+                self.worktree(side, case, bare)
+                (bare / "config").write_text("[core]\n\tbare = true\n")
+                old, between, new = (f"{case} {word} " + word[0] * 110 for word in ("old", "between", "new"))
+                self.config("{}")
+
+                def end(*texts):
+                    self.finish("claude", session_id=case, cwd=str(side), transcript_path=self.transcript("claude", *(dict(claude(t), cwd=str(side)) for t in texts), name=f"{case}.jsonl"))
+                with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                    end(old)
+                self.config('{"exclude": ["secret"]}')
+                hook.discard_excluded()
+                self.assertEqual(self.kept(), [])
+                side.rename(self.home / f"old-{case}")
+                (side / ".git").mkdir(parents=True)
+                end(old, between)
+                [file] = self.kept()
+                self.assertNotIn(old, file.read_text("utf-8"))
+                if case == "damaged":
+                    file.write_text("{")
+                with patch.object(hook, "left_out", side_effect=RuntimeError("no answer")) if case == "no answer" else contextlib.nullcontext():
+                    end(old, between, new)
+                hook.send_unsent()
+                [item] = hook.waiting()
+                self.assertEqual([t in item["text"] for t in (old, between, new)], [False, case != "damaged", True])
+                self.assertEqual("could not be read" in self.log(), case == "damaged")
+                self.assertTrue(item["part"] or item["gone"])
+                hook.settle(item["key"])
+
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
