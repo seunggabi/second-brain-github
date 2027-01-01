@@ -648,6 +648,46 @@ class StaleTest(DigestCase):
         age(60)
         self.assertEqual(self.reasons(), {"The lift pass costs $50": ["likely_to_change"]})
 
+    def test_a_kept_guess_outlives_undo_the_trash_and_the_history(self):
+        def kept():
+            key = self.save("The lift pass costs $45", days=60)
+            brain.keep(key, brain.review_stale("a")["items"][0]["revision"])
+            return key
+
+        def still(key):
+            self.edit(key, updated_at=(datetime.now(timezone.utc) - timedelta(days=60)).isoformat())
+            found = key not in {i["id"] for i in brain.review_stale("a")["items"]}
+            brain.forget(key)
+            return found
+
+        key = kept()
+        brain.update(key, tags=["travel"])
+        brain.undo(key)
+        self.assertTrue(still(key), "a tag change that was taken back")
+        key = kept()
+        brain.forget(key)
+        brain.undo(key)
+        self.assertTrue(still(key), "the trash and back")
+        self.addCleanup(store.versions_file().unlink, missing_ok=True)
+        store.versions_file().write_text('{"kept": 10}')
+        key = kept()
+        for n in range(12):
+            brain.update(key, tags=[f"t{n}"])
+        self.assertTrue(still(key), "more changes than versions")
+        # Kept by an older version, which left only its history.
+        key = kept()
+        stored = json.loads(self.github.files[store.entry_path(key)])
+        del stored["kept_as"]
+        self.github.files[store.entry_path(key)] = store.dump(stored)
+        self.github.commits += 1
+        brain.update(key, tags=["travel"])
+        brain.undo(key)
+        self.assertTrue(still(key), "kept before this version")
+        key = kept()
+        self.assertNotIn("kept_as", brain.get(key))
+        brain.undo(key)
+        self.assertFalse(still(key), "the keep itself was taken back")
+
     def test_keep_update_and_retire(self):
         past = (date.today() - timedelta(days=1)).isoformat()
         keys = [self.save(t, days=400) for t in ("one", "two", "three")]

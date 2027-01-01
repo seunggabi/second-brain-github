@@ -968,6 +968,9 @@ def versions_kept():
 
 def revise(entry, action, **fields):
     """Return a new revision of the entry that keeps the previous state in its history."""
+    # A note that an older version kept has the mark only in its history. An undo may be taking that back.
+    if action != "undo" and "kept_as" not in entry and digest.kept_as_it_is(entry):
+        entry = {**entry, "kept_as": digest.text_mark(entry["text"])}
     # The approval stays out of history, so no undo in any version can bring it back.
     before = {k: v for k, v in entry.items() if k not in ("history", "id", "approved")}
     row = {**entry, **fields, "revision": entry["revision"] + 1, "updated_at": now()}

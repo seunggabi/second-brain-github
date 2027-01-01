@@ -483,7 +483,7 @@ FROM_OTHERS = store.FROM_OTHERS
 
 def view(row):
     # part is for the server: search_memories has a fixed result.
-    out = {k: v for k, v in row.items() if k not in ("history", "part") and v not in ([], None)}
+    out = {k: v for k, v in row.items() if k not in ("history", "part", "kept_as") and v not in ([], None)}
     # A time without a day, or one that cannot be read, counts as none.
     out.pop("due_time", None)
     if at := tasks.due_at(row):
