@@ -538,30 +538,63 @@ class RetryTest(ProposalTest):
         proposals.merge(2)
         self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
 
-    def test_a_commit_that_was_replaced_before_the_pull_request_opened_is_noticed(self):
-        """GitHub keeps no record of a push to a branch that has no pull request yet."""
+    def replacing(self, **fields):
+        """Return a GitHub where somebody puts another commit on the branch just before the pull request opens."""
         real = self.github.review
 
         def review(query, values):
             if query == proposals.CREATE:
                 name = values["input"]["headRefName"]
-                self.github.trees[PUSHED] = self.github.trees[self.github.refs[name]]
-                self.github.refs[name] = PUSHED
+                tree = dict(self.github.trees[self.github.refs[name]])
+                path = next(p for p, t in tree.items() if store.tracked(p) and p != store.INDEX and self.github.files.get(p) != t)
+                tree[path] = store.dump({**json.loads(tree[path]), **fields})
+                self.github.trees[PUSHED], self.github.refs[name] = tree, PUSHED
             return real(query, values)
+        return patch.object(self.github, "review", review)
+
+    def test_a_commit_that_was_replaced_before_the_pull_request_opened_is_noticed(self):
+        """GitHub keeps no record of a push to a branch that has no pull request yet."""
+        lost, close, delete = "createPullRequest", "closePullRequest", "deleteRef"
         for name, lose, refuse, words, state in (
-                ("", set(), set(), "pull request 1 was closed again", "CLOSED"), ("the answer is lost", {"createPullRequest"}, set(), "pull request 1 was closed again", "CLOSED"),
-                ("closing fails", set(), {"closePullRequest"}, "could not be closed. Do not merge it.*/pull/1$", "OPEN")):
+                ("", set(), set(), "pull request 1 was closed again", "CLOSED"), ("the answer is lost", {lost}, set(), "pull request 1 was closed again", "CLOSED"),
+                ("closing fails", set(), {close}, "pull request 1 was closed again", "CLOSED"), ("only closing works", set(), {delete}, "pull request 1 was closed again", "CLOSED"),
+                ("both fail", set(), {close, delete}, "could not be closed. Do not merge it.*/pull/1$", "OPEN")):
             with self.subTest(name):
                 self.github.refs, self.github.pulls, self.github.lose, self.github.refuse = {}, [], lose, refuse
                 keys = self.notes(f"one {name}", f"two {name}")
-                with patch.object(self.github, "review", review), self.assertRaises(Exception) as caught:
+                with self.replacing(text="slipped in"), self.assertRaises(Exception) as caught:
                     self.tag(keys)
                 self.assertRegex(str(caught.exception), f"Somebody changed the branch.*{words}")
                 self.assertNotIn("cli.py", str(caught.exception))
                 self.assertEqual(([p["state"] for p in self.github.pulls], self.row(keys[0])["tags"]), ([state], []))
                 self.github.refuse = set()
+                found = self.tag(keys)["proposal"]
                 if state == "CLOSED":
-                    self.assertEqual(self.tag(keys)["proposal"]["number"], 2)
+                    self.assertEqual((found["number"], found["already_open"]), (2, False))
+                else:
+                    self.assertEqual((found["number"], found["already_open"], found["changed"]), (1, True, True))
+                    self.assertIn("close it before you ask again", found["next"])
+                    self.assertNotIn("merge", found["next"])
+
+    def test_the_same_from_another_computer_is_no_replacement(self):
+        """Two computers ask at once, so only the times of the two commits differ."""
+        keys = self.notes("one", "two")
+        self.github.lose = {"createPullRequest"}
+        with self.replacing(updated_at="2030-01-01T00:00:00+00:00"):
+            self.assertEqual(self.tag(keys)["proposal"]["number"], 1)
+        self.assertEqual([p["state"] for p in self.github.pulls], ["OPEN"])
+
+    def test_an_equal_request_for_every_kind_finds_the_open_proposal(self):
+        keys = self.notes("one", "two", project="old")
+        digest_of = dict(project="old", text="The summary", sources=[dict(id=k, revision=1) for k in keys],
+                         start=str(date.today() - timedelta(days=7)), end=str(date.today() + timedelta(days=1)))
+        for number, (name, given) in enumerate((("save_digest", digest_of), ("bulk_edit", dict(ids=keys, add_tags=["new"], apply=True)),
+                                                ("move_project", dict(source="old", target="b", apply=True)),
+                                                ("link", dict(source_id=keys[0], target_id=keys[1], type="supersedes"))), 1):
+            with self.subTest(name):
+                first, second = (self.ai(name, **given)["proposal"] for _ in range(2))
+                self.assertEqual([(p["number"], p["already_open"], "changed" in p) for p in (first, second)], [(number, False, False), (number, True, False)])
+                self.assertIn("they merge the pull request", second["next"])
 
     def test_a_request_does_not_wait_for_ever_and_makes_no_folder_after_an_uninstall(self):
         keys = self.notes("one", "two")

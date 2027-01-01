@@ -433,11 +433,10 @@ def send(query, repo, **values):
             "Your notes did not change.") from None
 
 
-def intent(snapshot, changed, message):
-    """Fingerprint what is asked for, without times and new IDs, so that a retry finds the proposal of the first try."""
+def intent(pairs, message):
+    """Fingerprint what is asked for, without times and new IDs, so that a retry finds the proposal of the first try. pairs: see rows."""
     found = []
-    for key, row in changed.items():
-        before = snapshot.entries.get(key)
+    for key, (before, row) in pairs.items():
         fields = {k: bool(v) if k == "deleted_at" else v for k, v in row.items() if k not in DERIVED}
         found.append(json.dumps([key if before else "", before["revision"] if before else 0, fields], sort_keys=True))
     return hashlib.sha256(json.dumps([message, sorted(found)]).encode()).hexdigest()[:20]
@@ -447,6 +446,7 @@ def discard_branch(ref):
     # The change is already decided here. A branch that stays behind is read by nothing.
     with contextlib.suppress(RuntimeError, KeyError, TypeError):
         store.graphql(DELETE_REF, input=dict(refId=ref))
+        return True
 
 
 def discard_merged(item):
@@ -489,17 +489,19 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     if len(portability.first_batch(changed, store.FILES_PER_COMMIT)) < len(changed):
         raise ValueError("These are too many notes for one pull request. Change fewer at a time, or do this yourself in "
                          "the dashboard. Nothing was changed.")
-    branch = PREFIX + intent(snapshot, changed, message)
+    branch = PREFIX + intent({key: (snapshot.entries.get(key), row) for key, row in changed.items()}, message)
     found, others = opened(repo, branch)
     overlaps = {p["number"]: n for p in others if p["headRefName"] != branch and p["number"] != replaces
                 and (n := len(touched(repo, p) & set(files)))}
 
+    def holds(item):
+        """Tell whether an open proposal asks for exactly this. Its branch has the right name, and others can have put in something else."""
+        try:
+            return PREFIX + intent(rows(repo, item), message) == branch
+        except ValueError:
+            return False
+
     def answer(number, existing):
-        changed_since = next((p for p in others if p["number"] == number and altered(p)), None)
-        if changed_since:
-            return dict(number=number, url=link(repo, number), notes=len(changed), already_open=True, changed=True,
-                        next=f"Nothing has changed yet. The same change is proposed already, but that proposal {altered(changed_since)} after it was "
-                             "made, so it can hold other changes. Tell the user to look at it, and to close it before you ask again.")
         return dict(number=number, url=link(repo, number), notes=len(changed), already_open=existing,
                     **(dict(overlaps=list(overlaps)) if overlaps else {}),
                     next="Nothing has changed yet. "
@@ -509,8 +511,12 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     def existing():
         return next((p for p in opened(repo, branch)[1] if p["headRefName"] == branch), None)
 
-    if number := next((p["number"] for p in others if p["headRefName"] == branch), None):
-        return answer(number, True)
+    if item := next((p for p in others if p["headRefName"] == branch), None):
+        if holds(item):
+            return answer(item["number"], True)
+        return dict(number=item["number"], url=link(repo, item["number"]), notes=len(changed), already_open=True, changed=True,
+                    next=f"Nothing has changed yet. The same change is proposed already, but that proposal {altered(item) or 'was changed'} after it was "
+                         "made, so it can hold other changes. Tell the user to look at it, and to close it before you ask again.")
     if found["viewerPermission"] not in WRITERS:
         raise ValueError(f"This GitHub account has no write access to {repo}, so it cannot open a pull request. "
                          "Nothing was changed.")
@@ -528,6 +534,7 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
     profiles.announce()
     made = send(store.COMMIT, repo, branch=dict(repositoryNameWithOwner=repo, branchName=branch), message=dict(headline=title),
          expectedHeadOid=snapshot.head, fileChanges=dict(additions=additions, deletions=[]))
+    mine = ((made.get("createCommitOnBranch") or {}).get("commit") or {}).get("oid")
     try:
         pull_request = send(CREATE, repo, repositoryId=found["id"], baseRefName=snapshot.branch, headRefName=branch, title=title,
                             body=body)["createPullRequest"]["pullRequest"]
@@ -539,14 +546,19 @@ def propose(snapshot, changed, files, message, reason="", who="", replaces=0):
                 discard_branch(ref)
             raise
         number = pull_request["number"]
+        if pull_request["headRefOid"] != mine and holds(pull_request):
+            # Another computer asked for the same.
+            return answer(number, True)
     # Before the pull request exists GitHub keeps no record of a push to its branch.
-    if pull_request["headRefOid"] != ((made.get("createCommitOnBranch") or {}).get("commit") or {}).get("oid"):
-        try:
+    if pull_request["headRefOid"] != mine:
+        closed = False
+        with contextlib.suppress(RuntimeError):
             send(CLOSE, repo, pullRequestId=pull_request["id"])
-        except RuntimeError:
+            closed = True
+        # GitHub also closes a pull request whose branch is gone.
+        if not (discard_branch(ref) or closed):
             raise ValueError("Somebody changed the branch of this proposal while it was opened. Nothing was changed, but its pull request could "
-                             f"not be closed. Do not merge it. Close it on GitHub: {link(repo, number)}") from None
-        discard_branch(ref)
+                             f"not be closed. Do not merge it. Close it on GitHub: {link(repo, number)}")
         raise ValueError(f"Somebody changed the branch of this proposal while it was opened, so pull request {number} was closed again. "
                          "Nothing was changed. Ask for the change again.")
     # Without IDs: the notes themselves did not change, and brief counts the notes in this log.

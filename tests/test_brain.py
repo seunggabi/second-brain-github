@@ -160,6 +160,9 @@ class FakeGitHub:
         else:
             assert action == "deleteRef", action
             del self.refs[data["refId"]]
+            for p in self.pulls:
+                if p["state"] == "OPEN" and p["headRefName"] == data["refId"]:
+                    p["state"] = "CLOSED"
             answer = {}
         if action in self.lose:
             self.lose.remove(action)
