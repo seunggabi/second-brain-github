@@ -247,11 +247,11 @@ def schedule(show_text=False, weekly=False, maintain=False, index=False):
     flags = ["--show-text"] * show_text + ["--weekly"] * weekly + ["--maintain"] * maintain + ["--index"] * index
     note = "" if "BRAIN_GH_USER" in env else SIGN_IN + "\n\n"
     if sys.platform == "win32":
+        cache, usual = "", Path.home() / ".cache" / "second-brain-github" / "profiles" / profile
         if profile:
-            flags += ["--profile", profile]
-            # Always named: the schedule without a profile can set another BRAIN_CACHE_DIR for every task.
-            usual = Path.home() / ".cache" / "second-brain-github" / "profiles" / profile
-            flags += ["--cache", env.get("BRAIN_CACHE_DIR", str(usual))]
+            # Also the usual folder: the schedule without a profile can set another BRAIN_CACHE_DIR for every task.
+            cache = env.get("BRAIN_CACHE_DIR", str(usual))
+            flags += ["--profile", profile, "--cache", cache]
             env = {k: v for k, v in env.items() if k == "GH_CONFIG_DIR"}
         # cmd reads these as operators or variables, even inside the nested quotes of /TR.
         for value in (*env.values(), python, script, *flags):
@@ -259,11 +259,17 @@ def schedule(show_text=False, weekly=False, maintain=False, index=False):
                 raise ValueError(f"Setup cannot print a safe command for {value!r}. "
                                  'Use paths and values without & | < > ^ % or ".')
         quiet = Path(python).with_name("pythonw.exe")
-        action = subprocess.list2cmdline([str(quiet) if quiet.exists() else python, script, *flags])
+        program = [str(quiet) if quiet.exists() else python, script]
+        action = subprocess.list2cmdline([*program, *flags])
         # Microsoft limits the path in /TR to 262 characters and does not say whether arguments count. Not tried on Windows.
+        if len(action) > TASK_LENGTH and cache and Path(cache) == usual:
+            # The task finds the usual folder without its name.
+            cache, action = "", subprocess.list2cmdline([*program, *flags[:-2]])
         if len(action) > TASK_LENGTH:
             raise ValueError(f"The command of this task has {len(action)} characters, and Windows may take only {TASK_LENGTH}. "
-                             "Choose fewer options or a shorter BRAIN_CACHE_DIR.")
+                             f"Python and the script take {len(subprocess.list2cmdline(program))}. "
+                             + (f"The cache folder takes {len(cache)}. Choose fewer options or a shorter BRAIN_CACHE_DIR."
+                                if cache else "Choose fewer options."))
         lines = [f"setx {name} {subprocess.list2cmdline([value])}" for name, value in env.items()]
         task = subprocess.list2cmdline(["schtasks", "/Create", "/SC", "HOURLY", "/TN", f"SecondBrainReminders{own}",
                                         "/TR", action])

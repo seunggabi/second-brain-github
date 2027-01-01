@@ -294,6 +294,25 @@ class ReminderTest(RepositoryTest):
                     else:
                         self.assertRaisesRegex(ValueError, "262 characters", reminders.schedule)
 
+    def test_a_long_windows_task_leaves_out_only_the_usual_cache_folder(self):
+        home = "/Users/firstname.lastname"
+        runtime = f"{home}/.second-brain-github/versions/0.1.0"
+        usual = f"{home}/.cache/second-brain-github/profiles/work"
+        every = dict(show_text=True, weekly=True, maintain=True, index=True)
+        with patch.object(reminders.sys, "platform", "win32"), patch.object(reminders, "__file__", f"{runtime}/reminders.py"), \
+                patch.object(reminders.sys, "executable", f"{runtime}/.venv/Scripts/pythonw.exe"), \
+                patch.dict(os.environ, HOME=home, BRAIN_PROFILE="work", BRAIN_CACHE_DIR=usual):
+            self.assertIn(f"--profile work --cache {usual}", reminders.schedule())
+            text = reminders.schedule(**every)
+            self.assertIn("--index --profile work", text)
+            self.assertNotIn("--cache", text)
+            own = f"/Volumes/{'a' * 60}/profiles/work"
+            with patch.dict(os.environ, BRAIN_CACHE_DIR=own), \
+                    self.assertRaisesRegex(ValueError, rf"The cache folder takes {len(own)}\. .*fewer options or a shorter BRAIN_CACHE_DIR"):
+                reminders.schedule(**every)
+            with patch.object(reminders, "TASK_LENGTH", 200), self.assertRaisesRegex(ValueError, "Python and the script take .*Choose fewer options\\.$"):
+                reminders.schedule(**every)
+
     def test_a_task_uses_the_cache_folder_that_it_names(self):
         with tempfile.TemporaryDirectory() as home:
             folder = Path(home, ".second-brain-github", "profiles", "work")
