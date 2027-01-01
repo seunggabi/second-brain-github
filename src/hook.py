@@ -98,6 +98,13 @@ def home():
 # ---- which project a session belongs to ----
 
 
+def discard(file, item):
+    """Remove a session that must not be saved, and what Devin kept of it for the next end."""
+    # First, because without the session nothing tells any more where these messages came from. A later part has a key of its own.
+    (home() / "hooks" / Path(item.get("had") or file).name).with_suffix(".prompts").unlink(missing_ok=True)
+    file.unlink(missing_ok=True)
+
+
 def discard_excluded():
     """Discard what waits for review, for a connection or for the end of a Devin session from a place that is left out now."""
     for file in unsent_files():
@@ -105,7 +112,7 @@ def discard_excluded():
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             item = json.loads(file.read_text("utf-8"))
             if left_out(item) == "out":
-                file.unlink(missing_ok=True)
+                discard(file, item)
     for file in (home() / "hooks").glob("*.prompts"):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             # As in extract(), one excluded folder is enough.
@@ -114,15 +121,16 @@ def discard_excluded():
     for item in waiting():
         if not item["excluded"]:
             continue
-        found = ""
+        found, file = "", home() / "hooks" / f"{item['key']}.review"
         # One that nobody can judge stays, and the others go on.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-            stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
+            stored = json.loads(file.read_text("utf-8"))
             found = excluded.session(places(stored), (stored["project"], item["project"]), known(stored))
         if found == "out":
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])
+                discard(file, stored)
 
 
 def common_project(folders):
@@ -1156,7 +1164,13 @@ def drop_unsent():
     for some, which in (files, ""), (unknown, " of which nobody can tell whether they are excluded"):
         for file in some[:-UNSENT]:
             if not being_saved(file):
+                item = {}
+                with contextlib.suppress(OSError, ValueError):
+                    item = json.loads(file.read_text("utf-8"))
                 give_up(file, f"more than {UNSENT} wait{which}")
+                if which:
+                    # The next end could not ask about them either.
+                    discard(file, item)
 
 
 def being_saved(file):
@@ -1272,10 +1286,7 @@ def may_send(file, item):
         # Left out only in doubt: neither sent nor deleted, until the user decides.
         if allowed() and found == "doubt":
             return None
-        if found == "out":
-            # Else the next end of Devin takes the same messages again, and then nothing tells any more where they came from.
-            file.with_suffix(".prompts").unlink(missing_ok=True)
-        file.unlink(missing_ok=True)
+        discard(file, item)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
         return False
@@ -1317,7 +1328,7 @@ def may_send(file, item):
             between = renames().get(item["project"].casefold(), {}).get("via", [])
             names = (project, *between, *excluded.other_names(project, about))
             if excluded.session(names=names) == "out":
-                file.unlink(missing_ok=True)
+                discard(file, item)
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
             # Without an alias the earlier name is not among the other names.
@@ -1327,7 +1338,7 @@ def may_send(file, item):
                 return hold_back(file, item, "its project is archived under the new name")
             item["project"] = project
             if not allowed():
-                file.unlink(missing_ok=True)
+                discard(file, item)
                 return False
     try:
         claim.touch(exist_ok=False)

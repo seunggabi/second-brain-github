@@ -2323,6 +2323,56 @@ class UnsentTest(HookTest):
                 hook.send_unsent()
         self.assertEqual((self.saved(), self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], [], []))
 
+    def test_every_way_that_discards_a_session_takes_the_messages_of_devin_along(self):
+        side, bare, secret = self.home / "trees" / "side", self.home / "secret.git", '{"exclude": ["secret"]}'
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        page = lambda: dashboard.configure(dict(exclude="secret"))
+        for way in ("page", "page, a later part", "page, in review", "next try", "limit", "rules"):
+            with self.subTest(way), patch.dict(os.environ, DEVIN_PROJECT_DIR=str(side)), patch.object(hook, "capture_on", return_value=True), patch.object(hook, "retry_unsent"):
+                self.config(json.dumps(dict(review=way == "page, in review")))
+                given = self.payload("devin", session_id=way)
+                before = len(self.saved())
+                if way == "page, a later part":
+                    self.call("devin", "prompt", dict(given, prompt=f"{TWO} {ONE} first"))
+                    self.finish("devin", session_id=way)
+                    before += 1
+                self.call("devin", "prompt", dict(given, prompt=f"{ONE} {TWO} {way}"))
+                with patch.object(store, "mutate", side_effect=store.Offline("No answer.")):
+                    self.finish("devin", session_id=way)
+                # Typed after that end, so only Devin's file holds it.
+                self.call("devin", "prompt", dict(given, prompt=f"{TWO} {ONE} {way} later"))
+                self.assertEqual((len(self.kept()) + len(hook.waiting()), len(list(self.folder.glob("*.prompts")))), (1, 1))
+                away = self.home / f"away-{way}"
+                side.rename(away)
+                if way.startswith("page"):
+                    page()
+                elif way == "next try":
+                    self.config(secret)
+                    hook.send_unsent()
+                elif way == "limit":
+                    [file] = self.kept()
+                    hook.note(file, was=None)
+                    self.config(secret)
+                    with patch.object(hook, "UNSENT", 1):
+                        (self.folder / "newer.unsent").write_text(file.read_text("utf-8"))
+                        os.utime(file, (1, 1))
+                        hook.drop_unsent()
+                    (self.folder / "newer.unsent").unlink()
+                else:
+                    with patch.object(hook.sources, "allowed", return_value=False):
+                        hook.send_unsent()
+                self.assertEqual((self.kept(), hook.waiting(), list(self.folder.glob("*.prompts"))), ([], [], []))
+                # Another repository takes the place, and the session ends once more.
+                (side / ".git").mkdir(parents=True)
+                self.finish("devin", session_id=way)
+                hook.send_unsent()
+                self.assertEqual((len(self.saved()), self.kept(), hook.waiting()), (before, [], []))
+                side.rename(self.home / f"other-{way}")
+                away.rename(side)
+                for file in hook.home().glob("hooks/*.*"):
+                    file.unlink()
+
     def test_devin_keeps_its_messages_when_nobody_can_judge_them_and_the_disk_is_full(self):
         self.config('{"exclude": ["other"]}')
         given, replace = self.payload("devin"), hook.replace
