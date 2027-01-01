@@ -950,7 +950,7 @@ def told_in(file):
 
 
 def keep_told(file, told):
-    # Without it the next end of a saved session only writes it again, so what is new there waits for one more.
+    # A failed write costs a second copy, or one later end that only notes its messages.
     with contextlib.suppress(OSError):
         replace(file, json.dumps(sorted(told)), follow=False)
 

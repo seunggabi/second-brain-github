@@ -2038,6 +2038,22 @@ class CaptureWithoutTranscriptTest(HookTest):
         self.finish("opencode", messages=self.rows(ONE, TWO))
         self.assertEqual(self.saved(), [])
 
+    def test_after_an_update_a_purged_opencode_session_keeps_only_what_comes_next(self):
+        a, b, c, d, e = (f"{name}: {ONE} {ONE}" for name in "ABCDE")
+        [row] = self.finish("opencode", messages=self.rows(a, b, c))
+        for file in (self.home / ".second-brain-github" / "hooks").glob("*.had"):
+            file.unlink()
+        trash.purge([brain.Source(id=brain.forget(row["id"])["id"], revision=store.load().entries[row["id"]]["revision"])], apply=True)
+        # Nothing is noted while the project is left out, or the purged text would pass for new after that.
+        self.config('{"exclude": ["acme"]}')
+        self.finish("opencode", messages=self.rows(a, b, c))
+        self.config("{}")
+        self.finish("opencode", messages=self.rows(a, b, c))
+        self.assertEqual(self.saved(), [])
+        self.finish("opencode", messages=self.rows(b, c, d))
+        self.finish("opencode", messages=self.rows(c, d, e))
+        self.assertEqual(sorted(r["text"].split("\n", 1)[1] for r in self.saved()), [f"- {d}", f"- {e}"])
+
     def test_a_discarded_opencode_session_of_before_does_not_wait_again(self):
         self.config('{"review": true}')
         self.finish("opencode", messages=self.rows(ONE, TWO))
