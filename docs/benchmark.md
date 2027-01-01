@@ -74,7 +74,7 @@ This project: clone, run one command, then answer four questions. See [Install](
 
 - LongMemEval: `xiaowu0162/longmemeval-cleaned`, `longmemeval_s_cleaned.json`, revision `98d7416c24c778c2fee6e6f3006e7a073259d48f`, SHA-256 `d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442`, MIT. Wu et al., ICLR 2025. Not part of this repository.
 - Probe set: [benchmarks/probe.txt](../benchmarks/probe.txt), SHA-256 `b601c5a10947a9ec153ba560c6f3271622ec19dae3d1b9d69df647b3908aa58b`.
-- `quality`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
+- `quality`: 2027-01-01, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
 - `first-note`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0, load average 22.3 at the start
 - `upstream`: 2026-12-31, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0
 - `speed`: 2027-01-01, Apple M1 Max, 10 cores, 32 GB, Darwin 27.2.0, load average 4.4 at the start
