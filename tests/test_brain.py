@@ -2516,6 +2516,15 @@ class RankingTest(unittest.TestCase):
         self.assertEqual(brain.prepare("백업", tokenizer), "백업")
         self.assertEqual(brain.prepare("사진을 photos", tokenizer), "사진 photos")
 
+    def test_prepare_works_with_the_installed_tokenizers(self):
+        # A stand-in would keep passing after an update that changes the calls of the real package.
+        from tokenizers import Tokenizer, models
+
+        vocab = {piece: i for i, piece in enumerate(("[UNK]", "백", "업", "사", "진", "사진"))}
+        tokenizer = Tokenizer(models.BPE(vocab, [("사", "진")], unk_token="[UNK]"))
+        # 백업 falls into single syllables, and no letter of жук is known.
+        self.assertEqual(brain.prepare("사진을 백업 жук", tokenizer), "사진 жук 백업 사진 жук")
+
 
 
 class MigrateCommandTest(unittest.TestCase):
