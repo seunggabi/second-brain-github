@@ -119,9 +119,52 @@ class PurgedImportTest(RepositoryTest):
             return real(query, **variables)
 
         commits = self.github.commits
-        with patch.object(store, "graphql", graphql), self.assertRaisesRegex(RuntimeError, "GitHub request failed"):
+        with patch.object(store, "graphql", graphql), self.assertRaisesRegex(RuntimeError, "GitHub request failed.*--include-deleted"):
             obsidian.import_vault(str(vault), apply=True)
         self.assertEqual((store.load().entries, self.github.commits), ({}, commits))
+
+    def vault(self, count=1):
+        vault = self.folder / "vault"
+        vault.mkdir()
+        for number in range(count):
+            (vault / f"{number}.md").write_text(f"note {number}\n")
+        return str(vault)
+
+    def test_a_slow_history_is_asked_in_smaller_groups(self):
+        vault, real, asked = self.vault(120), store.graphql, []
+
+        def graphql(query, **variables):
+            if "history(first:1" in query:
+                asked.append(query.count("history(first:1"))
+                if asked[-1] > 12:
+                    raise RuntimeError("GitHub request failed.")
+            return real(query, **variables)
+
+        with patch.object(store, "graphql", graphql):
+            self.assertNotIn("deleted for good", obsidian.import_vault(vault)["summary"])
+        self.assertEqual(asked, [50, 25] + [12] * 10)
+
+    def test_a_history_without_an_answer_saves_nothing(self):
+        vault, real, commits = self.vault(), store.graphql, self.github.commits
+        for answer in (None, dict(h0=None)):
+            def graphql(query, **variables):
+                return dict(repository=dict(object=answer)) if "history(first:1" in query else real(query, **variables)
+
+            with patch.object(store, "graphql", graphql), self.assertRaisesRegex(RuntimeError, "no history"):
+                obsidian.import_vault(vault, apply=True)
+        self.assertEqual((store.load().entries, self.github.commits), ({}, commits))
+
+    def test_a_broken_note_file_is_not_called_deleted_or_overwritten(self):
+        vault = self.vault()
+        obsidian.import_vault(vault, apply=True)
+        path = store.entry_path(next(iter(store.load().entries)))
+        self.github.files[path] = "broken"
+        self.github.commits += 1
+        commits = self.github.commits
+        for options in ({}, dict(include_deleted=True)):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, "Broken note file"):
+                obsidian.import_vault(vault, apply=True, **options)
+        self.assertEqual((self.github.files[path], self.github.commits), ("broken", commits))
 
     def test_a_large_import_asks_the_history_in_few_requests(self):
         vault = self.folder / "vault"

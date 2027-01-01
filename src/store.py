@@ -318,18 +318,36 @@ def blob_batches(sizes):
 def gone(snapshot, keys):
     """Return those of these note IDs whose note was in the repository and was deleted for good.
 
-    Git still lists the commits of such a file, so no record of the note is needed. One request asks for 50 files.
+    Git still lists the commits of such a file, so no record of the note is needed. One request asks for up to 50 files.
     """
-    # The original format has no file for each note.
-    missing = [] if snapshot.format == 1 else [k for k in dict.fromkeys(keys) if k not in snapshot.entries]
-    found = set()
-    for start in range(0, len(missing), 50):
-        batch = missing[start:start + 50]
-        owner, name = snapshot.repo.split("/")
+    # The original format has no file for each note. A broken file is still there, so its note is not deleted.
+    missing = [] if snapshot.format == 1 else [k for k in dict.fromkeys(keys)
+                                                if k not in snapshot.entries and entry_path(k) not in snapshot.skipped]
+    owner, name = snapshot.repo.split("/")
+    found, start, size = set(), 0, 50
+    while start < len(missing):
+        batch = missing[start:start + size]
         fields = " ".join(f"h{i}:history(first:1,path:{json.dumps(entry_path(k))}){{nodes{{oid}}}}" for i, k in enumerate(batch))
-        data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
-                       f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)["repository"]["object"]
-        found.update(k for i, k in enumerate(batch) if data[f"h{i}"]["nodes"])
+        try:
+            data = graphql(f'query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{object(oid:"{snapshot.head}")'
+                           f"{{...on Commit{{{fields}}}}}}}}}", owner=owner, name=name)
+        except limits.RateLimited:
+            raise
+        except RuntimeError as error:
+            # GitHub ends a request that takes too long, as one for many paths does in a long history.
+            if len(batch) == 1:
+                raise RuntimeError(f"{error} The history of deleted notes could not be read, so nothing was imported. "
+                                   "Retry, or use --include-deleted to import without this check.") from None
+            size = len(batch) // 2
+            continue
+        try:
+            found.update(k for i, k in enumerate(batch) if data["repository"]["object"][f"h{i}"]["nodes"])
+        except (KeyError, TypeError):
+            raise RuntimeError("GitHub sent no history for the notes, so nothing was imported. Check your connection and retry.") from None
+        start += len(batch)
+        # One request is no long step.
+        if len(missing) > 50 and sys.stderr.isatty():
+            print(f"Looked up {start} of {len(missing)} notes in the history.", file=sys.stderr, flush=True)
     return found
 
 
