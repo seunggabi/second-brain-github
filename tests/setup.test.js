@@ -1170,6 +1170,11 @@ test("the OpenCode plugin hands over the typed messages of a finished session on
   assert.equal((await run([[done, "one", one], ["archived", "one"]], 300)).early, true);
   assert.deepEqual(texts(await run([["compaction.started", "one", one], [done, "one", [other("compaction"), user("b", "second"), user("c", "third")]]])),
     [["one", "/work", ["first", "second", "third"]]]);
+  // hook.py reads 5,000,000 characters. It leaves out a message over 20,000, and the others must still arrive.
+  const long = (await run([[done, "one", [...Array.from({ length: 19 }, (_, n) => user(`long${n}`, "\u{1F600}\n".repeat(200_000))), user("last", "short")]]])).ends;
+  assert(JSON.stringify(long[0]).length < 5_000_000);
+  const sizes = texts({ ends: long })[0][2].map((text) => [...text].length);
+  assert(sizes.length === 20 && sizes.slice(0, -1).every((size) => size > 20_000) && sizes[19] === 5);
   // Going back in a session without a compaction drops the message there, and here.
   assert.deepEqual(texts(await run([[done, "one", one], [done, "one", [user("a", "first")]]])), [["one", "/work", ["first"]]]);
   for (const steps of [[[done, "one", one], ["deleted", "one"]], [[done, "one", one], ["moved", "one"], [done, "one"]], [[done, "one", [...one, other("location-switched")]]]]) {
