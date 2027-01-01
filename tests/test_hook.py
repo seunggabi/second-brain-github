@@ -1595,6 +1595,24 @@ class UnsentTest(HookTest):
             self.config("{}")
             rules.unlink()
 
+    def test_a_fork_of_a_session_from_before_a_rename_is_not_saved_twice(self):
+        for review in (False, True):
+            with self.subTest(review=review):
+                self.offline("fork")
+                [file] = self.kept()
+                hook.note(file, client="opencode")
+                item = json.loads(file.read_text("utf-8"))
+                if not review:
+                    hook.save("opencode", dict(text=item["text"], project="acme", key="first"))
+                self.config(json.dumps(dict(projects={str(self.project): "acme-new"}, review=review)))
+                with patch.object(hook, "capture_on", return_value=True):
+                    hook.send_unsent()
+                for waits in hook.waiting():
+                    hook.settle(waits["key"], waits["text"])
+                self.assertEqual([r["project"] for r in self.saved()], ["acme"])
+                self.config("{}")
+                file.with_suffix(".saved").unlink()
+
     def test_the_recall_does_not_wait_for_it(self):
         brain.remember("A note", "acme")
         self.offline()

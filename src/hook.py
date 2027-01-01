@@ -1014,6 +1014,11 @@ def save(client, job):
     unsent = claim.with_suffix(".unsent")
     # Read once: a commit that is refused and tried again in this run did not arrive.
     sent = was_sent(unsent)
+    # The name that the project had at the end of the session. Another session can be saved under it.
+    names = {job["project"]}
+    for file in map(claim.with_suffix, (".unsent", ".saving")):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            names.add(json.loads(file.read_text("utf-8"))["project"])
 
     def sending(*_):
         # Without this mark nothing tells later that the note arrived, was deleted for good and must not come back.
@@ -1026,7 +1031,7 @@ def save(client, job):
         if any(r.get("source") == source for r in snapshot.entries.values()):
             return None, {}
         # A fork in OpenCode starts with the messages of the session that it came from. The first line holds the day.
-        if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] == job["project"]
+        if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
         if renamed_here(snapshot, job["project"]):
