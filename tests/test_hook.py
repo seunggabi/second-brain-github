@@ -2517,6 +2517,37 @@ class UnsentTest(HookTest):
                 hook.send_unsent()
                 self.assertEqual(([r["project"] for r in self.saved() if r["project"] == client], self.kept(), hook.waiting()), ([], [], []))
 
+    def test_what_the_folders_of_a_session_were_counts_at_each_later_end(self):
+        def tree(name):
+            folder, bare = self.home / "trees" / name, self.home / f"secret-{name}.git"
+            self.worktree(folder, "side", bare)
+            (bare / "config").write_text("[core]\n\tbare = true\n")
+            return folder
+        for case in ("excluded at the first end", "fork", "ends elsewhere", "nothing is excluded"):
+            with self.subTest(case), patch.object(hook, "capture_on", return_value=True):
+                name = case.replace(" ", "-")
+                folder, ends, rows = tree(name), self.home / "trees" / name, [dict(claude(ONE + TWO), cwd=str(self.home / "trees" / name), sessionId=name)]
+                given = dict(session_id=name, cwd=str(folder))
+                exclude = json.dumps(dict(exclude=[] if case.startswith("nothing") else [f"secret-{name}"]))
+                self.config(exclude if case.startswith("excluded") or case == "fork" else "{}")
+                with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                    self.finish("claude", **given, transcript_path=self.transcript("claude", *rows, name=f"{name}.jsonl"))
+                folder.rename(self.home / f"old-{name}")
+                self.config(exclude)
+                hook.discard_excluded()
+                (folder / ".git").mkdir(parents=True)
+                if case == "fork":
+                    given["session_id"] = "forked"
+                if case == "ends elsewhere":
+                    # Another worktree of the repository that took the place.
+                    ends = self.home / "trees" / "elsewhere"
+                    self.worktree(ends, "elsewhere", folder / ".git")
+                    given["cwd"] = str(ends)
+                self.finish("claude", **given, transcript_path=self.transcript("claude", *rows, name=f"{name}-again.jsonl"))
+                hook.send_unsent()
+                sent = [r["project"] for r in self.saved() if r["project"] == name]
+                self.assertEqual((sent, self.kept(), hook.waiting()), ([name] if case.startswith("nothing") else [], [], []))
+
     def test_every_client_and_a_session_of_the_version_before(self):
         inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
         self.repository("work/acme/inner")
