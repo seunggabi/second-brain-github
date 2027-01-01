@@ -524,7 +524,7 @@
   "'Download a backup'": "'백업 내려받기'",
   "'Reading every note…'": "'모든 기억을 읽는 중…'",
   "`${made.name} holds ${notes(made.count)}, also those in the trash.`": "`${made.name} 에 휴지통까지 포함해 ${notes(made.count)}가 들어 있습니다.`",
-  "`${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => worded(r.reason)))].join(', ')}.`": "`그중 ${notes(made.refused.length)}는 다시 가져올 수 없습니다: ${[...new Set(made.refused.map(r => worded(r.reason)))].join(', ')}.`",
+  "`${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`": "`그중 ${notes(made.refused.length)}는 다시 가져올 수 없습니다: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`",
   "`And ${count - rows.length} more.`": "`외 ${count - rows.length}개.`",
   "'Checking the file…'": "'파일을 확인하는 중…'",
   "`Import ${notes(fresh)}`": "`${notes(fresh)} 가져오기`",
@@ -1410,8 +1410,8 @@
   "This operation ID was used for another request.": "이 작업 ID 는 다른 요청에 이미 쓰였습니다.",
   "when_kind needs when.": "when_kind 를 쓰려면 when 이 필요합니다.",
   "Pass valid_until, or when with when_kind valid_until, not both.": "valid_until 을 넘기거나, when 을 when_kind valid_until 과 함께 넘기세요. 둘 다는 안 됩니다.",
-  "The date of a decision is the day to review it, so it cannot be an event. Leave out when_kind.": "결정의 날짜는 다시 살펴볼 날이므로 일정이 될 수 없습니다. when_kind 를 빼세요.",
-  "Use at most 64 tags. An event needs one of them.": "태그는 64개까지 쓸 수 있습니다. 일정에는 그중 하나가 필요합니다.",
+  "The date of a decision is the day to review it, so it cannot be an event. Leave out when_kind.": "결정의 날짜는 다시 살펴볼 날이므로 행사가 될 수 없습니다. when_kind 를 빼세요.",
+  "Use at most 64 tags. An event needs one of them.": "태그는 64개까지 쓸 수 있습니다. 행사에는 그중 하나가 필요합니다.",
   "This memory is held for review. The user decides on it first, in the dashboard or with cli.py settle_held.": "이 기억은 검토를 위해 보류 중입니다. 먼저 사용자가 대시보드나 cli.py settle_held 로 결정해야 합니다.",
   "Pass id or group, not both.": "id 와 group 중 하나만 넘기세요.",
   "to_revision and expected_revision are only for one memory.": "to_revision 과 expected_revision 은 기억 하나에만 씁니다.",
@@ -1431,6 +1431,8 @@
   "These are too many notes for one pull request. Change fewer at a time, or do this yourself in the dashboard. Nothing was changed.": "pull request 하나에 담기에는 기억이 너무 많습니다. 한 번에 적게 바꾸거나, 대시보드에서 직접 해 주세요. 바뀐 것은 없습니다.",
   "A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.": "이 제안의 기억이 같은 곳에서 바뀌었고, 그 링크들은 함께여야만 동작합니다. 제안을 닫고 새로 변경해 주세요.",
   "BRAIN_PROFILE must be a name of lower-case letters, digits and hyphens.": "BRAIN_PROFILE 은 소문자, 숫자, 하이픈으로 된 이름이어야 합니다.",
-  "GitHub limits the requests of this account. Try again after {}. Nothing was changed by this request.": "GitHub 가 이 계정의 요청을 제한하고 있습니다. {1} 이후에 다시 시도하세요. 이 요청으로 바뀐 것은 없습니다."
+  "GitHub limits the requests of this account. Try again after {}. Nothing was changed by this request.": "GitHub 가 이 계정의 요청을 제한하고 있습니다. {1} 이후에 다시 시도하세요. 이 요청으로 바뀐 것은 없습니다.",
+  "sources.json does not allow this source for this project": "sources.json 은 이 프로젝트에 이 출처를 허용하지 않습니다",
+  "Only the user can delete a memory for good, in the dashboard or on the command line.": "기억을 완전히 삭제하는 것은 사용자만 대시보드나 명령줄에서 할 수 있습니다."
  }
 }

@@ -1132,7 +1132,7 @@ async function captured(given) {
   const entry = el('input', {required:true, placeholder:'~/work/client'})
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
       el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
-  rules.replaceChildren(problem ? el('p', {className:'error'}, problem) : el('div', {},
+  rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'New captures wait here for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions here before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
@@ -1193,7 +1193,7 @@ async function proposed(given) {
       el('p', {}, 'A merge on GitHub or an import can leave two equal notes. Keep one of each pair and delete the other.'),
       el('ul', {}, found.same_text.map(({ids, title}) => el('li', {}, el('span', {}, title), ' ', button('Open the first', event => view(ids[0], event.target)), ' ',
         button('Open the second', event => view(ids[1], event.target)))))) : '')
-  rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, problem),
+  rules.replaceChildren(el('div', {}, problem && el('p', {className:'error'}, worded(problem)),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:on, onchange:event =>
         agreed('review_large_changes', event) && change('review_proposals', {on:event.target.checked}, event.target.checked ? 'Large changes by AI clients wait for you as pull requests now.' : 'Large changes by AI clients are saved right away. Open pull requests stay on GitHub.')(event)}),
         'Review bulk edits, merges, project moves and digests by AI clients as pull requests')))
@@ -2803,10 +2803,11 @@ function backup() {
     out.replaceChildren(el('p', {}, 'Reading every note…'))
     try {
       const made = await request('export'), address = URL.createObjectURL(new Blob([made.text], {type:'application/json'}))
+      made.refused.forEach(r => { r.reason = worded(r.reason) })
       el('a', {href:address, download:made.name}).click()
       setTimeout(() => URL.revokeObjectURL(address), 60000)
       out.replaceChildren(...[el('p', {}, `${made.name} holds ${notes(made.count)}, also those in the trash.`),
-        made.refused.length > 0 && el('p', {className:'error'}, `${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => worded(r.reason)))].join(', ')}.`)].filter(Boolean))
+        made.refused.length > 0 && el('p', {className:'error'}, `${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`)].filter(Boolean))
     } catch (error) { wrong(error) }
     save.disabled = false
     save.focus()

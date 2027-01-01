@@ -524,7 +524,7 @@
   "'Download a backup'": "'Descargar una copia'",
   "'Reading every note…'": "'Leyendo todas las notas…'",
   "`${made.name} holds ${notes(made.count)}, also those in the trash.`": "`${made.name} contiene ${notes(made.count)}, incluidas las de la papelera.`",
-  "`${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => worded(r.reason)))].join(', ')}.`": "`Hay en él ${notes(made.refused.length)} que no se pueden volver a importar: ${[...new Set(made.refused.map(r => worded(r.reason)))].join(', ')}.`",
+  "`${notes(made.refused.length)} in it cannot be imported again: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`": "`Hay en él ${notes(made.refused.length)} que no se pueden volver a importar: ${[...new Set(made.refused.map(r => r.reason))].join(', ')}.`",
   "`And ${count - rows.length} more.`": "`Y ${count - rows.length} más.`",
   "'Checking the file…'": "'Comprobando el archivo…'",
   "`Import ${notes(fresh)}`": "`Importar ${notes(fresh)}`",
@@ -1431,6 +1431,8 @@
   "These are too many notes for one pull request. Change fewer at a time, or do this yourself in the dashboard. Nothing was changed.": "Son demasiadas notas para un solo pull request. Cambia menos cada vez, o hazlo tú en el panel. No se cambió nada.",
   "A note of this proposal changed in the same place, and its links only work together. Close it and make the change anew.": "Una nota de esta propuesta cambió en el mismo lugar, y sus enlaces solo funcionan juntos. Ciérrala y haz el cambio de nuevo.",
   "BRAIN_PROFILE must be a name of lower-case letters, digits and hyphens.": "BRAIN_PROFILE debe ser un nombre de letras minúsculas, dígitos y guiones.",
-  "GitHub limits the requests of this account. Try again after {}. Nothing was changed by this request.": "GitHub limita las solicitudes de esta cuenta. Inténtalo de nuevo después de {1}. Esta solicitud no cambió nada."
+  "GitHub limits the requests of this account. Try again after {}. Nothing was changed by this request.": "GitHub limita las solicitudes de esta cuenta. Inténtalo de nuevo después de {1}. Esta solicitud no cambió nada.",
+  "sources.json does not allow this source for this project": "sources.json no permite esta fuente para este proyecto",
+  "Only the user can delete a memory for good, in the dashboard or on the command line.": "Solo el usuario puede borrar un recuerdo para siempre, en el panel o en la línea de comandos."
  }
 }
