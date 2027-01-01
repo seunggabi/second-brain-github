@@ -37,7 +37,7 @@ CREATE_REF = "mutation($input:CreateRefInput!){createRef(input:$input){ref{id}}}
 RESET_REF = "mutation($input:UpdateRefInput!){updateRef(input:$input){ref{id}}}"
 DELETE_REF = "mutation($input:DeleteRefInput!){deleteRef(input:$input){clientMutationId}}"
 CREATE = "mutation($input:CreatePullRequestInput!){createPullRequest(input:$input){pullRequest{number}}}"
-MERGE = "mutation($input:MergePullRequestInput!){mergePullRequest(input:$input){pullRequest{merged}}}"
+MERGE = "mutation($input:MergePullRequestInput!){mergePullRequest(input:$input){pullRequest{merged baseRefName}}}"
 CLOSE = "mutation($input:ClosePullRequestInput!){closePullRequest(input:$input){pullRequest{closed}}}"
 
 
@@ -133,6 +133,18 @@ def unaltered(repo, item, seen=""):
                          f"Look at it as it is now: {now}")
 
 
+def typed(action, number, commit, *more):
+    """Return the whole command that takes a proposal at this commit, ready to copy."""
+    return " ".join(["cli.py proposals", action, str(number), *more, "--commit", commit])
+
+
+def named(commit):
+    """Return the commit that the user saw, or refuse a decision that names none."""
+    if not commit:
+        raise ValueError("Name the commit of the proposal that you saw, with --commit. Nothing was changed. The list shows the whole command: cli.py proposals")
+    return commit
+
+
 def show():
     """List the open proposals, newest first."""
     states = dict(MERGEABLE="ready", CONFLICTING="conflict")
@@ -147,8 +159,9 @@ def show():
                  **(dict(next=f"This proposal {altered(p)} after it was proposed, so it can hold other changes than the "
                               f"ones you saw. Look at it as it is now: {link(repo, p['number'])}/files") if altered(p) else
                     dict(next=f"A note changed after this proposal, so GitHub cannot merge it. Make it again from the "
-                              f"notes as they are now: cli.py proposals again {p['number']}")
-                    if p["mergeable"] == "CONFLICTING" else {}))
+                              f"notes as they are now: {typed('again', p['number'], p['headRefOid'])}")
+                    if p["mergeable"] == "CONFLICTING" else
+                    dict(next=f"Look at it, then apply it: {typed('merge', p['number'], p['headRefOid'])}") if p["mergeable"] == "MERGEABLE" else {}))
             for p in items]
 
 
@@ -501,11 +514,18 @@ def doubled(snapshot, found):
             and (other := brain.duplicate(snapshot, changed, now, row))]
 
 
+def elsewhere(repo, number):
+    return dict(number=number, merged=False, problem="It was merged into another branch than the one of your notes, so your notes did not "
+                f"change. Look at it on GitHub: {link(repo, number)}")
+
+
 def merge(number, seen=""):
     """Apply a proposal. seen: the commit that the list named, so that nothing newer is taken."""
     repo = store.repository()
     # The answer to an earlier try may have been lost.
     if done := next((p for p in opened(repo, state="MERGED")[1] if p["number"] == number), None):
+        if altered(done) == BASE:
+            return elsewhere(repo, number)
         discard_merged(done)
         how = altered(done) or "was merged at another commit than the one you saw" * bool(seen and seen != done["headRefOid"])
         return dict(number=number, merged=True, **(dict(problem=f"It {how}. Look at what was merged: {link(repo, number)}/files") if how else {}))
@@ -513,16 +533,16 @@ def merge(number, seen=""):
     unaltered(repo, item, seen)
     if item["mergeable"] == "CONFLICTING":
         raise ValueError(f"A note changed after proposal {number}, so GitHub cannot merge it. Nothing was changed. Make it again "
-                         f"from the notes as they are now: cli.py proposals again {number}")
+                         f"from the notes as they are now: {typed('again', number, item['headRefOid'])}")
     if item["mergeable"] != "MERGEABLE":
         raise ValueError("GitHub is still checking this proposal. Try again in a moment.")
     # rows() also refuses what the history of a changed branch may not say.
     if twins := doubled(store.load(), rows(repo, item)):
         raise ValueError(f"After this merge two notes would have the same text: {', '.join(f'{k} and {other}' for k, other in twins[:5])}. "
-                         f"Nothing was merged. Make it again without them: cli.py proposals again {number}")
+                         f"Nothing was merged. Make it again without them: {typed('again', number, item['headRefOid'])}")
     with activity.recorded(store.activity_path(), "Merge proposal") as entry:
         try:
-            send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")
+            answer = send(MERGE, repo, pullRequestId=item["id"], expectedHeadOid=item["headRefOid"], mergeMethod="MERGE")
         except store.Unconfirmed:
             raise store.Unconfirmed(f"GitHub did not confirm the merge, so proposal {number} may be merged already. Run the "
                                     "same command again to find out.") from None
@@ -532,6 +552,10 @@ def merge(number, seen=""):
                 unaltered(repo, pull(repo, number), item["headRefOid"])
             raise
         entry["wrote"] = True
+    # GitHub takes no expected base, so somebody can have changed it since it was checked.
+    base = ((answer.get("mergePullRequest") or {}).get("pullRequest") or {}).get("baseRefName")
+    if base != item["baseRefName"]:
+        return elsewhere(repo, number)
     discard_branch((item["headRef"] or {}).get("id"))
     return dict(number=number, merged=True)
 
@@ -644,7 +668,8 @@ def pick(number, ids, apply=False, seen=""):
             before, last = snapshot.entries.get(key), (added(*found[key]) or [{}])[-1]
             shown.append(dict(id=key, **{k: v for k, v in dict(by=store.signer(last), reason=store.why(last)).items() if v}, fields=differences(before or {}, row), before=cut(before["text"]) if before else "",
                               after=cut(row["text"]), **store.mark(row)))
-        return dict(number=number, commit=item["headRefOid"], applied=apply, notes=shown, not_chosen=len(found) - len(ids)), changed
+        return dict(number=number, commit=item["headRefOid"], applied=apply, notes=shown, not_chosen=len(found) - len(ids),
+                    **({} if apply else dict(next=f"To save them: {typed('pick', number, item['headRefOid'], *(w for k in ids for w in ('--ids', k)), '--apply')}"))), changed
     if not apply:
         snapshot = store.load()
         result, changed = change(snapshot)
@@ -668,6 +693,8 @@ def command(action, number=None, ids=None, apply=False, commit=""):
         return dict(found, same_text=[p["ids"] for p in same]) if same else found
     if number is None:
         raise ValueError("Enter the number of the proposal.")
+    if action == "close":
+        return close(number)
     if action == "pick":
-        return pick(number, ids, apply, commit)
-    return close(number) if action == "close" else dict(merge=merge, again=again)[action](number, commit)
+        return pick(number, ids, apply, named(commit) if apply else commit)
+    return dict(merge=merge, again=again)[action](number, named(commit))

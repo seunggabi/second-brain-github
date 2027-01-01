@@ -170,7 +170,7 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
-- Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. With `--commit` they take only the commit that the list or the preview named.
+- Proposals say when they got more commits, a force push or another base after they were proposed, and `merge`, `pick` and `again` stop then instead of taking what you did not see. They need `--commit` with the commit that the list or the preview named, and take no other one.
 - While proposals are reviewed, a refresh of the dashboard no longer reads all notes a second time to find equal ones.
 
 ### Security

@@ -146,10 +146,11 @@ class FakeGitHub:
         elif action == "mergePullRequest":
             tip, base = self.trees[self.refs[pull["headRefName"]]], self.trees[pull["base"]]
             assert data["expectedHeadOid"] == self.refs[pull["headRefName"]]
-            self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
+            if pull.get("onto", "main") == "main":
+                self.files.update({f: t for f, t in tip.items() if t != base.get(f)})
             self.commits += 1
             pull["headRefOid"] = data["expectedHeadOid"]
-            pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True))
+            pull["state"], answer = "MERGED", dict(pullRequest=dict(merged=True, baseRefName=pull.get("onto", "main")))
         elif action == "closePullRequest":
             pull["state"], answer = "CLOSED", dict(pullRequest=dict(closed=True))
         else:

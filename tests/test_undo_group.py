@@ -171,7 +171,7 @@ class UndoGroupTest(test_history.HistoryCase):
         done = self.back(group, reason="Wrong tag")
         self.assertEqual((done["applied"], done["proposal"]["number"], self.tags(*keys)), (False, 1, [["new"]] * 2))
         self.assertIn("Wrong tag", self.github.pulls[0]["body"])
-        self.cli("proposals", "merge", "1")
+        self.cli("proposals", "merge", "1", *self.at(1))
         self.assertEqual(self.tags(*keys), [[], []])
 
     def test_a_lost_answer_does_not_undo_twice(self):

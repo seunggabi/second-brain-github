@@ -186,9 +186,9 @@ class HistoryTest(HistoryCase):
                 number = self.tag(keys, how, reason="They belong together")["proposal"]["number"]
             if how == "again":
                 brain.append(keys[0], "mine")
-                self.assertEqual(self.cli("proposals", "again", str(number))[0], 0)
+                self.assertEqual(self.cli("proposals", "again", str(number), *self.at(number))[0], 0)
                 number += 1
-            self.by("cli", self.cli, "proposals", *(("pick", str(number), "--ids", keys[0], "--apply") if how == "pick" else ("merge", str(number))))
+            self.by("cli", self.cli, "proposals", *(("pick", str(number), "--ids", keys[0], "--apply") if how == "pick" else ("merge", str(number))), *self.at(number))
             with self.subTest(how):
                 self.assertIn(how, self.row(keys[0])["tags"])
                 self.assertEqual({k: self.last(keys[0]).get(k) for k in ("by", "client", "reason")},

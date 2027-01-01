@@ -53,6 +53,10 @@ class ProposalTest(RepositoryTest):
     def row(self, key):
         return store.load().entries[key]
 
+    def at(self, number):
+        """Name the commit of a proposal as the list shows it now."""
+        return "--commit", next(p["commit"] for p in proposals.show() if p["number"] == number)
+
     def cli(self, *words):
         out, wrong = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(wrong):
@@ -122,7 +126,7 @@ class OpenTest(ProposalTest):
         body = self.github.pulls[0]["body"]
         for text in ("This changes 2 notes.", "AI client", "They belong to the garden", "tags: + new", "one", "two"):
             self.assertIn(text, body)
-        self.assertEqual(self.cli("proposals", "merge", "1"), (0, dict(number=1, merged=True)))
+        self.assertEqual(self.cli("proposals", "merge", "1", *self.at(1)), (0, dict(number=1, merged=True)))
         self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
         self.assertEqual(self.github.refs, {})
         # The group of the answer still works after the merge.
@@ -215,7 +219,7 @@ class CheckedTest(ProposalTest):
         body = self.github.pulls[0]["body"]
         self.assertIn(digest.HELD_TEXT, body)
         self.assertIn(store.FROM_OTHERS, body)
-        self.assertEqual(self.cli("proposals", "pick", "1", "--ids", made["id"], "--apply")[0], 0)
+        self.assertEqual(self.cli("proposals", "pick", "1", "--ids", made["id"], "--apply", *self.at(1))[0], 0)
         self.assertTrue(digest.is_held(self.row(made["id"])))
 
     def test_one_operation_opens_one_pull_request(self):
@@ -262,7 +266,7 @@ class CheckedTest(ProposalTest):
                 path = store.entry_path(keys[0])
                 tree[path] = store.dump({**json.loads(tree[path]), **change})
                 if way == "pick":
-                    self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0], "--ids", keys[1], "--apply")[0], 0)
+                    self.assertEqual(self.cli("proposals", "pick", "1", "--ids", keys[0], "--ids", keys[1], "--apply", *self.at(1))[0], 0)
                 else:
                     brain.append(keys[1], "more")
                     proposals.merge(proposals.again(1)["proposal"]["number"])
@@ -561,10 +565,10 @@ class ConflictTest(ProposalTest):
         code, found = self.cli("proposals")
         self.assertEqual((code, found["proposals"][0]["state"]), (0, "conflict"))
         self.assertIn("proposals again 1", found["proposals"][0]["next"])
-        code, found = self.cli("proposals", "merge", "1")
+        code, found = self.cli("proposals", "merge", "1", *self.at(1))
         self.assertEqual(code, 1)
         self.assertIn("A note changed after proposal 1", found["error"]["message"])
-        code, found = self.cli("proposals", "again", "1")
+        code, found = self.cli("proposals", "again", "1", *self.at(1))
         self.assertEqual((code, found["closed"], found["left_out"], found["proposal"]["number"]), (0, 1, [], 2))
         self.assertIn("one, edited by me", self.github.pulls[1]["body"])
         self.assertIn("takes the place of #1", self.github.pulls[1]["body"])
@@ -710,7 +714,7 @@ class MergeTest(ProposalTest):
 
     def ways(self, keys, seen=""):
         """Return each way to take the proposal, as a command."""
-        more = ("--commit", seen) if seen else ()
+        more = ("--commit", seen) if seen else self.at(1)
         chosen = ("--ids", keys[0], "--ids", keys[1])
         return dict(merge=("merge", "1", *more), again=("again", "1", *more), preview=("pick", "1", *chosen, *more), pick=("pick", "1", *chosen, "--apply", *more))
 
@@ -738,6 +742,52 @@ class MergeTest(ProposalTest):
                 self.assertEqual(code, 1, found)
                 self.assertIn("not at the commit that you saw, but at pushed", found["error"]["message"])
                 self.assertEqual((self.github.files, self.github.pulls[0]["state"]), (before, "OPEN"))
+
+    def test_no_decision_goes_without_the_commit_that_was_seen(self):
+        import dashboard
+
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        before = dict(self.github.files)
+        for way, words in self.ways(keys).items():
+            code, found = self.cli("proposals", *words[:-2])
+            if way == "preview":
+                self.assertEqual((code, found["applied"]), (0, False))
+                continue
+            with self.subTest(way):
+                self.assertEqual(code, 1)
+                self.assertRegex(found["error"]["message"], "with --commit. Nothing was changed. .*cli.py proposals$")
+        with self.assertRaisesRegex(ValueError, "with --commit"):
+            dashboard.ACTIONS["propose_again"](dict(number=1))
+        self.assertEqual((self.github.files, [p["state"] for p in self.github.pulls]), (before, ["OPEN"]))
+
+    def test_the_shown_commands_can_be_copied(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        copied = lambda found: self.cli(*found["next"].partition("cli.py ")[2].split())
+        self.assertTrue(copied(self.cli("proposals", "pick", "1", "--ids", keys[0])[1])[1]["applied"])
+        self.assertEqual(copied(proposals.show()[0])[1], dict(number=1, merged=True))
+        self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], ["new"]])
+        self.tag(keys, "more")
+        brain.append(keys[0], "edited")
+        self.assertEqual(copied(proposals.show()[0])[1]["closed"], 2)
+
+    def test_a_merge_into_a_base_that_was_changed_last_is_not_called_merged(self):
+        keys = self.notes("one", "two")
+        self.tag(keys)
+        real = self.github.review
+
+        def review(query, values):
+            if query == proposals.MERGE:
+                self.github.pulls[0]["onto"] = "other"
+            return real(query, values)
+        with patch.object(self.github, "review", review):
+            found = [proposals.merge(1)]
+        # The same when it is asked for again.
+        for answer in (*found, proposals.merge(1)):
+            self.assertFalse(answer["merged"])
+            self.assertIn("your notes did not change", answer["problem"])
+        self.assertEqual(self.row(keys[0])["tags"], [])
 
     def test_the_commit_of_the_list_and_of_the_preview_is_accepted(self):
         keys = self.notes("one", "two")
@@ -1021,7 +1071,7 @@ class PartTest(ProposalTest):
         code, found = self.cli("proposals", "pick", "1", "--ids", keys[0])
         self.assertEqual((code, found["applied"], found["not_chosen"], found["notes"][0]["fields"]), (0, False, 2, "tags: + new"))
         self.assertEqual(self.github.files, before)
-        code, found = self.cli("proposals", "pick", "1", "--ids", keys[0], "--apply")
+        code, found = self.cli("proposals", "pick", "1", "--ids", keys[0], "--apply", *self.at(1))
         self.assertEqual((code, found["applied"]), (0, True))
         proposals.close(1)
         self.assertEqual([self.row(k)["tags"] for k in keys], [["new"], [], []])
