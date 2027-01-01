@@ -1628,6 +1628,15 @@ class TakeBackTest(ProjectsCase):
         projects.rename("new", "a", True)
         self.assertEqual((self.shown(), brain.about_projects(store.load())["a"]["archived"]), ({"of b", "About b"}, True))
 
+    def test_a_delete_that_is_made_again_leaves_the_description_to_the_notes_of_others(self):
+        self.in_archive("a", "b")
+        redo = projects.take_back(self.deleted("a", "b")["undo"]["key"], True)["undo"]
+        late = brain.remember("added to a", "a")["id"]
+        self.assertEqual(self.shown(), set())
+        projects.take_back(redo, True)
+        rows = store.load().entries
+        self.assertEqual((rows[late]["project"], bool(self.about().get("deleted_at")), self.shown()), ("a", False, set()))
+
     def test_an_undo_says_that_notes_added_since_then_come_out_of_the_archive(self):
         for size in (1, 500):
             with self.subTest(size=size), patch.object(store, "FILES_PER_COMMIT", size):

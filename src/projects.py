@@ -614,7 +614,10 @@ def undelete(undo):
             opens, off = leaving_archive(snapshot, then), switched_off(snapshot.entries, {k: then.entries[k] for k in changed if k in then.entries}, undo)
         return dict(count=0, kept=0, stopped=str(error), **(dict(opens=opens) if opens else {}), **(dict(switched_off=len(off)) if off else {}))
     # When this takes an undo back, the description goes to the trash again, and last as in delete.
-    described([i for i in undo["about"] if not in_trash(i) and store.load().entries.get(i["id"], {}).get("revision") == i["revision"]])
+    # With notes of somebody else still there it stays, or they would leave the archive with it.
+    rows, ids = store.load().entries, {i["id"] for i in undo["about"]}
+    if not any(r["project"] == target for k, r in rows.items() if k not in ids):
+        described([i for i in undo["about"] if not in_trash(i) and rows.get(i["id"], {}).get("revision") == i["revision"]])
     after = store.load().entries
     home = [k for k in tags if k in after and after[k]["project"] == name]
     lost = back_already(undo["about"])[1]
