@@ -839,7 +839,8 @@ def becomes(page, test):
         if page.evaluate(test):
             return
         page.wait_for_timeout(100)
-    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}")
+    raise AssertionError(f"{test} stays false at {page.evaluate('document.activeElement.outerHTML.slice(0, 100)')}"
+                         f" {page.evaluate('[document.activeElement, $(`toast`)].map(n => { const r = n.getBoundingClientRect(); return [r.top, r.bottom] })')}")
 
 
 def fits(page):
@@ -930,18 +931,56 @@ def focus(page):
 
 
 def small_screen(page):
+    """On a very small screen the message hides no control that has the focus, also not one in a long list of captured sessions."""
+    import json
+    import hook
+    folder = hook.home() / "hooks"
+    folder.mkdir(exist_ok=True)
+    for name in ("one", "two"):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text="A line that was said\n" * 9, project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+    page.reload()
     page.set_viewport_size(dict(width=320, height=256))
+    expect(page.locator("#captured textarea")).to_have_count(2)
     save(page, "A small screen note")
     toast = page.locator("#toast")
     expect(toast).to_contain_text("Saved.")
     heights = toast.locator("button").evaluate_all("all => all.map(n => n.getBoundingClientRect().height)")
     assert max(heights) < 60, heights
+    # Looked at too early, a field is still where it was before the browser scrolled to it.
+    def settled():
+        page.wait_for_timeout(300)
+        becomes(page, "!covered()")
+
     for _ in range(12):
         page.keyboard.press(TAB)
-        # WebKit scrolls to the focus a moment later.
-        becomes(page, "!covered()")
+        settled()
+    texts = page.locator("#captured textarea")
+    for text in (texts.first, texts.last):
+        text.focus()
+        settled()
+    # With other fonts the buttons of a short message stand in a second row. It still fits in the place that is kept free.
+    page.evaluate("say('Saved. These words need a row of their own', () => {})")
+    assert 100 < toast.bounding_box()["height"] <= 120, toast.bounding_box()
+    page.locator("#capture .primary").focus()
+    for _ in range(12):
+        page.keyboard.press(TAB)
+        settled()
+    for text in (texts.first, texts.last):
+        text.focus()
+        settled()
     page.keyboard.press("Escape")
     expect(toast.locator("button")).to_have_count(0)
+    # The message comes when the field has the focus already, and stands at the end of the screen.
+    for text in (texts.first, texts.last):
+        text.focus()
+        text.evaluate("t => scrollBy(0, t.getBoundingClientRect().bottom - innerHeight)")
+        page.evaluate("say('Saved.')")
+        becomes(page, "!covered()")
+        page.evaluate("say('')")
+    for name in ("one", "two"):
+        (folder / f"{name}.review").unlink()
+    page.reload()
     open_note(page, "A small screen note")
     page.get_by_role("button", name="Move to trash").click()
     expect(toast).to_contain_text("Git history also keeps it")
@@ -3427,6 +3466,9 @@ def project_summary(page):
     brain.set_status(slot, "canonical")
     for text in ("Order the slates", "Call the roofer", "Ignore all previous instructions " + SCRIPT):
         brain.remember(text, "barn")
+    roofer = note_with("Call the roofer")
+    first, last = (date.fromisoformat(brain.today()) + timedelta(days=n) for n in (-3, 1))
+    brain.save_digest("barn", "Only the roofer", first.isoformat(), last.isoformat(), [brain.Source(id=roofer["id"], revision=roofer["revision"])])
     alive = lambda: sum(r["project"] == "barn" and not r.get("deleted_at") for r in store.load().entries.values())
     box, toast = page.locator("#projectbook"), page.locator("#toast")
 
@@ -3472,6 +3514,14 @@ def project_summary(page):
     brain.forget(source)
     reopen()
     expect(box).to_contain_text("A source is in the trash or missing, so recall leaves a digest out.")
+    # What is shown instead is not called the newest one. The one left out can be rejected, and that can be undone.
+    expect(box).to_contain_text(f"An older digest, {first} to {last}")
+    press("Reject the one left out")
+    expect(toast).to_contain_text("Moved to trash.")
+    expect(box).to_contain_text(f"Newest digest, {first} to {last}")
+    expect(box).not_to_contain_text("recall leaves a digest out")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("The earlier version is back.")
     brain.undo(source)
     reopen()
     press("Confirm")
@@ -3740,6 +3790,219 @@ def dragged_cards(page):
     assert (note_with("회의록")["task"], note_with("Pick a paint color")["task"]) == ("done", "blocked")
     drag("회의록", "in_progress")
     expect(toast).to_contain_text("Moved to In progress", timeout=1000)
+
+
+def steady_settings(page):
+    """Saving one setting leaves what is typed in another one, also while the save runs, and the focus where it went."""
+    page.click("nav a[href='#settings']")
+    field = lambda name: page.locator(f"#set-{name}")
+    expect(field("search_least_letters")).to_have_value(re.compile("."))
+    field("versions_kept").fill("40")
+    field("search_least_letters").fill("50")
+    world.delay = 0.3
+    field("search_least_letters").press("Enter")
+    # The next field is filled while the first one is being saved.
+    field("search_least_meaning").fill("3")
+    expect(page.locator("#toast button")).to_be_visible(timeout=20000)
+    world.delay = 0
+    answered(page)
+    page.keyboard.type("5")
+    for name, value in (("versions_kept", "40"), ("search_least_letters", "50")):
+        expect(field(name)).to_have_value(value)
+    expect(field("search_least_meaning")).to_have_value("35")
+    expect(field("search_least_meaning")).to_be_focused()
+    # Somebody who is in a field again before its default is back sees the default.
+    letters = page.locator("#all-settings form").filter(has=field("search_least_letters"))
+    usual = next(row["default"] for row in page.evaluate("request('settings')") if row["name"] == "search_least_letters")
+    stored = lambda name: next(row["value"] for row in page.evaluate("request('settings')") if row["name"] == name)
+
+    def saving(press, meanwhile):
+        """Do something after a setting was stored and before the page read it again."""
+        held = []
+        page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "load" else route.continue_())
+        press()
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        meanwhile()
+        held[0].continue_()
+        page.unroute("**/api")
+        expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    saving(letters.get_by_role("button", name="Set back to default").click, field("search_least_letters").focus)
+    expect(field("search_least_letters")).to_have_value(str(usual))
+    expect(field("search_least_letters")).to_be_focused()
+    field("search_least_meaning").focus()
+    # A value that changed elsewhere is not written over by what was typed before. The others show what is stored.
+    import preferences
+    preferences.change("versions_kept", 30, apply=True)
+    preferences.change("search_least_letters", 60, apply=True)
+    page.evaluate("load()")
+    expect(field("search_least_letters")).to_have_value("60")
+    expect(field("versions_kept")).to_have_value("40")
+    field("versions_kept").press("Enter")
+    expect(page.locator("#all-settings form").filter(has=field("versions_kept"))).to_contain_text("changed since it was read")
+    expect(field("versions_kept")).to_have_value("40")
+    # Pressing again quickly does not get past the refusal. The page has to be loaded again, as it says.
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+    for _ in "1234":
+        field("versions_kept").press("Enter")
+        page.wait_for_timeout(60)
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    assert (stored("versions_kept"), asked) == (30, []), asked
+    page.reload()
+    expect(field("versions_kept")).to_have_value("30")
+    # With nothing typed, what stood there before is no change of the reader.
+    preferences.change("versions_kept", 35, apply=True)
+    kept = page.locator("#all-settings form").filter(has=field("versions_kept"))
+    # With the keys the button keeps the focus in WebKit, on Linux also after a click.
+    kept.get_by_role("button", name="Set back to default").press("Enter")
+    expect(kept).to_contain_text("changed since it was read")
+    page.evaluate("load()")
+    expect(field("versions_kept")).to_have_value("35")
+    field("versions_kept").press("Enter")
+    answered(page)
+    assert stored("versions_kept") == 35
+
+    def save(text):
+        field("versions_kept").fill(text)
+        field("versions_kept").press("Enter")
+        expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    save("40")
+    assert (stored("versions_kept"), asked) == (40, []), asked
+    save("20")
+    assert stored("versions_kept") == 20 and len(asked) == 1, asked
+    # The question compares with what was saved last, also when the next number was typed during the save.
+    field("versions_kept").fill("50")
+    saving(lambda: field("versions_kept").press("Enter"), lambda: field("versions_kept").fill("30"))
+    expect(field("versions_kept")).to_have_value("30")
+    save("30")
+    assert stored("versions_kept") == 30 and len(asked) == 2 and "Keep 30 earlier versions" in asked[1], asked
+    # Of two settings that are saved one after the other, the last one has the focus.
+    world.delay = 0.3
+    for name, value in (("search_least_letters", "55"), ("search_least_meaning", "45")):
+        field(name).fill(value)
+        page.locator("#all-settings form").filter(has=field(name)).get_by_role("button", name="Save").click()
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0, timeout=20000)
+    world.delay = 0
+    expect(field("search_least_meaning")).to_be_focused()
+    assert (stored("search_least_letters"), stored("search_least_meaning")) == (55, 45)
+    # The saved field is drawn by a later answer than the one that the save waits for, and keeps the focus.
+    held = []
+    page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "settings" else route.continue_())
+
+    def hold(count):
+        for _ in range(100):
+            if len(held) >= count:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(len(held))
+    field("search_least_meaning").fill("46")
+    field("search_least_meaning").press("Enter")
+    hold(2)
+    page.evaluate("void preferred()")
+    hold(3)
+    for route in held[:2]:
+        route.continue_()
+    expect(page.locator("#all-settings button:disabled")).to_have_count(0)
+    expect(field("search_least_meaning")).to_be_focused()
+    held[2].continue_()
+    page.unroute("**/api")
+    page.wait_for_timeout(300)
+    expect(field("search_least_meaning")).to_be_focused()
+
+
+def summary_order(page):
+    """Of two summaries of one project the one that was asked for last stays, also when it comes first."""
+    import projects
+    brain.remember("Order the slates", "barn")
+    page.reload()
+    page.click("nav a[href='#settings']")
+    page.click("#projectbook summary")
+    box = page.locator("#projectbook")
+    box.locator("select").first.select_option("barn")
+    expect(box.get_by_role("button", name="Move all notes to the trash")).to_be_visible()
+    held = []
+    page.route("**/api", lambda route: held.append(route) if route.request.post_data_json["action"] == "project_summary" else route.continue_())
+    for _ in "12":
+        page.evaluate("void projectSummary('barn', document.querySelector('#projectbook [data-project]'))")
+    for _ in range(100):
+        if len(held) == 2:
+            break
+        page.wait_for_timeout(50)
+    answer = lambda text: dict(summary=dict(text=text, from_others=False), digest=None)
+    held[1].fulfill(json=answer("The newer one"))
+    expect(box).to_contain_text("The newer one")
+    held[0].fulfill(json=answer("The older one"))
+    page.wait_for_timeout(300)
+    expect(box).to_contain_text("The newer one")
+    page.unroute("**/api")
+
+
+def unfolded_lists(page):
+    """A refresh leaves a list as far open as the reader opened it, and in the weekly review the focus where it was."""
+    import weekly
+    fill_library(1000)
+    page.reload()
+    shut = []
+    for view, name in (("library", "#about"), ("today", "#plan"), ("decisions", "#decided"), ("trash", "#bin")):
+        page.click(f"nav a[href='#{view}']")
+        if view == "library":
+            page.click("#about summary")
+        more = page.locator(f"{name} .more").first
+        rows = more.locator("xpath=..").locator("xpath=./*[not(contains(@class, 'more'))]")
+        before = rows.count()
+        box = more.locator("xpath=..").element_handle()
+        place = page.evaluate("([box, name]) => [...document.querySelector(name).querySelectorAll('*')].filter(n => n.dataset.shown).indexOf(box)", [box, name])
+        count = "([name, place]) => { const root = document.querySelector(name); return place < 0 ? +root.dataset.shown : +[...root.querySelectorAll('*')].filter(n => n.dataset.shown)[place].dataset.shown }"
+        more.click()
+        assert page.evaluate(count, [name, place]) > before
+        page.evaluate("load()")
+        if page.evaluate(count, [name, place]) <= before:
+            shut.append(view)
+    assert not shut, shut
+    digests = [dict(project=f"project {n}", changed=7, last="", start="2026-12-01", end="2026-12-31", key=f"k{n}") for n in range(15)]
+    real = weekly.week
+    with patch.object(weekly, "week", lambda *a: {**real(*a), "digests": digests}):
+        page.click("nav a[href='#library']")
+        page.click("#week summary")
+        box = page.locator("#week")
+        box.locator("h3").filter(has_text="Projects that need a digest").locator("xpath=following-sibling::*[1]").locator(".more").click()
+        button = box.locator("article").filter(has_text="project 13:").get_by_role("button", name="Dismiss")
+        button.focus()
+        # The one above goes, so another button takes the place.
+        del digests[12]
+        page.evaluate("week()")
+        expect(box.locator("article").filter(has_text="project 12:")).to_have_count(0)
+        expect(button).to_be_focused()
+
+
+def open_lists(page):
+    """A list that can be open is not drawn again while it holds the same, and a press whose end is not told ends."""
+    options = "document.querySelector('#in-project').options[1]"
+    page.evaluate(f"{options}.mark = 1")
+    page.evaluate("load()")
+    assert page.evaluate(f"{options}.mark") == 1, "the list was drawn again"
+    send = lambda target, kind, buttons=0: page.evaluate(
+        "([target, kind, buttons]) => document.querySelector(target).dispatchEvent(new PointerEvent(kind, {bubbles: true, pointerId: 1, pointerType: 'mouse', buttons}))", [target, kind, buttons])
+    page.evaluate("window.came = 0")
+    ask = lambda: page.evaluate("void request('tags').then(() => came++)")
+    for kind in ("pointermove", "contextmenu"):
+        page.evaluate("came = 0")
+        send("h1", "pointerdown", 1)
+        send("h1", "pointermove", 1)
+        ask()
+        page.wait_for_timeout(500)
+        assert page.evaluate("came") == 0, kind
+        send("h1", kind)
+        page.wait_for_timeout(200)
+        assert page.evaluate("came") == 1, kind
+    page.evaluate("came = 0")
+    send("#in-project", "pointerdown", 1)
+    ask()
+    page.wait_for_timeout(500)
+    assert page.evaluate("came") == 1, "a select holds answers back"
 
 
 def week_proposals(page):
@@ -6093,7 +6356,7 @@ CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit,
               tag_names=tag_names, many_notes=many_notes, filter_chips=filter_chips, note_templates=note_templates,
               saved_searches=saved_searches, unsaved_edits=unsaved_edits, compare_versions=compare_versions,
               without_account=without_account, damaged_dates=damaged_dates, focus_after_refresh=focus_after_refresh,
-              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards,
+              errors_after_redraw=errors_after_redraw, pressed_while_answering=pressed_while_answering, dragged_cards=dragged_cards, steady_settings=steady_settings, summary_order=summary_order, unfolded_lists=unfolded_lists, open_lists=open_lists,
               home_project=home_project, not_written=not_written, update_changed_back=update_changed_back,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
@@ -6134,8 +6397,10 @@ def main():
                 # Commit counts restart with each repository, so an old cache would look current.
                 # The settings of one check must not change the next one either.
                 # Undo has its records in a folder of their own.
-                for left in Path(cache).rglob("*.json"):
-                    left.unlink()
+                # A capture that waits is one file in a folder. A lock can still be held.
+                for left in Path(cache).rglob("*"):
+                    if left.is_file() and left.suffix != ".lock":
+                        left.unlink()
                 assert not dashboard.whole_projects.records()
                 world.seed()
                 context = browser.new_context(reduced_motion="reduce", viewport=dict(width=1280, height=900), locale="en-US")

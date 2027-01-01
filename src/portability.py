@@ -454,7 +454,7 @@ def rollback_import(path, apply=False, run=""):
 
     def plan(snapshot):
         records = {} if snapshot.format == 1 else {
-            name: added for name in receipts if (added := read_record(snapshot, name)) is not None}
+            name: added for name in sorted(receipts) if (added := read_record(snapshot, name)) is not None}
         if not records:
             raise ValueError("There is no record that importing this file added notes here. Nothing was changed.")
         only = {i for record in records.values() for r in record["runs"] if r["run"] == run for i in r["ids"]}
@@ -472,7 +472,7 @@ def rollback_import(path, apply=False, run=""):
                 doomed[key] = row
             else:
                 kept[key] = "changed since the import"
-        for key in needed(snapshot, doomed):
+        for key in sorted(needed(snapshot, doomed)):
             del doomed[key]
             kept[key] = LINKED
         # Read here, because the rollback itself can move a source to the trash.

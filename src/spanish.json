@@ -1008,6 +1008,8 @@
   "'Summary'": "'Resumen'",
   "'Summary of the project'": "'Resumen del proyecto'",
   "'Digest'": "'Compendio'",
+  "'Reject the one left out'": "'Rechazar el que no se muestra'",
+  "`An older digest, ${digest.start} to ${digest.end}`": "`Un compendio anterior, del ${digest.start} al ${digest.end}`",
   "`Newest digest, ${digest.start} to ${digest.end}`": "`Último compendio, del ${digest.start} al ${digest.end}`",
   "' (a proposal, not confirmed)'": "' (propuesta sin confirmar)'",
   "'No summary note yet. It is a note with the status Confirmed and these tags: '": "'Aún no hay nota de resumen. Es una nota con el estado Confirmada y estas etiquetas: '",

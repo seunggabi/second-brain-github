@@ -37,7 +37,8 @@ button{min-width:44px}
 /* Spanish words are longer, so each filter gets room for them. */
 :lang(es) #filters{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}:lang(es) #filters input{grid-column:1/-1}:lang(es) #filters button{grid-row:auto;grid-column:auto}
 input,textarea,select{width:100%;min-width:0;border:1px solid var(--edge);background:var(--sheet);padding:9px 13px}
-textarea{resize:vertical;display:block}
+/* Fits above the message, for which html keeps 140px free below. */
+textarea{resize:vertical;display:block;max-height:calc(100vh - 150px)}
 ::placeholder{color:var(--muted);opacity:1}
 button{border:1px solid var(--line);background:var(--sheet);padding:9px 16px;font-weight:600;font-size:14px;cursor:pointer;transition:background .18s}
 button:hover{background:var(--hover)}
@@ -74,7 +75,7 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 
 #capture{background:var(--sheet);border:1px solid var(--line);border-top:3px solid var(--green);border-radius:4px 4px 12px 12px;padding:14px 20px;margin-top:12px}
 #capture>label{font:22px/1.4 var(--serif);color:var(--ink)}
-#capture>label textarea{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;padding:6px 0;font:19px/1.5 var(--serif);field-sizing:content;max-height:50vh}
+#capture>label textarea{border:0;border-bottom:1px solid var(--edge);border-radius:0;background:none;padding:6px 0;font:19px/1.5 var(--serif);field-sizing:content;max-height:min(50vh,100vh - 150px)}
 #capture .row{justify-content:space-between;margin-top:8px}
 #capture .row:empty{margin:0}
 #capture details{flex:1 1 300px}
@@ -537,6 +538,8 @@ const who = by => by.replace(/^[^"]*[^" ]/, worded)
 
 /* Show long lists one batch at a time. */
 function grow(box, items, render, size, first = size) {
+  // What the reader unfolded stays so when the list is drawn again.
+  if (box.dataset.part) first = Math.max(first, +document.querySelector(`[data-part="${box.dataset.part}"]`)?.dataset.shown || 0)
   let shown = 0
   const more = button('', () => add(true), 'more')
   function add(focus) {
@@ -845,6 +848,8 @@ function say(text, undo) {
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
+  // Only for a field, because a button that moves could be missed by the next press.
+  if (document.activeElement.matches('textarea,input:not([type=checkbox])')) uncover()
 }
 
 function dismiss() {
@@ -894,6 +899,13 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
+
+/* A browser brings the line with the caret into sight, not the whole field, and WebKit does so a moment later. */
+addEventListener('focusin', ({target}) => target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
+  // A field that moves under a press would select text.
+  while (hold) await hold
+  if (target === document.activeElement) uncover()
+}, 100))
 
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
@@ -1442,7 +1454,10 @@ async function load(message = '') {
 function fill(select, first, names, label = n => n) {
   const value = select.value
   // The chosen filter stays visible even when its last note is gone.
-  select.replaceChildren(...first ? [new Option(first, '')] : [], ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n)))
+  const options = [...first ? [new Option(first, '')] : [], ...[...new Set([...names, value])].filter(Boolean).map(n => new Option(label(n), n))]
+  // The list can be open.
+  if (options.length === select.options.length && options.every((o, i) => o.isEqualNode(select.options[i]))) return
+  select.replaceChildren(...options)
   select.value = value
 }
 
@@ -1727,7 +1742,7 @@ function aboutProjects() {
   const box = $('about'), names = Object.keys(data.about).sort((a, b) => (data.about[a].archived ?? false) - (data.about[b].archived ?? false) || a.localeCompare(b))
   box.hidden = !upgraded() || !names.length
   box.firstElementChild.textContent = `Projects (${names.length})`
-  const rows = el('div')
+  const rows = el('div', {data:{part:'projects'}})
   grow(rows, names, name => {
     const {memories, description, aliases = [], archived} = data.about[name]
     return el('div', {data:{project:name}}, el('button', {type:'button', className:'link', data:{id:name}, onclick:() => { $('in-project').value = name; load() },
@@ -1883,8 +1898,11 @@ async function undelete(name, all) {
 
 /* What stands for the whole project: its summary notes, its newest digest, and a way to empty it. */
 async function projectSummary(name, box) {
+  const mine = box.mine = {}
   let found
-  try { found = await request('project_summary', {project:name}) } catch (error) { return box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+  try { found = await request('project_summary', {project:name}) } catch (error) { return box.mine === mine && box.replaceChildren(el('p', {className:'error', role:'alert'}, sentence(error))) }
+  // A newer question has the newer answer.
+  if (box.mine !== mine) return
   const {summary, digest} = found, others = n => n.from_others && el('small', {}, 'Written by someone else')
   const digests = button('List the first lines as a digest', async event => {
     event.target.disabled = true
@@ -1899,7 +1917,7 @@ async function projectSummary(name, box) {
   const decided = (how, fields, message) => async event => {
     event.target.disabled = true
     try {
-      const saved = await write(how, {id:digest.id, ...fields})
+      const saved = await write(how, {id:digest?.id, ...fields})
       say(message, () => undo(saved))
       await load()
       await projectSummary(name, box)
@@ -1931,7 +1949,9 @@ async function projectSummary(name, box) {
   })
   const outdated = digest?.source_changes.length
   box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), found.left_out && el('p', {}, 'A source is in the trash or missing, so recall leaves a digest out.'), digest && el('p', {}, `Newest digest, ${digest.start} to ${digest.end}` + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
+    others(summary), found.left_out && el('p', {}, 'A source is in the trash or missing, so recall leaves a digest out.'),
+    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id}, 'Moved to trash. Git history also keeps it.'))),
+    digest && el('p', {}, (found.left_out ? `An older digest, ${digest.start} to ${digest.end}` : `Newest digest, ${digest.start} to ${digest.end}`) + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), outdated && el('p', {}, digest.confirmed ? 'A source changed or is gone, so recall leaves this digest out.' : 'A source changed or is gone, so it cannot be confirmed.'),
     digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
     el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
@@ -2061,8 +2081,8 @@ async function week() {
     }
   }
   const part = (title, list, none, render) => {
-    const rows = el('div')
-    grow(rows, list, render, 10)
+    const rows = el('div', {data:{part:title}})
+    grow(rows, list, item => { const row = render(item); row.dataset.key = item.key || item.id; return row }, 10)
     return [el('h3', {tabIndex:-1}, `${title} (${list.length})`), list.length ? rows : el('p', {className:'hint'}, none)]
   }
   // The server looks again whether each pair is still proposed, and stores its confidence with the link.
@@ -2070,7 +2090,8 @@ async function week() {
     done => (done.linked.length === 1 ? 'Linked.' : `${done.linked.length} pairs linked.`) + (done.refused.length ? ` ${done.refused.length} not linked, because they are not proposed any more.` : ''),
     async done => { for (const p of done.linked) await write('unlink', {id:p.source.id, target:p.target.id, type:'relates_to'}) })
   const patterns = open(found.patterns), links = open(found.links), picked = () => links.filter(p => chosenPairs.has(p.key)), title = n => `“${shorten(n.text.split('\n')[0], 60)}”`, total = found.days.reduce((n, d) => n + d.count, 0)
-  const redrawn = document.activeElement.closest('#week'), others = n => n.from_others ? ' · Written by someone else' : ''
+  const same = n => JSON.stringify([n.closest('[data-key],[data-row]')?.dataset, n.dataset.id, n.getAttribute('aria-label') || n.textContent])
+  const was = document.activeElement.closest('#week'), redrawn = was && same(document.activeElement), others = n => n.from_others ? ' · Written by someone else' : ''
   out.replaceChildren(
     el('h3', {tabIndex:-1}, `Changes (${total})`),
     total ? el('ul', {}, el('li', {}, found.days.map(d => `${show(d.day)}: ${d.count}`).join(' · ')),
@@ -2106,7 +2127,7 @@ async function week() {
       el('li', {}, {ready:'Search by meaning is ready.', downloading:'The model for search by meaning is being downloaded.', failed:'The model for search by meaning could not be downloaded.', missing:'Search by meaning is not available: its model is not downloaded.'}[found.model]),
       el('li', {}, found.writes ? `${found.writes} writes from this computer in all projects, ${found.failed} of them did not go through.` : 'No writes from this computer are in the log.'),
       el('li', {}, 'Reminders and session hooks run outside this page, so it cannot tell whether they work.')))
-  if (redrawn && document.activeElement === document.body) out.querySelector('h3').focus()
+  if (redrawn && document.activeElement === document.body) ([...out.querySelectorAll('button,input,h3')].find(n => same(n) === redrawn) || out.querySelector('h3')).focus()
 }
 
 /* How close two notes are, and by what. */
@@ -2217,7 +2238,7 @@ function plan() {
     el('div', {}, item(note), labels(note, true, day), el('div', {className:'row'}, controls), upkeep(note, 'plan')))
   const add = n => press('add', 'Add to today', n, () => change({picks:[...picks, {id:n.id, day}]}, n.id, 'remove'))
   const part = (title, notes, render) => {
-    const list = el('div')
+    const list = el('div', {data:{part:title}})
     grow(list, notes, render, 20)
     return notes.length ? [el('h2', {}, `${title} (${notes.length})`), list] : []
   }
@@ -2239,7 +2260,7 @@ function plan() {
 /* Open tasks by who owes them, as in brief. Outside the plan, because the same task can stand there too. */
 function owing() {
   $('owed').replaceChildren(...[['Owed to you', 'owed_to_you'], ['You owe', 'you_owe']].flatMap(([title, key]) => {
-    const all = upgraded() ? data.agenda[key] : [], list = el('div')
+    const all = upgraded() ? data.agenda[key] : [], list = el('div', {data:{part:key}})
     grow(list, all, n => el('div', {data:{row:n.id}}, item({id:n.id, text:n.title}),
       el('small', {}, [n.person, n.due && 'Due ' + showDue(n), n.project, n.from_others && 'Written by someone else'].filter(Boolean).join(' · '))), 10)
     return all.length ? [el('h2', {}, `${title} (${all.length})`), list] : []
@@ -2524,21 +2545,27 @@ const agreed = (name, {target}) => target.checked || confirm(SETTING_WARNINGS[na
 async function preferred(given) {
   const box = $('all-settings'), drawn = () => box.querySelector('form')
   let found
-  // Text that is being typed is not replaced by a refresh.
-  if (!given && drawn() && box.contains(document.activeElement)) return
+  // An answer that was asked for before a change must not take the change back.
+  const turn = box.turn = (box.turn || 0) + 1
   try { found = given || await request('settings') } catch (error) {
     if (!drawn()) unreadable(box, error, preferred)
     return
   }
-  const key = JSON.stringify(found)
-  if (box.key === key) return
-  box.key = key
-  const pressed = !drawn() && box.contains(document.activeElement)
-  box.replaceChildren(...found.map(setting => {
+  if (box.turn !== turn) return
+  const pressed = !drawn() && box.contains(document.activeElement), old = [...box.querySelectorAll('form')]
+  const draw = setting => {
     const {name, value, problem} = setting, on = typeof setting.default === 'boolean'
     const input = el('input', {type:on ? 'checkbox' : 'text', name, id:'set-' + name})
-    if (on) input.checked = input.defaultChecked = value === true
-    else input.value = input.defaultValue = Array.isArray(value) ? value.join(', ') : value ?? ''
+    // The value that a change starts from. Questions, refusals and what counts as changed all compare with this one.
+    let seen
+    const take = stored => {
+      seen = stored
+      if (on) input.defaultChecked = stored === true
+      else input.defaultValue = Array.isArray(stored) ? stored.join(', ') : stored ?? ''
+    }
+    const display = () => on ? input.checked = input.defaultChecked : input.value = input.defaultValue
+    take(value)
+    display()
     // An empty list of rules allows nothing, so no rules at all must not look like it.
     if (name === 'source_rules' && value === null && !problem) input.placeholder = 'No rules: every source is allowed'
     // A comma separates the entries here, so a list with one inside would come back cut apart.
@@ -2546,32 +2573,50 @@ async function preferred(given) {
     input.readOnly = whole
     const told = el('p', {className:'error', role:'alert'}, problem ? worded(problem) : '')
     const save = async (fields, event) => {
+      const typed = input.value, ticked = input.checked
       event.target.disabled = true
       told.textContent = ''
+      box.last = name
       try {
         // Pairs that were dismissed before the server kept them.
         if (name === 'auto_link_confidence') await write('dismiss_links', {keys:dismissed()})
-        let done = await write('set_setting', {name, seen:value, ...fields})
+        let done = await write('set_setting', {name, seen, ...fields})
         if (!done.applied) {
-          const warning = SETTING_WARNINGS[name]?.(done.new, value, done) || done.note && worded(done.note)
+          const warning = SETTING_WARNINGS[name]?.(done.new, seen, done) || done.note && worded(done.note)
           if (warning && !confirm(warning)) return
-          done = await write('set_setting', {name, seen:value, ...fields, apply:true})
+          done = await write('set_setting', {name, seen, ...fields, apply:true})
         }
-        document.activeElement.blur()
+        form.key = null
+        // What was typed since the press is a new change.
+        const since = on ? input.checked !== ticked : input.value !== typed
+        take(done.value)
+        if (!since) display()
+        if (form.contains(document.activeElement)) document.activeElement.blur()
         await load()
-        box.key = ''
         await preferred()
-        $('set-' + name).focus()
+        // Of two that are saved one after the other, the last one.
+        if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
         say(done.note ? worded(done.note) : 'Saved.')
       } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
     }
-    return el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
+    const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
       name === 'versions_kept' ? el('p', {className:'hint'}, 'A smaller number removes older versions with the next change of a note. The Git history keeps them.') : '',
       setting.about ? el('p', {className:'hint'}, worded(setting.about)) : '',
       whole ? el('p', {className:'hint'}, 'An entry holds a comma, so change this list on the command line:', el('code', {}, ` cli.py settings ${name} --add ENTRY --remove ENTRY`))
         : el('div', {className:'row'}, el('button', {}, 'Save'), button('Set back to default', event => save({reset:true}, event))), told)
-  }))
+    form.key = JSON.stringify(setting)
+    form.changed = () => on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue
+    return form
+  }
+  if (old.length !== found.length) box.replaceChildren(...found.map(draw))
+  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
+  else found.forEach((setting, i) => {
+    const inside = old[i].contains(document.activeElement)
+    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
+    old[i].replaceWith(draw(setting))
+    if (inside) $('set-' + setting.name).focus()
+  })
   if (pressed) box.querySelector('input').focus()
 }
 
@@ -3034,7 +3079,7 @@ function decided() {
   const box = $('decided')
   if (!upgraded()) return box.replaceChildren(el('p', {}, 'Decisions need the new format. See the note above.'))
   fill($('decision-project'), 'All projects', data.projects)
-  const state = $('decision-state').value, all = data.decisions[state], list = el('div'), queue = el('div')
+  const state = $('decision-state').value, all = data.decisions[state], list = el('div', {data:{part:state}}), queue = el('div', {data:{part:'late'}})
   const waits = n => state === 'open' && dueDay(n) <= data.today && !(n.snoozed_until > data.today)
   const rows = all.filter(n => !waits(n)), late = all.filter(waits)
   const days = n => Math.round((Date.parse(data.today) - Date.parse(dueDay(n))) / 864e5)
@@ -3175,6 +3220,7 @@ function bin() {
   if (!upgraded()) return $('bin').replaceChildren(el('p', {}, 'Trash needs the new format. Until then, deleting removes a note from the library right away.'))
   const together = {}
   for (const n of data.trash) if (n.back) (together[n.deleted_at] ??= []).push(n)
+  $('bin').dataset.part = 'bin'
   grow($('bin'), data.trash, note => el('article', {className:'note'},
     el('div', {}, el('time', {dateTime:note.deleted_at}, 'Deleted ' + show(note.deleted_at)),
       note.deleted_by && el('p', {}, `by ${who(note.deleted_by)}`),

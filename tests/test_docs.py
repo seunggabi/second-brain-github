@@ -17,6 +17,8 @@ import brain
 import cli
 import hook
 import http_api
+import privacy
+import trash
 from tests.test_brain import RepositoryTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +99,11 @@ def wrong_signatures(text, known):
 class DocumentTest(unittest.TestCase):
     def test_links_inside_the_repository_work(self):
         self.assertEqual([b for path in DOCS for b in broken_links(path, path.read_text("utf-8"))], [])
+
+    def test_links_in_messages_of_the_program_name_a_document(self):
+        for text in (trash.STAYS, privacy.GUIDANCE[1]):
+            linked = re.findall(r"https://github\.com/seunggabi/second-brain-github/blob/main/(\S+)", text)
+            self.assertEqual([(ROOT / name).is_file() for name in linked], [True], text)
 
     def test_command_line_examples_are_accepted(self):
         examples = [words for path in DOCS for words in cli_examples(path.read_text("utf-8"))]

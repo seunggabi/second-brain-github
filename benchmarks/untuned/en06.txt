@@ -1,0 +1,39 @@
+[pets]
+The cat only drinks from the bathroom tap|how our kitten gets enough water
+Parrots must not eat avocado|dangerous food for the bird
+Snails in the aquarium eat the algae|keeping the fish tank clear naturally
+The hamster escaped through the gap beside the radiator|spot where the rodent got out
+Walk the dog before the postman comes at ten|keep the puppy from barking at deliveries
+I drew a picture of a bird for the kids' room
+
+[garden]
+Tulip bulbs go into the ground in October|planting season for spring flowers
+Coffee grounds keep slugs off the lettuce|protecting salad from snails
+Water tomatoes at the root, never on the leaves|how to avoid blight on the vines
+The hedge may not be cut while birds are nesting|trimming bushes forbidden in early summer
+Compost needs a layer of dry cardboard now and then|heap is too wet and smells
+The flowers on the balcony look lovely this spring
+
+[books and study]
+Poems are read aloud, never in silence|enjoying verse the right way
+Grammar drills happen on the train to work|where I practise foreign sentence rules
+Dog-eared corners are banned, use the ribbon|marking the page where I stopped
+The library lends audiobooks for three weeks|borrowing period for spoken titles
+Summarise each chapter in one sentence|condensing what I read
+The verse on the birthday card was written by a friend
+
+[music]
+The cello travels in its own seat on planes|flying with a string instrument
+The choir needs more low voices|singers wanted for bass
+Drums live in the basement because of the vibration|room for percussion
+Use the small microphone for vocals at close range|which device picks up the singing best
+New guitar strings go out of tune for two days|instrument sounds wrong after replacing parts
+The string quartet played in the town hall on Friday
+
+[photos]
+Hold the camera at the height of the child's eyes|better portraits of kids
+Golden light lasts for twenty minutes after sunrise|best moment for landscape shots
+Pictures older than ten years were scanned at high resolution|digitising the paper prints
+Holiday clips get music from the free archive|soundtrack for vacation videos
+Charge both batteries the night before a shoot|preparing power for the camera job
+The landscape calendar was a present from my aunt
