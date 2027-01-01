@@ -219,4 +219,5 @@ Intended differences from the first four tools:
 - One check decides for every way in whether a text may be saved, waits for you or is refused. Decisions, standing instructions and digests of an AI client wait in a burst too, and a client cannot change the text of a note that you released with an order in it. The search also reads full-width letters and words split by invisible characters.
 - The page shows no text of a held note outside the queue and the trash, and marks text by others in links, versions, titles and maps.
 - Saving rejects text that looks like a credential or an identity number.
+- The check for secrets also finds a value after an option such as `--password` or `--token`, and inside a tag such as `<password>`.
 - A proposal can no longer date a move to the trash far in the past, which skipped the wait of the retention period.

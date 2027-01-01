@@ -53,6 +53,23 @@ SECRETS = [
     ("-----BEGIN PRIVATE KEY-----\nabcfake", "abcfake"),
     ("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"), ("Bearer " + A[:30], A[:30]),
     # Assignments and commands
+    ('tool --password Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('gh login --token Zebra-Lamp-4821 --host h', 'Zebra-Lamp-4821'),
+    ('app --api-key "Zebra Lamp-4821"', 'Lamp-4821'),
+    ("x --db-password 'Zebra-Lamp-4821'", 'Zebra-Lamp-4821'),
+    ('tool --password \\\n  Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('<password>Zebra-Lamp-4821</password>', 'Zebra-Lamp-4821'),
+    ('tool --password $DB" Zebra-Lamp-4821"', 'Zebra-Lamp-4821'),
+    ('bash -c "login --token $TOKEN" --password Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('tool --password $DB@Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('tool --password "a\\"b 1 Zebra-Lamp-4821"', 'Zebra-Lamp-4821'),
+    ('tool --password ab1\\ Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ("tool --password 'ab1'Zebra-Lamp-4821", 'Zebra-Lamp-4821'),
+    ('tool --password $(echo Zebra-Lamp-4821)', 'Zebra-Lamp-4821'),
+    ('tool --password `echo Zebra-Lamp-4821`', 'Zebra-Lamp-4821'),
+    ('tool --password "Zebra-Lamp-4821', 'Zebra-Lamp-4821'),
+    ('<password>\n  Zebra-Lamp-4821\n</password>', 'Zebra-Lamp-4821'),
+    ('<token type="s">Zebra-Lamp-4821</token>', 'Zebra-Lamp-4821'),
     ("DB_PASSWORD=hunter", "hunter"), ("DB_PASS=hunter2x", "hunter2x"), ("export MYSQL_PASS='s3cretpw'", "s3cretpw"),
     ("smtp_pass = qwerty99", "qwerty99"), ("REDIS_PW=zxcvbn12", "zxcvbn12"),
     ("curl -u admin:s3cretpw https://example.com", "s3cretpw"), ("curl -sS --user 'bob:hunterx' http://h", "hunterx"),
@@ -137,6 +154,17 @@ SECRETS = [
 ]
 
 HARMLESS = [
+    'tool --password $DB_PASSWORD',
+    'gh login --token <your-token>',
+    'tool --token $(gh auth token)',
+    'tool --password --port 5432',
+    'Run "gh login --token value" and wait 5 seconds',
+    'bash -c "login --token $TOKEN" --port 5432',
+    'tool --token $(get_token) --port 5432',
+    'the --token option takes 1 value',
+    '--max-tokens 4096',
+    'tool --password-file /run/secret1',
+    '<token>...</token>',
     # Code and placeholders
     "password = getpass.getpass()", "password = os.getenv('DB_PASSWORD')", 'token = os.environ["API_TOKEN"]',
     "if token == x:", "if password != confirm:", "DB_PASSWORD=${DB_PASSWORD}", "export API_TOKEN=$API_TOKEN",
@@ -186,7 +214,7 @@ HARMLESS = [
 
 
 # Each repeats the start of a pattern, which is where backtracking would grow.
-HOSTILE = ["curl " * 20_000, "curl -u " * 12_000, "mysql " * 16_000, "mysql -p" * 12_000, "sk-a\n" * 20_000,
+HOSTILE = ["--password " * 12_000, "-token x\\'' " * 8_000, '--password "' * 12_000, "--token $(" * 12_000, "--token " + "$(" * 50_000, "--a-" * 30_000, "<password>" * 12_000, "curl " * 20_000, "curl -u " * 12_000, "mysql " * 16_000, "mysql -p" * 12_000, "sk-a\n" * 20_000,
            "eyJ" + "a\n1" * 30_000, "eyJaaaaaaaa." * 8_000, "a_pass=" * 14_000, "900101 " * 14_000,
            "주민번호 " * 20_000, "4111 " * 20_000, "4111.1111\n" * 10_000, "[[" + "Ab" * 50_000, "==" * 50_000,
            "password= <" * 9_000, "token={{" * 12_000, "a.b." * 25_000, "비밀번호는 " * 15_000, " ".join(IDS) * 300, "1-" * 50_000, "a1" * 50_000]
