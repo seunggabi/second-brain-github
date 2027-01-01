@@ -857,7 +857,7 @@ class ActionTest(RepositoryTest):
         dated = {"due time", "valid from", "valid until", "snoozed until", "deleted at"}
         with_values = {shape for path in Path(dashboard.__file__).parent.glob("*.py")
                        for shape in shapes(ast.walk(ast.parse(path.read_text("utf-8"))))}
-        self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values], [])
+        self.assertEqual([k for k in words["server"] if k not in dated and k not in python and k not in with_values and k not in fixed_errors()], [])
         # Without its words the page is English, so that Settings can still be opened.
         self.client.cookies.set("brain_lang", "ko")
         good, wrong = json.dumps(words), dict(words, page={"English": 1})
