@@ -1928,6 +1928,49 @@ def same_update_elsewhere(page):
     assert text().count("SAME") == 1, text()
 
 
+def same_edit_elsewhere(page):
+    """After a lost answer Undo is offered for the edit of this page, and not for the same edit of another device."""
+    key, toast = note_with("Morning walks")["id"], page.locator("#toast")
+    undo, send = toast.get_by_role("button", name="Undo"), page.get_by_role("button", name="Save changes")
+
+    def edit(words, arrives, lose=("edit",), before=lambda: None):
+        def route(route):
+            action = route.request.post_data_json["action"]
+            if action == "edit":
+                before()
+                if arrives:
+                    route.fetch()
+            route.abort() if action in lose else route.continue_()
+        page.route("**/api", route)
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#sheet textarea").fill(words)
+        send.click()
+    open_note(page, "Morning walks")
+    edit("Morning walks, same", False, before=lambda: brain.update(key, content="Morning walks, same"))
+    expect(toast).to_contain_text("Saved.")
+    expect(undo).to_have_count(0)
+    page.unroute("**/api")
+    # Here the server answers, and says that the note changed.
+    edit("Morning walks, also", True, lose=(), before=lambda: brain.update(key, content="Morning walks, also"))
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, also")
+    expect(toast).to_contain_text("Saved.")
+    expect(undo).to_have_count(0)
+    page.unroute("**/api")
+    edit("Morning walks, mine", True)
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, mine")
+    expect(undo).to_have_count(1)
+    page.unroute("**/api")
+    # The note cannot be read either, so only the next try finds out that the first one was saved.
+    edit("Morning walks, later", True, lose=("edit", "detail", "landed"))
+    expect(page.locator("#sheet .error")).to_contain_text("may have been saved")
+    page.unroute("**/api")
+    send.click()
+    expect(page.locator("#sheet .text")).to_have_text("Morning walks, later")
+    undo.click()
+    expect(toast).to_contain_text("The earlier version is back.")
+    assert store.load().entries[key]["text"] == "Morning walks, mine"
+
+
 def update_after_outcome(page):
     """An update whose answer was lost is stored once, also when an outcome redrew the note in between."""
     key = open_decision(page, "The launch slips")
@@ -5624,7 +5667,7 @@ CHECKS = dict(own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu,
               moved_project=moved_project,
               upkeep=upkeep, needs_a_look=needs_a_look, deleting=deleting, update_after_outcome=update_after_outcome, same_update_elsewhere=same_update_elsewhere,
               outcome_elsewhere=outcome_elsewhere, outcome_waits=outcome_waits, outcome_after_midnight=outcome_after_midnight,
-              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
+              outcome_history=outcome_history, undone_outcome=undone_outcome, ledger=ledger, appended_twice=appended_twice, same_edit_elsewhere=same_edit_elsewhere, appended_after_closing=appended_after_closing, taken_back=taken_back, hidden_digest=hidden_digest, late=late, late_redraw=late_redraw, undo_elsewhere=undo_elsewhere, refused=refused, double_click=double_click, lost=lost, elsewhere=elsewhere, leaving=leaving, focus=focus, small_screen=small_screen, large_screen=large_screen, names=names, access=access, capture=capture, library=library, edit=edit, conflict=conflict, undo=undo, trash=trash, line_breaks=line_breaks, copy=copy, board=board,
               script=script, unbroken=unbroken, model=model, original=original, offline=offline, signin=signin,
               first_use=first_use, theme=theme, layout=layout)
 

@@ -3398,15 +3398,18 @@ function editor() {
   const holds = (saved, sent) => saved.text === sent.text.trim() && saved.project === sent.project.trim()
     && (saved.tags || []).join() === [...new Set(sent.tags.map(t => t.replace(/^#+/, '')).filter(Boolean))].join()
     && (saved.due || '') === sent.due && timeOf(saved) === sent.due_time.slice(0, 5) && saved.status === sent.status && (saved.task || null) === sent.task
+  // The keys of the tries to save. They tell an edit of this page from the same one of another device.
+  const tries = []
   const form = el('form', {data:{editing:''}, oninput:remember, onsubmit:async event => {
     event.preventDefault()
-    let conflict, result
+    let conflict, result, mine = true
     const saved = await submit(form, async () => {
       const sent = {id:note.id, text:same(text) ? base.text : text.value,
         project:same(project) ? base.project : project.value, tags:split(tags.value), due:due.value,
         // Without its date the time goes too. A new time without a date is refused.
         due_time:due.value || !base.due ? clock(dueTime.value, base) : '',
-        status:status.value, task:task.value || null, expected}
+        status:status.value, task:task.value || null, expected, operation:crypto.randomUUID()}
+      tries.push(sent.operation)
       try {
         result = await write('edit', sent)
       } catch (error) {
@@ -3422,13 +3425,15 @@ function editor() {
         if (['trashed', 'gone'].includes(error.kind)) offerCopy()
         if (!there) throw error
         result = now
+        mine = (await Promise.all(tries.map(key => request('landed', {id:note.id, try:key}).catch(() => ({})))))
+          .some(found => found.latest)
       }
     })
     if (saved) {
       unkeep(DRAFT + note.id)
       if (form.isConnected && $('detail').open) await view(note.id)
       const changed = result.revision !== expected.revision
-      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && (() => undo(result)))
+      say(changed || !v2 ? 'Saved.' : 'There was nothing to change.', changed && v2 && mine && (() => undo(result)))
       return load()
     }
     if (!conflict) return
