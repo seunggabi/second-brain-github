@@ -2735,6 +2735,27 @@ class UnsentTest(HookTest):
                 self.assertTrue(item["part"] or item["gone"])
                 hook.settle(item["key"])
 
+    def test_what_was_typed_in_an_allowed_folder_stays_when_an_earlier_one_is_excluded(self):
+        for client in ("claude", "codex", "opencode"):
+            with self.subTest(client), patch.object(hook, "capture_on", return_value=True):
+                self.config("{}")
+                alpha, beta = self.repository(f"alpha-{client}"), self.repository(f"beta-{client}")
+                typed = [(f"{client} in alpha " + "a" * 110, alpha), (f"{client} in beta " + "b" * 110, beta)]
+                for number, at in enumerate((alpha, beta), 1):
+                    given, rows = dict(session_id=client, cwd=at), [dict(claude(text), cwd=folder) for text, folder in typed[:number]]
+                    if client == "opencode":
+                        given["messages"] = rows
+                    else:
+                        said = rows if client == "claude" else [r for text, folder in typed[:number] for r in (turn(folder), codex(text), turn(folder))]
+                        given["transcript_path"] = self.transcript(client, *said, name=f"{client}.jsonl")
+                    with patch.object(store, "mutate", side_effect=store.Offline("x")):
+                        self.finish(client, **given)
+                self.config(json.dumps(dict(exclude=[f"alpha-{client}"])))
+                hook.discard_excluded()
+                hook.send_unsent()
+                text = " ".join(r["text"] for r in self.saved())
+                self.assertEqual([said in text for said, _ in typed] + hook.waiting(), [False, True])
+
     def in_devin(self, folder, text=None):
         """Type a prompt in this folder, or end the session there without one."""
         with patch.dict(os.environ, DEVIN_PROJECT_DIR=str(folder)):
