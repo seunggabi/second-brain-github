@@ -718,7 +718,7 @@ def keep_reach(row, before, writer):
             or before.get("approved") != approval(before)):
         return row
     # projects.put_back took the approval away, so that one note does not stop the undo of a whole project.
-    if "approved" not in row and row["history"][-1]["action"] == "move":
+    if writer == USER and "approved" not in row and row["history"] and row["history"][-1]["action"] == "move":
         return row
     decisions.refuse_common(row["project"], row["tags"])
     return {k: v for k, v in row.items() if k != "approved"} if writer == CLIENT else row

@@ -2574,7 +2574,7 @@ const LARGE = {
   unimport:c => `Undid an import of ${notes(c.count)}`,
   reimport:c => `Brought back an import of ${notes(c.count)}`
 }
-const switchedOff = n => n ? ` ${n} standing instruction${n === 1 ? ' is' : 's are'} then off in this project until you resume ${n === 1 ? 'it' : 'them'}.` : ''
+const switchedOff = n => n ? ` ${n} standing instruction${n === 1 ? ' is' : 's are'} then off. Resume ${n === 1 ? 'it' : 'them'} to use ${n === 1 ? 'it' : 'them'} again. In the project default, change a trigger that is in nearly every question first.` : ''
 const opened = n => n ? ` ${notes(n)} leave an archived project, so searches and AI clients find them again.` : ''
 function largeChanges({changes: rows, not_shown}) {
   const others = not_shown > 0 && el('p', {className:'hint'}, `Not named here, because a project of it is archived, left out or not chosen: ${not_shown}.`)

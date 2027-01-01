@@ -356,7 +356,7 @@ def begun(kind, name, target, snapshot, key=""):
 
 def note(undo, snapshot, changed):
     """Add to a record what the next commit moves. It may run again for the same notes, when another computer was faster."""
-    name, target = undo["project"], undo["target"]
+    name, target, undo["last"] = undo["project"], undo["target"], list(changed)
     for key, row in changed.items():
         if not (old := snapshot.entries.get(key)):
             continue
@@ -373,21 +373,34 @@ def note(undo, snapshot, changed):
             item["revision"] = old["revision"]
 
 
+# How many living notes tell whether a commit arrived. One is enough, but each can be deleted for good or lose its oldest versions.
+WITNESSES = 20
+
+
+def arrived(item, rows):
+    """Say whether the commit that moved a note is known to have arrived. A commit arrives as a whole."""
+    return "seen" not in item or any(h["action"] == "move" and (h["before"].get("revision"), h["at"]) == (revision, at)
+                                     for key, revision, at in item["seen"] if key in rows for h in rows[key]["history"])
+
+
 def unsent(undo):
     """Take out of a record what a commit that failed did not change, or its undo would take the same change by another computer back.
 
-    shortcut: with GitHub out of reach here too, a note in the trash stays only if the copy on this computer has the move, because its history
-    would not show whose move it was. If the commit did arrive, the undo leaves that note where it is.
+    With GitHub out of reach here too, nobody knows whether the last commit arrived. The history of a note in the trash will not tell, so such
+    a note gets the living notes of the same commit, whose history will: see arrived.
     """
     try:
         rows, name = store.load().entries, undo["project"]
     except (ValueError, RuntimeError):
         rows, copy = {}, store.read_cache(store.repository())
-        # A damaged copy shows no move either.
+        # The copy on this computer has each commit that was confirmed. A damaged one shows none.
         with contextlib.suppress(ValueError):
             rows = copy and store.parse(copy["repo"], "", copy["head"], {path: text for path, (_, text) in copy["blobs"].items()}).entries or {}
-        for part in ("notes", "added"):
-            undo[part] = {k: i for k, i in undo[part].items() if "at" in i or k in rows and rows[k]["revision"] > i["revision"]}
+        last = {k: i for part in ("notes", "added") for k, i in undo[part].items() if k in undo.get("last", ())}
+        seen = [[k, i["revision"], i["at"]] for k, i in last.items() if "at" in i][:WITNESSES]
+        for key, item in last.items():
+            if "at" not in item and not (key in rows and rows[key]["revision"] > item["revision"]):
+                item["seen"] = seen
         keep(undo)
     else:
         for part in ("notes", "added"):
@@ -399,6 +412,7 @@ def unsent(undo):
 
 AGAIN, UNKNOWN, GONE = "It moved again since then.", "Its history no longer shows this change.", "It is gone."
 CHANGED = "It changed since then."
+UNSURE = "Nobody knows whether this change moved it or another one did."
 DESCRIBED = "Its old project has another description now."
 
 
@@ -446,6 +460,8 @@ def returning(snapshot, undo):
             found = way_back(row, item, name, target, own)
             if isinstance(found, str):
                 stays[key] = found
+            elif found and not arrived(item, snapshot.entries):
+                stays[key] = UNSURE
             # One that has its place and its tags again is back, whatever its history says, or the undo would never end.
             elif found and (found[0] != row["project"] or {*found[1]} - {*row["tags"]} or {*found[2]} & {*row["tags"]}):
                 back = put_back(row, item, *found)
@@ -494,9 +510,9 @@ def permitted(snapshot, undo, changed):
     return leaving_archive(snapshot, replace(snapshot, entries={**snapshot.entries, **back, **changed}))
 
 
-def switched_off(first, then):
-    """Return how many standing instructions are in use in the first {note ID: note} and not in the second."""
-    return sum(k in first and store.in_force(first[k]) and not r.get("deleted_at") and not store.in_force(r) for k, r in then.items())
+def switched_off(first, then, undo):
+    """Return the standing instructions that are in use in the first {note ID: note} and not in the second, or that the change of the record switched off."""
+    return [k for k, r in then.items() if k in first and (store.in_force(first[k]) or k in undo.get("off", ())) and not r.get("deleted_at") and not store.in_force(r)]
 
 
 def leaving_archive(first, then):
@@ -525,7 +541,7 @@ def undelete(undo):
         raise ValueError("Unknown choice.")
     snapshot = store.load()
     changed, _ = returning(snapshot, undo)
-    opens, off = permitted(snapshot, undo, changed), switched_off(snapshot.entries, changed)
+    opens, off = permitted(snapshot, undo, changed), switched_off(snapshot.entries, changed, undo)
     back = begun("back", target, name, snapshot, opposite(undo.get("key") or secrets.token_hex(16)))
     # Of the other project only what goes back now counts, and that is archived by its description alone.
     if back["archived"] and not one(back["key"]):
@@ -553,6 +569,8 @@ def undelete(undo):
         changed = portability.first_batch(changed, store.FILES_PER_COMMIT)
         if changed:
             note(back, snapshot, changed)
+            # Taking this undo back does not switch them on again, and has to say so.
+            back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]
             keep(back)
         return bool(changed), changed
     error = steps(change, "Move project")
@@ -563,13 +581,14 @@ def undelete(undo):
         with contextlib.suppress(ValueError, RuntimeError):
             # The description and the last notes can be in two commits, so until the undo goes on more can be found.
             then = store.load()
-            opens, off = leaving_archive(snapshot, then), switched_off(snapshot.entries, {k: then.entries[k] for k in changed if k in then.entries})
-        return dict(count=0, kept=0, stopped=str(error), **(dict(opens=opens) if opens else {}), **(dict(switched_off=off) if off else {}))
+            opens, off = leaving_archive(snapshot, then), switched_off(snapshot.entries, {k: then.entries[k] for k in changed if k in then.entries}, undo)
+        return dict(count=0, kept=0, stopped=str(error), **(dict(opens=opens) if opens else {}), **(dict(switched_off=len(off)) if off else {}))
     # When this takes an undo back, the description goes to the trash again, and last as in delete.
     described([i for i in undo["about"] if not in_trash(i) and store.load().entries.get(i["id"], {}).get("revision") == i["revision"]])
     after = store.load().entries
     home = [k for k in tags if k in after and after[k]["project"] == name]
     lost = back_already(undo["about"])[1]
+    unsure = sum(k in undo["added"] and why == UNSURE for k, why in returning(store.load(), undo)[1].items())
     # What another run brought back already is not counted again.
     count = sum(snapshot.entries[k]["project"] != name for k in home if k in snapshot.entries)
     if undo.get("key") and (home or undo["about"] and not lost):
@@ -577,7 +596,7 @@ def undelete(undo):
     if saved := any(back[k] for k in ("notes", "added", "about")):
         back["stopped"] = False
         keep(back)
-    return dict(count=count, kept=len(tags) - len(home) + len(lost), **(dict(undo=back["key"]) if saved and one(back["key"]) else {}), **(dict(opens=opens) if opens else {}), **(dict(switched_off=off) if off else {}))
+    return dict(count=count, kept=len(tags) - len(home) + len(lost) + unsure, **(dict(undo=back["key"]) if saved and one(back["key"]) else {}), **(dict(opens=opens) if opens else {}), **(dict(switched_off=len(off)) if off else {}))
 
 
 # ---- take a large change back after a restart ----
@@ -771,7 +790,7 @@ def take_back(key, apply=False):
             dropped(key)
     else:
         changed, stays = returning(snapshot, record)
-        more = dict(opens=permitted(snapshot, record, changed), switched_off=switched_off(snapshot.entries, changed))
+        more = dict(opens=permitted(snapshot, record, changed), switched_off=len(switched_off(snapshot.entries, changed, record)))
         about = restored(record["about"], snapshot.entries)
         going = [*changed, *(i["id"] for i in about[0])]
         if apply and going:

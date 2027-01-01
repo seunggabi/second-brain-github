@@ -881,38 +881,137 @@ class TakeBackTest(ProjectsCase):
         projects.take_back(key, True)
         self.assertEqual(store.load().entries[note]["tags"], ["in-project:d"])
 
-    def test_a_failed_rename_without_github_leaves_no_note_from_the_trash_in_its_record(self):
-        for landed in (False, True):
-            with self.subTest(landed=landed):
+    def cut_off(self, act, how, good=0):
+        """Run a change whose commit after the good ones gets no answer, and which cannot read GitHub after that. how: landed or lost."""
+        real, load, sent = store.commit, store.load, []
+
+        def commit(*args):
+            sent.append(how if len(sent) == good else "ok")
+            if sent[-1] == "ok":
+                return real(*args)
+            if how == "landed":
+                # The copy on this computer does not hear of it.
+                with patch.object(store, "write_cache"):
+                    real(*args)
+            raise store.Unconfirmed("no answer")
+
+        def read():
+            if how in sent:
+                raise store.Offline("offline")
+            return load()
+        with patch.object(store, "commit", commit), patch.object(store, "load", read), contextlib.suppress(RuntimeError):
+            act()
+        self.assertEqual(sent[-1], how)
+        return projects.records()[0]["key"]
+
+    def shelf(self, archived, living=True):
+        """Save notes of project a, in the trash and not, with one of b that was added to it, and return the IDs of those in the trash."""
+        type(self).setUp(self)
+        brain.remember("one of b", "b")
+        if living:
+            brain.remember("one", "a")
+        gone = [brain.remember(text, "a")["id"] for text in ("two", "three")] + [brain.remember("of b", "b", tags=["in-project:a"])["id"]]
+        for key in gone:
+            brain.forget(key)
+        if archived:
+            organize.set_project("a", description="About a", archived=True, apply=True)
+            organize.set_project("b", description="About b", archived=True, apply=True)
+        return gone
+
+    def test_a_commit_that_arrived_without_an_answer_comes_back_whole(self):
+        for archived in (False, True):
+            for act in (lambda: projects.rename("a", "new", True), lambda: self.deleted()):
+                with self.subTest(archived=archived):
+                    gone = self.shelf(archived)
+                    before = self.rows()
+                    key = self.cut_off(act, "landed")
+                    self.assertNotEqual(self.rows(), before)
+                    self.assertEqual((projects.take_back(key)["kept"], projects.take_back(key, True)["kept"], self.rows()), ([], [], before))
+                    brain.undo(gone[0], apply=True)
+                    self.assertEqual("two" in {r["text"] for r in brain.unarchived(store.load(), brain.live(store.load()))}, not archived)
+
+    def test_a_commit_that_never_arrived_leaves_the_same_change_of_another(self):
+        for act in (lambda: projects.rename("a", "new", True), lambda: self.deleted()):
+            with self.subTest():
+                gone = self.shelf(False)
+                key = self.cut_off(act, "lost")
+                brain.move_project("a", projects.one(key)["target"], True)
+                moved = self.rows()
+                plan, done = projects.take_back(key), projects.take_back(key, True)
+                self.assertEqual((plan["count"], done["count"], self.rows()), (0, 0, moved))
+                for found in (plan, done):
+                    self.assertLessEqual({(k, "Nobody knows whether this change moved it or another one did.") for k in gone[:2]}, {(n["id"], n["why"]) for n in found["kept"]})
+
+    def test_notes_that_nothing_decides_stay_and_are_named(self):
+        for how in ("landed", "lost"):
+            for archived in (False, True):
+                with self.subTest(how, archived=archived):
+                    gone = self.shelf(archived, living=archived)
+                    with patch.object(store, "FILES_PER_COMMIT", 2 if archived else 500):
+                        key = self.cut_off(lambda: projects.rename("a", "new", True), how, good=int(archived))
+                    if how == "lost":
+                        brain.move_project("a", "new", True)
+                    record, entries = projects.one(key), store.load().entries
+                    unsure = {k for k in gone if "new" in brain.projects_of(entries[k]) and (how == "landed" or k in {**record["notes"], **record["added"]})}
+                    before = self.rows()
+                    plan, done = projects.take_back(key), projects.take_back(key, True)
+                    self.assertEqual({k: r for k, r in self.rows().items() if k in unsure}, {k: before[k] for k in unsure})
+                    for found in (plan, done):
+                        self.assertEqual({n["id"]: n["why"] for n in found["kept"]}, dict.fromkeys(unsure, "Nobody knows whether this change moved it or another one did."))
+                    self.assertTrue(unsure)
+
+    def test_each_commit_is_judged_on_its_own(self):
+        for how in ("landed", "lost"):
+            with self.subTest(how):
                 type(self).setUp(self)
-                keys = [brain.remember(f"note {n}", "a")["id"] for n in range(3)]
-                added = brain.remember("of b", "b", tags=["in-project:a"])["id"]
-                for key in (*keys[1:], added):
+                keys = [brain.remember(f"note {n}", "a")["id"] for n in range(4)]
+                for key in keys[2:]:
                     brain.forget(key)
-                real, load, sent = store.commit, store.load, []
+                # One living note and one from the trash in each commit.
+                pairs = lambda rows, size: {k: rows[k] for k in (keys[0::2] if keys[0] in rows else keys[1::2]) if k in rows}
+                with patch.object(portability, "first_batch", pairs):
+                    key = self.cut_off(lambda: projects.rename("a", "new", True), how, good=1)
+                if how == "lost":
+                    brain.move_project("a", "new", True)
+                projects.take_back(key, True)
+                rows = store.load().entries
+                self.assertEqual([rows[k]["project"] for k in keys], ["a"] * 4 if how == "landed" else ["a", "new"] * 2)
 
-                def commit(*args):
-                    if len(sent) == int(landed):
-                        sent.append("lost")
-                        raise store.Unconfirmed("no answer")
-                    sent.append("ok")
-                    return real(*args)
-
-                def read():
-                    if "lost" in sent:
-                        raise store.Offline("offline")
-                    return load()
-                with patch.object(store, "FILES_PER_COMMIT", 2), patch.object(store, "commit", commit), patch.object(store, "load", read), self.assertRaises(RuntimeError):
+    def test_a_record_of_the_version_before_still_works(self):
+        for stopped in (False, True):
+            with self.subTest(stopped=stopped):
+                self.shelf(True)
+                before = self.rows()
+                with patch.object(store, "FILES_PER_COMMIT", 2), self.commits("ok", "lost") if stopped else contextlib.nullcontext(), contextlib.suppress(RuntimeError):
                     projects.rename("a", "new", True)
-                record, moved = projects.records()[0], {k for k, r in load().entries.items() if "new" in brain.projects_of(r)}
-                # What an earlier commit moved stays in the record.
-                in_trash = {k for part in ("notes", "added") for k, i in record[part].items() if "at" not in i}
-                self.assertEqual((in_trash, len(moved)), (moved - {keys[0]}, 2 * landed))
-                # Another computer does the same rename for the rest.
-                brain.move_project("a", "new", True)
-                projects.take_back(record["key"], True)
-                rows = load().entries
-                self.assertEqual({k for k in rows if "new" in brain.projects_of(rows[k])}, {*keys, added} - moved)
+                record = projects.records()[0]
+                del record["last"]
+                projects.keep(record)
+                if stopped:
+                    projects.rename("a", "new", True)
+                self.assertEqual((projects.take_back(record["key"], True)["kept"], self.rows()), ([], before))
+
+    def test_an_undo_of_the_undo_says_what_stays_switched_off(self):
+        with patch.object(decisions, "refuse_common"):
+            key = decisions.add_standing_instruction("Be kind", "default", triggers=["what"])["id"]
+        redo = projects.take_back(projects.rename("default", "b", True)["undo"], True)["undo"]
+        for apply in (False, True):
+            self.assertEqual(projects.take_back(redo, apply)["switched_off"], 1)
+        row = store.load().entries[key]
+        self.assertEqual((row["project"], store.in_force(row)), ("b", False))
+
+    def test_only_the_user_takes_an_instruction_with_a_common_trigger_back_to_default(self):
+        key = decisions.add_standing_instruction("Be kind", "b", triggers=["what"])["id"]
+
+        def change(snapshot, history=None):
+            row = brain.moved(snapshot, snapshot.entries[key], "b", "default")
+            row.pop("approved")
+            return None, {key: row if history is None else dict(row, history=history)}
+        with self.assertRaisesRegex(ValueError, "nearly every question"):
+            store.mutate(change, owns=brain.MOVED, writer=store.CLIENT)
+        with self.assertRaisesRegex(ValueError, "nearly every question"):
+            snapshot = store.load()
+            store.keep_reach(change(snapshot, [])[1][key], snapshot.entries[key], store.USER)
 
     def test_the_record_holds_no_text_and_a_broken_one_stops_nothing(self):
         brain.remember("a very private sentence", "a")
