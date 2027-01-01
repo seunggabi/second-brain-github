@@ -198,6 +198,7 @@ Intended differences from the first four tools:
 - With Python 3.11 or 3.12, a link that cannot be read inside an excluded folder, such as `/proc/1/cwd` when `/` is excluded, no longer stops the hooks and the settings with an error. (#280)
 - The list of captured sessions that wait for review shows the folder of each and why it waits. A project name that is excluded while a session is being saved counts for that session too. (#259)
 - An exclusion of an earlier name of a project is kept in more places. While it is in doubt, no waiting session goes because more than 20 wait. The list of captured sessions says that such a session cannot be saved, and why, instead of offering it. The same holds when any folder of a Cursor session is excluded, not only the first one. What a Devin session has kept on this computer goes at once when you exclude its project or folder. The list of source rules no longer names the project. Apart from that, `hooks.log` of a profile names the shared `hooks.json` that has to be mended.
+- The [comparison with the upstream project](docs/upstream-parity.md) also covers its release 4.2.8, and counts what is covered anew.
 
 ### Security
 

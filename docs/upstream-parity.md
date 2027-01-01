@@ -1,10 +1,10 @@
 # Second Brain GitHub feature parity plan
 
-Compare [upstream 51af78b](https://github.com/rahilp/second-brain-cloudflare/tree/51af78bee3e3f7c275b86684a6ae0a095857bb01) with [baseline c82e33c](https://github.com/seunggabi/second-brain-github/tree/c82e33c). This is a design backlog with a [status](#status) for each item. Check intervening work before coding. Preserve public English interfaces. Treat upstream as a behavioral reference. Retain attribution and MIT notices for any reused code.
+Compare [upstream 51af78b](https://github.com/rahilp/second-brain-cloudflare/tree/51af78bee3e3f7c275b86684a6ae0a095857bb01), and [4.2.8](#upstream-428) since, with [baseline c82e33c](https://github.com/seunggabi/second-brain-github/tree/c82e33c). This is a design backlog with a [status](#status) for each item. Check intervening work before coding. Preserve public English interfaces. Treat upstream as a behavioral reference. Retain attribution and MIT notices for any reused code.
 
 ## Status
 
-Checked against the code of `main` at 8ee4fc8 on 2027-01-01, by somebody who did not write it. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
+Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. The rows that were partial or missing were looked at again at `main` 4219257, where upstream 4.2.8 was also tried. Rows that were already full were not run again. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
 
 - **implemented**: the code does what the item names.
 - **partial**: some of it is missing. An item with several parts is partial when one part is missing.
@@ -13,7 +13,9 @@ Checked against the code of `main` at 8ee4fc8 on 2027-01-01, by somebody who did
 
 MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
-Of the 155 items that make sense for a local program with one user, **87.7 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 77.4. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+Of the 155 items that make sense for a local program with one user, **89.4 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 81.0. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+
+The number before was 87.7. The rows then added up to 89.0, because later work had closed four rows that the number still counted as partial. The second look moved `i18n.js` and `config.ts` up and `projects.js` down.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
@@ -37,9 +39,26 @@ Of the 155 items that make sense for a local program with one user, **87.7 of 10
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
 | public/js | 26 | 9 | 7 | 3 | 45 |
 | integrations | 8 | 1 | 0 | 1 | 10 |
-| src | 13 | 14 | 4 | 3 | 34 |
+| src | 14 | 13 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 93 | 53 | 58 | 37 | 241 |
+| **All** | 94 | 52 | 58 | 37 | 241 |
+
+### Upstream 4.2.8
+
+Each entry of upstream's changelog that came with 4.2.8, tried here with made-up notes and the fake GitHub of the tests. Upstream was read and not run. It has no tag; the last three changes (#505 to #507) came after its commit "Release 4.2.8".
+
+| Entry | Here | What was seen |
+| --- | --- | --- |
+| Finish a first setup that failed partway | same | A second run finished the setup after the server failed to start, with the repository already there. An empty repository was given a README |
+| Forget or mark wrong also removes digests built on a note | gap | In the trash: the text is hidden and the digest leaves recall. Marked wrong: it leaves recall, **This week** says that it cannot be confirmed, but the project summary shows it without a warning and confirms it ([#287](https://github.com/seunggabi/second-brain-github/issues/287)). The other notes can go into a new digest. Proposed links and patterns leave the note out |
+| A note marked wrong is not in new digests | same | |
+| Notion and calendar sync do not bring back a deleted note | gap | A note in the trash stays there. A calendar note that you restore follows its event again, and an event that was cancelled and comes back does too. Deleted for good, it is saved again ([#288](https://github.com/seunggabi/second-brain-github/issues/288)). Here these are imports of files, and a Notion import never rewrites a note, on purpose |
+| Dates that do not exist, with a time zone | same | Refused for `when`. `when` also refuses `Jun 15 2026 09:00:00 GMT-0500` |
+| The Codex hooks follow `CODEX_HOME` | same | Setup wrote `hooks.json` there and nothing to `~/.codex/hooks.json` |
+| Current instruction files for the clients, and new tips of the connect script | does not apply | The instructions are part of the server, and there is no connect script |
+| `valid_from`, `valid_until` and `as_of` take the formats of `when` | different on purpose | Here they are days. A time is refused with a message |
+
+4.2.8 adds no route, tool or page script, so the 155 items are the same.
 
 ### Plan items
 
@@ -72,7 +91,7 @@ Of the 155 items that make sense for a local program with one user, **87.7 of 10
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |
-| Capture adapters | partial | `obsidian.import_vault` imports a vault once per run. `sync.py` has the provider contract and sync, tested with mock providers only. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: real providers, so no command yet, Notion, calendars, mail |
+| Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
 | Browser, phone and other client capture | implemented | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
@@ -347,7 +366,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups with zoom, up to 1,000 notes, and `graph` one note. 1,500 were not smooth in WebKit |
 | `history-view.js` | implemented | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | partial | `korean.json`, `spanish.json` and `dashboard.translated`. English, Korean and Spanish, also for server messages with a value in them |
+| `i18n.js` | implemented | `korean.json`, `spanish.json` and `dashboard.translated`. Three languages like upstream: English, Korean and Spanish (upstream has Italian, not Korean), also for server messages with a value in them |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
@@ -358,7 +377,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `notifications.js` | missing | - |
 | `patterns.js` | partial | `week` in `index.html`. Groups by meaning or shared words. No written insight, no choice of several |
 | `pending-due.js` | missing | - |
-| `projects.js` | implemented | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. **Preview the delete** removes the project and moves its notes to another one, with one undo |
+| `projects.js` | partial | `aboutProjects`, `projectbook` and `projectSummary` describe, archive, rename and merge projects, show the capsule and the newest digest, write a digest and move all notes to the trash. **Preview the delete** removes the project and moves its notes to another one, with one undo. The newest digest comes without a word about a source that changed or was marked wrong ([#287](https://github.com/seunggabi/second-brain-github/issues/287)) |
 | `recall.js` | partial | Search. No written answers |
 | `recent.js` | implemented | List with order, filters, saved searches and bulk changes (`bulk`) |
 | `refresh.js` | implemented | Reloads after changes, when online again and when you return to the page, and a **Refresh** button |
@@ -400,7 +419,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `capture` | partial | `brain.remember`, `brain.suggest_merges`. No classification |
 | `commitments` | implemented | `owed_by` and `owed_to` in `brain.remember`, `owed_to_you` and `you_owe` in `brain.brief`, `received` in `brain.resolve` |
 | `compression` | partial | `digest.py`. The AI client writes the summary, on request |
-| `config.ts` | partial | `preferences.py` has 18 settings with default and range, among them two for search, the days until a note is old, the size of a burst, the closeness of a trigger, the length of a snippet and the days until a decision is reviewed. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models |
+| `config.ts` | implemented | `preferences.py` has 18 settings with default and range, among them two for search, the days until a note is old, the size of a burst, the closeness of a trigger, the length of a snippet and the days until a decision is reviewed. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models |
 | `constants.ts` | partial | Constants in each module |
 | `db` | replaced | GitHub files and a local cache in `store.py` |
 | `decisions` | implemented | `decisions.py`. `whole`, `measured` and `striking_tags` compare confidence and outcome |
@@ -409,7 +428,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph` | implemented | `brain.link`, `brain.neighbors`, `dashboard.graph`. `links.automatic` links sure pairs when the dashboard starts, off until you turn it on |
 | `index.ts` | replaced | `brain.py` over stdio, `http_api.py` over HTTP |
 | `insight` | partial | `weekly.related` and `weekly.patterns`, by meaning or shared words. No reasoning |
-| `integrations` | partial | `obsidian.py`, and `sync.py` without a real provider yet |
+| `integrations` | partial | `obsidian.py`, `notion.py`, `calendar_import.py` and `mail.py` import files. No connection to a provider |
 | `lib` | partial | No teams, audit or usage limits |
 | `mcp` | partial | `brain.py`, `http_api.py` |
 | `memory` | implemented | Status, trash, history, validity, volatility, an undo of groups, a retention period, and a number of versions to keep. `kind` finds events and lasting facts, read from the note |
