@@ -85,6 +85,8 @@ nav a[aria-current]{color:var(--green);box-shadow:inset 0 -3px var(--green);bord
 #trash>p{max-width:68ch;margin-bottom:20px}
 #bin .note>button{align-self:start;justify-self:start}
 
+/* It belongs to the note that was saved in the library. */
+html:has(#library[hidden]) #receipt{display:none}
 .notice{border-left:3px solid var(--green);background:var(--tint);color:var(--tint-ink);padding:12px 18px;margin-top:20px;border-radius:0 8px 8px 0}
 .notice.bad{border-color:var(--red);background:var(--sheet);color:var(--ink)}
 .notice button{margin-top:8px}
@@ -247,8 +249,10 @@ li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 #toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
-@media(max-height:500px){#toast span{max-height:58px;overflow:auto}}
+@media(max-height:500px){#toast span{max-height:54px;overflow:auto}}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
+/* Three buttons stand in one row at 320 px, also with a wide font. */
+@media(max-width:680px){#toast button{padding-inline:6px}}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
 /* With a wide font the name of the repository takes two lines, not the whole header. */
@@ -851,25 +855,28 @@ async function submit(form, job) {
 }
 
 /* Say what a new note got. With a date from its text, Undo takes back only that date. */
-function said(result, text, back) {
+function said(result, text, back, open) {
   const day = result?.date_set?.date
-  if (!day) return say(text, back)
+  if (!day) return say(text, back, open)
   const clock = result.date_set.time_not_set
-  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}))
+  say(`${text} Its due date is ${show(day)}, from the text. Undo removes only this date.` + (clock ? ' ' + `The time ${clock} was not set.` : ''), () => undo({id:result.id, revision:2}), open)
 }
 
-function say(text, undo) {
+/* open: the ID of a note that the message is about. */
+function say(text, undo, open) {
   const toast = $('toast'), home = $('detail').open ? $('detail') : document.body
   // A modal dialog makes everything outside it unreachable, so the message moves inside.
   if (toast.parentNode !== home) home.append(toast)
   toast.querySelectorAll('button').forEach(b => b.remove())
-  toast.firstElementChild.textContent = text
-  toast.firstElementChild.removeAttribute('tabindex')
+  const words = toast.firstElementChild
+  words.textContent = text
+  // Without it the one who reads the message loses the focus to the page.
+  if (!text || document.activeElement !== words) words.removeAttribute('tabindex')
   if (!text) return
+  if (open) toast.append(button('Open it', event => view(open, event.target)))
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
   // Safari gives a box that scrolls no place in the Tab order.
-  const words = toast.firstElementChild
   if (words.scrollHeight > words.clientHeight) words.tabIndex = 0
   // Only for a field, because a button that moves could be missed by the next press.
   if (document.activeElement.matches('textarea,input:not([type=checkbox])')) uncover()
@@ -1155,14 +1162,23 @@ async function captured(given) {
     if (told) told.textContent = ''
     event.target.disabled = true
     try {
-      const now = await write(action, typeof fields === 'function' ? fields() : fields)
+      const {accepted, ...now} = await write(action, typeof fields === 'function' ? fields() : fields)
       await captured(now)
       heading().focus()
-      say(message)
+      if (accepted === undefined) say(message)
+      else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
+      else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, () => revert([{id:accepted.id, revision:accepted.revision, to:0}]))
       load()
     } catch (error) {
       event.target.disabled = false
-      if (told) return told.textContent = failed('saved', error)
+      if (told) {
+        told.textContent = failed('saved', error)
+        // A session that went on shows its new part, and the error stays with it.
+        if (form.dataset.key) await request('captures').then(captured, () => {})
+        const again = !told.isConnected && box.querySelector(`li[data-key="${CSS.escape(form.dataset.key)}"] .error`)
+        if (again) again.textContent = told.textContent
+        return
+      }
       say(failed('changed', error))
       // A switch shows the new value already, so the stored one is read again.
       box.key = null
@@ -1190,19 +1206,23 @@ async function captured(given) {
         : c.unread ? el('p', {}, `It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-        onclick:change('settle_capture', () => ({key:c.key, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
-        button('Discard', change('settle_capture', {key:c.key}, 'Discarded.')),
+        onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
+        // Whoever read the text here has reviewed it.
+        !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
+          onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value, accepted:true}), 'Saved and accepted.')}, 'Save and accept'),
+        button('Discard', change('settle_capture', {key:c.key, seen:c.seen}, 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
   }
   const entry = el('input', {required:true, placeholder:'~/work/client'})
   // The answer to one session must not undo the trimming of another.
-  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value])
+  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value, f.defaultValue])
   box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
-      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it.'), el('ul', {}, waiting.map(session))) : '')
-  for (const [of, text] of trimmed) {
+      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it. A draft waits under "Needs a look" until you accept it.'), el('ul', {}, waiting.map(session))) : '')
+  for (const [of, text, before] of trimmed) {
     const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
-    if (field) field.value = text
+    // What came since was not trimmed yet.
+    if (field) field.value = text + (field.defaultValue.startsWith(before) ? field.defaultValue.slice(before.length) : '')
   }
   rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
@@ -1230,11 +1250,13 @@ async function otherNames({exclude, waiting}) {
   const found = await request('captures', {names:true}).catch(() => null)
   if (otherNames.turn !== turn) return
   for (const row of $('captured').querySelectorAll('li[data-key]')) {
-    const why = found?.refused?.[row.dataset.key], save = row.querySelector('.save'), said = row.querySelector('.refused')
-    if (!save) continue
+    const why = found?.refused?.[row.dataset.key], saves = row.querySelectorAll('.save'), said = row.querySelector('.refused')
+    if (!saves.length) continue
     // Without an answer the button stays, and the server refuses what it must.
-    save.disabled = false
-    save.hidden = !!why
+    for (const save of saves) {
+      save.disabled = false
+      save.hidden = !!why
+    }
     said.hidden = !why
     said.textContent = why ? worded(why) : ''
   }
@@ -2627,7 +2649,7 @@ async function preferred(given) {
         let done = await write('set_setting', {name, seen, ...fields})
         if (!done.applied) {
           const warning = SETTING_WARNINGS[name]?.(done.new, seen, done) || done.note && worded(done.note)
-          if (warning && !confirm(warning)) return
+          if (warning && !confirm(warning)) return box.last = null
           done = await write('set_setting', {name, seen, ...fields, apply:true})
         }
         form.key = null
@@ -3431,6 +3453,8 @@ function sheet() {
   $('sheet').replaceChildren(
     el('div', {className:'row top'}, el('h2', {id:'detail-title', tabIndex:-1}, 'Memory'), button('Close', close)),
     body, labels(note), el('small', {}, facts),
+    ...v2 && note.status === 'draft' && !note.deleted_at ? [el('div', {className:'row upkeep'}, button('Accept', event => settled()
+      && act(note, 'accept', {expected:{revision:note.revision, text:note.text, project:note.project}}, 'Accepted.', event.target)))] : [],
     el('div', {className:'row'}, button('Edit', () => settled() && editor(), 'primary'),
       switcher, history.length > 0 && button('Undo last edit', event => undo(note, event.target)),
       el('button', {type:'button', className:'danger', onclick:remove, aria:v2 ? {describedby:'sheet-trash'} : {}}, v2 ? 'Move to trash' : 'Delete')),
@@ -3450,13 +3474,14 @@ async function receipt() {
   try { found = await request('receipt', {id}) } catch { found = null }
   if (stored !== id) return
   if (!found) return forgetReceipt()
+  // The message says that it was saved. This box only adds what the message does not say, or asks.
+  if (!found.note.task && !found.note.due && !found.note.tags?.length && !found.dates.length && !found.similar) return forgetReceipt()
   const key = JSON.stringify(found)
   if (!box.hidden && box.key === key) return
   const {note, dates, similar, date_set, time_not_set:clock} = found, inside = box.contains(document.activeElement)
   box.key = key
   box.hidden = false
-  box.replaceChildren(...[el('div', {role:'status'}, el('p', {}, 'Saved in the project ', el('strong', {}, note.project),
-      [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).map(t => ', ' + t), '.'),
+  box.replaceChildren(...[el('div', {role:'status'}, (note.task || note.due || note.tags?.length > 0) && el('p', {}, 'Noted ', [note.task && `as a task (${STATES[note.task].toLowerCase()})`, note.due && (isEvent(note) ? 'as an event on ' : 'due ') + showDue(note), note.tags?.length && 'with ' + note.tags.map(t => '#' + t).join(' ')].filter(Boolean).join(', '), '.'),
       dates.length > 0 && el('p', {}, 'It names a date, but has no due date. Set one?'),
       date_set && el('p', {}, 'The due date comes from the text.', clock ? ' ' + `The time ${clock} was not set.` : ''),
       similar && el('p', {}, 'You have a similar note:')),
@@ -4188,7 +4213,9 @@ $('capture').onsubmit = async event => {
   $('project').defaultValue = $('project').value
   emptied()
   clear()
-  said(result, result.created ? 'Saved.' : 'You already saved this text in this project.')
+  // The page can choose the project, so the message names it.
+  said(result, result.created ? `Saved. Project: ${result.project}.` : 'You already saved this text in this project.',
+    result.created && upgraded() && (() => revert([{id:result.id, revision:1, to:0}])), result.id)
   forgetReceipt()
   stored = result.id
   load()

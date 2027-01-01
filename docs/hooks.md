@@ -117,8 +117,9 @@ What is not saved:
 
 Add `"review": true` to `~/.second-brain-github/hooks.json`, or turn it on under **Settings** in the dashboard. A finished session then waits on this computer, and nothing goes to GitHub until you decide.
 
-- The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft or discard it. The left-out messages are not stored anywhere.
+- The dashboard shows the project, the text and how many messages were left out because of a possible secret. You can shorten the text, save it as a draft, save and accept it in one step, or discard it. The left-out messages are not stored anywhere.
 - A session that waits, was saved or was discarded is not captured again when it ends another time. Only [what is new in it](#when-a-saved-session-goes-on) is.
+- **One question for each session:** when a session goes on before you answered, its new part is added to the text that waits. An answer counts only for what the page showed you. If a part came in between, nothing is saved or discarded, and the page shows the text again with the new part. What you shortened stays. After your answer, only something new makes a new question. A part that waits for another reason or under another project has its own.
 - The waiting text is in `~/.second-brain-github/hooks`, readable only for your account. It stays there until you save or discard it, without a time limit. Only those that wait because [a folder is gone](#when-a-folder-is-gone) have a limit of number.
 - **Discard and never capture this project** adds the project folder to `exclude`. The same place lists the exclusions, and you can add or remove one.
 - Versions before this option refuse the key, so they recall and save nothing. `hooks.log` says so.
@@ -209,15 +210,25 @@ A folder that was deleted counts as unknown. If the last folder of the session w
 
 A Cursor conversation is saved only if `stop` ran after every message and every event was in the same single project. It is **never** saved after one of these:
 
-- An event in an excluded folder, in a workspace with more than one project, in another project or without a usable folder.
-- An event while `hooks.json` was not valid.
+- An event in an excluded folder, in a workspace with more than one project, in another project or without a full path of a folder.
 - Two or more new messages since the last `stop`, or any new message at `end`. This happens when `stop` did not run for a turn, when you turned capture on in the middle, or when you send a second message before the first turn is done.
 - An earlier message that was changed or removed, for example when you go back and edit it.
-- A transcript that is missing, damaged, larger than 4 MB or suddenly in another file.
+- A transcript that is suddenly in another file, or one that is missing, damaged or larger than 4 MB at the end.
+
+**When nobody can tell at one event:** `hooks.json` was not valid, a folder was gone or could not be read, or the time was over. Then nothing is decided, for Cursor and Devin alike. Each later event asks again about that folder:
+
+- **It is allowed:** the session goes on being saved. Devin shows each prompt only once, so the prompt of that one event is missing.
+- **It is excluded, or for Cursor of another project:** nothing of the session is saved from then on, as above.
+- **The transcript of Cursor could not be read after a turn:** nobody knows which turn that was. So the dashboard asks you at the end if anything is excluded.
+- **Nobody knows at the end either:** the text [waits](#when-saving-fails) and `hooks.log` names the folder. When the folder can be read again, the dashboard asks you, because nobody knows what it was in between.
+
+If nobody can tell at the end itself, for example because `hooks.json` is still not valid, that end takes nothing, and the next end of the same session tries again. Devin's kept messages stay for a week.
+
+A session that an earlier version stopped for such a reason has a `.blocked` file, which does not say why. So it stays unsaved.
 
 **These cases cannot be noticed from the records:**
 
-- **A folder that changes its meaning between two ends of a session.** If you point a symbolic link at another project, or create a worktree of another repository at the same path, what that path was is known only from the events before: each `end`, and each prompt of Devin. Older text from there then counts as text of the new project. Start a new session after such a change. What was known at an earlier `end` still counts, and the dashboard asks you, see [When a folder is gone](#when-a-folder-is-gone).
+- **A folder that changes its meaning between two ends of a session.** If you point a symbolic link at another project, or create a worktree of another repository at the same path, what that path was is known only from the events before: each `end`, each turn of Cursor and each prompt of Devin. Older text from there then counts as text of the new project. Start a new session after such a change. What was known at an earlier `end` still counts, and the dashboard asks you, see [When a folder is gone](#when-a-folder-is-gone).
 - **A worktree of a repository made with `--separate-git-dir`, if its Git folder is called exactly `.git`.** Git then treats the folder around it as the main folder, so excluding the real one does not cover the worktree. Exclude the worktree too.
 - **A Cursor turn without `stop`, followed by a `stop` in the first project for which nobody typed anything.** The one new message then looks like the message of that turn.
 

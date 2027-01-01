@@ -104,6 +104,11 @@ class World:
 world = World()
 
 
+def asks_receipt(response):
+    """True for the answer that says what was saved. Nothing may be shown for it."""
+    return '"receipt"' in (response.request.post_data or "")
+
+
 def save(page, text):
     page.fill("#text", text)
     page.click("#capture .primary")
@@ -845,6 +850,19 @@ def theme(page):
     assert color() == light
 
 
+# When the last press began. The page ends each press by itself after 3 seconds, which must not pass for the end that is checked.
+PRESSED = "window.took = 0; addEventListener('pointerdown', () => { window.pressed = performance.now() }, true)"
+
+
+def happens(page, test, seconds=10):
+    """Wait until this is true here, for example that a question was asked. An answer of the server can take longer than a fixed wait."""
+    for _ in range(int(seconds * 10)):
+        if test():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("it does not happen")
+
+
 def becomes(page, test):
     """Wait until this is true. The page forbids the evaluation of text that wait_for_function needs."""
     for _ in range(30):
@@ -1001,6 +1019,10 @@ def small_screen(page):
         toast.locator("span").focus()
         page.keyboard.press("End")
         becomes(page, "(s => s.scrollTop + s.clientHeight >= s.scrollHeight - 1)(document.querySelector('#toast span'))")
+        # A newer message takes over the focus of the one that is read.
+        page.evaluate("say('Saved.')")
+        expect(toast.locator("span")).to_be_focused()
+        text.focus()
         page.evaluate("say('Saved.')")
         expect(toast.locator("span")).not_to_have_attribute("tabindex", "0")
         page.evaluate("say('')")
@@ -1114,6 +1136,118 @@ def results_in_view(page):
     page.wait_for_timeout(200)
     top, left = first.evaluate(sight)
     assert top >= 0 and left >= 100, (top, left)
+
+
+def accept_captured(page):
+    """A captured session is saved and accepted in one step, with the text that stands there, and one Undo takes back both."""
+    import json
+    import hook
+    folder, toast = hook.home() / "hooks", page.locator("#toast")
+    folder.mkdir(exist_ok=True)
+    for name in ("one", "two", "three"):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The gutter of {name} leaks", project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+    page.reload()
+    row = page.locator("#captured li[data-key=one]")
+    saves = row.locator("button.save")
+    # The draft stays first.
+    expect(saves).to_have_text(["Save as a draft", "Save and accept"])
+    row.locator("textarea").fill("The gutter leaks at the left corner")
+    page.set_viewport_size(dict(width=320, height=700))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    page.locator("#captured li[data-key=two] textarea").fill("Two is still being read")
+    saves.nth(1).click()
+    expect(toast).to_contain_text("Saved and accepted.")
+    expect(row).to_have_count(0)
+    # The answer to one leaves the text of the other alone.
+    expect(page.locator("#captured li[data-key=two] textarea")).to_have_value("Two is still being read")
+    note = note_with("at the left corner")
+    assert (note["status"], note["revision"], note["project"]) == ("active", 1, "one"), note
+    expect(page.locator("#needs")).not_to_contain_text("left corner")
+    # Undo takes nothing away that changed elsewhere, and offers no second try that cannot work.
+    brain.append(note["id"], "since Monday")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Nothing was changed back. One stayed as it is")
+    expect(toast.get_by_role("button")).to_have_text(["Dismiss"])
+    expect(toast).not_to_contain_text("Try again")
+    assert not store.load().entries[note["id"]].get("deleted_at")
+    page.locator("#captured li[data-key=three] button.save").nth(1).click()
+    expect(toast).to_contain_text("Saved and accepted.")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("1 memory changed back.")
+    assert note_with("gutter of three").get("deleted_at")
+    page.locator("#captured button.save").first.click()
+    expect(toast).to_contain_text("Saved as a draft.")
+    assert note_with("still being read")["status"] == "draft"
+    for file in folder.glob("one.*"), folder.glob("two.*"), folder.glob("three.*"):
+        for one in file:
+            one.unlink()
+
+
+def one_review(page):
+    """The window of a draft accepts it, and a save is told once."""
+    toast, box = page.locator("#toast"), page.locator("#receipt")
+    key = brain.remember("The roofer comes at nine", "home")["id"]
+    brain.set_status(key, "draft")
+    page.reload()
+    open_note(page, "The roofer comes at nine")
+    accept = page.locator("#sheet").get_by_role("button", name="Accept")
+    # Another version than the one shown is not accepted.
+    brain.append(key, "or at ten")
+    accept.click()
+    expect(toast).to_contain_text("changed somewhere else")
+    assert store.load().entries[key]["status"] == "draft"
+    expect(page.locator("#sheet .text")).to_contain_text("or at ten")
+    accept.click()
+    expect(toast).to_contain_text("Accepted.")
+    expect(accept).to_have_count(0)
+    assert store.load().entries[key]["status"] == "active"
+    toast.get_by_role("button", name="Undo").click()
+    expect(accept).to_have_count(1)
+    assert store.load().entries[key]["status"] == "draft"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    # The box only comes when it adds something to the message, and stays with the library.
+    page.click("#capture summary")
+    page.fill("#project", "garden")
+    with page.expect_response(asks_receipt):
+        save(page, "Zinc gutters last long")
+    expect(toast).to_contain_text("Saved. Project: garden.")
+    page.wait_for_timeout(200)
+    expect(box).to_be_hidden()
+    # Its three buttons fit on a small screen, in the place that is kept free for a message.
+    page.set_viewport_size(dict(width=320, height=256))
+    fits(page)
+    buttons = toast.get_by_role("button")
+    expect(buttons).to_have_text(["Open it", "Undo", "Dismiss"])
+    # Also with the longest words and with the wider fonts of other systems.
+    for words in (["Open it", "Undo", "Dismiss"], ["Abrirla", "Deshacer", "Descartar"]):
+        for font in ("", "* { font-family: Verdana !important }"):
+            page.evaluate("([words, font]) => { const s = new CSSStyleSheet(); s.replaceSync(font); document.adoptedStyleSheets = [s]; document.querySelectorAll('#toast button').forEach((b, n) => b.textContent = words[n]) }", [words, font])
+            for button in buttons.all():
+                expect(button).to_be_in_viewport(ratio=1)
+            assert toast.bounding_box()["height"] <= 120, (words, font, toast.bounding_box())
+    page.evaluate("document.adoptedStyleSheets = []; document.querySelectorAll('#toast button').forEach((b, n) => b.textContent = ['Open it', 'Undo', 'Dismiss'][n])")
+    page.set_viewport_size(dict(width=1280, height=900))
+    buttons.nth(0).click()
+    expect(page.locator("#sheet .text")).to_have_text("Zinc gutters last long")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    save(page, "Zinc pipes do not")
+    expect(toast).to_contain_text("Saved. Project: garden.")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("1 memory changed back.")
+    assert note_with("Zinc pipes do not").get("deleted_at")
+    save(page, "Meet the painter on 2099-03-04")
+    expect(box).to_contain_text("It names a date, but has no due date.")
+    expect(box).not_to_contain_text("garden")
+    page.click("nav a[href='#tasks']")
+    expect(box).to_be_hidden()
+    page.click("nav a[href='#library']")
+    expect(box).to_be_visible()
 
 
 def large_screen(page):
@@ -3328,6 +3462,18 @@ def captured_sessions(page):
         expect(one).to_contain_text("It was put here because the name acme was an earlier name of acme-new")
         expect(one).to_contain_text("Folder: ")
         expect(one).to_contain_text(places["one"].name)
+        # The session goes on while its question is open and already shortened.
+        item = json.loads((folder / "four.review").read_text())
+        four.locator("textarea").fill("Said in four, shorter")
+        hook.note(folder / "four.review", text=item["text"] + "\n- Said later")
+        four.get_by_role("button", name="Save as a draft").click()
+        expect(four.locator("textarea")).to_have_value("Said in four, shorter\n- Said later")
+        expect(box).to_contain_text("This session went on, and its new part was added here.")
+        expect(box.locator("h2").first).to_contain_text("(4)")
+        four.locator("textarea").fill(item["text"] + "\n- Said later")
+        hook.note(folder / "four.review", text=item["text"])
+        page.evaluate("captured()")
+        expect(four.locator("textarea")).to_have_value(item["text"])
         # A file of an older version names no cause.
         expect(four).to_contain_text("It waits for your decision.")
         three.locator("textarea").fill("Trimmed, not saved yet")
@@ -3866,14 +4012,15 @@ def pressed_while_answering(page):
         assert button.evaluate(f"async b => {{ ({touch})(b, 'pointerup'); await new Promise(f => setTimeout(f, 50)); const there = b.isConnected; b.click(); return there }}"), "the button was replaced before the click of a touch"
         expect(box.get_by_role("heading", name="An older note (0)")).to_have_count(1)
         # An answer that came first is handled first, also when the end of the press before was missing.
-        page.evaluate("window.order = []")
+        page.evaluate("window.order = []; " + PRESSED)
         for action in ("tags", "most_recalled"):
-            hold(action, start=f"void request('{action}', {{project: ''}}).finally(() => order.push('{action}'))")
+            hold(action, start=f"void request('{action}', {{project: ''}}).finally(() => {{ order.push('{action}'); took = performance.now() - pressed }})")
             page.locator("h1").first.evaluate(touch, "pointerdown")
             arrive()
         page.locator("h1").first.evaluate(touch, "pointerup")
-        page.wait_for_timeout(600)
+        becomes(page, "order.length > 1")
         assert page.evaluate("order") == ["tags", "most_recalled"], page.evaluate("order")
+        assert page.evaluate("took") < 2900, "only the limit ended the press"
         # A press whose end never comes holds nothing back for ever.
         key[0] = "stuck"
         point(box.locator("h3").first)
@@ -4128,8 +4275,8 @@ def open_lists(page):
     assert page.evaluate(f"{options}.mark") == 1, "the list was drawn again"
     send = lambda target, kind, buttons=0: page.evaluate(
         "([target, kind, buttons]) => document.querySelector(target).dispatchEvent(new PointerEvent(kind, {bubbles: true, pointerId: 1, pointerType: 'mouse', buttons}))", [target, kind, buttons])
-    page.evaluate("window.came = 0")
-    ask = lambda: page.evaluate("void request('tags').then(() => came++)")
+    page.evaluate("window.came = 0; " + PRESSED)
+    ask = lambda: page.evaluate("void request('tags').then(() => { came++; took = performance.now() - pressed })")
     for kind in ("pointermove", "contextmenu"):
         page.evaluate("came = 0")
         send("h1", "pointerdown", 1)
@@ -4138,13 +4285,14 @@ def open_lists(page):
         page.wait_for_timeout(500)
         assert page.evaluate("came") == 0, kind
         send("h1", kind)
-        page.wait_for_timeout(200)
-        assert page.evaluate("came") == 1, kind
+        becomes(page, "came === 1")
+        assert page.evaluate("took") < 2900, "only the limit ended the press"
     page.evaluate("came = 0")
     send("#in-project", "pointerdown", 1)
     ask()
-    page.wait_for_timeout(500)
-    assert page.evaluate("came") == 1, "a select holds answers back"
+    # A select holds no answers back.
+    becomes(page, "came === 1")
+    assert page.evaluate("took") < 2900, "only the limit ended the press"
 
 
 def week_proposals(page):
@@ -4600,7 +4748,7 @@ def korean(page):
     page.click("nav a[href='#trash']")
     page.locator("#trash").get_by_role("button", name="영구 삭제").click()
     page.locator("#retention select").select_option("30")
-    page.wait_for_timeout(500)
+    happens(page, lambda: len(asked) > 1)
     assert len(asked) == 2 and all("되돌릴 수 없으며" in m and "Git 기록" in m and "백업" in m for m in asked), asked
     page.click("nav a[href='#settings']")
     page.locator("#language").select_option("en")
@@ -5120,7 +5268,8 @@ def overview_after_window(page):
     page.keyboard.press("Escape")
     expect(item).to_be_focused()
     page.wait_for_function("!document.getElementById('detail').open")
-    assert held, "the changes are not read again"
+    # The message comes before the page is read again, and only that answer asks for the changes.
+    happens(page, lambda: held)
     for route in held:
         route.continue_()
     page.unroute("**/api")
@@ -5338,7 +5487,7 @@ def due_time(page):
     expect(page.locator("#capture-error")).to_contain_text("A time needs a due date.")
     page.fill("#due", "2099-03-04")
     page.click("#capture .primary")
-    expect(page.locator("#receipt")).to_contain_text(", due Mar 4, 2099, 14:30.")
+    expect(page.locator("#receipt")).to_contain_text("Noted due Mar 4, 2099, 14:30.")
     expect(page.locator("#due-time")).to_have_value("")
     bank = note_with("Call the bank")
     assert (bank["due"], bank["due_time"][:6]) == ("2099-03-04", "14:30 "), bank
@@ -5392,7 +5541,8 @@ def saved_receipt(page):
     page.fill("#project", "home")
     page.click("#capture .primary")
     box = page.locator("#receipt")
-    expect(box).to_contain_text("Saved in the project home, with #Garage.")
+    expect(page.locator("#toast")).to_contain_text("Saved. Project: home.")
+    expect(box).to_contain_text("Noted with #Garage.")
     page.set_viewport_size(dict(width=375, height=900))
     fits(page)
     page.set_viewport_size(dict(width=1280, height=900))
@@ -5400,7 +5550,7 @@ def saved_receipt(page):
     box.get_by_role("button", name="Due ").focus()
     page.keyboard.press("Enter")
     expect(page.locator("#toast")).to_contain_text("Due date set to")
-    expect(box).to_contain_text(", due ")
+    expect(box).to_contain_text("Noted due ")
     expect(box.locator(".dates")).to_have_count(0)
     assert note_with("Paint the hallway")["due"] == day.isoformat()
     fits(page)
@@ -5411,16 +5561,19 @@ def saved_receipt(page):
     box.locator(".item").click()
     expect(page.locator("#sheet .text")).to_contain_text("aint")
     page.get_by_role("button", name="Move to trash").click()
+    expect(page.locator("#toast")).to_contain_text("Moved to trash.")
     later = (day + timedelta(days=3)).isoformat()
     for text in (f"The birthday of Mina is {day.isoformat()}", f"Trip {day.isoformat()} to {later}", f"Python {day.year}.{day.month}.{day.day}"):
-        # The answer for the note before must not count for this one.
-        if box.is_visible():
-            box.get_by_role("button", name="Close").click()
-        save(page, text)
-        expect(box).to_contain_text("Saved in the project")
+        with page.expect_response(asks_receipt):
+            save(page, text)
+        happens(page, lambda: any(r["text"] == text for r in store.load().entries.values()))
+        expect(page.locator("#toast")).to_contain_text(f"Saved. Project: {note_with(text)['project']}.")
+        expect(page.locator("#toast").get_by_role("button", name="Open it")).to_be_visible()
+        page.wait_for_timeout(200)
         expect(box.locator(".dates")).to_have_count(0)
-    save(page, SCRIPT + " #<b>x</b>")
-    expect(box).to_contain_text("Saved in the project")
+    with page.expect_response(asks_receipt):
+        save(page, SCRIPT + " #<b>x</b>")
+    page.wait_for_timeout(200)
     page.evaluate("load()")
     assert not page.evaluate("window.hacked")
 
@@ -6151,8 +6304,8 @@ def outcome_behind_silence(page):
     send.click()
     expect(send).to_have_text("Saving…")
     for action in ("append", "resolve"):
-        page.wait_for_timeout(300)
-        assert hung[-1] == action, hung
+        # The clock of the page goes on meanwhile, so a limit that is some seconds too long would pass after a longer wait.
+        happens(page, lambda: hung[-1:] == [action], 2.5)
         page.clock.fast_forward(121_000)
     expect(send).to_have_text("Save outcome")
     expect(words).to_have_value("It held")
@@ -6192,6 +6345,8 @@ def hanging_import(page):
     page.locator("#capture .primary").click()
     for number in range(1, 7):
         page.clock.fast_forward(31_000)
+        # Not longer, because the clock of the page goes on meanwhile.
+        happens(page, lambda: len(asked) >= number, 2.5)
         page.wait_for_timeout(200)
         assert len(asked) == number, len(asked)
     expect(page.locator("#capture .primary")).to_have_text("Saving…")
@@ -6410,8 +6565,11 @@ def all_settings(page):
     page.on("dialog", lambda d: (asked.append(d.message), d.accept() if agree[0] else d.dismiss()))
     versions.fill("12")
     days.get_by_role("button", name="Save").click()
-    page.wait_for_timeout(500)
+    happens(page, lambda: asked)
     assert len(asked) == 1 and "removes older versions" in asked[0] and store.versions_kept() == 50, asked
+    # Enter held down on the button would ask in the field again and again.
+    expect(days.get_by_role("button", name="Save")).to_be_enabled()
+    expect(versions).not_to_be_focused()
     agree[0] = True
     days.get_by_role("button", name="Save").click()
     expect(page.locator("#toast")).to_contain_text("Saved.")
@@ -6482,7 +6640,7 @@ def all_settings(page):
     agree[0] = False
     others.get_by_role("checkbox").check()
     others.get_by_role("button", name="Save").click()
-    page.wait_for_timeout(500)
+    happens(page, lambda: len(asked) > 3)
     assert "other people" in asked[-1] and not excluded.include_others(), asked
     # An entry that was added elsewhere after the page was read stays.
     left = box.locator("form").filter(has_text="session hooks leave out")
@@ -6551,7 +6709,7 @@ def first_language(page):
         context.close()
 
 
-CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
