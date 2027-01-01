@@ -140,6 +140,7 @@ Nothing has been released yet. This is what the first version holds so far.
 - A **Move** menu or a list of tasks to wait for that is open on a task card stays open, with the focus, when the board reads the list again.
 - **Needs a look** and `review_stale` notice more notes that went out of date, in English who is employed at what, a job or role at a company and a plan, and in English and Korean an appointment, meeting or deadline that is ahead without a day. Write a person as I, he, she or a relative without the name: a name looks the same as a program.
 - Five more settings, with the values of before as their defaults: `snippet_length`, `old_note_days`, `decision_review_days`, `trigger_least_meaning` and `burst_notes`. Only you can change them, and none can turn the hold of a burst off.
+- The dashboard also speaks Spanish: choose it in **Settings**. English stays the default.
 
 ### Changed
 
