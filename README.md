@@ -197,6 +197,9 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 
 | Measure | Upstream, measured here | Published by upstream, not measured here | This project | Better |
 | --- | --- | --- | --- | --- |
+| New questions, Korean, other words (150), recall in the first 5 | 0.033 | - | 0.213 | here |
+| New questions, English, other words (150), recall in the first 5 | 0.653 | - | 0.493 | upstream |
+| New questions, question and note in different languages (80), recall in the first 5 | 0.000 | - | 0.113 | here |
 | LongMemEval "s", 50 questions, recall in the first 5 | 0.850 | 0.850 (0.726 to 0.924) | 0.907 | no clear difference, tuned on these questions |
 | LongMemEval "s", all 500 questions, recall in the first 5 | not measured | - | 0.859 | - |
 | Probe set, Korean, other words (12), recall in the first 5 | 0.583 | - | 0.667 | no clear difference, tuned on these questions |
@@ -210,7 +213,7 @@ This project was modelled on [Second Brain Cloudflare](https://github.com/rahilp
 
 <!-- /benchmark -->
 
-Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The questions are few: in the Korean and the English rows with other words, the gap is one question. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. For a row of questions, "Better" names a side only if the exact two-sided sign test over the questions on which the two differ gives p < 0.05. The Korean probe questions in other words, and those in another language than the note, were in view when Korean words got their weight, so those rows do not prove a better search: of 40 new Korean questions, 14 were found before and 16 after. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
+Upstream ran offline with its own evaluation code and open model weights, not on Cloudflare, so its speed is not measured. The new questions were made up by a language model, committed before the one run on them and never used for tuning; no person has read them. On them upstream finds more English notes and this project more Korean ones, and both find few across languages. The older questions are few: in the Korean and the English rows of the probe set with other words, the gap is one question. Two settings for long notes were chosen on the same 50 questions of LongMemEval, so its scores can be a little too good. For a row of questions, "Better" names a side only if the exact two-sided sign test over the questions on which the two differ gives p < 0.05. The Korean probe questions in other words, and those in another language than the note, were in view when Korean words got their weight, so those rows do not prove a better search: of 40 new Korean questions, 14 were found before and 16 after. The gap on LongMemEval is within the margin of error, and the default model of upstream is made for English, which weighs on the rows with Korean. [All rows, the limits and how to repeat it](docs/benchmark.md). [What the same calls do on both](docs/upstream-behaviour.md).
 
 What upstream has and this project does not:
 

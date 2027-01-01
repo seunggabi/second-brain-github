@@ -61,6 +61,16 @@ class BenchmarkTest(unittest.TestCase):
             for run in json.loads(untuned.RESULTS.read_text("utf-8")):
                 self.assertEqual(run["set_sha256"], untuned.closed_digest(), run["commit"])
 
+    def test_the_page_says_the_same_as_the_script_of_the_untuned_questions(self):
+        run, groups = compare_upstream.untuned_groups()
+        printed = untuned.summary(run["here"], run["upstream"]["probe"], first=True)[::2]
+        for group, line in zip(groups, printed, strict=True):
+            self.assertTrue(line.startswith("{name} ({n}), first 5: upstream {0:.3f}, here {1:.3f}, only upstream {losses}, only here {wins},".format(
+                *group["recall5"], **group)), line)
+            self.assertTrue(line.endswith(f"corrected {group['corrected']:.4f}: {group['better']}"), line)
+        for row in run["here"] + run["upstream"]["probe"]:
+            self.assertEqual(row["recall5"], float(row["id"].removeprefix("q-") in row["ranked"][:5]), row["id"])
+
     def test_no_second_run_after_a_change_of_the_closed_questions(self):
         upstream = dict(commit=compare_upstream.COMMIT, probe=[])
         runs = [dict(set_sha256="a", src_tree="1", upstream=upstream)]

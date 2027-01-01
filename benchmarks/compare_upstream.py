@@ -200,6 +200,53 @@ def paired(ours, there):
             f"{sum(g < 0 for g in gaps)}. The other {sum(g == 0 for g in gaps)} are equal.")
 
 
+def untuned_groups():
+    """Return the first run on the questions that were never used for tuning, and the numbers of each of its groups."""
+    import untuned
+
+    run, out = json.loads(untuned.RESULTS.read_text("utf-8"))[0], []
+    found = {r["id"]: r for r in run["upstream"]["probe"]}
+    for kind, name in untuned.NAMES.items():
+        pairs = [(r, found[r["id"]]) for r in run["here"] if r["kind"] == kind]
+        wins, losses, p = sign_test([a["recall5"] - b["recall5"] for a, b in pairs])
+        out.append(dict(name=name, n=len(pairs), wins=wins, losses=losses, p=p, both=sum(a["recall5"] * b["recall5"] == 1 for a, b in pairs),
+                        **{key: (sum(b[key] for _, b in pairs) / len(pairs), sum(a[key] for a, _ in pairs) / len(pairs))
+                           for key in ("recall5", "recall10")}))
+    for group, corrected in zip(out, untuned.holm([g["p"] for g in out]), strict=True):
+        group |= dict(corrected=corrected, better="no clear difference" if corrected >= 0.05 else
+                      "here" if group["wins"] > group["losses"] else "upstream")
+    return run, out
+
+
+def untuned_lines():
+    """Return the section of the page about them."""
+    run, groups = untuned_groups()
+    small = lambda p: "< 0.0001" if p < 0.0001 else f"{p:.4f}"
+    return [
+        "## Questions that were never used for tuning", "",
+        "380 made-up questions, scored once. The [plan](../benchmarks/untuned/README.md), the questions and the test were committed "
+        "before the run, and nothing in them was changed after it. Each question has one right note among 456. The measure that decides is recall in the first 5.", "",
+        "| Group | Questions | Upstream | This project | Only upstream found it | Only this project found it | Both | Neither | p | p, corrected | Better |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        *["| {name} | {n} | {0:.3f} | {1:.3f} | {losses} | {wins} | {both} | {neither} | {p} | {corrected} | {better} |".format(
+            *g["recall5"], **dict(g, neither=g["n"] - g["wins"] - g["losses"] - g["both"], p=small(g["p"]), corrected=small(g["corrected"]))) for g in groups], "",
+        "Questions that both or neither found are ties and are left out of the test. p is from the exact two-sided sign test, corrected for the three groups (Holm).", "",
+        f"Versions: this project at `{run['commit'][:7]}`, upstream at `{run['upstream']['commit'][:7]}`, its release 4.2.8. "
+        f"Run on {run['started'][:10]}, {run['machine']}, while other programs ran. Recall does not depend on that. No search time was measured.", "",
+        "What these numbers do not show:", "",
+        "- **A language model wrote the questions and notes, and a language model checked them. No person has read them.** They are cleaner than "
+        "notes of real people. The numbers compare two searches on this set and do not say how often a search finds a real note.",
+        "- **The set is harder for a search that leans on equal words.** A question shares no word with its right note that the script can see. "
+        "Some other notes do share one with it.",
+        "- **Korean and across languages: upstream ran with its default model, which is made for English.** With its multilingual bge-m3 it was not measured.",
+        "- **Across languages both find little.** Most of the first 5 notes are in the language of the question: with Korean questions 95% here and 100% "
+        "upstream, with English ones 90% and 96%. On the 8 probe questions of this kind this project finds all, but those were in view when a setting was chosen.",
+        "- **Questions of one topic are related,** so the chance of naming a side wrongly can be higher than the 5% of the test.",
+        "- **The plan expected fewer questions to differ in English:** 30%, and it was 43%. That lowers the chance to notice a difference, not the meaning of one that was noticed.",
+        "- **The other half of the questions is open,** for work on the search. This project at the same version finds 0.256, 0.560 and 0.183 of them "
+        "in the first 5, in the order of the table. Upstream was not run on them.", ""]
+
+
 def rows(saved):
     """Return the table as (measure, upstream measured here, published by upstream, here, who is better)."""
     here, there = saved["quality"], saved.get("upstream")
@@ -215,6 +262,10 @@ def rows(saved):
             named += ", tuned on these questions" if tuned else ""
         out.append((name, missing if a is None else f"{a:.3f}", note, f"{b:.3f}", named))
 
+    for key, top in (("recall5", 5), ("recall10", 10)):
+        for g in untuned_groups()[1]:
+            out.append((f"New questions, {g['name'][0].replace('Q', 'q') + g['name'][1:]} ({g['n']}), recall in the first {top}",
+                        f"{g[key][0]:.3f}", "-", f"{g[key][1]:.3f}", g["better"] if top == 5 else "not tested"))
     for key, top in (("recall5", 5), ("recall10", 10)):
         add(f"LongMemEval \"s\", {SAMPLE} questions, recall in the first {top}", here["sample"], there and there["longmemeval"], key,
             note=published[key], tuned=True)
@@ -270,17 +321,18 @@ def table():
     unused = [r for r in here["longmemeval"] if r["id"] not in used]
     lines = [
         "# Search compared with upstream", "",
-        "Generated by benchmarks/compare_upstream.py from benchmarks/results.json, which holds the rank of every question. Do not edit.", "",
+        "Generated by benchmarks/compare_upstream.py from benchmarks/results.json and benchmarks/untuned.json, which hold the rank of every question. Do not edit.", "",
         f"Upstream is [Second Brain Cloudflare](https://github.com/rahilp/second-brain-cloudflare/tree/{COMMIT}) at `{COMMIT[:7]}`, "
         "its release 4.2.8.", "",
         *kept,
         *markdown(rows(saved)), "",
         "For a row of questions, \"Better\" names a side only if the exact two-sided sign test over the questions on which the two differ gives p < 0.05. \"Tuned on these questions\" marks rows whose questions "
-        "were in view when a setting of this project was chosen.", "",
+        "were in view when a setting of this project was chosen. \"New questions\" were never used for that, and their p is corrected for three groups.", "",
         f"Published numbers: the scores are from upstream's [LONGMEMEVAL.md]({source}/test/eval/LONGMEMEVAL.md), where they are called "
         f"sample results, with the 95% interval in brackets. \"About two minutes\" is from its [README]({source}/README.md). The run of "
         f"upstream's code at `{scored[:7]}` gave the same scores to three decimals, overall and for each type of question.", "",
-        "## What the numbers do not show", "",
+        *untuned_lines(),
+        "## What the other numbers do not show", "",
         "- **Upstream was not measured on Cloudflare.** That needs an account. Its search code, its scoring code and the open BGE model "
         "weights ran on this computer through its own offline evaluation, which keeps vectors in memory. Upstream says itself that "
         "these vectors are not identical to those of Cloudflare.",
@@ -304,7 +356,7 @@ def table():
         "- **The gain on the Korean probe questions in other words, 0.500 to 0.667, is not proof of a better search.** They were in view when the "
         "weight of split Korean words was chosen. The same holds for the questions in another language than the note, 0.750 to 1.000. Of 40 other Korean questions that were scored once, 14 were found before that change and 16 after it.",
         "- **Upstream's default model, bge-small-en-v1.5, is made for English.** The model is a setting, and its code also handles the "
-        "multilingual bge-m3. That was not measured. It could change the rows with Korean, also the one that this project wins.",
+        "multilingual bge-m3. That was not measured. It could change the rows with Korean, also those that this project wins.",
         "- **Search time here** starts with the note vectors in memory. It leaves out the check of GitHub before each search, which "
         "needs the network. Notes are random words.",
         "- **The time to the first note is one run.** Each run downloads about 80 MB of packages again, so the network counts too.",
