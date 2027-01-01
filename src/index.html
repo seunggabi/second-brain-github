@@ -115,6 +115,8 @@ html:has(#library[hidden]) #receipt{display:none}
 #needs{padding:14px 0;border-bottom:1px solid var(--line)}
 #needs .note:first-child{border-top:0}
 #needs .row{margin-top:8px}
+/* A browser scrolls by whole pixels, which can cut the edge of the message. */
+#question .error{scroll-margin:2px}
 #filters{scroll-margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) repeat(5,minmax(0,136px)) auto;gap:8px}
 #chips{display:flex;flex-wrap:wrap;gap:8px}
 #chips:not(:empty){margin-top:8px}
