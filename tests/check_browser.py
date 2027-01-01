@@ -4932,6 +4932,24 @@ def delete_project(page):
     expect(box.get_by_role("button", name="Delete the project")).to_have_count(0)
     page.set_viewport_size(dict(width=320, height=900))
     fits(page)
+    # A change in the window of one of them shows in the list behind it, and the focus stays.
+    slates = stopping.get_by_role("button", name=re.compile("Order the slates"))
+    slates.focus()
+    page.keyboard.press("Enter")
+    page.get_by_label("Add an update").fill("From the window.")
+    page.get_by_role("button", name="Add update").click()
+    expect(page.locator("#sheet .text")).to_contain_text("From the window.")
+    answered(page)
+    page.keyboard.press("Escape")
+    expect(slates).to_be_focused()
+    slates.click()
+    page.get_by_role("button", name="Edit", exact=True).click()
+    page.locator("#sheet").get_by_label("Project").fill("work")
+    page.get_by_role("button", name="Save changes").click()
+    expect(page.locator("#toast")).to_contain_text("Saved.")
+    answered(page)
+    page.keyboard.press("Escape")
+    expect(stopping.locator("li")).to_have_count(4)
 
 
 def core_capsule(page):
@@ -4991,6 +5009,54 @@ def ai_changes_elsewhere(page):
     expect(page.locator("#toast")).to_contain_text("1 memory changed back.")
     assert "laptop" not in store.load().entries[key]["text"]
     expect(group).to_contain_text("It is already as it was before.")
+
+
+def overview_after_window(page):
+    """A change in the window of a note opened from the changes by AI tools shows there, and the focus and place stay."""
+    as_ai(brain.append, note_with("library card")["id"], "by the client")
+    page.set_viewport_size(dict(width=1280, height=300))
+    page.click("nav a[href='#overview']")
+    group = page.locator("#ai-changes details")
+    item, undo = group.locator(".changed .item"), group.get_by_role("button", name=re.compile("^Undo: "))
+    expect(undo).to_have_count(1)
+    answered(page)
+    item.focus()
+    place = page.evaluate("scrollY")
+    assert place
+    page.keyboard.press("Enter")
+    page.locator("#sheet summary").filter(has_text="History").click()
+    # The list is read late, after the window is closed.
+    held = []
+    page.route("**/api", lambda r: held.append(r) if r.request.post_data_json["action"] == "ai_changes" else r.continue_())
+    page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
+    expect(page.locator("#toast")).to_contain_text("The earlier version is back")
+    page.keyboard.press("Escape")
+    expect(item).to_be_focused()
+    page.wait_for_function("!document.getElementById('detail').open")
+    assert held, "the changes are not read again"
+    for route in held:
+        route.continue_()
+    page.unroute("**/api")
+    expect(group).to_contain_text("It is already as it was before.")
+    expect(undo).to_have_count(0)
+    expect(item).to_be_focused()
+    assert page.evaluate("scrollY") == place
+    # The usual order: the list is drawn anew while the window is still open.
+    as_ai(brain.append, note_with("tires")["id"], "by the client")
+    page.get_by_role("button", name="Refresh").click()
+    expect(undo).to_have_count(1)
+    answered(page)
+    item = group.locator(".changed .item").filter(has_text="tires")
+    item.focus()
+    place = page.evaluate("scrollY")
+    page.keyboard.press("Enter")
+    page.locator("#sheet summary").filter(has_text="History").click()
+    page.locator("#sheet ol").get_by_role("button", name="Restore this version").first.click()
+    expect(undo).to_have_count(0)
+    expect(page.locator("#detail")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(item).to_be_focused()
+    assert page.evaluate("scrollY") == place
 
 
 def ai_changes(page):
@@ -6401,7 +6467,7 @@ def first_language(page):
 CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
-              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
+              core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,
               refused_draft=refused_draft, dates_in_text=dates_in_text, date_set_at_save=date_set_at_save, draft_of_days_ago=draft_of_days_ago, this_week=this_week,
               waiting_tasks=waiting_tasks, captured_sessions=captured_sessions, kept_for_later=kept_for_later,
               large_library=large_library, graph=graph, digest_citations=digest_citations,
