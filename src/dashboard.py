@@ -791,7 +791,7 @@ ACTIONS = dict(
     annotate=annotate,
     keep=lambda d: brain.keep(d["id"], d["expected"]["revision"]),
     delete=lambda d: brain.delete_memory(d["id"]),
-    forget=lambda d: brain.forget(d["id"]),
+    forget=as_seen(lambda d: brain.forget(d["id"])),
     purge=lambda d: trash.purge([brain.Source(id=d["id"], revision=d["revision"])], True),
     retention=lambda d: trash.retention(d["days"], d.get("apply") is True),
     settings=lambda d: preferences.listed(),

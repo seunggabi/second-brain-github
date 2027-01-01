@@ -663,7 +663,7 @@ ENTRIES = {"barn": (False, False), "~/clients": (True, True), "/clients": (True,
 
 # What other modules take from hook.py and excluded.py to find out what is excluded, or to change it.
 ASKED = dict(
-    SEARCHED_FOR_A_MOVE="brain", Waits="dashboard organize preferences", configure="dashboard preferences", discard_excluded="dashboard preferences", doubted="preferences",
+    SEARCHED_FOR_A_MOVE="brain", Waits="dashboard organize preferences", configure="dashboard demo preferences", discard_excluded="dashboard preferences", doubted="preferences",
     folded="feed projects sources", hidden_projects="brain organize", is_path="brain dashboard", left_out="feed weekly", name_excluded="brain projects",
     parsed="preferences", project_exclusion="brain organize", raw_settings="dashboard preferences", read_once="weekly", search_limit="dashboard",
     settings="brain feed projects", settle="dashboard", shared_note="dashboard preferences", unusable="brain sources", waiting="dashboard",

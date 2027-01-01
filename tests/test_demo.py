@@ -54,6 +54,20 @@ class DemoTest(unittest.TestCase):
 
             self.assertEqual(len(load()), len(demo.NOTES))
             note, = load("tomatoes")
+            # The change by an AI client has its sign and can be taken back.
+            self.assertEqual(note["text"], demo.CHANGE)
+            change, = call("detail", id=note["id"])["history"]
+            self.assertEqual(change["text"], demo.CHANGED[0])
+            self.assertIn("claude-code", change["by"])
+            session, = call("captures")["waiting"]
+            self.assertEqual(session["project"], "garden")
+            for text in demo.SESSION:
+                self.assertIn(text, session["text"])
+            call("settle_capture", key=session["key"], text=session["text"])
+            self.assertEqual(call("captures")["waiting"], [])
+            self.assertEqual(load("shed")[0]["status"], "draft")
+            # Nobody downloads the model, and the page must not say that somebody does.
+            self.assertEqual(call("load", query="books", mode="hybrid", project="", tag="")["model"], "missing")
             call("append", id=note["id"], text="and only at the roots")
             self.assertIn("only at the roots", load("tomatoes")[0]["text"])
             call("undo", id=note["id"], expected=load("tomatoes")[0]["revision"])
@@ -63,6 +77,37 @@ class DemoTest(unittest.TestCase):
             self.assertFalse(marker.exists())
             self.assertEqual(list(temporary.glob("second-brain-demo-*")), [])
             self.assertEqual([p.name for p in home.rglob("*")], ["keep"])
+
+    def test_the_folders_of_the_user_are_not_opened(self):
+        code = """
+import os, sys
+real = os.environ["REAL"]
+def watch(event, args):
+    if event in ("open", "os.listdir", "os.scandir", "os.mkdir", "os.rename", "os.remove"):
+        if any(isinstance(a, (str, os.PathLike)) and os.fspath(a).startswith(real) for a in args):
+            os.write(2, f"OPENED {event} {args[0]}\\n".encode())
+sys.addaudithook(watch)
+import demo, uvicorn
+uvicorn.Server.run = lambda self: print("ready", flush=True)
+demo.main()
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            real, temporary = Path(folder, "real"), Path(folder, "tmp")
+            temporary.mkdir()
+            private = {real / ".second-brain-github" / "hooks.json": '{"exclude": ["/mine"]}',
+                       real / ".second-brain-github" / "hooks" / "mine.review": '{"text": "mine"}',
+                       real / ".second-brain-github" / "profiles" / "mine" / "profile.json": '{"repo": "me/mine", "account": "me"}',
+                       real / ".claude" / "projects" / "mine.jsonl": "mine"}
+            for file, text in private.items():
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text)
+            env = os.environ | dict(HOME=str(real), REAL=str(real), TMPDIR=str(temporary), BRAIN_PROFILE="mine",
+                                    CLAUDE_CONFIG_DIR=str(real / ".claude"), DEVIN_PROJECT_DIR=str(real),
+                                    PYTHONDONTWRITEBYTECODE="1")
+            done = subprocess.run([sys.executable, "-c", code], cwd=SRC, env=env, capture_output=True, text=True, timeout=50)
+            self.assertIn("ready", done.stdout, done.stderr)
+            self.assertNotIn("OPENED", done.stderr)
+            self.assertEqual({f: f.read_text() for f in real.rglob("*") if f.is_file()}, private)
 
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "Windows has no SIGHUP")
     def test_closed_terminal_during_a_request_ends_the_demo(self):

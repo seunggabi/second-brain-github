@@ -662,9 +662,9 @@ class ActionTest(RepositoryTest):
         self.assertEqual(self.call("settle", id=key, how="done")["task"], "done")
         self.assertEqual(self.load()["agenda"]["overdue"], [])
 
-    def test_no_task_changes_after_a_version_that_the_page_did_not_show(self):
+    def test_no_task_changes_and_nothing_goes_after_a_version_that_the_page_did_not_show(self):
         due = (date.today() + timedelta(days=1)).isoformat()
-        ways = dict(move=dict(state="done"), settle=dict(how="done"), finish=dict(occurrence=due))
+        ways = dict(move=dict(state="done"), settle=dict(how="done"), finish=dict(occurrence=due), forget={})
         for action, fields in [*ways.items(), ("settle", dict(how="snooze", until=due))]:
             with self.subTest(action, **fields):
                 key = self.save(f"{action} {fields}", due=due, task=True)

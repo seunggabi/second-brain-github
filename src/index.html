@@ -242,6 +242,7 @@ li+li{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
 #toast{position:fixed;z-index:1;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);background:var(--ink);color:var(--paper);border-radius:10px;padding:6px 8px 6px 18px;box-shadow:0 8px 28px #0005;flex-wrap:wrap}
 dialog #toast{left:auto;right:16px;transform:none}
 #toast:not(:has(span:not(:empty))){visibility:hidden}
+@media(max-height:500px){#toast span{max-height:58px;overflow:auto}}
 #toast button{overflow-wrap:normal;background:none;border-color:transparent;color:inherit;text-decoration:underline;text-underline-offset:4px}
 #toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 
@@ -323,7 +324,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 </select>
 <button>Search</button>
 </form>
-<div data-hint="search">Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
+<div data-hint="search" hidden>Search finds notes that mean the same, so a whole question works too. Add tag:home or project:work to narrow it.</div>
 <label class="check"><input id="explain" type="checkbox">Explain the order of search results</label>
 <details id="about" hidden><summary>Projects</summary><div></div></details>
 <ul id="chips" aria-label="Parts of this search"></ul>
@@ -845,9 +846,13 @@ function say(text, undo) {
   if (toast.parentNode !== home) home.append(toast)
   toast.querySelectorAll('button').forEach(b => b.remove())
   toast.firstElementChild.textContent = text
+  toast.firstElementChild.removeAttribute('tabindex')
   if (!text) return
   if (undo) toast.append(button('Undo', undo))
   toast.append(button('Dismiss', dismiss))
+  // Safari gives a box that scrolls no place in the Tab order.
+  const words = toast.firstElementChild
+  if (words.scrollHeight > words.clientHeight) words.tabIndex = 0
   // Only for a field, because a button that moves could be missed by the next press.
   if (document.activeElement.matches('textarea,input:not([type=checkbox])')) uncover()
 }
@@ -899,6 +904,13 @@ const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetPar
 
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
+
+/* A browser brings the line with the caret into sight, not the whole field, and WebKit does so a moment later. */
+addEventListener('focusin', ({target}) => target.matches('textarea,input:not([type=checkbox])') && setTimeout(async () => {
+  // A field that moves under a press would select text.
+  while (hold) await hold
+  if (target === document.activeElement) uncover()
+}, 100))
 
 /* Redraw without losing the focus: find the same control again, or go to the heading. */
 function keep(redraw) {
@@ -1689,14 +1701,18 @@ function chips() {
 function clear() { for (const id of ['query', 'in-project', 'in-tag', 'in-kind']) $(id).value = '' }
 
 function searchState(query, mode) {
-  const box = $('search-state'), limited = query && data.mode !== mode
+  const box = $('search-state'), limited = query && data.mode !== mode, hint = document.querySelector('[data-hint=search]')
+  // It promises what only the model can do.
+  if (hint) hint.hidden = data.model !== 'ready'
   if (!limited) return box.replaceChildren()
-  const failed = data.model === 'failed'
+  const failed = data.model === 'failed', missing = data.model === 'missing'
   box.replaceChildren(el('div', {className:'notice'}, failed
     ? 'Showing exact word matches only. The model for search by meaning could not be loaded. Check your connection, then try again. If the download already finished, restart the dashboard. '
+    : missing ? 'Showing exact word matches only. Search by meaning needs a model that is not being downloaded here. The demo never downloads it.'
     : 'Showing exact word matches only. Search by meaning needs a one-time model download, which is running in the background. You can keep working. Results update when it is ready.',
     failed && el('div', {}, button('Try again', load))))
-  if (!failed) watch(turn)
+  // It can be ready by now, and then the results by meaning are one request away.
+  if (!failed && !missing) watch(turn)
 }
 
 async function watch(mine) {
@@ -1916,7 +1932,15 @@ async function projectSummary(name, box) {
       await load()
       await projectSummary(name, box)
       box.querySelector('h3').focus()
-    } catch (error) { event.target.disabled = false; say(failed('changed', error)) }
+    } catch (error) {
+      event.target.disabled = false
+      say(failed('changed', error))
+      // Show what it is now, or each further press is refused as well.
+      if (error.kind === 'conflict') {
+        await projectSummary(name, box)
+        box.querySelector('h3')?.focus()
+      }
+    }
   }
   const empty = button('Move all notes to the trash', async event => {
     event.target.disabled = true
@@ -1943,11 +1967,11 @@ async function projectSummary(name, box) {
   })
   const outdated = digest?.source_changes.length
   box.replaceChildren(...[el('h3', {tabIndex:-1}, 'Summary'), summary.text ? oldText(summary.text, 'Summary of the project') : el('p', {className:'hint'}, 'No summary note yet. It is a note with the status Confirmed and these tags: ', el('code', {}, `capsule:project:${name}`), ' ', el('code', {}, 'capsule-slot:current-state')),
-    others(summary), found.left_out && el('p', {}, 'A source is in the trash or missing, so recall leaves a digest out.'),
-    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id}, 'Moved to trash. Git history also keeps it.'))),
+    others(summary), found.left_out && el('p', {}, `A source is in the trash or missing, so recall leaves out the digest ${found.left_out.start} to ${found.left_out.end}.`),
+    found.left_out && !found.left_out.confirmed && el('div', {className:'row'}, button('Reject the one left out', decided('forget', {id:found.left_out.id, seen:found.left_out.revision}, 'Moved to trash. Git history also keeps it.'))),
     digest && el('p', {}, (found.left_out ? `An older digest, ${digest.start} to ${digest.end}` : `Newest digest, ${digest.start} to ${digest.end}`) + (digest.confirmed ? '' : ' (a proposal, not confirmed)')), digest && Object.assign(oldText(digest.text, 'Digest'), {id:'project-digest'}),
     digest && others(digest), outdated && el('p', {}, digest.confirmed ? 'A source changed or is gone, so recall leaves this digest out.' : 'A source changed or is gone, so it cannot be confirmed.'),
-    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {}, 'Moved to trash. Git history also keeps it.'))),
+    digest && !digest.confirmed && el('div', {className:'row'}, !outdated && button('Confirm', decided('accept', {expected:{revision:digest.revision, text:digest.text, project:name}}, 'Confirmed.')), button('Reject', decided('forget', {seen:digest.revision}, 'Moved to trash. Git history also keeps it.'))),
     el('p', {className:'hint'}, 'The digest made here only lists the first lines of your newest notes. It is not a written summary. Your AI client can write one.'),
     el('div', {className:'row'}, digests, empty)].filter(Boolean))
 }
@@ -2588,10 +2612,12 @@ async function preferred(given) {
         if (form.contains(document.activeElement)) document.activeElement.blur()
         await load()
         await preferred()
-        // Of two that are saved one after the other, the last one.
-        if (box.last === name && document.activeElement === document.body) $('set-' + name).focus()
         say(done.note ? worded(done.note) : 'Saved.')
-      } catch (error) { told.textContent = sentence(error) } finally { event.target.disabled = false }
+      } catch (error) { told.textContent = sentence(error) } finally {
+        event.target.disabled = false
+        // Of two that are saved one after the other, the last one. After a refusal only to correct what was typed, because a form with the focus takes no newer value.
+        if (box.last === name && document.activeElement === document.body && (!told.textContent || form.changed())) $('set-' + name).focus()
+      }
     }
     const form = el('form', {onsubmit:event => { event.preventDefault(); (on ? input.checked !== input.defaultChecked : input.value !== input.defaultValue) ? save({value:on ? input.checked : input.value}, {target:event.submitter}) : say('Nothing to save.') }},
       el('label', on ? {className:'check'} : {}, ...on ? [input, SETTING_NAMES[name]] : [SETTING_NAMES[name], input]),
@@ -2604,10 +2630,10 @@ async function preferred(given) {
     return form
   }
   if (old.length !== found.length) box.replaceChildren(...found.map(draw))
-  // A form stays while somebody is in it or changed it. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
+  // A form stays while its field has the focus or was changed. A button of it can keep the focus after a refusal. One that was just saved has no key and shows what is stored. The server refuses what was typed over a value that is gone.
   else found.forEach((setting, i) => {
     const inside = old[i].contains(document.activeElement)
-    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && inside) return
+    if (old[i].key === JSON.stringify(setting) || old[i].changed() || old[i].key && document.activeElement.id === 'set-' + setting.name) return
     old[i].replaceWith(draw(setting))
     if (inside) $('set-' + setting.name).focus()
   })

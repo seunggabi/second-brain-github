@@ -223,6 +223,10 @@ Intended differences from the first four tools:
 - Lists outside the search come in the same order in every run: what stays after an import is taken back, the projects that a move names, and the reason why a proposal is refused. A list that is cut names the same notes each time. (#307)
 - On a very small screen, or at 400% zoom, the message at the bottom of the dashboard no longer covers the text field that you are in. (#314)
 - When the summary of a project leaves out a digest, **Reject the one left out** moves a proposal to the trash, and the digest shown instead is called an older one. The guide says how to import again only one Obsidian file that you deleted for good. (#303)
+- On a low screen a notice no longer hides the end of a text field that gets the focus, and a settings form whose button has the focus shows a value that changed elsewhere.
+- `recall` tells your AI client to search again in other words, or in the other language of your notes, when nothing fits: on 60 made-up questions in another language than the note, a translated second search found 50 in the first 5 results instead of 11, but that is the best case, and no real client was tested ([numbers](docs/search.md#searching-a-second-time)).
+- Small things in the project summary, the settings and the notices: the page names the period of a digest that is left out, finds a usable digest behind any number of those, and rejects none that changed elsewhere since it was shown. A setting that was refused keeps the focus, and a long notice on a low screen scrolls inside instead of covering the field.
+- The demo shows a change by an AI client that you can take back, and a captured session that waits for your review. It says that it matches words only, and it starts also when `BRAIN_PROFILE` is set. The dashboard says that the search model is being downloaded only while it is, and shows the hint about whole questions once the model is ready. (#338)
 
 ### Security
 
@@ -230,4 +234,5 @@ Intended differences from the first four tools:
 - One check decides for every way in whether a text may be saved, waits for you or is refused. Decisions, standing instructions and digests of an AI client wait in a burst too, and a client cannot change the text of a note that you released with an order in it. The search also reads full-width letters and words split by invisible characters.
 - The page shows no text of a held note outside the queue and the trash, and marks text by others in links, versions, titles and maps.
 - Saving rejects text that looks like a credential or an identity number.
+- The check for secrets also finds a value after an option such as `--password` or `--token`, and inside a tag such as `<password>`.
 - A proposal can no longer date a move to the trash far in the past, which skipped the wait of the retention period.
