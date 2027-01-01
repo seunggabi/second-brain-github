@@ -102,20 +102,18 @@ def discard_excluded():
         # What cannot be read or judged is not known to be excluded.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
             item = json.loads(file.read_text("utf-8"))
-            if kept_out(item) and kept_out(item, excluded.sure_settings()):
+            if left_out(item) == "out":
                 file.unlink(missing_ok=True)
     for file in (home() / "hooks").glob("*.prompts"):
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-            folders, listed = {row["cwd"] for row in json.loads(file.read_text("utf-8"))["rows"]}, excluded.sure_settings()
             # As in extract(), one excluded folder is enough.
-            if any(excluded.folder_excluded(f) and excluded.folder_excluded(f, listed) for f in folders):
+            if excluded.session({row["cwd"] for row in json.loads(file.read_text("utf-8"))["rows"]}) == "out":
                 file.unlink(missing_ok=True)
     for item in waiting():
         if not item["excluded"]:
             continue
         stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
-        listed = excluded.sure_settings()
-        if any(excluded.folder_excluded(f, listed) for f in places(stored)) or any(excluded.name_excluded(n, listed) for n in (stored["project"], item["project"])):
+        if excluded.session(places(stored), (stored["project"], item["project"])) == "out":
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])
@@ -194,7 +192,7 @@ def start(client, payload, folders):
     if not excluded.include_others():
         rows = [r for r in rows if not store.from_others(r)]
     # A note that is also in a project that is left out must not come along.
-    if excluded.renamed_here(snapshot, project):
+    if excluded.leaves_out(names=excluded.other_names(project, brain.about_projects(snapshot))):
         return None
     hidden = excluded.hidden_projects(snapshot, {p for r in rows for p in brain.projects_of(r)} - {project})
     rows = [r for r in rows if not hidden & set(brain.projects_of(r))]
@@ -291,7 +289,7 @@ def extract(client, path, project, secrets=None):
         if not isinstance(folder, str) or not os.path.isabs(folder):
             return False
         if folder not in checked:
-            checked[folder] = None if excluded.folder_excluded(folder) else os.path.isdir(folder) and common_project([folder]) == project
+            checked[folder] = None if excluded.leaves_out([folder]) else os.path.isdir(folder) and common_project([folder]) == project
         return checked[folder]
 
     def keep(texts):
@@ -365,9 +363,7 @@ def held(file, folders):
     except (RuntimeError, ValueError, OSError):
         return True
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-        listed = excluded.sure_settings()
-        return (any(map(excluded.folder_excluded, folders)) and not any(excluded.folder_excluded(f, listed) for f in folders)
-                and not kept_out(json.loads(file.read_text("utf-8")), listed))
+        return excluded.session(folders) == "doubt" and left_out(json.loads(file.read_text("utf-8"))) != "out"
     return False
 
 
@@ -728,6 +724,8 @@ def saved_parts(snapshot, client, key, messages):
 
 def save(client, job):
     """Save one capture. Return what left it out, "excluded", "rules" or "damaged", else None."""
+    import brain
+
     source = source_of(client, job["key"])
     # The key of a later note comes from its messages, so its ID may not.
     own = None if job["key"].startswith(LATER) else note_id(client, job["key"])
@@ -778,11 +776,11 @@ def save(client, job):
         if client == "opencode" and any(str(r.get("source")).startswith("opencode-session:") and r["project"] in names
                                         and r["text"].partition("\n")[2] == job["text"].partition("\n")[2] for r in snapshot.entries.values()):
             return None, {}
-        # Also its own name, which can be excluded since the last check.
-        if excluded.name_excluded(job["project"]) or excluded.renamed_here(snapshot, job["project"]):
+        # Also its own name, which can be excluded since the last check, or an earlier one, when another computer renamed it.
+        # Only names count: a folder elsewhere that has an earlier name can be another project.
+        if found := excluded.session(names=(job["project"], *excluded.other_names(job["project"], brain.about_projects(snapshot)))):
             # Left out only in doubt: the session stays until the user decides.
-            sure = excluded.name_excluded(job["project"], excluded.sure_settings()) or excluded.renamed_here(snapshot, job["project"], excluded.sure_settings())
-            return "excluded" if sure else "wait", {}
+            return "excluded" if found == "out" else "wait", {}
         # Read again for each attempt, because the rules can change after the session ended.
         if not sources.allowed(client, job["project"], sources.rules()):
             return "rules", {}
@@ -812,7 +810,7 @@ def save(client, job):
             result = store.mutate(change, "Capture session", writer=store.CLIENT, orders="hold", owns=("auto-capture", f"{client}-session:"))
         if result in ("ask", "purged", "missing", "damaged", "goes_on") and not unsent.exists():
             # The disk was full when the session ended, or an exclusion removed the file since then.
-            if not (kept := job.get("kept")) or kept_out(kept):
+            if not (kept := job.get("kept")) or left_out(kept):
                 result = "excluded"
             else:
                 try:
@@ -1014,10 +1012,14 @@ def with_user(file):
     return any(f.is_file() and not f.is_symlink() for f in map(file.with_suffix, (".review", ".saving")))
 
 
-def kept_out(item, listed=None):
-    """Tell whether an exclusion or a secret format, which can be newer than the session, forbids to keep it."""
-    return bool(guard.find(item["text"]) or guard.find(item["project"]) or excluded.name_excluded(item["project"], listed)
-                or any(excluded.folder_excluded(f, listed) for f in (item["folder"], *item["folders"])))
+def left_out(item, *names):
+    """Say whether a secret format or an exclusion, which can be newer than the session, forbids to keep it, as excluded.session() does.
+
+    names: others that the project has by now.
+    """
+    if any(map(guard.find, (item["text"], item["project"], *names))):
+        return "out"
+    return excluded.session((item["folder"], *item["folders"]), (item["project"], *names))
 
 
 def unsent_files():
@@ -1036,10 +1038,8 @@ def unsent_files():
 def waits_in_doubt(file):
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
         item = json.loads(file.read_text("utf-8"))
-        items, listed = (item, dict(item, project=name_now(item))), excluded.sure_settings()
-        # Only GitHub knows the earlier names of its project, so each name in doubt can be one of them.
-        unknown = any(not excluded.is_path(e) for e in excluded.doubted())
-        return (unknown or any(map(kept_out, items))) and not any(kept_out(i, listed) for i in items)
+        found = left_out(item, name_now(item))
+        return found == "doubt" or not found and excluded.name_in_doubt()
     return False
 
 
@@ -1160,14 +1160,13 @@ def may_send(file, item):
     # First, because such a text may not stay here either, whatever it waits for. Either name can forbid it.
     def allowed():
         return sources.allowed(item["client"], item["project"], sources.rules())
-    out, before, first = kept_out(item), allowed(), dict(item)
-    if (project := name_now(item)) != item["project"]:
-        # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
-        item["project"] = project
-        out = out or kept_out(item)
-    if out or not allowed():
+    project = name_now(item)
+    found, before = left_out(item, project), allowed()
+    # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
+    item["project"] = project
+    if found or not allowed():
         # Left out only in doubt: neither sent nor deleted, until the user decides.
-        if allowed() and not any(kept_out(i, excluded.sure_settings()) for i in (first, item)):
+        if allowed() and found == "doubt":
             return None
         file.unlink(missing_ok=True)
         return False
@@ -1204,13 +1203,13 @@ def may_send(file, item):
         if doubt and doubt != "reused":
             return hold_back(file, item, dict(unfinished="the rename of its project has not ended",
                                          unreadable="note files cannot be read")[doubt])
-        if excluded.renamed_here(snapshot, project) and not excluded.renamed_here(snapshot, project, excluded.sure_settings()):
+        about = brain.about_projects(snapshot)
+        if excluded.session(names=excluded.other_names(project, about)) == "doubt":
             return hold_back(file, item, "an earlier name of its project is excluded only in doubt")
         if project != item["project"]:
-            about = brain.about_projects(snapshot)
             between = renames().get(item["project"].casefold(), {}).get("via", [])
             names = (project, *between, *excluded.other_names(project, about))
-            if any(excluded.name_excluded(n, excluded.sure_settings()) for n in names):
+            if excluded.session(names=names) == "out":
                 file.unlink(missing_ok=True)
                 return False
             # A folder elsewhere that has one of the names can be another project, so the session stays.
@@ -1265,7 +1264,7 @@ def waiting():
             item = json.loads(file.read_text("utf-8"))
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
                               place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
-                              excluded=any(map(excluded.folder_excluded, places(item))) or excluded.name_excluded(item["project"]) or excluded.name_excluded(name_now(item))))
+                              excluded=excluded.leaves_out(places(item)) or excluded.leaves_out(names=(item["project"], name_now(item)))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda i: i["at"])
@@ -1276,7 +1275,7 @@ def other_name_out(item, snapshot):
     import brain
 
     project, about = followed(item["project"], snapshot, item["at"])[0], brain.about_projects(snapshot)
-    name = next((n for n in excluded.other_names(project, about) if excluded.name_excluded(n)), "")
+    name = next((n for n in excluded.other_names(project, about) if excluded.leaves_out(names=[n])), "")
     if not name and project != item["project"]:
         # save() leaves these out without a word, and the text would be gone.
         between = renames().get(item["project"].casefold(), {}).get("via", [])
@@ -1402,7 +1401,7 @@ def run(client, event, stream):
                 excluded.settings()
                 if note := excluded.shared_note():
                     write_log(client, event, note)
-            if not folders or any(excluded.folder_excluded(f) for f in folders):
+            if not folders or excluded.leaves_out(folders):
                 return block(client, payload, folders)
             if event == "stop":
                 return stop(client, payload, folders)

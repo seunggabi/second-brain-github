@@ -1435,7 +1435,7 @@ class TakeBackTest(ProjectsCase):
             made, snapshot = real(*args), store.load()
             # The names that a search of the hooks leaves out.
             self.assertEqual({r["project"] for r in snapshot.entries.values()} - organize.left_out(snapshot), set())
-            self.assertEqual([p for p in ("a", "new") if p in {r["project"] for r in snapshot.entries.values()} and not excluded.renamed_here(snapshot, p)], [])
+            self.assertEqual([p for p in ("a", "new") if p in {r["project"] for r in snapshot.entries.values()} and not excluded.leaves_out(names=excluded.other_names(p, brain.about_projects(snapshot)))], [])
             count.append(1)
             return made
         with patch.object(store, "FILES_PER_COMMIT", 1), patch.object(store, "commit", commit):

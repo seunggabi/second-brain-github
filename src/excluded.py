@@ -416,6 +416,27 @@ def folder_excluded(folder, listed=None):
     return bool(names & known) or any(p.is_relative_to(t) for p in places for t in targets)
 
 
+def leaves_out(folders=(), names=(), listed=None):
+    """Tell whether the user leaves out one of these folders or of these names of a project, for sure or in doubt."""
+    return any(name_excluded(n, listed) for n in names) or any(folder_excluded(f, listed) for f in folders)
+
+
+def session(folders=(), names=()):
+    """Return how the user leaves out a session, by its folders or the names of its project: "out", only in "doubt", or "".
+
+    "out" allows to delete what waits, "doubt" neither to send nor to delete it. Settings or a folder that cannot be read
+    raise an error, because nobody knows the answer then. That is never "out".
+    """
+    if not leaves_out(folders, names):
+        return ""
+    return "out" if leaves_out(folders, names, sure_settings()) else "doubt"
+
+
+def name_in_doubt():
+    """Tell whether any name is left out only in doubt. It can be an earlier name of a project, which only the notes know."""
+    return any(not is_path(e) for e in doubted())
+
+
 def identity(root):
     """Return host/path of the origin remote, or the folder when there is no usable origin."""
     git = root / ".git"
@@ -604,13 +625,3 @@ def hidden_projects(snapshot, names):
     about = brain.about_projects(snapshot)
     with read_once():
         return {name for name in names if left_out(name, about)}
-
-
-def renamed_here(snapshot, project, listed=None):
-    """Tell whether the project of an allowed folder is excluded by an earlier name, because another computer renamed it.
-
-    Only names count: a folder elsewhere that has such a name can be another project.
-    """
-    import brain
-
-    return any(name_excluded(n, listed) for n in other_names(project, brain.about_projects(snapshot)))
