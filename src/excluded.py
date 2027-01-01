@@ -467,23 +467,26 @@ def lost(folders, was):
 
 
 def was_excluded(folder, listed, was):
-    """Answer for a folder that is gone by the facts() of the time when it was there, or fail without them.
+    """Answer by the facts() of a folder when the session ended, or fail when it is gone without them.
 
-    Its path alone does not tell of which repository it was a worktree, what enclosed it or where a link led.
+    The path alone does not tell of which repository it was a worktree, what enclosed it or where a link led. Also for
+    one that is there: another folder can have taken its place since.
     """
     listed = listed or settings()
-    if not (listed[0] or listed[1]) or not gone(folder):
+    if not (listed[0] or listed[1]):
         return False
-    if folder not in was:
+    if folder in was:
+        return matched(*was[folder], listed)
+    if gone(folder):
         raise RuntimeError("A folder of this session is gone, so nobody can tell whether it is excluded.")
-    return matched(*was[folder], listed)
+    return False
 
 
 def leaves_out(folders=(), names=(), listed=None, was=None):
     """Tell whether the user leaves out one of these folders or of these names of a project, for sure or in doubt.
 
-    A folder that cannot be read raises its error only when no other one is left out. So does one that is gone, if the
-    caller gives was: {folder: its facts() of before}. Without it, only the path of such a folder counts.
+    A folder that cannot be read raises its error only when no other one is left out. was: {folder: its facts() when the
+    session ended}. They count besides what the folder is now, and one that is gone without them raises an error too.
     """
     if any(name_excluded(n, listed) for n in names):
         return True

@@ -2172,6 +2172,40 @@ class UnsentTest(HookTest):
                         (self.home / "away").rename(goes)
                     self.assertEqual((len(self.saved()) - before, self.kept(), hook.waiting()), (int(entry not in out), [], []))
 
+    def test_another_folder_in_the_place_of_one_that_is_gone(self):
+        brain.remember("A note.", "acme")
+        tree, side, bare, other = (self.home / p for p in ("trees/branch", "trees/side", "secret.git", "other"))
+        self.worktree(tree)
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        self.repository("other")
+        takes = dict(nothing=lambda at, away: None, folder=lambda at, away: at.mkdir(), clone=lambda at, away: (at / ".git").mkdir(parents=True),
+                     link=lambda at, away: at.symlink_to(other), file=lambda at, away: at.write_text("x"), same=lambda at, away: away.rename(at),
+                     damaged=lambda at, away: (at.mkdir(), (at / ".git").write_text("gitdir: ../nowhere")))
+        for number, (at, own) in enumerate(((tree, "acme"), (side, "secret"))):
+            for what, take in takes.items():
+                # other: the folder of now is left out, the one of then is not.
+                for entry, sent in ((None, True), (own, False), ("unrelated", True), ("~/other", what != "link")):
+                    with self.subTest(at=at.name, what=what, entry=entry):
+                        self.config("{}")
+                        path = self.transcript("claude", dict(claude(ONE + TWO + f"{number} {what} {entry}"), cwd=str(at)), name=f"{number}-{what}-{str(entry)[-3:]}.jsonl")
+                        with patch.object(hook.subprocess, "Popen", side_effect=OSError):
+                            self.call("claude", "end", self.payload("claude", session_id=f"{number} {what} {entry}", cwd=str(at), transcript_path=path))
+                        [file] = self.kept()
+                        before, away = len(self.saved()), self.home / "away"
+                        at.rename(away)
+                        take(at, away)
+                        self.config(json.dumps(dict(exclude=[entry] if entry else [])))
+                        hook.send_unsent()
+                        # Nobody can read what is there now, and what was there is not left out.
+                        waits = what == "damaged" and sent and entry is not None
+                        self.assertEqual((len(self.saved()) - before, file.exists(), hook.waiting()), (int(sent and not waits), waits, []))
+                        file.unlink(missing_ok=True)
+                        if away.exists():
+                            if at.exists():
+                                at.rename(self.home / f"old-{number}-{what}-{str(entry)[-3:]}")
+                            away.rename(at)
+
     def test_a_folder_that_is_gone_after_a_rename_and_in_a_profile(self):
         brain.remember("A note.", "acme")
         tree, base = self.home / "trees" / "branch", self.home / ".second-brain-github"
