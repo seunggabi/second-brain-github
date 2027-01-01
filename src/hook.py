@@ -569,6 +569,18 @@ def origins(client, payload, path):
     return [s for s in dict.fromkeys(f for f in found if isinstance(f, str)) if s != payload.get("session_id")][:10]
 
 
+def noted(folders):
+    """Return {folder: its facts()} for the repository of a session, which comes first, and its folders. None: nobody knows them."""
+    found = {}
+    for folder in (str(excluded.describe(folders[0])[0]), *folders):
+        # For the day when the folder is gone. Without them the user decides.
+        found[folder] = None
+        with contextlib.suppress(RuntimeError, ValueError, OSError):
+            facts = excluded.facts(folder)
+            found[folder] = None if excluded.gone(folder) else facts
+    return found
+
+
 def take(client, payload, folders):
     key, remembered, claim = session_files(client, payload)
     # A session can go on after its end. .had names the messages that an earlier end took. Cursor shows no folder then.
@@ -577,7 +589,7 @@ def take(client, payload, folders):
     later = client != "cursor" and (client == "opencode" and had.exists() or with_user(claim) or claim.exists() and bool(claim.read_text("utf-8")))
     if not later and taken(claim):
         return
-    project = common_project(folders)
+    before, project = noted(folders), common_project(folders)
     path = payload.get("transcript_path")
     if client == "cursor":
         if blocked(client, payload).exists():
@@ -653,14 +665,11 @@ def take(client, payload, folders):
         return
     try:
         # Only the checked extract is written, never the transcript or a message with a secret.
-        marks, was = {*map(digest_of, messages)}, {}
-        for folder in (str(excluded.describe(folders[0])[0]), *folders):
-            # For the day when the folder is gone. Without them the user decides.
-            was[folder] = None
-            with contextlib.suppress(RuntimeError, ValueError, OSError):
-                was[folder] = excluded.facts(folder)
+        marks, after = {*map(digest_of, messages)}, noted(folders)
+        # A folder that is being removed right now can have lost its .git before this.
+        was = {folder: facts if facts == before.get(folder) else None for folder, facts in after.items()}
         taken_now = told | marks
-        kept = dict(text=text, project=project, client=client, folder=str(excluded.describe(folders[0])[0]), secrets=len(secrets), forked=forked, known=known,
+        kept = dict(text=text, project=project, client=client, folder=next(iter(was)), secrets=len(secrets), forked=forked, known=known,
                     had=had.name, first=not later, marks=sorted(marks if later else taken_now), was=was,
                     at=datetime.now().astimezone().isoformat(timespec="seconds"))
         unsent = claim.with_suffix(".unsent")

@@ -2206,6 +2206,30 @@ class UnsentTest(HookTest):
                                 at.rename(self.home / f"old-{number}-{what}-{str(entry)[-3:]}")
                             away.rename(at)
 
+    def test_a_folder_that_goes_while_the_session_ends(self):
+        inner, side, bare, away = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git", "away"))
+        self.repository("work/acme/inner")
+        self.worktree(side, "side", bare)
+        (bare / "config").write_text("[core]\n\tbare = true\n")
+        extract = hook.extract
+        for number, (at, goes, entry) in enumerate(((side, side, "secret"), (side, side / ".git", "secret"), (inner, self.project, "acme"), (inner, self.project / ".git", "acme"))):
+            with self.subTest(at=at.name, goes=goes.name):
+                self.config("{}")
+                path = self.transcript("claude", dict(claude(f"{ONE} {TWO} {number}"), cwd=str(at)), name=f"{number}.jsonl")
+
+                def goes_now(*given):
+                    found = extract(*given)
+                    goes.rename(away)
+                    return found
+                with patch.object(hook.subprocess, "Popen", side_effect=OSError), patch.object(hook, "extract", goes_now):
+                    self.call("claude", "end", self.payload("claude", session_id=str(number), cwd=str(at), transcript_path=path))
+                self.assertEqual(len(self.kept()), 1)
+                self.config(json.dumps(dict(exclude=[entry])))
+                hook.send_unsent()
+                away.rename(goes)
+                self.assertEqual((self.saved(), [i["text"].count(ONE) for i in hook.waiting()]), ([], [1]))
+                hook.settle(hook.waiting()[0]["key"])
+
     def test_every_client_and_a_session_of_the_version_before(self):
         inner, side, bare = (self.home / p for p in ("work/acme/inner", "trees/side", "secret.git"))
         self.repository("work/acme/inner")
