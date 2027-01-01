@@ -173,6 +173,9 @@ Intended differences from the first four tools:
 - `save_memory` refuses text that looks like a secret, and project names over 200 characters.
 - The versioned format refuses notes over 100 KB.
 - Validation messages are different.
+- Undo of a renamed, merged or deleted project `default` is no longer refused because one standing instruction has a common trigger. That one comes back switched off, and the preview says so. Notes that were only added to a project come back from the trash in their place after two undos in a row.
+- A project in the archive stays there when it is renamed in more than one commit, as with more than 500 notes. Before, its notes showed in every search afterwards. Between the commits of a rename or its undo, both names now count as archived, and as left out when `hooks.json` names an earlier name.
+- The undo of a rename, merge or deletion leaves alone what another computer moved at the same moment, and an undo in several commits brings back as many notes as the preview says.
 
 ### Security
 
