@@ -218,7 +218,7 @@
   "'Save this search'": "'Guardar esta búsqueda'",
   "'Edit saved searches'": "'Editar búsquedas guardadas'",
   "'Decision'": "'Decisión'",
-  "'Decision: {{Decision}}\\nWhy: {{Reason}}\\nOther options: {{Other options?}}\\nReview on: {{Review on:due}}'": "'Decisión: {{Decisión}}\\nPor qué: {{Motivo}}\\nOtras opciones: {{¿Otras opciones?}}\\nRevisar el: {{Revisar el:due}}'",
+  "'Decision: {{Decision}}\\nWhy: {{Reason}}\\nOther options: {{Other options?}}\\nReview on: {{Review on:due}}'": "'Decisión: {{Decisión}}\\nPor qué: {{Motivo}}\\nOtras opciones: {{Otras opciones?}}\\nRevisar el: {{Revisar el:due}}'",
   "'Meeting'": "'Reunión'",
   "'Meeting: {{Subject}}\\nDate: {{Date:date}}\\nPeople: {{People?}}\\nDecided: {{Decided?}}\\nNext steps: {{Next steps?}}'": "'Reunión: {{Tema}}\\nFecha: {{Fecha:date}}\\nPersonas: {{Personas?}}\\nAcordado: {{Acordado?}}\\nPróximos pasos: {{Próximos pasos?}}'",
   "'Task'": "'Tarea'",
