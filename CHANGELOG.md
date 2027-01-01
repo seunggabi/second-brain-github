@@ -209,6 +209,7 @@ Intended differences from the first four tools:
 - The project summary says when a digest is left out because its source is in the trash or missing. It was silent before.
 - The same search on the same notes gives the same order in every run. Until now two notes that matched the query almost equally could swap places from one run to the next. (#297)
 - Before you choose a language under **Settings**, the dashboard follows the language of your browser: Korean, Spanish or English.
+- The dashboard no longer loses a click because an answer draws the page while you press. **Change projects** shows a project that arrives while it is open, and saving or discarding one captured session keeps what you shortened in the others.
 
 ### Security
 
