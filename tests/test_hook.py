@@ -1656,6 +1656,18 @@ class UnsentTest(HookTest):
         self.assertEqual((self.saved(), self.kept(), [i["project"] for i in hook.waiting()]), ([], [], ["acme"]))
         self.assertIn("in use again", self.log())
 
+    def test_a_session_that_waits_for_a_reason_is_told_once_and_not_dropped(self):
+        brain.remember("A note.", "acme")
+        organize.set_project("acme", "The work.", apply=True)
+        self.offline()
+        self.renamed()
+        organize.set_project("acme-new", archived=True, apply=True)
+        hook.send_unsent()
+        hook.send_unsent()
+        with patch.object(hook, "UNSENT", 0):
+            hook.drop_unsent()
+        self.assertEqual((len(self.kept()), self.log().count("archived under the new name")), (1, 1))
+
     def test_a_session_after_the_name_was_taken_again_is_saved_by_itself(self):
         brain.remember("A note.", "acme")
         organize.set_project("acme", "The work.", apply=True)
@@ -1734,7 +1746,8 @@ class UnsentTest(HookTest):
         brain.remember("A note.", "acme")
         organize.set_project("acme", "The work.", apply=True)
         self.offline()
-        projects.delete("acme", "default", apply=True)
+        seen = projects.delete("acme", "default")["seen"]
+        self.assertTrue(projects.delete("acme", "default", apply=True, seen=seen)["applied"])
         hook.send_unsent()
         self.assertEqual(self.captures(), [("acme", 1)])
 
