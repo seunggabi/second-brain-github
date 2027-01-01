@@ -1664,6 +1664,15 @@ class UnsentTest(HookTest):
         hook.send_unsent()
         [item] = hook.waiting()
         self.assertEqual((item["place"], item["why"], item["later"]), ("~/work/acme", "reused", "acme-new"))
+        # The reason keeps the name of then.
+        self.config(json.dumps(dict(projects={str(self.project): "other"})))
+        [item] = hook.waiting()
+        self.assertEqual((item["project"], item["then"]), ("other", "acme"))
+
+    def test_a_session_kept_for_review_says_so(self):
+        self.config('{"review": true}')
+        self.offline()
+        self.assertEqual([i["why"] for i in hook.waiting()], ["review"])
 
     def test_a_session_that_waits_for_the_rules_says_so(self):
         self.offline()

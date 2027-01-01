@@ -1149,7 +1149,7 @@ def take(client, payload, folders):
         unsent = claim.with_suffix(".unsent")
         taken_now = told | {*map(digest_of, messages)}
         if raw_settings().get("review"):
-            replace(claim.with_suffix(".review"), json.dumps(kept), follow=False)
+            replace(claim.with_suffix(".review"), json.dumps(dict(kept, why="review")), follow=False)
             claim.write_text("waiting", "utf-8")
             if client == "opencode":
                 keep_told(had, taken_now)
@@ -1588,7 +1588,7 @@ def may_send(file, item):
         project, doubt = followed(item["project"], snapshot, item["at"])
         if doubt == "reused" and not item.get("sent"):
             # The list of waiting sessions says this without asking GitHub.
-            note(file, why="reused", later=later_names(item["project"], brain.about_projects(snapshot), snapshot))
+            note(file, why="reused", then=item["project"], later=later_names(item["project"], brain.about_projects(snapshot), snapshot))
             to_review(file)
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because its project was "
                       "renamed and the earlier name is in use again.")
@@ -1623,8 +1623,7 @@ def may_send(file, item):
         return False
     if asks:
         # Turned on since, so the user decides. Of one that was sent, save() first finds out whether it arrived.
-        if not before:
-            note(file, why="rules")
+        note(file, why="review" if before else "rules")
         to_review(file)
         if not before:
             write_log(item["client"], "save", "A session waits for your decision in the dashboard, because sources.json allows "
@@ -1654,7 +1653,7 @@ def waiting():
         try:
             item = json.loads(file.read_text("utf-8"))
             found.append(dict({k: item[k] for k in ("text", "client", "folder", "secrets", "at")}, key=file.stem, project=name_now(item), sent=item.get("sent") is True,
-                              place=short(item["folder"]), why=item.get("why", ""), later=", ".join(item.get("later", ())),
+                              place=short(item["folder"]), why=item.get("why", ""), then=item.get("then", ""), later=", ".join(item.get("later", ())),
                               excluded=excluded(item["folder"]) or name_excluded(item["project"]) or name_excluded(name_now(item))))
         except (OSError, ValueError, KeyError, TypeError):
             continue
