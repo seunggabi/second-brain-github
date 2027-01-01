@@ -270,7 +270,8 @@ class GuardTableTest(unittest.TestCase):
                 guard.check(text)
         name = "Notes-For-The-Kitchen-2026-12-30"
         for secret in ("kqjxzwvb", "aB3dE5gH", "k3j5h2q9", "QWXZ-KJHV-PLMR", "abqd-efxh-ijkz-mnwp", "83920193", "8392-0193-7741",
-                       "Correct-Horse-Battery-Window7", "Password-Coffee", "My-Api-Key-Coffee", "aZ3kQ9xW" * 4):
+                       "Correct-Horse-Battery-Window7", "Coffee2024", "k392",
+                       "Password-Coffee", "My-Api-Key-Coffee", "Wifi-Coffee", "aZ3kQ9xW" * 4):
             for text in (f"{name}-{secret}", f"{secret}_{name}", f"Notes-For-The-{secret}-Kitchen-2026-12-30", f"{name}.{secret}.pdf"):
                 with self.subTest(text):
                     self.assertEqual(guard.find(text), ["random token"])

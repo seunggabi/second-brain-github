@@ -125,7 +125,7 @@ def _is_name(text, start, end):
     whole, dates = DATED.subn("-/-", whole)
     digits = odd = row = joining = 0
     for part in re.split(r"[-_.]+", whole):
-        words = re.fullmatch(r"([A-Z]?[a-z]+|[A-Z]+)([A-Z][a-z]+|[A-Z]+)?(\d{0,5})", part)
+        words = re.fullmatch(r"([A-Z]?[a-z]+|[A-Z]+)([A-Z][a-z]+|[A-Z]+)?(\d{0,2})", part)
         if part in ("", "/"):
             row = 0 if part else row
         elif part.isdigit():
@@ -135,7 +135,7 @@ def _is_name(text, start, end):
             word = part.rstrip("0123456789").lower()
             joining += word in JOINING
             row = 0 if word in JOINING | AROUND else row + 1 + bool(words[2])
-        elif re.fullmatch(r"[A-Za-z]\d{0,4}|m4a|\d{1,5}(?:s|st|nd|rd|th|[a-z]|v\d)", part):
+        elif re.fullmatch(r"[A-Za-z]\d{0,2}|m4a|\d{1,2}(?:st|nd|rd|th|[a-z])|(?:19|20)\d0s|(?:DSC|GOPR|WA|arXiv)\d{4,5}|\d{5}v\d", part):
             odd += 1
         else:
             return False
