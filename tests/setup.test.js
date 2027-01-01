@@ -10,7 +10,7 @@ const { test } = require("node:test");
 const OWN_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "second-brain-home-"));
 process.on("exit", () => fs.rmSync(OWN_HOME, { recursive: true, force: true }));
 for (const name of Object.keys(process.env)) {
-  if (/^(BRAIN_|CLAUDE_CONFIG_DIR$|CODEX_HOME$|COPILOT_HOME$|XDG_CONFIG_HOME$|GH_CONFIG_DIR$)/.test(name)) delete process.env[name];
+  if (/^(BRAIN_|CLAUDE_CONFIG_DIR$|CODEX_HOME$|COPILOT_HOME$|XDG_CONFIG_HOME$|XDG_DATA_HOME$|XDG_STATE_HOME$|GH_CONFIG_DIR$)/.test(name)) delete process.env[name];
 }
 Object.assign(process.env, { HOME: OWN_HOME, USERPROFILE: OWN_HOME });
 
