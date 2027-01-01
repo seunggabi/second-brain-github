@@ -1189,6 +1189,8 @@
   "This export has an unknown version. Upgrade second-brain-github.": "Esta exportación tiene una versión desconocida. Actualiza second-brain-github.",
   "This file is not a second-brain-github export.": "Este archivo no es una exportación de second-brain-github.",
   "This file is not valid JSON.": "Este archivo no es JSON válido.",
+  "A session is not saved, because nobody knows any more which folders it had.": "La sesión no se guarda, porque ya nadie sabe en qué carpetas fue.",
+  "Nobody can tell through which folders this path leads.": "Nadie puede saber por qué carpetas pasa esta ruta.",
   "An excluded folder cannot be read, or not in time. Until it can be, recall may stay empty. Let this program read it, or list the names of the projects in it instead of the folder.": "No se puede leer una carpeta excluida, o no a tiempo. Mientras tanto, la recuperación puede quedar vacía. Deja que este programa la lea, o lista los nombres de sus proyectos en lugar de la carpeta.",
   "The excluded folders hold more than {} folders, go down more than {} levels, take too long to read or hold a folder that cannot be read. Recall in other projects does not know the projects further down, so exclude those by their names too.": "Las carpetas excluidas contienen más de {1} carpetas, tienen más de {2} niveles, tardan demasiado en leerse o contienen una carpeta que no se puede leer. La recuperación en otros proyectos no conoce los proyectos de más abajo, así que exclúyelos también por su nombre.",
   "This folder does not exist, so it would exclude nothing.": "Esta carpeta no existe, así que no excluiría nada.",
