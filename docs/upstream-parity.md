@@ -4,7 +4,7 @@ Compare [upstream 51af78b](https://github.com/rahilp/second-brain-cloudflare/tre
 
 ## Status
 
-Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. At `main` 4219257 upstream 4.2.8 was tried, and `i18n.js`, `config.ts` and `staleness` of the partial rows were run or checked in the code again. The other partial and missing rows were judged from what changed since, and full rows were not run again. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
+Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2607). The rows were graded on 2027-01-01 by somebody who did not write the code. At `main` 4219257 upstream 4.2.8 was tried, and `staleness` of the partial rows was run again. The other partial and missing rows were judged from what changed since, and full rows were not run again. The plan below describes goals. Only this section and the tables under [Verification inventory](#verification-inventory) describe what exists.
 
 - **implemented**: the code does what the item names.
 - **partial**: some of it is missing. An item with several parts is partial when one part is missing.
@@ -13,15 +13,15 @@ Compared with upstream at 51af78b and with [release 4.2.8](#upstream-428) (310f2
 
 MCP tools were compared by argument names and some routes by their request fields. Everything else was compared by name and purpose, so its status is a judgment. Many items were also run here with synthetic notes. [The same calls on upstream and here](upstream-behaviour.md) compares what saving, searching, editing, deleting and restoring do.
 
-Of the 155 items that make sense for a local program with one user, **89.4 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 80.3. Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
+Of the 155 items that make sense for a local program with one user, **87.4 of 100** are covered: implemented and replaced count 1, partial counts 0.5. With every doubtful item counted lower it is 79.7 ([how](#how-the-number-is-counted)). Hosting, teams, installers and provider accounts are left out. The number says what exists, not how well it works.
 
-The number before was 87.7. The rows then added up to 89.0, because later work had closed four rows that the number still counted as partial. The second look moved `i18n.js` and `config.ts` up and `projects.js` down.
+The number before was 87.7. A later count gave 89.4 and was too high. A review found rows that are called full although their own text names a part that is absent, so the status is a judgment. Of 125 rows of the 155 that were full, the 21 whose text says "missing", "not", "only" or "no" were decided again, and the other 104 were not looked at a second time. Five of the 21 are partial now (`i18n.js`, `list_projects`, `ai-changes.js`, `/stats/recalled` and capture from other clients), and so is `config.ts`.
 
 | Section | Implemented | Partial | Missing | Replaced | Total |
 | --- | --: | --: | --: | --: | --: |
-| Plan items | 12 | 15 | 2 | 1 | 30 |
-| MCP tools | 16 | 3 | 2 | 0 | 21 |
-| src/routes/admin.ts | 3 | 5 | 14 | 11 | 33 |
+| Plan items | 11 | 16 | 2 | 1 | 30 |
+| MCP tools | 15 | 4 | 2 | 0 | 21 |
+| src/routes/admin.ts | 2 | 6 | 14 | 11 | 33 |
 | src/routes/brief.ts | 0 | 1 | 0 | 1 | 2 |
 | src/routes/capture.ts | 3 | 1 | 0 | 0 | 4 |
 | src/routes/config.ts | 0 | 0 | 0 | 2 | 2 |
@@ -37,15 +37,51 @@ The number before was 87.7. The rows then added up to 89.0, because later work h
 | src/routes/push.ts | 0 | 0 | 5 | 0 | 5 |
 | src/routes/recall.ts | 2 | 1 | 1 | 0 | 4 |
 | src/routes/standing.ts | 0 | 0 | 0 | 2 | 2 |
-| public/js | 26 | 9 | 7 | 3 | 45 |
+| public/js | 24 | 11 | 7 | 3 | 45 |
 | integrations | 8 | 1 | 0 | 1 | 10 |
-| src | 14 | 13 | 4 | 3 | 34 |
+| src | 13 | 14 | 4 | 3 | 34 |
 | installer/src | 0 | 1 | 14 | 0 | 15 |
-| **All** | 94 | 52 | 58 | 37 | 241 |
+| **All** | 88 | 58 | 58 | 37 | 241 |
+
+### How the number is counted
+
+The 155 items are all 241 rows of the tables under [Verification inventory](#verification-inventory) except these 86, which are about hosting, teams, installers, accounts of providers, and parts that no local program with one user has:
+
+- **Plan items** (11): Setup launcher, Client detection, Scoped service layer, Versioned storage, Commits and cache, CLI and desktop, REST and remote MCP, Teams, Sharing, Capture adapters, Cloudflare replacements
+- **MCP tools** (2): `list_teams`, `share`
+- **src/routes/admin.ts** (14): `/health`, `/team/activity`, `/team/me`, `/team/me/default-share`, `/team/members`, `/team/members/default-share`, `/team/members/remove`, `/team/members/suspend`, `/team/members/token`, `/team/profile`, `/team/roster`, `/team/workspaces`, `/team/workspaces/rename`, `/vectorize-pending`
+- **src/routes/capture.ts** (1): `/`
+- **src/routes/entries.ts** (1): `/share`
+- **src/routes/index.ts** (1): all rows
+- **src/routes/integrations.ts** (2): all rows
+- **src/routes/migration.ts** (4): all rows
+- **src/routes/oauth-revoke.ts** (1): all rows
+- **src/routes/projects.ts** (1): `/`
+- **src/routes/prompt-capsule.ts** (1): `/`
+- **src/routes/push.ts** (5): all rows
+- **public/js** (12): `activity.js`, `api.js`, `app.js`, `auth.js`, `daily-limit-banner.js`, `download-app.js`, `install-guide.js`, `integrations.js`, `notifications.js`, `pending-due.js`, `state.js`, `team.js`
+- **integrations** (1): `ios-shortcuts`
+- **src** (14): `ARCHITECTURE.md`, `constants.ts`, `db`, `env.ts`, `index.ts`, `integrations`, `lib`, `mcp`, `migration`, `oauth`, `push`, `routes`, `runtime`, `vectorize`
+- **installer/src** (15): all rows
+
+The share is the sum of the points of the 155 divided by 155: 135.5 of 155.
+
+The careful count also takes half a point from each of these 24 full rows, where another judgment is reasonable:
+
+- The client or the program was never tried, or it takes a second click: `remember` (MCP tools), `append` (MCP tools), `/capture`, `devin-hooks`, `opencode-plugin`, `bookmarklet.js`
+- A part is there in another way: automatic links are off, the kind is guessed by rules, a rollback drops fields: `graph`, Links, `memory`, Migration, export and import
+- A standing instruction that fits only by meaning does not come when another fits by words: `recall` (MCP tools), `/recall`, Standing instructions, `standing`
+- With many tags a tag must stand out more than upstream to be named: `/decisions/calibration`, `ledger.js`, `decisions`
+- Some dates in a sentence are read in another way: `when`
+- A chart or a view of upstream is shown as text or a list: `chart.js`, Decision ledger
+- Another name of a project does not claim notes with that tag, and a figure about links is absent: `projects`, `/stats/graph`
+- `valid_from` and `valid_until` take days only: `update` (MCP tools), `/update`
+
+That is 135.5 - 12 = 123.5 of 155.
 
 ### Upstream 4.2.8
 
-Each entry of upstream's changelog that came with 4.2.8, tried here with made-up notes and the fake GitHub of the tests. Upstream was read and not run. It has no tag; the last three changes (#505 to #507) came after its commit "Release 4.2.8".
+Each entry of upstream's changelog that came with 4.2.8, tried here with made-up notes and the fake GitHub of the tests. Upstream was read and not run. Its tag `installer-v4.2.8` is at 310f2607, which holds the last three changes (#505 to #507) made after its commit "Release 4.2.8".
 
 | Entry | Here | What was seen |
 | --- | --- | --- |
@@ -85,14 +121,14 @@ Each entry of upstream's changelog that came with 4.2.8, tried here with made-up
 | Standing instructions | implemented | `decisions.judge` matches words and phrases, with stop and snooze, and the dashboard can try one. `recall` brings up to two of the project, or of `default` without one, by their words or by meaning, and up to two of `default` beside a project |
 | Nightly maintenance and weekly review | partial | `weekly.week`, `brain.digest`, `brain.review_stale`, `brain.suggest_links` on request. `reminders.py --weekly` announces the review, `--maintain` counts daily what waits, and **This week** shows both. `jobs.py` keeps leases, retries and the last success, so a missed job runs once. Missing: automatic links, digests and insights |
 | Reminders | replaced | `reminders.remind` shows desktop notifications, and `reminders.schedule` prints the setup for your scheduler. Upstream uses push messages |
-| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English and Korean, all settings in one view. Missing: written answers |
+| Dashboard | partial | `index.html`: library, today, tasks, decisions, review, links with a graph, week, overview with statistics and a map, trash, history, bulk changes, undo, backup, hints, theme, English, Korean and Spanish, all settings in one view. Missing: written answers |
 | explore_memory | implemented | `explorer.register` with panel, filters, pages and text fallback. Workspaces do not exist here |
 | CLI and desktop | partial | `cli.py`, `docs/release.md`, a manual package check. Missing: signed installers, a published release |
 | REST and remote MCP | partial | `http_api.py` on this computer only. Missing: remote gateway, OAuth |
 | Teams | missing | - |
 | Sharing | missing | - |
 | Capture adapters | partial | `obsidian.import_vault`, and `cli.py notion`, `calendar_import` and `mail` read exported files. `sync.py` has the provider contract. Synced text that reads like orders to an AI waits in the review queue. A large sync is not held for its size, because it starts with a preview. Missing: connections to the providers. A note that was deleted for good can come back ([#288](https://github.com/seunggabi/second-brain-github/issues/288)) |
-| Browser, phone and other client capture | implemented | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
+| Browser, phone and other client capture | partial | `hook.py`: capture for five clients, recall for seven. `clip.html` and `webpage.py` save the selected part of a page after a preview. `phone.py` saves issues written on a phone. Missing: a browser extension, other clients, and a try with the real Devin and OpenCode |
 | Cloudflare replacements | partial | GitHub storage, local cache and local inference. Missing: scheduler |
 
 ## Baseline and immediate usability work
@@ -158,7 +194,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `list_teams` | missing | - |
-| `list_projects` | implemented | `brain.list_projects` with description, aliases and `archived`. Archived projects are always listed. No workspace, team |
+| `list_projects` | partial | `brain.list_projects` with description, aliases and `archived`. Archived projects are always listed. No workspace, team. Missing: `include_archived` |
 | `brief` | partial | `brain.brief`: due notes, tasks, what is owed, stale notes, drafts and how many notes AI tools changed. No insights, no list or group key of these changes, no older note |
 | `resolve` | partial | `brain.resolve` with `received`. Decisions, stale notes and standing instructions have their own tools. No insights |
 | `digest` | partial | `brain.digest` returns sources and saved digests, `brain.save_digest` stores the client's summary. No automatic summary, always needs a project |
@@ -202,7 +238,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `/stats/activity` | replaced | `overview.statistics`: new notes by source for 30 days, 12 weeks or 12 months, in the Overview |
 | `/stats/graph` | replaced | `overview.statistics` counts links by type and notes without a link. `organize.check_links` lists broken links |
 | `/stats/night` | partial | `maintenance.py` counts once a day what waits and what is new, if you schedule it. **This week** shows the result. It writes no links, digests or insights |
-| `/stats/recalled` | implemented | `GET /stats/recalled`, `recalled` in `cli.py`, and **Most recalled** in the Overview, with the number of all recalls and of replaced notes. Counted on this computer only |
+| `/stats/recalled` | partial | `GET /stats/recalled`, `recalled` in `cli.py`, and **Most recalled** in the Overview, with the number of all recalls and of replaced notes. Counted on this computer only. Missing: the recalls of other computers |
 | `/team/activity` | missing | - |
 | `/team/me` | missing | - |
 | `/team/me/default-share` | missing | - |
@@ -350,7 +386,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | Item | Status | In this repository |
 | --- | --- | --- |
 | `activity.js` | missing | - |
-| `ai-changes.js` | implemented | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them, except captured sessions. Status, tags, deletes and undos are listed too |
+| `ai-changes.js` | partial | **Changed by AI tools** in the Overview, with the name of the AI client, undo for one note or a group, and the text of a held note with **Release** and **Reject**. Edits of the last 30 days from every computer, read from the history. New notes only on the computer that saved them, except captured sessions. Status, tags, deletes and undos are listed too. Missing: new notes that an AI client saved on another computer |
 | `api.js` | partial | Requests to the local server. No project or share calls |
 | `app.js` | partial | Views and start |
 | `auth.js` | replaced | GitHub CLI login and a token per run |
@@ -366,7 +402,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `graph-canvas.js` | partial | `libraryMap` in `index.html` shows all groups with zoom, up to 1,000 notes, and `graph` one note. 1,500 were not smooth in WebKit |
 | `history-view.js` | implemented | Earlier versions with a comparison, the kind of change, the program with the name of the AI client, and the reason |
 | `home.js` | replaced | Separate forms, `#capture` and `#filters` in `index.html` |
-| `i18n.js` | implemented | `korean.json`, `spanish.json` and `dashboard.translated`. Three languages like upstream: English, Korean and Spanish (upstream has Italian, not Korean), also for server messages with a value in them |
+| `i18n.js` | partial | `korean.json`, `spanish.json` and `dashboard.translated`. Three languages like upstream: English, Korean and Spanish (upstream has Italian, not Korean), also for server messages with a value in them. Missing: at the first visit the language of the browser does not count, only the one chosen in Settings ([#293](https://github.com/seunggabi/second-brain-github/issues/293)) |
 | `install-guide.js` | partial | **Install and update** in Settings names the commands. It does not run them |
 | `integrations.js` | missing | - |
 | `kanban.js` | implemented | Task board with filters, a new task in a column and a switch for done tasks |
@@ -419,7 +455,7 @@ The lists below are source-derived checkpoints, not a claim that every endpoint 
 | `capture` | partial | `brain.remember`, `brain.suggest_merges`. No classification |
 | `commitments` | implemented | `owed_by` and `owed_to` in `brain.remember`, `owed_to_you` and `you_owe` in `brain.brief`, `received` in `brain.resolve` |
 | `compression` | partial | `digest.py`. The AI client writes the summary, on request |
-| `config.ts` | implemented | `preferences.py` has 18 settings with default and range, among them two for search, the days until a note is old, the size of a burst, the closeness of a trigger, the length of a snippet and the days until a decision is reviewed. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models |
+| `config.ts` | partial | `preferences.py` has 18 settings with default and range, among them two for search, the days until a note is old, the size of a burst, the closeness of a trigger, the length of a snippet and the days until a decision is reviewed. `preferences.ranking` shows the fixed values that also decide the order. Upstream has about 50, most of them for search and for its models. Missing: limits that can be set upstream and are fixed here, such as the days until a note of the state or volatile kind is old (`digest.VOLATILE_DAYS`) and the number of active standing instructions (`decisions.ACTIVE_LIMIT`) |
 | `constants.ts` | partial | Constants in each module |
 | `db` | replaced | GitHub files and a local cache in `store.py` |
 | `decisions` | implemented | `decisions.py`. `whole`, `measured` and `striking_tags` compare confidence and outcome |
