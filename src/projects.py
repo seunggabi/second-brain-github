@@ -593,11 +593,11 @@ def undelete(undo):
             if row and row.get("source") == new and digest.MARK.fullmatch(old) and any(h["action"] == "forget" or h["before"].get("source") == old for h in row["history"]):
                 changed[key] = brain.with_marks(brain.stepped(row), old)
         # The description first, for the same reason.
-        changed = dict(sorted(changed.items(), key=lambda pair: not brain.names_project(pair[1])))
-        changed = {**changed, **brain.closing(snapshot, target)}
+        changed = dict(sorted(changed.items(), key=lambda pair: (brain.PROFILE not in pair[1]["tags"], not brain.names_project(pair[1]))))
         total, changed = len(changed), portability.first_batch(changed, store.FILES_PER_COMMIT)
+        # What was added under the other name since then stays there, so nothing else would end the move.
+        changed = brain.opened(changed) if len(changed) < total else {**changed, **brain.ended(snapshot, changed, without=target)}
         if changed:
-            changed = brain.opened(changed) if len(changed) < total else changed
             note(back, snapshot, changed)
             # Taking this undo back does not switch them on again, and has to say so.
             back["off"] = [*{*back.get("off", ()), *switched_off(snapshot.entries, changed, undo)}]
