@@ -94,8 +94,8 @@ def check_excluded(value):
     return {}
 
 
-def leave_out(value):
-    hook.write_settings(None, None, None, None, value)
+def leave_out(value, named=()):
+    hook.write_settings(None, None, None, None, value, named)
     hook.discard_excluded()
 
 
@@ -270,7 +270,8 @@ def change(name, value=None, apply=False, reset=False, seen=UNSEEN, add=(), remo
         # None is also what a file that cannot be read looks like, and setting it back can open what that file closes.
         done = apply or wanted == old and not unread or not setting.asks(old, wanted)
         if done:
-            written = setting.write(wanted)
+            # An entry that the user adds again is decided, also when the list had it already.
+            written = setting.write(wanted, add) if name == "excluded" and apply else setting.write(wanted)
             # Only the trash says what it did.
             if name == "trash_days":
                 found = written

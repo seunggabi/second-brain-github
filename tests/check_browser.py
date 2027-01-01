@@ -3224,19 +3224,24 @@ def captured_sessions(page):
         page.click("nav a[href='#settings']")
         box = page.locator("#capture-settings")
         expect(box).to_contain_text("barn is also an earlier name of one, so both are left out.")
+        hook.configure(exclude="One")
+        page.evaluate("captured()")
+        expect(box).not_to_contain_text("earlier name of one")
+        hook.configure(include="One")
         hook.configure(exclude="one")
         assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
         page.evaluate("captured()")
         expect(box).not_to_contain_text("earlier name of one")
         # A folder with the earlier name leaves out both too.
-        (places["one"] / "barn").mkdir()
+        # Also when the folder differs from the earlier name in case.
+        (places["one"] / "Barn").mkdir()
         hook.configure(include="one")
         hook.configure(include="barn")
-        hook.configure(exclude=str(places["one"] / "barn"))
+        hook.configure(exclude=str(places["one"] / "Barn"))
         page.evaluate("captured()")
-        expect(box).to_contain_text("has the name barn, which is also an earlier name of one, so both projects are left out")
+        expect(box).to_contain_text("has the name Barn, which is also an earlier name of one, so both projects are left out")
         assert organize.excluded({"one", "barn"}, store.load()) == {"one", "barn"}
-        hook.configure(include=str(places["one"] / "barn"))
+        hook.configure(include=str(places["one"] / "Barn"))
         hook.configure(exclude="barn")
         hook.configure(exclude="one")
         # What the sentence advises does what it says.

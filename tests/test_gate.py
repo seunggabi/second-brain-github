@@ -187,7 +187,7 @@ class GateCase(test_digest.DigestCase):
             graph=dict(id=k["job"], depth=2, project=False), save=dict(text="new", project="p", tags=[], due="", task=False), receipt=dict(id=k["plain"]),
             settle_held=dict(id=k["held"], revision=1, how="reject"), edit=dict(view, text="new", project="p", tags=[], due="", status="active", task=None),
             append=dict(id=k["plain"], text="new"), landed={"id": k["plain"], "try": "x", "was": "", "text": "new"}, move=dict(id=k["job"], state="blocked"), settle=dict(id=k["job"], how="done"),
-            finish=dict(id=k["task"], occurrence=k["on"]), accept=view, clip=dict(page=json.dumps(dict(title="T", url="https://example.org/", text="A fence")), origin="https://example.org", project="work", apply=True), captures={}, set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
+            finish=dict(id=k["task"], occurrence=k["on"]), accept=view, clip=dict(page=json.dumps(dict(title="T", url="https://example.org/", text="A fence")), origin="https://example.org", project="work", apply=True), captures=dict(names=True), set_due=dict(id=k["plain"], due=k["on"], revision=1), week=dict(project=""),
             keep_pattern=dict(project="p", start=k["start"], end=k["end"], sources=[dict(id=k[n], revision=1) for n in ("plain", "other")]),
             configure_hooks=dict(exclude="secret"), settle_capture=dict(key="none", text="x"),
             annotate=dict(id=k["digest"], claim="The roof is done.", source=k["plain"], kind="Correction", note="new"), keep=view, delete=view, forget=view,

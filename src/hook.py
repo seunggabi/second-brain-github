@@ -270,7 +270,10 @@ def usable(file):
 
 
 def shared_note():
-    """Say that a profile goes on with the list of a shared hooks.json that is wrong in another way, else return ''."""
+    """Say what a profile does with the shared hooks.json that its user may not expect, else return ''.
+
+    It goes on with the list of a file that is wrong in another way, or it counts again what was taken out before.
+    """
     file = profiles.base() / "hooks.json"
     if home() == profiles.base() or not present(home() / "hooks.json") or not present(file):
         return ""
@@ -281,6 +284,9 @@ def shared_note():
         shared_exclusions()
         return (f"The shared file {file} is not valid. The profile {profiles.chosen()} goes on with the list of exclusions "
                 "in it. Correct that file.")
+    if doubted():
+        return (f"The shared file {file} excludes what you had taken out of the profile {profiles.chosen()}. It counts "
+                "again, because nothing shows that the hooks.json of the profile still leaves it out. Take it out once more to allow it, or add it again to keep it out.")
     return ""
 
 
@@ -311,17 +317,58 @@ def copied_file():
     return home() / "hooks.shared.json"
 
 
-def added_since():
+def stamp(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def texts(entries):
+    return [e for e in entries if isinstance(e, str)]
+
+
+def copied_record():
+    """Return (stamp of the hooks.json that it was written with, list) from copied_file(), else (None, [])."""
+    try:
+        found = json.loads(copied_file().read_text("utf-8"))
+        # The form of the version before: a list, with no stamp of the file that it was written with.
+        if isinstance(found, list):
+            return None, texts(found), []
+        if isinstance(found["shared"], list):
+            return found["hooks"], texts(found["shared"]), texts(found.get("doubt", []))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None, [], []
+
+
+def taken_over(text):
+    """Return what copied_file() lists, but only while hooks.json is still the text that was written with it."""
+    written, shared, _ = copied_record()
+    # A file that somebody wrote or changed by hand has taken nothing out, as far as anybody knows.
+    return shared if written == stamp(text) else []
+
+
+def added_since(text=None):
     """Return the shared exclusions that this profile neither took over nor took out at its last change."""
     if not present(home() / "hooks.json"):
         return []
-    try:
-        copied = json.loads(copied_file().read_text("utf-8"))
-        copied = copied if isinstance(copied, list) else []
-    except (OSError, ValueError):
-        # Written by hand or by an earlier version, which left no such file. Then all of them count.
-        copied = []
+    copied = taken_over(content(home() / "hooks.json") if text is None else text)
     return [e for e in shared_exclusions() or () if e not in copied]
+
+
+def doubted():
+    """Return the shared exclusions that count again only because nothing shows that they are still taken out."""
+    # Without a list of its own, the profile has taken nothing out.
+    if not present(home() / "hooks.json"):
+        return set()
+    _, listed, kept = copied_record()
+    own = json.loads(content(home() / "hooks.json") or "{}").get("exclude", [])
+    return set(added_since()) & set(listed) - set(own) | set(kept)
+
+
+def sure_settings():
+    """Return settings() without what counts only in doubt. Only to decide what may be deleted."""
+    # The doubt first: what the user allows between the two reads must not count as surely left out.
+    doubt, data = doubted(), raw_settings()
+    return parsed(json.dumps(dict(data, exclude=[e for e in data.get("exclude", []) if e not in doubt])))[:4]
 
 
 def content(file):
@@ -334,11 +381,7 @@ def content(file):
 @once
 def all_settings():
     """Return settings and the excluded folders as they are spelled on disk."""
-    file = settings_file()
-    if not present(file):
-        return set(), [], {}, [], []
-    found = usable(file)
-    return parsed(json.dumps(raw_settings())) if added_since() else found
+    return parsed(json.dumps(raw_settings()))
 
 
 def parsed(text):
@@ -371,8 +414,10 @@ def raw_settings():
     if not present(file):
         return {}
     usable(file)
-    data = json.loads(file.read_text("utf-8"))
-    if later := [e for e in added_since() if e not in data.get("exclude", [])]:
+    # The text that is parsed is the one that is compared with the record, whatever is written meanwhile.
+    text = file.read_text("utf-8")
+    data = json.loads(text)
+    if later := [e for e in added_since(text) if e not in data.get("exclude", [])]:
         data["exclude"] = [*data.get("exclude", []), *later]
     return data
 
@@ -389,19 +434,26 @@ def discard_excluded():
     for file in unsent_files():
         # What cannot be read or judged is not known to be excluded.
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
-            if kept_out(json.loads(file.read_text("utf-8"))):
+            item = json.loads(file.read_text("utf-8"))
+            if kept_out(item) and kept_out(item, sure_settings()):
                 file.unlink(missing_ok=True)
     for item in waiting():
-        if item["excluded"]:
+        if not item["excluded"]:
+            continue
+        stored = json.loads((home() / "hooks" / f"{item['key']}.review").read_text("utf-8"))
+        listed = sure_settings()
+        if excluded(item["folder"], listed) or any(name_excluded(n, listed) for n in (stored["project"], item["project"])):
             # One that is being saved right now was approved before.
             with contextlib.suppress(ValueError):
                 settle(item["key"])
 
 
-def write_settings(exclude, include, review, others, excluded):
+def write_settings(exclude, include, review, others, excluded, named=()):
     # Read first, so that an entry that is added in between counts as a later one.
     shared = shared_exclusions()
     data = raw_settings()
+    # What the user names now is decided, and so is what is no longer listed.
+    doubt = doubted() - {exclude, include, *named}
     if exclude is not None and exclude not in data.get("exclude", []):
         data["exclude"] = [*data.get("exclude", []), exclude]
     if include is not None:
@@ -417,13 +469,16 @@ def write_settings(exclude, include, review, others, excluded):
     # The missing paths come fourth. One that is already in the file does not stop another change.
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
-    # Without a list of its own, nothing of an earlier record holds.
-    first = not present(home() / "hooks.json")
+    if shared is not None:
+        # Without a list of its own, nothing of an earlier record holds.
+        first = not present(home() / "hooks.json")
+        # A shared file that is away for a moment must not make the program forget what was taken out.
+        if not first and not present(profiles.base() / "hooks.json"):
+            shared = taken_over(content(home() / "hooks.json"))
+        # First, because hooks.json then does not match it until it is written too, and all shared entries count.
+        replace(copied_file(), json.dumps(dict(hooks=stamp(text), shared=shared,
+                                              doubt=sorted(doubt & set(data.get("exclude", [])))), ensure_ascii=False) + "\n")
     replace(home() / "hooks.json", text)
-    # A shared file that is away for a moment must not make the program forget what was taken out.
-    if shared is not None and (first or present(profiles.base() / "hooks.json")):
-        # Last, because a run that stops before it leaves out more and not less.
-        replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 
 
 def replace(file, text, follow=True):
@@ -438,8 +493,8 @@ def replace(file, text, follow=True):
         Path(temporary).unlink(missing_ok=True)
 
 
-def excluded(folder):
-    names, targets, projects, _ = settings()
+def excluded(folder, listed=None):
+    names, targets, projects, _ = listed or settings()
     given, folder, (root, project) = Path(folder), Path(folder).resolve(), locate(folder)
     roots = [root, *repositories(folder), *repositories(root)]
     places = [same_case(p) for p in (folder, *roots)]
@@ -476,10 +531,10 @@ def describe(folder):
     return root, mapped or project, bool(mapped), identity(root)
 
 
-def name_excluded(name):
+def name_excluded(name, listed=None):
     """Tell whether an entry leaves out a project by its name, which covers every folder that uses it."""
     wanted = folded(name)
-    return bool(settings()[0] & {wanted, wanted.removesuffix(".git")})
+    return bool((listed or settings())[0] & {wanted, wanted.removesuffix(".git")})
 
 
 # How many folders a look into the excluded ones lists, nearest first. Every recall does this, a move only once.
@@ -886,13 +941,24 @@ def blocked(client, payload):
     return session_files(client, payload)[1].with_suffix(".blocked")
 
 
-def block(client, payload):
+def held(file, folders):
+    """Tell whether the folders leave this session out only in doubt. As in may_send, it is then not deleted."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+        listed = sure_settings()
+        return (any(map(excluded, folders)) and not any(excluded(f, listed) for f in folders)
+                and not kept_out(json.loads(file.read_text("utf-8")), listed))
+    return False
+
+
+def block(client, payload, folders=()):
     """Never save this conversation: Cursor's transcript does not show which text came from which folder, and Devin has none."""
     if client in ("cursor", "devin"):
         # A file of its own, which no later event writes or removes.
         blocked(client, payload).touch()
-        for kept in (".prompts", ".unsent"):
-            session_files(client, payload)[2].with_suffix(kept).unlink(missing_ok=True)
+        file = session_files(client, payload)[2]
+        file.with_suffix(".prompts").unlink(missing_ok=True)
+        if not held(file.with_suffix(".unsent"), folders):
+            file.with_suffix(".unsent").unlink(missing_ok=True)
 
 
 def prompts(client, payload):
@@ -1249,10 +1315,10 @@ def with_user(file):
     return any(f.is_file() and not f.is_symlink() for f in map(file.with_suffix, (".review", ".saving")))
 
 
-def kept_out(item):
+def kept_out(item, listed=None):
     """Tell whether an exclusion or a secret format, which can be newer than the session, forbids to keep it."""
-    return bool(guard.find(item["text"]) or guard.find(item["project"]) or name_excluded(item["project"])
-                or any(map(excluded, (item["folder"], *item["folders"]))))
+    return bool(guard.find(item["text"]) or guard.find(item["project"]) or name_excluded(item["project"], listed)
+                or any(excluded(f, listed) for f in (item["folder"], *item["folders"])))
 
 
 def unsent_files():
@@ -1268,8 +1334,20 @@ def unsent_files():
     return [file for _, file in sorted(found)]
 
 
+def waits_in_doubt(file):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, RuntimeError):
+        item = json.loads(file.read_text("utf-8"))
+        items, listed = (item, dict(item, project=name_now(item))), sure_settings()
+        return any(map(kept_out, items)) and not any(kept_out(i, listed) for i in items)
+    return False
+
+
 def drop_unsent():
-    for file in unsent_files()[:-UNSENT]:
+    files = unsent_files()
+    if len(files) > UNSENT:
+        # What waits only in doubt is neither counted nor deleted.
+        files = [f for f in files if not waits_in_doubt(f)]
+    for file in files[:-UNSENT]:
         if not being_saved(file):
             give_up(file, f"more than {UNSENT} wait")
 
@@ -1330,7 +1408,9 @@ def send_unsent():
             try:
                 item = json.loads(file.read_text("utf-8"))
                 client = item["client"]
-                if may_send(file, item):
+                if (may := may_send(file, item)) is None:
+                    continue
+                if may:
                     saving = True
                     save(client, dict(text=item["text"], project=item["project"], key=file.stem))
                     refusals = 0
@@ -1362,12 +1442,15 @@ def may_send(file, item):
     # First, because such a text may not stay here either, whatever it waits for. Either name can forbid it.
     def allowed():
         return sources.allowed(item["client"], item["project"], sources.rules())
-    out, before = kept_out(item), allowed()
+    out, before, first = kept_out(item), allowed(), dict(item)
     if (project := name_now(item)) != item["project"]:
         # Not written to the file, where a worker may be setting its mark right now. waiting() looks for the name too.
         item["project"] = project
         out = out or kept_out(item)
     if out or not allowed():
+        # Left out only in doubt: neither sent nor deleted, until the user decides.
+        if allowed() and not any(kept_out(i, sure_settings()) for i in (first, item)):
+            return None
         file.unlink(missing_ok=True)
         return False
     if {k: item[k] for k in destination()} != destination() or not capture_on(item["client"]):
@@ -1518,8 +1601,14 @@ def run(client, event, stream):
             return None
         try:
             folders = workspaces(client, payload)
+            # Before the session in a stopped folder is turned away, so that it leaves a line too.
+            if event == "start":
+                # First, because it says how to repair a broken hooks.json.
+                settings()
+                if note := shared_note():
+                    write_log(client, event, note)
             if not folders or any(excluded(f) for f in folders):
-                return block(client, payload)
+                return block(client, payload, folders)
             if event == "stop":
                 return stop(client, payload, folders)
         except BaseException:
@@ -1530,7 +1619,7 @@ def run(client, event, stream):
         if missing and event in ("start", "end"):
             write_log(client, event, "These excluded paths do not exist, so they exclude nothing: "
                       + json.dumps(missing, ensure_ascii=False))
-        if event == "start" and (limit := " ".join(filter(None, (shared_note(), search_limit())))):
+        if event == "start" and (limit := search_limit()):
             write_log(client, event, limit)
         protect_path(folders)
         ends = end_devin if client == "devin" else end
