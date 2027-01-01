@@ -360,7 +360,7 @@ html:has(#toast span:not(:empty)),dialog:has(#toast span:not(:empty)){scroll-pad
 <p>Ask one project. You see the notes that may answer, each with its ID. No model writes an answer, and your question stays on this computer.</p>
 <form id="question" novalidate><div class="fields"><label>Project<select id="ask-project" required><option value="">Choose a project</option></select></label>
 <label>Question<input id="ask-words" type="search" required></label></div>
-<button class="primary">Find evidence</button></form>
+<p class="error" role="alert"></p><button class="primary">Find evidence</button></form>
 <p id="ask-state" role="status"></p>
 <div id="evidence"></div>
 </section>
@@ -751,6 +751,8 @@ function startHold(by) {
 // The list of a select opens at once and can swallow the end of the press.
 addEventListener('pointerdown', event => event.button || event.target.closest('select') || startHold(event.pointerId), true)
 addEventListener('keydown', event => event.key === ' ' && !event.repeat && event.target.closest('button,summary,[type=checkbox]') && startHold(event.key), true)
+// An answer can come while Enter is held down, and its repeats would answer for a text that nobody has read. Space presses only when it is let go.
+addEventListener('keydown', event => event.key === 'Enter' && event.repeat && event.target.closest('#captured button') && event.preventDefault(), true)
 // WebKit can tell no end of a press that becomes a drag, and a menu or a scrollbar can hide it until the mouse moves again.
 // Another key or finger ends nothing. The work of a click comes first, and a touch has its click a little after the finger is up.
 const over = event => event.type.startsWith('pointer') ? event.pointerId === hold.by && !event.buttons : event.type !== 'keyup' || event.key === hold.by
@@ -927,6 +929,14 @@ function refocus() {
 }
 
 const heading = () => [...document.querySelectorAll('h1')].find(n => n.offsetParent)
+
+/* After a setting was written and drawn again, give the focus back to its control, unless the reader went on by now. The page does not scroll for it. */
+function back(rules, pressed) {
+  if (document.activeElement !== document.body && !document.activeElement.disabled) return
+  const next = rules.querySelector(pressed.type === 'checkbox' ? 'input[type=checkbox]' : 'form input') || rules.querySelector('button')
+  next?.focus({preventScroll:true})
+  uncover()
+}
 
 /* Call after something was added to the page, which can push the focused control below the message. */
 const uncover = () => covered() && document.activeElement.scrollIntoView({block:'nearest'})
@@ -1129,11 +1139,64 @@ function unreadable(box, error, again) {
   if (pressed) box.lastElementChild.focus()
 }
 
+/* Replace what is in a node, but leave the child with the focus where it is. A field that is taken out of the page loses the focus, the cursor and what an input method is composing. */
+function around(node, ...children) {
+  children = children.flat().filter(c => c != null && c !== false)
+  const stays = children.find(c => c.parentNode === node && c.contains(document.activeElement))
+  if (!stays) return node.replaceChildren(...children)
+  for (const old of [...node.childNodes]) if (old !== stays) old.remove()
+  stays.before(...children.slice(0, children.indexOf(stays)))
+  stays.after(...children.slice(children.indexOf(stays) + 1))
+}
+
+// The field in which an input method is composing. To write in it would end that.
+let composed = null
+addEventListener('compositionstart', event => composed = event.target, true)
+addEventListener('compositionend', () => composed = null, true)
+
+// Fields in which someone composes, and the text that waits for the end of that.
+const unshown = new Map()
+
+/* Give a field the text of the server. What the reader changed stays, and a part that came at the end is added there. The cursor stays.
+   False when the two cannot be joined. field.dataset.seen names the text that the reader was shown, and an answer counts only for that. */
+function renew(field, text, seen) {
+  if (composed === field) {
+    // Added when the composing ends. A press can be what ends it, so that part does not count as shown until the next redraw.
+    if (!unshown.has(field)) field.addEventListener('compositionend', () => {
+      const late = unshown.get(field)
+      unshown.delete(field)
+      renew(field, late)
+    }, {once:true})
+    unshown.set(field, text)
+    return true
+  }
+  const shown = field.value, before = field.defaultValue, touched = !same(field)
+  if (touched && !text.startsWith(before)) return false
+  // Read only for a text that changed: each of these makes the browser lay out the page.
+  const at = !touched && text !== before && [field.selectionStart, field.selectionEnd, field.selectionDirection], top = at && field.scrollTop
+  field.defaultValue = text
+  if (seen) field.dataset.seen = seen
+  if (touched) field.setRangeText(text.slice(before.length), shown.length, shown.length, 'preserve')
+  else if (at) {
+    field.value = text
+    field.setSelectionRange(...at)
+    field.scrollTop = top
+  }
+  return true
+}
+
+// Boxes whose question is gone or was asked anew, with text that is nowhere else, and their sessions.
+const aside = new Map()
+const putAside = (row, c) => {
+  delete row.dataset.key
+  aside.set(row, c)
+}
+
 /* Sessions that the hooks captured and that wait for a yes, and the projects that the hooks leave out. */
 async function captured(given) {
   const box = $('captured'), rules = $('capture-settings')
   // Text that is being trimmed is not replaced by a refresh.
-  const typing = () => !given && [...box.querySelectorAll('textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
+  const typing = () => !given && [...box.querySelectorAll('[data-key] textarea'), ...rules.querySelectorAll('input:not([type=checkbox])')].some(f => !same(f))
   if (typing()) return
   let found
   // An answer that was asked for before a change must not take the change back.
@@ -1152,47 +1215,65 @@ async function captured(given) {
     const now = data && nowCalled(e)
     return now && now.toLowerCase() !== e.toLowerCase() && data.projects.some(p => p.toLowerCase() === e.toLowerCase()) && !found.exclude.some(x => x.toLowerCase() === now.toLowerCase()) ? [e, now] : null
   }).filter(Boolean)
-  const key = JSON.stringify([found, renamed]), inside = [box, rules].find(b => b.contains(document.activeElement))
+  const key = JSON.stringify([found, renamed]), was = document.activeElement, inside = [box, rules].find(b => b.contains(was)), top = was.getBoundingClientRect().top
   if (!given && box.key === key) return void otherNames(found)
   box.key = key
   if (given) preferred()
   const {waiting, exclude, review, problem, limit, notice, capturing = {}} = found
-  const [on, unknown] = ['on', 'unknown'].map(state => Object.keys(capturing).filter(name => capturing[name] === state))
+  const [on, off, unknown] = ['on', 'off', 'unknown'].map(state => Object.keys(capturing).filter(name => capturing[name] === state))
+  // Setup connects the first three, and gives the others only hooks, by their names.
+  const named = off.filter(name => ['Devin', 'OpenCode'].includes(name)), none = !Object.keys(capturing).length
+  const commands = [(none || off.length > named.length) && '--capture', named.length > 0 && `setup --capture-in ${named.join(',').toLowerCase()}`].filter(Boolean)
   const change = (action, fields, message) => async event => {
     event.preventDefault()
-    const form = event.target.closest('li,form'), told = form?.querySelector('.error')
+    const pressed = event.target, here = rules.contains(pressed), form = pressed.closest('li,form'), told = form?.querySelector('.error')
+    const of = form?.dataset.key, text = of && form.querySelector('textarea')
     if (told) told.textContent = ''
+    if (text) text.dataset.sent = text.value
     event.target.disabled = true
     try {
-      const {accepted, ...now} = await write(action, typeof fields === 'function' ? fields() : fields)
+      const sent = typeof fields === 'function' ? fields() : fields, {accepted, ...now} = await write(action, sent)
+      if (pressed === form && entry.value.trim() === sent.exclude) form.reset()
       await captured(now)
-      heading().focus()
+      if (!here) refocus()
       if (accepted === undefined) say(message)
       else if (!accepted) say('This session was saved before, so nothing was saved now. If its draft still waits, accept it under "Needs a look".')
       else say(accepted.held ? 'Saved, but held for review, because it reads like orders to an AI.' : message, () => unsave(accepted.id, accepted.revision))
+      if (here) back(rules, pressed)
       load()
     } catch (error) {
       event.target.disabled = false
       if (told) {
         told.textContent = failed('saved', error)
+        // Nothing was saved as far as anybody knows, so what stands in the box is kept if the session is gone.
+        if (text) delete text.dataset.sent
         // A session that went on shows its new part, and the error stays with it.
-        if (form.dataset.key) await request('captures').then(captured, () => {})
-        const again = !told.isConnected && box.querySelector(`li[data-key="${CSS.escape(form.dataset.key)}"] .error`)
-        if (again) again.textContent = told.textContent
+        if (of) await request('captures').then(captured, () => {})
+        const again = told.isConnected ? told : box.querySelector(`li[data-key="${CSS.escape(of)}"] .error`)
+        again ? again.textContent = told.textContent : say(told.textContent)
+        if (document.activeElement === document.body) [...form.querySelectorAll('button')].find(b => b.textContent === pressed.textContent)?.focus({preventScroll:true})
         return
       }
       say(failed('changed', error))
       // A switch shows the new value already, so the stored one is read again.
       box.key = null
-      captured()
+      await captured()
+      if (here) back(rules, pressed)
     }
   }
   const told = () => el('p', {className:'error', role:'alert'})
+  const drawn = new Map([...box.querySelectorAll('li[data-key]')].map(row => [row.dataset.key, row]))
   const session = c => {
-    const text = el('textarea', {rows:6, defaultValue:c.text, aria:{label:`Captured from ${c.project}`}})
+    let row = drawn.get(c.key), text = row?.querySelector('textarea')
+    if (text && !renew(text, c.text, c.seen)) {
+      putAside(row, c)
+      row = text = null
+    }
+    row ||= el('li', {data:{key:c.key}})
+    text ||= el('textarea', {rows:6, defaultValue:c.text, data:{seen:c.seen}, aria:{label:`Captured from ${c.project}`}})
     const about = `about-${c.key}`
     text.setAttribute('aria-describedby', about)
-    return el('li', {data:{key:c.key}}, el('p', {}, `${c.project} · ${moment(c.at)}`),
+    around(row, el('p', {}, `${c.project} · ${moment(c.at)}`),
       el('div', {id:about}, el('p', {}, `Folder: ${c.place}`), c.gone && el('p', {}, el('mark', {}, `Nobody can tell whether this is excluded, because this folder is gone, or an earlier version did not note what it was: ${c.gone}. Save it only if it does not belong to what you left out.`)),
         c.part && el('p', {}, el('mark', {}, 'Part of this may come from a place that you left out: one of its folders was excluded before, and another one is there now. Read it, and take out what you do not want to save.')),
         c.why === 'reused' ? el('p', {}, `It was put here because the name ${c.then} was an earlier name of ${c.later} and was in use again.`)
@@ -1208,30 +1289,45 @@ async function captured(given) {
         : c.unread ? el('p', {}, `It cannot be decided now whether this is excluded, because this folder cannot be read or its .git is damaged: ${c.unread}. To save this, let this program read it and reload the page.`) : text, el('p', {className:'refused', hidden:true}), told(),
       // With exclusions, the notes first have to say whether another name of the project is among them.
       el('div', {className:'row'}, !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-        onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
+        onclick:change('settle_capture', () => ({key:c.key, seen:text.dataset.seen, text:text.value}), 'Saved as a draft.')}, c.gone ? 'Save although nobody can tell' : 'Save as a draft'),
         // Whoever read the text here has reviewed it.
         !c.excluded && !c.unread && el('button', {type:'button', className:'save', disabled:exclude.length > 0,
-          onclick:change('settle_capture', () => ({key:c.key, seen:c.seen, text:text.value, accepted:true}), 'Saved and accepted.')}, 'Save and accept'),
-        button('Discard', change('settle_capture', {key:c.key, seen:c.seen}, 'Discarded.')),
+          onclick:change('settle_capture', () => ({key:c.key, seen:text.dataset.seen, text:text.value, accepted:true}), 'Saved and accepted.')}, 'Save and accept'),
+        button('Discard', change('settle_capture', () => ({key:c.key, seen:text.dataset.seen}), 'Discarded.')),
         // The home folder holds every other project.
         !c.excluded && c.project !== 'default' && button('Discard and never capture this project', change('configure_hooks', {exclude:c.folder}, 'The hooks leave this project out from now on.'))))
+    return row
   }
-  const entry = el('input', {required:true, placeholder:'~/work/client'})
-  // The answer to one session must not undo the trimming of another.
-  const trimmed = [...box.querySelectorAll('textarea')].filter(f => !same(f)).map(f => [f.closest('li').dataset.key, f.value, f.defaultValue])
-  box.replaceChildren(waiting.length ? el('section', {className:'notice'}, el('h2', {}, `Captured sessions to review (${waiting.length})`),
-      el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it. A draft waits under "Needs a look" until you accept it.'), el('ul', {}, waiting.map(session))) : '')
-  for (const [of, text, before] of trimmed) {
-    const field = box.querySelector(`li[data-key="${CSS.escape(of)}"] textarea`)
-    // What came since was not trimmed yet.
-    if (field) field.value = text + (field.defaultValue.startsWith(before) ? field.defaultValue.slice(before.length) : '')
+  // These stay the same elements, so that nobody loses what is being typed there.
+  const section = box.querySelector('section') || el('section', {className:'notice'}), list = section.querySelector('ul') || el('ul')
+  const leave = rules.querySelector('form') || el('form', {onsubmit:event => change('configure_hooks', () => ({exclude:entry.value.trim()}), 'The hooks leave this project out from now on.')(event)},
+    el('label', {}, 'Project name, or full path of a folder', el('input', {required:true, placeholder:'~/work/client'})), told(), el('button', {}, 'Leave out'))
+  const entry = leave.querySelector('input'), shown = leave.parentNode || el('div')
+  const asked = new Set(waiting.map(c => c.key))
+  for (const [key, row] of drawn) {
+    const text = row.querySelector('textarea')
+    if (!asked.has(key) && text && !same(text) && text.value !== text.dataset.sent) putAside(row, {key, head:row.firstElementChild.textContent})
   }
-  rules.replaceChildren(problem ? el('p', {className:'error'}, worded(problem)) : el('div', {},
+  const rows = waiting.map(session)
+  // Beside the new question, if there is one.
+  for (const [row, c] of aside) {
+    around(row, el('p', {}, c.head || `${c.project} · ${moment(c.at)}`), row.querySelector('textarea'),
+      el('p', {}, 'Nothing here can be saved any more: the session was saved or discarded, or it asks again with another text. Copy what you still need before you close this box.'),
+      button('Close', () => { aside.delete(row); row.remove(); box.key = null; refocus(); captured() }))
+    const at = rows.findIndex(r => r.dataset.key === c.key)
+    rows.splice(at < 0 ? rows.length : at + 1, 0, row)
+  }
+  around(list, rows)
+  around(section, el('h2', {}, `Captured sessions to review (${waiting.length})`),
+    el('p', {}, 'Nothing here is in GitHub yet. Shorten the text if you like, then save or discard it. A draft waits under "Needs a look" until you accept it.'), list)
+  around(box, rows.length > 0 && section)
+  if (!problem) around(shown,
       on.length > 0 && el('p', {}, `The hook that captures sessions is set up in: ${on.join(', ')}.`),
       on.includes('Codex') && el('p', {}, 'Codex runs it only after you approved it there with /hooks. This page cannot see that.'),
       unknown.length > 0 && el('p', {}, `Nobody can tell whether capture is on in: ${unknown.join(', ')}. Its settings file cannot be read.`),
       !on.length && !unknown.length && el('p', {}, 'Capture is off: no AI client on this computer has the hook for it. So no session comes to Library.'),
-      !on.length && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', el('code', {}, 'node bin/second-brain-github.js --capture')),
+      off.length > 0 && on.length + unknown.length > 0 && el('p', {}, `Capture is off in: ${off.join(', ')}.`),
+      commands.length > 0 && el('p', {}, 'To turn it on, run this in your second-brain-github folder, then restart the client: ', commands.flatMap(c => [el('code', {}, 'node bin/second-brain-github.js ' + c), ' '])),
       el('label', {className:'check'}, el('input', {type:'checkbox', value:'on', checked:review, onchange:event =>
         agreed('review_captures', event) && change('configure_hooks', {review:event.target.checked}, event.target.checked ? 'When a session is captured, it waits in Library for your yes.' : 'New captures are saved as drafts right away.')(event)}), 'Review captured sessions in Library before they are saved'),
       el('p', {}, 'The session hooks recall and capture nothing in these projects:'),
@@ -1242,9 +1338,15 @@ async function captured(given) {
       exclude.length > 0 && el('p', {}, 'A folder covers every session in it. For notes that belong to several projects, the hooks know the folders directly inside it and the Git repositories further down. Leave out any other project in it by its name too.'),
       limit && el('p', {}, limit),
       notice && el('p', {className:'error'}, worded(notice)),
-      el('form', {onsubmit:event => change('configure_hooks', {exclude:entry.value.trim()}, 'The hooks leave this project out from now on.')(event)},
-        el('label', {}, 'Project name, or full path of a folder', entry), told(), el('button', {}, 'Leave out'))))
-  if (inside && !given) (inside.querySelector('input,textarea,button') || heading()).focus()
+      leave)
+  around(rules, problem ? el('p', {className:'error'}, worded(problem)) : shown)
+  if (inside && !inside.contains(document.activeElement)) {
+    const row = n => n.closest('li[data-key]')?.dataset.key
+    const again = [...inside.querySelectorAll('input,textarea,button')].find(n => n.type === was.type && n.textContent === was.textContent && row(n) === row(was))
+    if (again || !given) (again || inside.querySelector('input,textarea,button') || heading()).focus({preventScroll:!!again})
+  }
+  // What came or went above the field does not push it away.
+  if (inside && was.isConnected) scrollBy(0, was.getBoundingClientRect().top - top)
   otherNames(found)
 }
 
@@ -1296,17 +1398,20 @@ async function proposed(given) {
   if (given) preferred()
   const {on, items, problem} = found
   const change = (action, fields, message) => async event => {
-    event.target.disabled = true
+    const pressed = event.target, here = rules.contains(pressed)
+    pressed.disabled = true
     try {
       const now = await write(action, fields)
       await proposed(now)
-      heading().focus()
+      if (!here) refocus()
       say(typeof message === 'function' ? message(now) : message)
+      if (here) back(rules, pressed)
     } catch (error) {
       say(failed('changed', error))
       // A switch shows the new value already, so the stored one is read again.
       box.key = null
-      proposed()
+      await proposed()
+      if (here) back(rules, pressed)
     }
   }
   const remade = now => !now.closed ? 'Nothing changed: this proposal still fits your notes.' : `Made again as pull request ${now.proposal.number}.` + (now.left_out.length ? ` Left out, because they changed in the same place or went to the trash: ${now.left_out.length}.` : '')
@@ -2544,9 +2649,12 @@ $('question').onsubmit = event => {
   $('evidence').key = null
   $('evidence').replaceChildren()
   const missing = data && !data.projects.length ? 'Your library is empty' : !asked.project ? 'Choose a project first. A question searches the notes of one project only.' : !asked.question && 'Enter a question.'
-  $('ask-state').textContent = missing || 'Looking for evidence…'
+  const told = event.target.querySelector('.error')
+  told.textContent = missing || ''
+  $('ask-state').textContent = missing ? '' : 'Looking for evidence…'
   if (!missing) return evidence()
   $(asked.project ? 'ask-words' : 'ask-project').focus()
+  told.scrollIntoView({block:'nearest'})
   asked = null
 }
 
@@ -2775,7 +2883,9 @@ async function revert(items, pressed, action = 'undo_changes', saved = false) {
     const made = await write(action, {items, apply:true})
     const [first] = made.kept
     if (made.left) say((made.count ? `${notes(made.count)} changed back. ` : '') + `${notes(made.left.length)} not confirmed to be back. ${worded(made.stopped)} Undo goes on with them.`, () => revert(made.left, null, action))
-    else say((!made.count ? 'Nothing was changed back.' : saved ? 'Moved to trash. Git history also keeps it.' : `${notes(made.count)} changed back.`)
+    // Also by an earlier Undo whose answer was lost.
+    else if (saved && (made.count || first?.why === 'It was moved to the trash since then.')) say('Moved to trash. Git history also keeps it.', made.count && (() => revert(made.undo, null, action)))
+    else say((made.count ? `${notes(made.count)} changed back.` : 'Nothing was changed back.')
       + (first ? ` ${made.kept.length === 1 ? 'One' : made.kept.length} stayed as ${made.kept.length === 1 ? 'it is' : 'they are'}: ${named(first.why)}` : ''),
       made.count && (() => revert(made.undo, null, action)))
   } catch (error) {
