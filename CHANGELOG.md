@@ -233,6 +233,7 @@ Intended differences from the first four tools:
 - The Overview reads **Changed by AI tools** again after you change a note in its window, such as with **Restore this version**. It showed the old text and its **Undo** until the next refresh. A preview of a project delete that names notes in the way is read again after such a change, too.
 - Notes and search results start higher on the page: an empty task box takes one line, the small tools below the search share their rows, and on a phone the filters take less room. After a search the page shows the first result, or that there is none, together with the search field.
 - Enter held down on the Save button of a setting asks a question that was cancelled only once, and a newer notice keeps the focus of somebody who reads the older one.
+- The review of a captured session has a second button, "Save and accept", so that what was read there is not reviewed again. "Save as a draft" stays the first one. The window of a draft offers "Accept" too. After a save the notice names the project and offers "Open it" and "Undo". The box below the form comes when it has more to say or to ask, and stays with the library. The question about a date in a note quotes whole words.
 
 ### Security
 

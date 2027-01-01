@@ -190,7 +190,7 @@ def save(data):
     task = known(data["task"], brain.TASKS) if isinstance(data["task"], str) else "todo" if data["task"] else None
     due = due_text(data) or None
     sure = dates.certain(text, brain.today(), weekly.local_day(since)) if not due and task != "done" and dates.sets_due() else None
-    return brain._save(text, project, sure=sure, written=since, tags=brain.clean_tags(data["tags"]), due=due, task=task)
+    return dict(brain._save(text, project, sure=sure, written=since, tags=brain.clean_tags(data["tags"]), due=due, task=task), project=project)
 
 
 def named_dates(snapshot, row):
@@ -639,8 +639,11 @@ def configure(data):
 
 
 def settle_capture(data):
-    hook.settle(data["key"], data.get("text"), data.get("seen"))
-    return captures()
+    accepted = data.get("accepted") is True
+    row = hook.settle(data["key"], data.get("text"), seen=data.get("seen"), accepted=accepted)
+    if not accepted:
+        return captures()
+    return dict(captures(), accepted=row and dict(id=row["id"], revision=row["revision"], held=brain.digests.is_held(row)))
 
 
 def edit(data):

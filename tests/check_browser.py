@@ -104,6 +104,11 @@ class World:
 world = World()
 
 
+def asks_receipt(response):
+    """True for the answer that says what was saved. Nothing may be shown for it."""
+    return '"receipt"' in (response.request.post_data or "")
+
+
 def save(page, text):
     page.fill("#text", text)
     page.click("#capture .primary")
@@ -1131,6 +1136,113 @@ def results_in_view(page):
     page.wait_for_timeout(200)
     top, left = first.evaluate(sight)
     assert top >= 0 and left >= 100, (top, left)
+
+
+def accept_captured(page):
+    """A captured session is saved and accepted in one step, with the text that stands there, and one Undo takes back both."""
+    import json
+    import hook
+    folder, toast = hook.home() / "hooks", page.locator("#toast")
+    folder.mkdir(exist_ok=True)
+    for name in ("one", "two", "three"):
+        (folder / f"{name}.review").write_text(json.dumps(dict(text=f"The gutter of {name} leaks", project=name, client="claude",
+            folder=str(hook.home()), secrets=0, sent=False, at="2026-01-01T00:00:00+00:00")))
+    page.reload()
+    row = page.locator("#captured li[data-key=one]")
+    saves = row.locator("button.save")
+    # The draft stays first.
+    expect(saves).to_have_text(["Save as a draft", "Save and accept"])
+    row.locator("textarea").fill("The gutter leaks at the left corner")
+    page.set_viewport_size(dict(width=320, height=700))
+    fits(page)
+    page.set_viewport_size(dict(width=1280, height=900))
+    page.locator("#captured li[data-key=two] textarea").fill("Two is still being read")
+    saves.nth(1).click()
+    expect(toast).to_contain_text("Saved and accepted.")
+    expect(row).to_have_count(0)
+    # The answer to one leaves the text of the other alone.
+    expect(page.locator("#captured li[data-key=two] textarea")).to_have_value("Two is still being read")
+    note = note_with("at the left corner")
+    assert (note["status"], note["revision"], note["project"]) == ("active", 1, "one"), note
+    expect(page.locator("#needs")).not_to_contain_text("left corner")
+    # Undo takes nothing away that changed elsewhere, and offers no second try that cannot work.
+    brain.append(note["id"], "since Monday")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("Nothing was changed back. One stayed as it is")
+    expect(toast.get_by_role("button")).to_have_text(["Dismiss"])
+    expect(toast).not_to_contain_text("Try again")
+    assert not store.load().entries[note["id"]].get("deleted_at")
+    page.locator("#captured li[data-key=three] button.save").nth(1).click()
+    expect(toast).to_contain_text("Saved and accepted.")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("1 memory changed back.")
+    assert note_with("gutter of three").get("deleted_at")
+    page.locator("#captured button.save").first.click()
+    expect(toast).to_contain_text("Saved as a draft.")
+    assert note_with("still being read")["status"] == "draft"
+    for file in folder.glob("one.*"), folder.glob("two.*"), folder.glob("three.*"):
+        for one in file:
+            one.unlink()
+
+
+def one_review(page):
+    """The window of a draft accepts it, and a save is told once."""
+    toast, box = page.locator("#toast"), page.locator("#receipt")
+    key = brain.remember("The roofer comes at nine", "home")["id"]
+    brain.set_status(key, "draft")
+    page.reload()
+    open_note(page, "The roofer comes at nine")
+    accept = page.locator("#sheet").get_by_role("button", name="Accept")
+    # Another version than the one shown is not accepted.
+    brain.append(key, "or at ten")
+    accept.click()
+    expect(toast).to_contain_text("changed somewhere else")
+    assert store.load().entries[key]["status"] == "draft"
+    expect(page.locator("#sheet .text")).to_contain_text("or at ten")
+    accept.click()
+    expect(toast).to_contain_text("Accepted.")
+    expect(accept).to_have_count(0)
+    assert store.load().entries[key]["status"] == "active"
+    toast.get_by_role("button", name="Undo").click()
+    expect(accept).to_have_count(1)
+    assert store.load().entries[key]["status"] == "draft"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    # The box only comes when it adds something to the message, and stays with the library.
+    page.click("#capture summary")
+    page.fill("#project", "garden")
+    with page.expect_response(asks_receipt):
+        save(page, "Zinc gutters last long")
+    expect(toast).to_contain_text("Saved. Project: garden.")
+    page.wait_for_timeout(200)
+    expect(box).to_be_hidden()
+    # Its three buttons fit on a small screen, in the place that is kept free for a message.
+    page.set_viewport_size(dict(width=320, height=256))
+    fits(page)
+    buttons = toast.get_by_role("button")
+    expect(buttons).to_have_text(["Open it", "Undo", "Dismiss"])
+    for button in buttons.all():
+        expect(button).to_be_in_viewport(ratio=1)
+    assert toast.bounding_box()["height"] <= 120, toast.bounding_box()
+    page.set_viewport_size(dict(width=1280, height=900))
+    buttons.nth(0).click()
+    expect(page.locator("#sheet .text")).to_have_text("Zinc gutters last long")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).to_be_hidden()
+    save(page, "Zinc pipes do not")
+    expect(toast).to_contain_text("Saved. Project: garden.")
+    toast.get_by_role("button", name="Undo").click()
+    expect(toast).to_contain_text("1 memory changed back.")
+    assert note_with("Zinc pipes do not").get("deleted_at")
+    save(page, "Meet the painter on 2099-03-04")
+    expect(box).to_contain_text("It names a date, but has no due date.")
+    expect(box).not_to_contain_text("garden")
+    page.click("nav a[href='#tasks']")
+    expect(box).to_be_hidden()
+    page.click("nav a[href='#library']")
+    expect(box).to_be_visible()
 
 
 def large_screen(page):
@@ -5370,7 +5482,7 @@ def due_time(page):
     expect(page.locator("#capture-error")).to_contain_text("A time needs a due date.")
     page.fill("#due", "2099-03-04")
     page.click("#capture .primary")
-    expect(page.locator("#receipt")).to_contain_text(", due Mar 4, 2099, 14:30.")
+    expect(page.locator("#receipt")).to_contain_text("Noted due Mar 4, 2099, 14:30.")
     expect(page.locator("#due-time")).to_have_value("")
     bank = note_with("Call the bank")
     assert (bank["due"], bank["due_time"][:6]) == ("2099-03-04", "14:30 "), bank
@@ -5424,7 +5536,8 @@ def saved_receipt(page):
     page.fill("#project", "home")
     page.click("#capture .primary")
     box = page.locator("#receipt")
-    expect(box).to_contain_text("Saved in the project home, with #Garage.")
+    expect(page.locator("#toast")).to_contain_text("Saved. Project: home.")
+    expect(box).to_contain_text("Noted with #Garage.")
     page.set_viewport_size(dict(width=375, height=900))
     fits(page)
     page.set_viewport_size(dict(width=1280, height=900))
@@ -5432,7 +5545,7 @@ def saved_receipt(page):
     box.get_by_role("button", name="Due ").focus()
     page.keyboard.press("Enter")
     expect(page.locator("#toast")).to_contain_text("Due date set to")
-    expect(box).to_contain_text(", due ")
+    expect(box).to_contain_text("Noted due ")
     expect(box.locator(".dates")).to_have_count(0)
     assert note_with("Paint the hallway")["due"] == day.isoformat()
     fits(page)
@@ -5443,16 +5556,19 @@ def saved_receipt(page):
     box.locator(".item").click()
     expect(page.locator("#sheet .text")).to_contain_text("aint")
     page.get_by_role("button", name="Move to trash").click()
+    expect(page.locator("#toast")).to_contain_text("Moved to trash.")
     later = (day + timedelta(days=3)).isoformat()
     for text in (f"The birthday of Mina is {day.isoformat()}", f"Trip {day.isoformat()} to {later}", f"Python {day.year}.{day.month}.{day.day}"):
-        # The answer for the note before must not count for this one.
-        if box.is_visible():
-            box.get_by_role("button", name="Close").click()
-        save(page, text)
-        expect(box).to_contain_text("Saved in the project")
+        with page.expect_response(asks_receipt):
+            save(page, text)
+        happens(page, lambda: any(r["text"] == text for r in store.load().entries.values()))
+        expect(page.locator("#toast")).to_contain_text(f"Saved. Project: {note_with(text)['project']}.")
+        expect(page.locator("#toast").get_by_role("button", name="Open it")).to_be_visible()
+        page.wait_for_timeout(200)
         expect(box.locator(".dates")).to_have_count(0)
-    save(page, SCRIPT + " #<b>x</b>")
-    expect(box).to_contain_text("Saved in the project")
+    with page.expect_response(asks_receipt):
+        save(page, SCRIPT + " #<b>x</b>")
+    page.wait_for_timeout(200)
     page.evaluate("load()")
     assert not page.evaluate("window.hacked")
 
@@ -6588,7 +6704,7 @@ def first_language(page):
         context.close()
 
 
-CHECKS = dict(first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
+CHECKS = dict(accept_captured=accept_captured, one_review=one_review, first_language=first_language, spanish=spanish, own_edit=own_edit, snoozed_card=snoozed_card, card_menu=card_menu, card_focus=card_focus, decision_today=decision_today, proposals_offline=proposals_offline, strict_search=strict_search, clip=clip, hanging_import=hanging_import, settings_after_failure=settings_after_failure, outcome_behind_silence=outcome_behind_silence, all_settings=all_settings, trash_rows=trash_rows, what_is_new=what_is_new, trash_for_good=trash_for_good, korean=korean, evidence=evidence, newer_version=newer_version, people_and_projects=people_and_projects, proposed_changes=proposed_changes, most_recalled=most_recalled, week_proposals=week_proposals, proposed_links=proposed_links, project_summary=project_summary,
               owed_tasks=owed_tasks, library_map=library_map, large_map=large_map, change_projects=change_projects, backup_file=backup_file,
               refresh=refresh, hints=hints, board_filters=board_filters, saved_receipt=saved_receipt, due_time=due_time,
               core_capsule=core_capsule, delete_project=delete_project, large_changes=large_changes, undo_of_default=undo_of_default, ai_changes=ai_changes, overview_after_window=overview_after_window, ai_changes_elsewhere=ai_changes_elsewhere, statistics=statistics, held_notes=held_notes, project_list=project_list,

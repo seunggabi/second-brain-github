@@ -287,6 +287,17 @@ def named(text, written):
             yield at, skip + m.start(), skip + m.end(), skip, days
 
 
+def near(line, skip, start, end):
+    """Return the words of a line with some before and after them, and no part of a word."""
+    left, right = max(skip, start - 30), end + 30
+    before, after = line[left:start], line[end:right]
+    if left > skip and " " in before and not line[left - 1].isspace():
+        before = before.partition(" ")[2]
+    if " " in after and not line[right:right + 1].isspace() and right < len(line):
+        after = after.rpartition(" ")[0]
+    return (before + line[start:end] + after).strip()
+
+
 def proposed(text, written, on):
     """Return [{words, days}] for days from on. written: the day of the text, which "tomorrow" counts from."""
     out, seen, lines = [], set(), text[:TEXT_LIMIT].split("\n")
@@ -294,7 +305,7 @@ def proposed(text, written, on):
         days = [d for d in days if d >= on]
         if days and tuple(days) not in seen:
             seen.add(tuple(days))
-            out.append(dict(words=lines[at][start:end].strip(), around=lines[at][max(skip, start - 30):end + 30].strip(), days=days))
+            out.append(dict(words=lines[at][start:end].strip(), around=near(lines[at], skip, start, end), days=days))
             if len(out) == LIMIT:
                 break
     return out
