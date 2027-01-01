@@ -16,6 +16,8 @@ from pathlib import Path
 import profiles
 import store
 
+# What hooks.json may hold. Any other key could be a misspelled one, so the file counts as not valid.
+KEYS = {"exclude", "projects", "review", "include_others"}
 SPECIAL = re.compile(r"[*?\[\]{}$%]")
 
 
@@ -226,7 +228,7 @@ def shared_exclusions():
         try:
             data = json.loads(text, object_pairs_hook=unique)
             entries = data["exclude"]
-            if set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list):
+            if set(data) - KEYS or not isinstance(entries, list):
                 raise broken
             parsed(json.dumps(dict(exclude=entries)))
         except (ValueError, KeyError, TypeError, AttributeError, RuntimeError):
@@ -311,7 +313,7 @@ def parsed(text):
     try:
         data = json.loads(text, object_pairs_hook=unique)
         entries, projects = data.get("exclude", []), data.get("projects", {})
-        if (set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list)
+        if (set(data) - KEYS or not isinstance(entries, list)
                 or any(type(data.get(k, False)) is not bool for k in ("review", "include_others"))) or not all(
                 isinstance(v, str) and v.strip() for v in (*entries, *projects.keys(), *projects.values())):
             raise ValueError
