@@ -178,8 +178,11 @@ def holm(ps):
     return out
 
 
-def summary(ours, theirs):
-    """Return two lines for each group. Questions with the same result on both sides are ties and do not count in the test."""
+def summary(ours, theirs, first):
+    """Return two lines for each group. Questions with the same result on both sides are ties and do not count in the test.
+
+    Only the first run names a side.
+    """
     there, out, tests = {r["id"]: r for r in theirs}, [], []
     for kind, name in NAMES.items():
         for key in ("recall5", "recall10"):
@@ -192,7 +195,7 @@ def summary(ours, theirs):
                        f"{len(pairs) - wins - losses}")
     # Only the main measure names a side.
     for (line, p, ahead), corrected in zip(tests, holm([p for _, p, _ in tests]), strict=True):
-        named = "no clear difference" if corrected >= 0.05 else "here" if ahead else "upstream"
+        named = "for orientation only" if not first else "no clear difference" if corrected >= 0.05 else "here" if ahead else "upstream"
         out[line] += f", p = {p:.4f}, corrected {corrected:.4f}: {named}"
     return out
 
@@ -203,6 +206,16 @@ def git(*arguments, at=ROOT):
 
 def closed_digest():
     return hashlib.sha256(b"".join(p.read_bytes() for p in files("closed"))).hexdigest()
+
+
+def kept_runs(root=ROOT):
+    """Return the runs in the result file. Refuse when this checkout has none but another commit of this clone does."""
+    path = root / RESULTS.relative_to(ROOT)
+    if path.exists():
+        return json.loads(path.read_text("utf-8"))
+    known = git("log", "--all", "--format=%h", "--", str(path.relative_to(root)), at=root)
+    assert not known, f"The closed half was scored already. Bring benchmarks/untuned.json here first, it is in {' '.join(known.split())}."
+    return []
 
 
 def kept_scores(runs, digest, src_tree):
@@ -219,7 +232,7 @@ def run(checkout):
     assert all((checkout / ".eval-cache/models" / name).is_dir() for name in MODELS), "The model weights of upstream are missing."
     assert not check(), "The questions have mistakes."
     digest = closed_digest()
-    runs = json.loads(RESULTS.read_text("utf-8")) if RESULTS.exists() else []
+    runs = kept_runs()
     mine = git("rev-parse", "HEAD:src")
     there = kept_scores(runs, digest, mine)
     row = dict(started=datetime.now(UTC).isoformat(timespec="seconds"), commit=git("rev-parse", "HEAD"), src_tree=mine, set_sha256=digest,
@@ -231,7 +244,7 @@ def run(checkout):
     assert not failed, f"Upstream's evaluation failed on {failed}."
     row["ended"] = datetime.now(UTC).isoformat(timespec="seconds")
     RESULTS.write_text(json.dumps([*runs, row], ensure_ascii=False, separators=(",", ":")).replace('},{"id"', '},\n{"id"') + "\n", "utf-8")
-    print(*summary(row["here"], row["upstream"]["probe"]), sep="\n")
+    print(*summary(row["here"], row["upstream"]["probe"], first=not runs), "Commit benchmarks/untuned.json now.", sep="\n")
 
 
 if __name__ == "__main__":

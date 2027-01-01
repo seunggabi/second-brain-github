@@ -12,7 +12,7 @@ An old laptop serves films to the living room|where the movies are streamed from
 The keyboard with brown switches goes to the office|quieter typing device for work
 Browser tabs are closed every Friday afternoon|weekly tidying of open pages
 The external drive makes clicking sounds, replace it|failing hard disk
-The movies poster in the hallway is from 1962
+The movie poster in the hallway is from 1962
 
 [phone]
 The bank app breaks when the system language is not English|money program crashes because of a locale

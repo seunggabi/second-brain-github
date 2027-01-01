@@ -16,7 +16,7 @@ This project at the commit that is written into the result, and upstream ([Secon
 
 - **Split.** Files with an odd number are closed, files with an even number are open. This rule was set before the first question was written. A file holds whole topics, so no topic is in both halves.
 - **Each half has its own notes.** A question is asked among all notes of its half, in all languages together. So work on the open half never needs a closed file.
-- **The closed half** is scored once for each version of `src/`. The script refuses a second run of one version, and every run once the closed questions differ from those of a kept result. Nobody reads single closed questions to improve the search. Work on #163 and #164 uses the open half only.
+- **The closed half** is scored once for each version of `src/`. The script refuses a second run of one version, every run once the closed questions differ from those of a kept result, and every run without the result file when another commit in the same clone has one. It cannot see a result that was never committed, so the result is committed right after the run. Nobody reads single closed questions to improve the search. Work on #163 and #164 uses the open half only.
 
 ## What is measured
 
@@ -24,8 +24,8 @@ This project at the commit that is written into the result, and upstream ([Secon
 - **Test.** The exact two-sided sign test over the questions that only one side finds, for each group. A side is called better only with p < 0.05 after the correction below. Otherwise the result is "no clear difference", which is not proof that both are equal.
 - **Ties.** A question that both find or both miss says nothing about which is better. It is left out of the test, and the number of ties is printed.
 - **Three groups are three tests, so p is corrected (Holm).** The smallest p is multiplied by 3, the next by 2, the largest by 1, and none may be below the one before. So the chance that any group names a side although both searches are equally good stays below 5%. Both values are printed. There is no fourth test over all groups together.
-- **That holds only if the questions are independent of each other.** They are not fully: see "How the questions were made". So the real chance can be a little higher than 5%.
-- **Only the first run is the confirming result.** The correction covers the three groups of one run, not several runs. Scores of later versions are for orientation and name no side as proven better.
+- **That holds only if the questions are independent of each other.** They are not fully: see "How the questions were made". So the real chance can be higher than 5%.
+- **Only the first run is the confirming result.** The correction covers the three groups of one run, not several runs. Scores of later versions are for orientation, and the script names no side for them.
 - **The result is published as it is,** also when it is worse for this project. 
 - **A run that dies** for a technical reason before any score was seen may be repeated, with the same questions and the same versions. The reason is written beside the result. The script prints and saves scores only at the end, when both sides have answered every question. Once a score was seen, there is no second run.
 
@@ -58,7 +58,7 @@ Without the correction 125, 125 and 60 closed questions were enough, and so many
 - What that may mean: the sentences are cleaner and more alike than notes of real people. The other words are those that a language model thinks of first, and search models learned from similar text, so both sides may score higher than in daily use. The numbers compare two searches on this set. They do not say how often a search finds a real note.
 - The subjects and the style were chosen on the side of this project. Upstream's authors had no part in it.
 - All of it is made up. No person, company or place of business in it is real.
-- The notes come in topics of about six that are close to each other. Every note is a wrong answer for the other questions of its topic. In each topic at least one more note has no question of its own, but uses words of a question without answering it. Across languages it is in the language of the question. The right note never shares a word with its question, but this one does, so the set is harder for a search that leans on equal words than for one that leans on meaning. This will stand beside the result too.
+- The notes come in topics of about six that are close to each other. Every note is a wrong answer for the other questions of its topic. In each topic at least one more note has no question of its own, but uses words of a question without answering it. Across languages it is in the language of the question. The right note shares no word with its question that the script can see, but this one does, so the set is harder for a search that leans on equal words than for one that leans on meaning. This will stand beside the result too.
 - These notes were written twice. The first form put words of several questions into one odd sentence, which no person would save and which harms only a search that leans on equal words. All were replaced by natural sentences before any run.
 - Questions of one topic are related, so they are not fully independent. The test takes them as independent, which makes p a little too small.
 

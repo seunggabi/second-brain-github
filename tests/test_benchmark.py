@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -69,6 +70,22 @@ class BenchmarkTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 untuned.kept_scores(runs, digest, tree)
 
+    def test_no_second_run_where_the_record_is_only_in_another_branch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, name = Path(folder), ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+            untuned.git("init", "-q", "-b", "main", at=root)
+            untuned.git(*name, "commit", "-q", "--allow-empty", "-m", "start", at=root)
+            self.assertEqual(untuned.kept_runs(root), [])
+            untuned.git("switch", "-q", "-c", "scored", at=root)
+            (root / "benchmarks").mkdir()
+            (root / "benchmarks/untuned.json").write_text('[{"commit": "a"}]', "utf-8")
+            untuned.git("add", "-A", at=root)
+            untuned.git(*name, "commit", "-q", "-m", "result", at=root)
+            self.assertEqual(untuned.kept_runs(root), [{"commit": "a"}])
+            untuned.git("switch", "-q", "main", at=root)
+            with self.assertRaises(AssertionError):
+                untuned.kept_runs(root)
+
     def test_an_older_sentence_is_seen_behind_another_number(self):
         self.assertEqual(untuned.spoken("30일과 12개, 2026년"), "삼십일과 십이개, 2026년")
         self.assertEqual(untuned.spoken("after 30 days"), "after 30 days")
@@ -94,8 +111,9 @@ class BenchmarkTest(unittest.TestCase):
         ours = [dict(id=f"{k}{i}", kind=k, recall5=1.0, recall10=1.0) for k, i in kinds]
         # Seven questions found by one side only: p = 0.016. Six: 0.031, which is not enough beside two others.
         theirs = [dict(r, recall5=float(i >= dict(zip(untuned.NAMES, (7, 6, 0)))[k])) for r, (k, i) in zip(ours, kinds)]
-        self.assertEqual([line.split(": ")[-1] for line in untuned.summary(ours, theirs)[::2]],
+        self.assertEqual([line.split(": ")[-1] for line in untuned.summary(ours, theirs, first=True)[::2]],
                          ["here", "no clear difference", "no clear difference"])
+        self.assertEqual([line.split(": ")[-1] for line in untuned.summary(ours, theirs, first=False)[::2]], ["for orientation only"] * 3)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ Every flag gets an owner and an end date|rules for feature toggles
 A release that fails twice goes back to the drawing board|what happens after repeated broken deployments
 Changelog lines start with what the customer notices|style of the version notes
 Translations are pulled in on Monday evenings|schedule for updating other languages
-My colleague learns two languages on the train
+My colleague collects dictionaries of rare languages
 
 [meetings]
 Nobody presents slides during the Tuesday sync|format of our weekly call
