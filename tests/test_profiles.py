@@ -116,6 +116,14 @@ class ProfileTest(unittest.TestCase):
             shared.write_text(broken)
             done = self.run_python("-c", "import hook; hook.settings()", BRAIN_PROFILE="work")
             self.assertIn("nothing was recalled or saved", done.stderr)
+        # A record that is left from a list of the profile which the user deleted does not take anything out.
+        shared.write_text('{"exclude": ["both", "last"]}')
+        (self.base / "profiles/work/hooks.json").unlink()
+        shared.rename(self.base / "away")
+        run("hook.configure(review=False)")
+        (self.base / "away").rename(shared)
+        self.assertEqual(run()[1], ["both", "last"])
+        run("hook.configure(exclude='mine')")
         # A shared file that is away during a change does not bring back what was taken out.
         shared.write_text('{"exclude": ["both", "last"]}')
         run("hook.configure(include='last')")

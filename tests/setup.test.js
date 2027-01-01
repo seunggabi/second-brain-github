@@ -265,6 +265,9 @@ test("doctor says that a profile waits for a broken shared hooks.json", (t) => {
   fs.copyFileSync(path.join(REPO, "src", "hook.py"), box.file(".second-brain-github", "versions", require(path.join(REPO, "package.json")).version, "hook.py"));
   fs.mkdirSync(box.file(".second-brain-github", "profiles", "work"), { recursive: true });
   fs.writeFileSync(box.file(".second-brain-github", "hooks.json"), "{");
+  fs.mkdirSync(box.file(".second-brain-github", "profiles", "Old Copy"));
+  fs.writeFileSync(box.file(".second-brain-github", "profiles", ".DS_Store"), "x");
+  assert.doesNotMatch(box.run(["doctor"]).text, /profile (Old Copy|\.DS_Store)/);
   assert.match(box.run(["doctor"]).text, /FAIL {2}profile work: The shared file .*hooks\.json is not valid, so the profile work waits/);
 });
 

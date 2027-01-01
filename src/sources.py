@@ -33,8 +33,10 @@ def rules():
     file = path()
     if not os.path.lexists(file):
         return None
+    import hook
+
     try:
-        data = json.loads(file.read_text("utf-8"))
+        data = json.loads(file.read_text("utf-8"), object_pairs_hook=hook.unique)
         # The user set a profile back to the default, which the rules of the base profile must not replace.
         if data == {"allow": None} and file.parent != profiles.base():
             return None

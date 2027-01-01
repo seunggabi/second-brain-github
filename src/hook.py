@@ -260,6 +260,11 @@ def usable(file):
     except RuntimeError:
         if home() == profiles.base() or file != profiles.base() / "hooks.json":
             raise
+        import store
+
+        # An AI client gets neither the name of the account on this computer nor that of the profile.
+        if store.WRITER.get() == store.CLIENT:
+            raise
         raise Waits(f"The shared file {file} is not valid, so the profile {profiles.chosen()} waits for it and nothing "
                     "was recalled or saved. Correct that file.") from None
 
@@ -295,7 +300,7 @@ def shared_exclusions():
             if set(data) - {"exclude", "projects", "review", "include_others"} or not isinstance(entries, list):
                 raise broken
             parsed(json.dumps(dict(exclude=entries)))
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (ValueError, KeyError, TypeError, AttributeError, RuntimeError):
             raise broken from None
         return entries
     return json.loads(text).get("exclude", [])
@@ -412,9 +417,11 @@ def write_settings(exclude, include, review, others, excluded):
     # The missing paths come fourth. One that is already in the file does not stop another change.
     if set(added) & set(parsed(text)[3]):
         raise ValueError("This folder does not exist, so it would exclude nothing.")
+    # Without a list of its own, nothing of an earlier record holds.
+    first = not present(home() / "hooks.json")
     replace(home() / "hooks.json", text)
     # A shared file that is away for a moment must not make the program forget what was taken out.
-    if shared is not None and present(profiles.base() / "hooks.json"):
+    if shared is not None and (first or present(profiles.base() / "hooks.json")):
         # Last, because a run that stops before it leaves out more and not less.
         replace(copied_file(), json.dumps(shared, ensure_ascii=False) + "\n")
 

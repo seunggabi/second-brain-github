@@ -120,7 +120,7 @@ def number(name, default, about, looser=lambda old, new: False, file=choices.pat
             choices.load(file)
         except ValueError:
             # A folder cannot be replaced by a new file, so there is nothing to ask.
-            if file().is_dir():
+            if os.path.isdir(file()):
                 raise
             return dict(note=LOOSER if looser(default, value) else LOST)
         return {}

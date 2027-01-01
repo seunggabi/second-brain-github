@@ -405,6 +405,11 @@ class NumbersTest(HistoryCase):
                 self.assertIn("looser than the default", preferences.change(name, looser)["note"])
                 self.assertEqual(preferences.change(name, stricter)["note"], preferences.LOST)
 
+    def test_a_settings_folder_that_cannot_be_read_stops_nothing(self):
+        choices.path().parent.mkdir(parents=True, exist_ok=True)
+        with patch.object(Path, "is_dir", side_effect=PermissionError), patch.object(Path, "read_text", side_effect=PermissionError):
+            self.assertEqual(choices.numbers(), {})
+
     def test_a_folder_in_the_place_of_a_file_is_named_and_stays(self):
         for file, name in ((choices.path(), "snippet_length"), (search_text.needed_file(), "search_least_meaning")):
             file.mkdir(parents=True)

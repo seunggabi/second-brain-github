@@ -1083,7 +1083,7 @@ async function captured(given) {
   // An excluded folder does that too, through its own name. Removing it would open the folder, so no steps are given.
   const folders = found.exclude.filter(e => /^[\/~]|^[A-Za-z]:/.test(e)).map(e => {
     const name = e.split(/[\/\\]/).filter(Boolean).pop(), now = data && nowCalled(name)
-    return now && now !== name && data.projects.some(p => p.toLowerCase() === name.toLowerCase()) ? [e, name, now] : null
+    return now && now !== name && data.projects.some(p => p.toLowerCase() === name.toLowerCase()) && [name, now].every(n => found.hidden.includes(n)) ? [e, name, now] : null
   }).filter(Boolean)
   const renamed = found.exclude.map(e => {
     // Without the notes, which the first load may not have read, nobody knows the earlier names.
