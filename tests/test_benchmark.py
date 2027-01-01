@@ -50,8 +50,8 @@ class BenchmarkTest(unittest.TestCase):
     def test_the_untuned_questions_follow_their_plan(self):
         self.assertEqual(untuned.check(), [])
         both = [untuned.load(half) for half in ("closed", "open")]
-        for notes, questions in both:
-            self.assertEqual([sum(q["kind"] == k for q in questions) for k in untuned.NAMES], [125, 125, 60])
+        for (notes, questions), counts in zip(both, ([150, 150, 80], [125, 125, 60]), strict=True):
+            self.assertEqual([sum(q["kind"] == k for q in questions) for k in untuned.NAMES], counts)
             self.assertEqual([q["id"] for q in questions if q["gold"][0] not in q["haystack"]], [])
         self.assertFalse({n["text"] for n in both[0][0]} & {n["text"] for n in both[1][0]})
 
@@ -69,9 +69,20 @@ class BenchmarkTest(unittest.TestCase):
         self.assertFalse(untuned.shared("고양이는 상자에서 잔다", "집에서 기르는 동물"))
 
     def test_the_number_of_untuned_questions_is_enough_for_the_difference_in_the_plan(self):
-        for n, share, gap in ((112, 0.30, 0.15), (125, 0.30, 0.15), (52, 0.40, 0.25), (60, 0.40, 0.25)):
+        for n, share, gap in ((143, 0.30, 0.15), (150, 0.30, 0.15), (68, 0.40, 0.25), (80, 0.40, 0.25)):
             self.assertGreaterEqual(untuned.power(n, share, gap), 0.8)
-        self.assertLess(untuned.power(50, 0.30, 0.15), 0.8)
+        self.assertLess(untuned.power(125, 0.30, 0.15), 0.8)
+
+    def test_three_groups_are_corrected_as_three_tests(self):
+        for given, wanted in (([0.01, 0.04, 0.03], [0.03, 0.06, 0.06]), ([0.5, 0.9, 0.01], [1, 1, 0.03])):
+            for a, b in zip(untuned.holm(given), wanted, strict=True):
+                self.assertAlmostEqual(a, b)
+        kinds = [(kind, i) for kind in untuned.NAMES for i in range(20)]
+        ours = [dict(id=f"{k}{i}", kind=k, recall5=1.0, recall10=1.0) for k, i in kinds]
+        # Seven questions found by one side only: p = 0.016. Six: 0.031, which is not enough beside two others.
+        theirs = [dict(r, recall5=float(i >= dict(zip(untuned.NAMES, (7, 6, 0)))[k])) for r, (k, i) in zip(ours, kinds)]
+        self.assertEqual([line.split(": ")[-1] for line in untuned.summary(ours, theirs)[::2]],
+                         ["here", "no clear difference", "no clear difference"])
 
 
 if __name__ == "__main__":

@@ -292,8 +292,8 @@ def table():
         f"these {SAMPLE} questions and some conversations of this data in view. On the other {len(unused)} questions this project scores "
         f"{mean(unused, 'recall5'):.3f} in the first 5 and {mean(unused, 'recall10'):.3f} in the first 10. Before notes were compared "
         "in parts it was 0.826 and 0.880. These questions had been scored once before the limit was set, and gave the same with 0.2 and 0.3.",
-        f"- **All 500 questions were not run on upstream.** {SAMPLE} took about 40 minutes here on a busy computer. Upstream estimates 8 to 9 "
-        "hours for all.",
+        f"- **All 500 questions were not run on upstream.** The reason is the cost: {SAMPLE} took 39 minutes here on a busy computer, so "
+        "all would take this computer about 6.5 hours. That is a calculation, not a measurement. Upstream estimates 8 to 9 hours.",
         "- **On all 500 questions, no search can score above 0.933 with upstream's method.** It searches only notes up to the date of "
         "the question. In 46 questions an answer has a later date in upstream's copy of the data, in none of the sample. The likely "
         "cause is that a conversation shared by several questions keeps one date. This was not checked in the original file.",

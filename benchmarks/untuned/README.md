@@ -10,9 +10,9 @@ This project at the commit that is written into the result, and upstream ([Secon
 
 | Group | Files | Closed half | Open half |
 | --- | --- | --- | --- |
-| Korean note, Korean question in other words | `ko01` to `ko10` | 125 | 125 |
-| English note, English question in other words | `en01` to `en10` | 125 | 125 |
-| Question and note in different languages, half in each direction | `cross01` to `cross06` | 60 | 60 |
+| Korean note, Korean question in other words | `ko01` to `ko11` | 150 | 125 |
+| English note, English question in other words | `en01` to `en11` | 150 | 125 |
+| Question and note in different languages, half in each direction | `cross01` to `cross07` | 80 | 60 |
 
 - **Split.** Files with an odd number are closed, files with an even number are open. This rule was set before the first question was written. A file holds whole topics, so no topic is in both halves.
 - **Each half has its own notes.** A question is asked among all notes of its half, in all languages together. So work on the open half never needs a closed file.
@@ -21,10 +21,11 @@ This project at the commit that is written into the result, and upstream ([Secon
 ## What is measured
 
 - **Main measure: recall in the first 5.** Each question has one right note, so a question counts 1 or 0. Recall in the first 10 is printed too, without a test. It decides nothing.
-- **Test.** The exact two-sided sign test over the questions that only one side finds, for each group alone. A side is called better only with p < 0.05. Otherwise the result is "no clear difference", which is not proof that both are equal.
+- **Test.** The exact two-sided sign test over the questions that only one side finds, for each group. A side is called better only with p < 0.05 after the correction below. Otherwise the result is "no clear difference", which is not proof that both are equal.
 - **Ties.** A question that both find or both miss says nothing about which is better. It is left out of the test, and the number of ties is printed.
-- **Three groups are three tests.** If both searches were equally good, the chance that at least one group names a side would be up to 14%. The p of each group is printed. There is no fourth test over all groups together.
-- **The result is published as it is,** also when it is worse for this project. A failed run, for example an error in upstream's code, gives no result and is named.
+- **Three groups are three tests, so p is corrected (Holm).** The smallest p is multiplied by 3, the next by 2, the largest by 1, and none may be below the one before. So the chance that any group names a side although both searches are equally good stays below 5%. Both values are printed. There is no fourth test over all groups together.
+- **The result is published as it is,** also when it is worse for this project. 
+- **A run that dies** for a technical reason before any score was seen may be repeated, with the same questions and the same versions. The reason is written beside the result. The script prints and saves scores only at the end, when both sides have answered every question. Once a score was seen, there is no second run.
 
 ## How many questions
 
@@ -35,22 +36,23 @@ The smallest difference that should be noticed, with a chance of 80%:
 
 The sign test uses only the questions on which the two differ, so their share matters too. On LongMemEval it was 10 of 50, 20%. On the probe set it was 3 of 12 in Korean, 1 of 12 in English and 6 of 8 across languages. The plan takes 30% in one language, to be careful, and 40% across languages.
 
-With `n` questions, a share `s` that differs and a difference `g`, the number `d` of questions that differ follows the binomial distribution (n, s). Of these, the better side wins each with the chance `(s + g) / 2s`: for 0.15 and 30% that is 0.75. For each `d` the test passes when the other side wins at most `k`, the largest number with `2 * P(X <= k) < 0.05` for X from the binomial distribution (d, 0.5). The chance to notice the difference is the sum over all `d`. `python benchmarks/untuned.py size` computes the smallest `n` from which it stays at 80% or more:
+With `n` questions, a share `s` that differs and a difference `g`, the number `d` of questions that differ follows the binomial distribution (n, s). Of these, the better side wins each with the chance `(s + g) / 2s`: for 0.15 and 30% that is 0.75. For each `d` the test passes when the other side wins at most `k`, the largest number with `2 * P(X <= k) < 0.05 / 3` for X from the binomial distribution (d, 0.5). 0.05 / 3 is what the correction asks of the smallest p, so this is the careful case. The chance to notice the difference is the sum over all `d`. `python benchmarks/untuned.py size` computes the smallest `n` from which it stays at 80% or more:
 
 | Difference | Questions that differ | Questions needed |
 | --- | --- | --- |
-| 0.10 | 20% | 168 |
-| 0.10 | 30% | 249 |
-| 0.15 | 20% | 72 |
-| **0.15** | **30%** | **112** |
-| 0.25 | 30% | 38 |
-| **0.25** | **40%** | **52** |
+| 0.10 | 20% | 215 |
+| 0.15 | 20% | 93 |
+| **0.15** | **30%** | **143** |
+| 0.25 | 30% | 48 |
+| **0.25** | **40%** | **68** |
 
-The closed half has 125, 125 and 60. With 125 questions a difference of 0.15 is noticed with a chance of 85%, one of 0.10 only with 65% even if just 20% differ. If more questions differ than assumed, the chance is lower: 73% for 0.15 when 40% differ. Across languages, when 75% differ as on the probe set, 60 questions notice 0.35 with 88%, but 0.25 only with 57%. No questions are added then.
+The closed half has 150, 150 and 80. With 150 questions a difference of 0.15 is noticed with a chance of 83%, one of 0.10 only with 59% even if just 20% differ. If more questions differ than assumed, the chance is lower: 67% for 0.15 when 40% differ. Across languages, when 75% differ as on the probe set, 80 questions notice 0.35 with 89%, but 0.25 only with 54%. No questions are added after the run.
+
+Without the correction 125, 125 and 60 closed questions were enough, and so many were written first. The files `ko11`, `en11` and `cross07` were added when the correction was decided, before any run.
 
 ## How the questions were made
 
-- **A language model wrote all notes and questions** (Claude), in one sitting, without running a search on them. It had read the scripts of this folder, parts of the older question files and the results page, so it knew roughly how both searches work. No person wrote or checked them.
+- **A language model wrote all notes and questions** (Claude), without running a search on them. It had read the scripts of this folder, parts of the older question files and the results page, so it knew roughly how both searches work. No person wrote them.
 - What that may mean: the sentences are cleaner and more alike than notes of real people. The other words are those that a language model thinks of first, and search models learned from similar text, so both sides may score higher than in daily use. The numbers compare two searches on this set. They do not say how often a search finds a real note.
 - The subjects and the style were chosen on the side of this project. Upstream's authors had no part in it.
 - All of it is made up. No person, company or place of business in it is real.
@@ -65,13 +67,15 @@ The closed half has 125, 125 and 60. With 125 questions a difference of 0.15 is 
 - A note or question that is there twice, or nearly: half of all groups of three letters the same. The same for every line of `other_words.txt`, `other_words_2.txt`, `probe.txt`, `sentences.txt` and `standing.txt`.
 - A question in the wrong language, and a topic without a note that only looks right.
 
-Each question stands on the line of its note, so it has exactly one right note. **A script cannot see whether a second note answers it too.** The writer looked for that by reading, also between the languages: some English notes said the same as a Korean one of the same half and were replaced before any search. Nobody else has read them.
+Each question stands on the line of its note, so it has exactly one right note. **A script cannot see whether a second note answers it too.** The writer looked for that by reading, also between the languages: some English notes said the same as a Korean one of the same half and were replaced before any search. A second reader, who did not write them, reads all of them before the run. What is repaired after that is in the history.
 
 The script also cannot see words that one language took from the other, such as 모터 and motor. Such pairs exist across languages and are left in, because people write like that.
 
 ## The run
 
-`python benchmarks/untuned.py run COPY` needs a clean checkout of this project and a copy of upstream's checkout, prepared as in [docs/benchmark.md](../../docs/benchmark.md), with its model weights. It writes `benchmarks/untuned.json` with the time, the computer, its load, both commits, the SHA-256 of the closed files and the rank of every question. A later version of this project is scored alone and compared with the kept scores of upstream.
+`python benchmarks/untuned.py run COPY` needs a clean checkout of this project and a copy of upstream's checkout, prepared as in [docs/benchmark.md](../../docs/benchmark.md), with its model weights. With another `HOME`, `HF_HUB_CACHE` must name the folder that holds the search model of this project. It writes `benchmarks/untuned.json` with the time, the computer, its load, both commits, the SHA-256 of the closed files and the rank of every question. A later version of this project is scored alone and compared with the kept scores of upstream.
+
+LongMemEval with all 500 questions is not run on upstream. 50 questions took 39 minutes, so all would take this computer about 6.5 hours. That is a calculation, not a measurement.
 
 ## Format
 

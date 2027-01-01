@@ -126,15 +126,19 @@ def check():
     return out
 
 
+# The smallest p of three must pass this one (Holm), so the number of questions is calculated with it.
+LEVEL = 0.05 / len(NAMES)
+
+
 @cache
 def noticed(differ, ahead):
-    """The chance of p < 0.05 when `differ` questions are found by one side only, each with the chance `ahead` by the better side."""
-    most = max((k for k in range(differ // 2 + 1) if 2 * sum(comb(differ, i) for i in range(k + 1)) < 0.05 * 2 ** differ), default=-1)
+    """The chance of p < LEVEL when `differ` questions are found by one side only, each with the chance `ahead` by the better side."""
+    most = max((k for k in range(differ // 2 + 1) if 2 * sum(comb(differ, i) for i in range(k + 1)) < LEVEL * 2 ** differ), default=-1)
     return sum(comb(differ, i) * (1 - ahead) ** i * ahead ** (differ - i) for i in range(most + 1))
 
 
 def power(n, share, gap):
-    """The chance that the exact two-sided sign test gives p < 0.05.
+    """The chance that the exact two-sided sign test gives p < LEVEL.
 
     n questions, of which a share is found by one side only. The better side finds the part `gap` of all questions more.
     """
@@ -142,18 +146,30 @@ def power(n, share, gap):
     return sum(comb(n, d) * share ** d * (1 - share) ** (n - d) * noticed(d, ahead) for d in range(n + 1))
 
 
+def holm(ps):
+    """Correct p for several tests: the smallest times their number, the next times one less, and never below the one before."""
+    out, last = [0] * len(ps), 0
+    for place, i in enumerate(sorted(range(len(ps)), key=ps.__getitem__)):
+        out[i] = last = max(last, min(1, ps[i] * (len(ps) - place)))
+    return out
+
+
 def summary(ours, theirs):
-    """Return one line for each group. Questions with the same result on both sides are ties and do not count in the test."""
-    there, out = {r["id"]: r for r in theirs}, []
+    """Return two lines for each group. Questions with the same result on both sides are ties and do not count in the test."""
+    there, out, tests = {r["id"]: r for r in theirs}, [], []
     for kind, name in NAMES.items():
         for key in ("recall5", "recall10"):
             pairs = [(r[key], there[r["id"]][key]) for r in ours if r["kind"] == kind]
             wins, losses, p = compare_upstream.sign_test([a - b for a, b in pairs])
-            # Only the main measure names a side.
-            named = f", p = {p:.4f}: {compare_upstream.better([a - b for a, b in pairs])}" if key == "recall5" else ""
+            if key == "recall5":
+                tests.append((len(out), p, wins > losses))
             out.append(f"{name} ({len(pairs)}), first {key[6:]}: upstream {sum(b for _, b in pairs) / len(pairs):.3f}, here "
                        f"{sum(a for a, _ in pairs) / len(pairs):.3f}, only upstream {losses}, only here {wins}, ties "
-                       f"{len(pairs) - wins - losses}{named}")
+                       f"{len(pairs) - wins - losses}")
+    # Only the main measure names a side.
+    for (line, p, ahead), corrected in zip(tests, holm([p for _, p, _ in tests]), strict=True):
+        named = "no clear difference" if corrected >= 0.05 else "here" if ahead else "upstream"
+        out[line] += f", p = {p:.4f}, corrected {corrected:.4f}: {named}"
     return out
 
 
@@ -200,7 +216,7 @@ if __name__ == "__main__":
         print(*mistakes, f"{len(mistakes)} mistakes", sep="\n")
         sys.exit(bool(mistakes))
     elif command == "size":
-        for gap, share in ((0.10, 0.20), (0.10, 0.30), (0.15, 0.20), (0.15, 0.30), (0.25, 0.30), (0.25, 0.40)):
+        for gap, share in ((0.10, 0.20), (0.15, 0.20), (0.15, 0.30), (0.25, 0.30), (0.25, 0.40)):
             # Up to the last size that is too small: the chance goes up and down a little from one size to the next.
             need = next(n for n in range(300, 9, -1) if power(n, share, gap) < 0.8) + 1
             print(f"difference {gap:.2f}, {share:.0%} of the questions differ: {need} questions")
